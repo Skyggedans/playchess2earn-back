@@ -12,11 +12,8 @@ import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo;
 import com.playchess2earn.chess.service.UserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -39,20 +36,21 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserDto getCurrentUser(Authentication authentication) {
-        if (authentication.isAuthenticated()) {
-            String email = null;
-            if (authentication instanceof OAuth2AuthenticationToken) {
-                OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
-                email = oAuth2User.getAttribute("email");
-            }
-            if (authentication instanceof UsernamePasswordAuthenticationToken) {
-                UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
-                email = userPrincipal.getEmail();
-            }
-            return userMapper.mapToDto(userRepository.findByEmail(email));
+        if (!authentication.isAuthenticated()) {
+            return null;
         }
 
-        return null;
+        String email = null;
+        String token = null;
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof UserPrincipal userPrincipal) {
+            email = userPrincipal.getEmail();
+            token = userPrincipal.getToken();
+        }
+        User user = userRepository.findByEmail(email);
+        UserDto userDto = userMapper.mapToDto(user);
+        userDto.setToken(token);
+        return userDto;
     }
 
     @Override

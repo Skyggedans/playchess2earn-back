@@ -11,22 +11,18 @@ import java.util.Collection;
 import java.util.Map;
 
 @Data
-public class UserPrincipal implements UserDetails, OAuth2User {
+public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
-    private final Long id;
-    private final String email;
-    private final String password;
-    private final Collection<? extends GrantedAuthority> authorities;
+    private String name;
+    private String token;
     private Map<String, Object> attributes;
 
-    public static UserPrincipal create(User user) {
-        return new UserPrincipal(user.getId(), user.getEmail(), user.getPassword(), new ArrayList<>());
-    }
-
-    public static UserPrincipal create(User user, Map<String, Object> attributes) {
-        UserPrincipal userPrincipal = UserPrincipal.create(user);
-        userPrincipal.setAttributes(attributes);
-        return userPrincipal;
+    public UserPrincipal(User user) {
+        setId(user.getId());
+        setEmail(user.getEmail());
+        setUsername(user.getUsername());
+        setPassword(user.getPassword());
+        setProvider(user.getProvider());
     }
 
     @Override
@@ -36,22 +32,22 @@ public class UserPrincipal implements UserDetails, OAuth2User {
 
     @Override
     public String getName() {
-        return email;
+        return super.getEmail();
     }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return authorities;
+        return new ArrayList<>();
     }
 
     @Override
     public String getPassword() {
-        return password;
+        return super.getPassword();
     }
 
     @Override
     public String getUsername() {
-        return email;
+        return super.getUsername();
     }
 
     @Override
