@@ -1,15 +1,20 @@
 package com.playchess2earn.chess.entity;
 
 import com.playchess2earn.chess.enums.AuthProvider;
+import com.playchess2earn.chess.enums.Role;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
+
+import java.util.List;
 
 @Data
 @Entity
@@ -32,5 +37,10 @@ public class User {
     @Column
     @Enumerated(EnumType.STRING)
     private AuthProvider provider;
+
+    @Column
+    @ElementCollection(fetch = FetchType.EAGER)
+    @Enumerated(EnumType.STRING)
+    private List<Role> roles;
 
 }

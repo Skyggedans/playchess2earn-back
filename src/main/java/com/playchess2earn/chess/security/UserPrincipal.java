@@ -1,20 +1,22 @@
 package com.playchess2earn.chess.security;
 
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.Role;
 import lombok.Data;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 @Data
 public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
     private String name;
-    private String token;
     private Map<String, Object> attributes;
 
     public UserPrincipal(User user) {
@@ -23,6 +25,7 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
         setUsername(user.getUsername());
         setPassword(user.getPassword());
         setProvider(user.getProvider());
+        setRoles(user.getRoles());
     }
 
     @Override
@@ -37,7 +40,14 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return new ArrayList<>();
+        List<Role> roles = getRoles();
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+
+        for (Role role : roles) {
+            authorities.add(new SimpleGrantedAuthority(role.name()));
+        }
+
+        return authorities;
     }
 
     @Override

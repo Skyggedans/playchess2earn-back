@@ -4,6 +4,7 @@ import com.playchess2earn.chess.dto.SignUpDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.AuthProvider;
+import com.playchess2earn.chess.enums.Role;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.UserRepository;
@@ -13,8 +14,12 @@ import com.playchess2earn.chess.service.UserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -41,15 +46,26 @@ public class UserServiceImpl implements UserService {
         }
 
         String email = null;
-        String token = null;
         Object principal = authentication.getPrincipal();
         if (principal instanceof UserPrincipal userPrincipal) {
             email = userPrincipal.getEmail();
-            token = userPrincipal.getToken();
         }
+
+        if (principal instanceof String authName) {
+            UserDto userDto = new UserDto();
+            userDto.setEmail(authName);
+            userDto.setUsername(authName);
+            List<Role> roles = new ArrayList<>();
+            for (GrantedAuthority authority : authentication.getAuthorities()) {
+                roles.add(Role.valueOf(authority.getAuthority()));
+            }
+            userDto.setRoles(roles);
+            return userDto;
+        }
+
         User user = userRepository.findByEmail(email);
         UserDto userDto = userMapper.mapToDto(user);
-        userDto.setToken(token);
+        userDto.setRoles(user.getRoles());
         return userDto;
     }
 
@@ -59,6 +75,7 @@ public class UserServiceImpl implements UserService {
         user.setEmail(oAuth2UserInfo.getEmail());
         user.setUsername(oAuth2UserInfo.getName());
         user.setProvider(AuthProvider.GOOGLE);
+        user.setRoles(List.of(Role.USER));
         return userRepository.save(user);
     }
 
@@ -76,6 +93,7 @@ public class UserServiceImpl implements UserService {
             user.setUsername(signUp.getUsername());
             user.setPassword(passwordEncoder.encode(signUp.getPassword()));
             user.setProvider(AuthProvider.LOCAL);
+            user.setRoles(List.of(Role.USER));
             userRepository.save(user);
         } catch (Exception e) {
             throw new ApiException(400, e.getMessage());

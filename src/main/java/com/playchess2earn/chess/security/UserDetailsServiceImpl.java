@@ -1,7 +1,6 @@
 package com.playchess2earn.chess.security;
 
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.AuthProvider;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,9 +15,6 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     @Autowired
     private UserService userService;
 
-    @Autowired
-    private JwtProvider jwtProvider;
-
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         User user = userService.getUserByEmail(email);
@@ -27,8 +23,6 @@ public class UserDetailsServiceImpl implements UserDetailsService {
             throw new ApiException(404, "User not found");
         }
 
-        UserPrincipal userPrincipal = new UserPrincipal(user);
-        userPrincipal.setToken(jwtProvider.createToken(email, AuthProvider.LOCAL));
-        return userPrincipal;
+        return new UserPrincipal(user);
     }
 }

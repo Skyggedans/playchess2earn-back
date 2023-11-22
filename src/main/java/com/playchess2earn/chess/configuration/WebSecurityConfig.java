@@ -1,19 +1,29 @@
 package com.playchess2earn.chess.configuration;
 
+import com.playchess2earn.chess.enums.Role;
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.socket.EnableWebSocketSecurity;
+import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager;
 import org.springframework.security.web.SecurityFilterChain;
+
+import static org.springframework.messaging.simp.SimpMessageType.CONNECT;
+import static org.springframework.messaging.simp.SimpMessageType.DISCONNECT;
+import static org.springframework.messaging.simp.SimpMessageType.MESSAGE;
+import static org.springframework.messaging.simp.SimpMessageType.UNSUBSCRIBE;
 
 @Configuration
 @EnableWebSecurity
+@EnableWebSocketSecurity
 public class WebSecurityConfig {
 
     @Autowired
@@ -22,10 +32,12 @@ public class WebSecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
+                .anonymous(httpSecurityAnonymousConfigurer ->
+                        httpSecurityAnonymousConfigurer.authorities(Role.ANONYMOUS.name()))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
                         .requestMatchers("/user/signup").permitAll()
-                        .requestMatchers("/chess-game/*").permitAll()
+                        .requestMatchers("/ws/**").permitAll()
                         .anyRequest()
                         .authenticated())
                 .oauth2Login(oauth2 -> oauth2
@@ -33,6 +45,22 @@ public class WebSecurityConfig {
                 .formLogin(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable);
         return http.build();
+    }
+
+    @Bean
+    AuthorizationManager<Message<?>> messageAuthorizationManager(MessageMatcherDelegatingAuthorizationManager.Builder messages) {
+        messages
+                .simpDestMatchers("/topic/preview").anonymous()
+                .simpDestMatchers("/topic/*").hasAuthority("USER")
+                .simpTypeMatchers(MESSAGE).hasAuthority("USER")
+                .simpTypeMatchers(CONNECT, UNSUBSCRIBE, DISCONNECT).permitAll();
+        return messages.build();
+    }
+
+    @Bean
+    public ChannelInterceptor csrfChannelInterceptor() {
+        return new ChannelInterceptor() {
+        };
     }
 
 }

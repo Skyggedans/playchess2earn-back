@@ -1,6 +1,9 @@
 package com.playchess2earn.chess.dto;
 
+import com.playchess2earn.chess.enums.Role;
 import lombok.Data;
+
+import java.util.List;
 
 @Data
 public class UserDto {
@@ -11,6 +14,6 @@ public class UserDto {
 
     private String username;
 
-    private String token;
+    private List<Role> roles;
 
 }
