@@ -37,6 +37,7 @@ public class WebSecurityConfig {
                         httpSecurityAnonymousConfigurer.authorities(Role.ANONYMOUS.name()))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         .anyRequest()

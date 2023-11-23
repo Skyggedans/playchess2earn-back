@@ -1,16 +1,20 @@
 package com.playchess2earn.chess.service.impl;
 
+import com.playchess2earn.chess.dto.Email;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.dto.UserUpdateDto;
+import com.playchess2earn.chess.entity.Token;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.AuthProvider;
 import com.playchess2earn.chess.enums.Role;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.UserMapper;
+import com.playchess2earn.chess.repository.TokenRepository;
 import com.playchess2earn.chess.repository.UserRepository;
 import com.playchess2earn.chess.security.UserPrincipal;
 import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo;
+import com.playchess2earn.chess.service.EmailService;
 import com.playchess2earn.chess.service.UserService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,10 +35,16 @@ public class UserServiceImpl implements UserService {
     private UserRepository userRepository;
 
     @Autowired
+    private TokenRepository tokenRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private EmailService emailService;
 
     @Override
     public User getUserByEmail(String email) {
@@ -95,6 +105,16 @@ public class UserServiceImpl implements UserService {
         user.setProvider(AuthProvider.LOCAL);
         user.setRoles(List.of(Role.USER));
         userRepository.save(user);
+
+        Token token = new Token(user);
+        tokenRepository.save(token);
+
+        Email email = new Email();
+        email.setRecipient(user.getEmail());
+        email.setSubject("Confirm your account on PlayChess2earn");
+        email.setUrl("/user/confirm?token=" + token.getToken());
+        email.setTemplateName("registration");
+        emailService.sendHtml(email);
     }
 
     @Override
@@ -117,6 +137,17 @@ public class UserServiceImpl implements UserService {
     public void delete(long id) {
         userRepository.deleteById(id);
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
+    }
+
+    public void confirm(String token) {
+        Token existsToken = tokenRepository.findByToken(token)
+                .orElseThrow(() -> new ApiException(404, "Token not found"));
+
+        User user = userRepository.findById(existsToken.getUser().getId())
+                .orElseThrow(() -> new ApiException(404, "User not found"));
+        user.setEnabled(true);
+        userRepository.save(user);
+        tokenRepository.deleteById(existsToken.getId());
     }
 
 }

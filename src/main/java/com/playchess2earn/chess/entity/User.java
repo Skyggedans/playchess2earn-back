@@ -63,4 +63,7 @@ public class User {
     @Column
     private String ecf;
 
+    @Column
+    private boolean enabled;
+
 }

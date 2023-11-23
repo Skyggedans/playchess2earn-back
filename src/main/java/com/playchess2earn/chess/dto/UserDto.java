@@ -30,4 +30,6 @@ public class UserDto {
 
     private String ecf;
 
+    private boolean enabled;
+
 }

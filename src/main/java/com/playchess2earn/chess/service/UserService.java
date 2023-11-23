@@ -23,5 +23,6 @@ public interface UserService {
 
     void delete(long id);
 
+    void confirm(String token);
 
 }
