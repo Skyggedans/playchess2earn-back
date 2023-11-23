@@ -1,7 +1,8 @@
 package com.playchess2earn.chess.service;
 
-import com.playchess2earn.chess.dto.SignUpDto;
+import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
+import com.playchess2earn.chess.dto.UserUpdateDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo;
 import org.springframework.security.core.Authentication;
@@ -12,10 +13,15 @@ public interface UserService {
 
     UserDto getCurrentUser(Authentication authentication);
 
-    User registerOauth2User(String provider, OAuth2UserInfo oAuth2UserInfo);
+    User createOauth2User(OAuth2UserInfo oAuth2UserInfo);
 
-    User updateOauth2User(User user, String provider, OAuth2UserInfo oAuth2UserInfo);
+    User updateOauth2User(User user, OAuth2UserInfo oAuth2UserInfo);
 
-    void signUp(SignUpDto signUp);
+    void create(UserCreateDto createDto);
+
+    UserDto update(long id, UserUpdateDto updateDto);
+
+    void delete(long id);
+
 
 }

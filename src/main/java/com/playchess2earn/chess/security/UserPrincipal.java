@@ -22,7 +22,7 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
     public UserPrincipal(User user) {
         setId(user.getId());
         setEmail(user.getEmail());
-        setUsername(user.getUsername());
+        setNickname(user.getNickname());
         setPassword(user.getPassword());
         setProvider(user.getProvider());
         setRoles(user.getRoles());
@@ -57,7 +57,7 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
     @Override
     public String getUsername() {
-        return super.getUsername();
+        return super.getNickname();
     }
 
     @Override

@@ -28,8 +28,7 @@ public class User {
     @Column(unique = true)
     private String email;
 
-    @Column(unique = true)
-    private String username;
+    private String nickname;
 
     @Column
     private String password;
@@ -42,5 +41,26 @@ public class User {
     @ElementCollection(fetch = FetchType.EAGER)
     @Enumerated(EnumType.STRING)
     private List<Role> roles;
+
+    @Column
+    private String country;
+
+    @Column
+    private String bio;
+
+    @Column
+    private String firstName;
+
+    @Column
+    private String lastName;
+
+    @Column
+    private String fide;
+
+    @Column
+    private String uscf;
+
+    @Column
+    private String ecf;
 
 }

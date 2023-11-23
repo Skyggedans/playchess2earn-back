@@ -1,7 +1,8 @@
 package com.playchess2earn.chess.service.impl;
 
-import com.playchess2earn.chess.dto.SignUpDto;
+import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
+import com.playchess2earn.chess.dto.UserUpdateDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.AuthProvider;
 import com.playchess2earn.chess.enums.Role;
@@ -15,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -42,7 +44,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public UserDto getCurrentUser(Authentication authentication) {
         if (!authentication.isAuthenticated()) {
-            return null;
+            throw new ApiException(403, "User must be authenticated");
         }
 
         String email = null;
@@ -54,7 +56,7 @@ public class UserServiceImpl implements UserService {
         if (principal instanceof String authName) {
             UserDto userDto = new UserDto();
             userDto.setEmail(authName);
-            userDto.setUsername(authName);
+            userDto.setNickname(authName);
             List<Role> roles = new ArrayList<>();
             for (GrantedAuthority authority : authentication.getAuthorities()) {
                 roles.add(Role.valueOf(authority.getAuthority()));
@@ -70,35 +72,51 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public User registerOauth2User(String provider, OAuth2UserInfo oAuth2UserInfo) {
+    public User createOauth2User(OAuth2UserInfo oAuth2UserInfo) {
         User user = new User();
         user.setEmail(oAuth2UserInfo.getEmail());
-        user.setUsername(oAuth2UserInfo.getName());
+        user.setNickname(oAuth2UserInfo.getName());
         user.setProvider(AuthProvider.GOOGLE);
         user.setRoles(List.of(Role.USER));
         return userRepository.save(user);
     }
 
     @Override
-    public User updateOauth2User(User user, String provider, OAuth2UserInfo oAuth2UserInfo) {
-        user.setUsername(oAuth2UserInfo.getName());
+    public User updateOauth2User(User user, OAuth2UserInfo oAuth2UserInfo) {
         return userRepository.save(user);
     }
 
     @Override
-    public void signUp(SignUpDto signUp) {
-        try {
-            User user = new User();
-            user.setEmail(signUp.getEmail());
-            user.setUsername(signUp.getUsername());
-            user.setPassword(passwordEncoder.encode(signUp.getPassword()));
-            user.setProvider(AuthProvider.LOCAL);
-            user.setRoles(List.of(Role.USER));
-            userRepository.save(user);
-        } catch (Exception e) {
-            throw new ApiException(400, e.getMessage());
-        }
+    public void create(UserCreateDto createDto) {
+        User user = new User();
+        user.setEmail(createDto.getEmail());
+        user.setNickname(createDto.getNickname());
+        user.setPassword(passwordEncoder.encode(createDto.getPassword()));
+        user.setProvider(AuthProvider.LOCAL);
+        user.setRoles(List.of(Role.USER));
+        userRepository.save(user);
     }
 
+    @Override
+    public UserDto update(long id, UserUpdateDto updateDto) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(404, "User not found"));
+        user.setNickname(updateDto.getNickname());
+        user.setCountry(updateDto.getCountry());
+        user.setBio(updateDto.getBio());
+        user.setFirstName(updateDto.getFirstName());
+        user.setLastName(updateDto.getLastName());
+        user.setFide(updateDto.getFide());
+        user.setUscf(updateDto.getUscf());
+        user.setEcf(updateDto.getEcf());
+        userRepository.save(user);
+        return userMapper.mapToDto(user);
+    }
+
+    @Override
+    public void delete(long id) {
+        userRepository.deleteById(id);
+        SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
+    }
 
 }

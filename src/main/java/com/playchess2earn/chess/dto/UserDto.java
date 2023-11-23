@@ -12,8 +12,22 @@ public class UserDto {
 
     private String email;
 
-    private String username;
+    private String nickname;
 
     private List<Role> roles;
+
+    private String country;
+
+    private String bio;
+
+    private String firstName;
+
+    private String lastName;
+
+    private String fide;
+
+    private String uscf;
+
+    private String ecf;
 
 }

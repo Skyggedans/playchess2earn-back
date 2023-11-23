@@ -5,6 +5,7 @@ import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.security.authorization.AuthorizationManager;
@@ -36,7 +37,7 @@ public class WebSecurityConfig {
                         httpSecurityAnonymousConfigurer.authorities(Role.ANONYMOUS.name()))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
-                        .requestMatchers("/user/signup").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/user").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         .anyRequest()
                         .authenticated())

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,7 +31,6 @@ public class ControllerAdvise extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Object> handleRestException(ApiException exception) {
-        logException(exception);
         ApiExceptionDto apiExceptionDto = new ApiExceptionDto(exception.getCode(), exception.getMessage());
         return ResponseEntity
                 .status(HttpStatus.valueOf(exception.getCode()))
@@ -38,11 +38,13 @@ public class ControllerAdvise extends ResponseEntityExceptionHandler {
                 .body(apiExceptionDto);
     }
 
-    private void logException(ApiException exception) {
-        if (HttpStatus.valueOf(exception.getCode()).is5xxServerError()) {
-            log.error(exception.getMessage(), exception);
-        } else {
-            log.warn(exception.getMessage());
-        }
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Object> handleDataIntegrityViolationException(DataIntegrityViolationException exception) {
+        ApiExceptionDto apiExceptionDto = new ApiExceptionDto(400, exception.getMessage());
+        return ResponseEntity
+                .status(HttpStatus.valueOf(400))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(apiExceptionDto);
     }
+
 }

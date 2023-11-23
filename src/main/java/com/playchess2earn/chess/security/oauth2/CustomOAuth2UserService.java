@@ -28,13 +28,13 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         User user = userService.getUserByEmail(oAuth2UserInfo.getEmail());
 
         if (user == null) {
-            user = userService.registerOauth2User(provider, oAuth2UserInfo);
+            user = userService.createOauth2User(oAuth2UserInfo);
         } else {
             if (user.getProvider().equals(AuthProvider.LOCAL)) {
                 throw new ApiException(400, "User already");
             }
 
-            user = userService.updateOauth2User(user, provider, oAuth2UserInfo);
+            user = userService.updateOauth2User(user, oAuth2UserInfo);
         }
 
         UserPrincipal userPrincipal = new UserPrincipal(user);

@@ -1,7 +1,6 @@
 package com.playchess2earn.chess.security;
 
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -20,7 +19,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         User user = userService.getUserByEmail(email);
 
         if (user == null) {
-            throw new ApiException(404, "User not found");
+            throw new UsernameNotFoundException("User not found");
         }
 
         return new UserPrincipal(user);
