@@ -12,6 +12,8 @@ public interface UserService {
 
     User getUserByEmail(String email);
 
+    UserDto getUserById(long id);
+
     UserDto getCurrentUser(Authentication authentication);
 
     User createOauth2User(OAuth2UserInfo oAuth2UserInfo);
@@ -20,9 +22,9 @@ public interface UserService {
 
     void create(UserCreateDto createDto);
 
-    UserDto update(long id, UserUpdateDto updateDto);
+    UserDto update(Authentication authentication, UserUpdateDto updateDto);
 
-    void delete(long id);
+    void delete(Authentication authentication);
 
     void confirm(String token);
 

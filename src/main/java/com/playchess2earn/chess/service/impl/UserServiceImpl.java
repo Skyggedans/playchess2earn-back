@@ -54,18 +54,15 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public UserDto getUserById(long id) {
+        return userMapper.mapToDto(userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(404, "User not found")));
+    }
+
+
+    @Override
     public UserDto getCurrentUser(Authentication authentication) {
-        if (!authentication.isAuthenticated()) {
-            throw new ApiException(403, "User must be authenticated");
-        }
-
-        String email = null;
-        Object principal = authentication.getPrincipal();
-        if (principal instanceof UserPrincipal userPrincipal) {
-            email = userPrincipal.getEmail();
-        }
-
-        if (principal instanceof String authName) {
+        if (authentication.getPrincipal() instanceof String authName) {
             UserDto userDto = new UserDto();
             userDto.setEmail(authName);
             userDto.setNickname(authName);
@@ -77,7 +74,7 @@ public class UserServiceImpl implements UserService {
             return userDto;
         }
 
-        User user = userRepository.findByEmail(email);
+        User user = getAuthenticationUser(authentication);
         UserDto userDto = userMapper.mapToDto(user);
         userDto.setRoles(user.getRoles());
         return userDto;
@@ -120,24 +117,22 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public UserDto update(long id, UserUpdateDto updateDto) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new ApiException(404, "User not found"));
+    public UserDto update(Authentication authentication, UserUpdateDto updateDto) {
+        User user = getAuthenticationUser(authentication);
+
         user.setNickname(updateDto.getNickname());
         user.setCountry(updateDto.getCountry());
         user.setBio(updateDto.getBio());
         user.setFirstName(updateDto.getFirstName());
         user.setLastName(updateDto.getLastName());
-        user.setFide(updateDto.getFide());
-        user.setUscf(updateDto.getUscf());
-        user.setEcf(updateDto.getEcf());
         userRepository.save(user);
         return userMapper.mapToDto(user);
     }
 
     @Override
-    public void delete(long id) {
-        userRepository.deleteById(id);
+    public void delete(Authentication authentication) {
+        User user = getAuthenticationUser(authentication);
+        userRepository.deleteById(user.getId());
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
     }
 
@@ -187,5 +182,22 @@ public class UserServiceImpl implements UserService {
         user.setPassword(passwordEncoder.encode(changePasswordDto.getPassword()));
         userRepository.save(user);
         tokenRepository.deleteById(existsToken.getId());
+    }
+
+    private User getAuthenticationUser(Authentication authentication) {
+        if (!authentication.isAuthenticated()) {
+            throw new ApiException(403, "User must be authenticated");
+        }
+
+        User user = null;
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof UserPrincipal userPrincipal) {
+            user = userRepository.findByEmail(userPrincipal.getEmail());
+        }
+
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+        return user;
     }
 }

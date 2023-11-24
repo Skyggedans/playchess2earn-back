@@ -18,10 +18,4 @@ public class UserUpdateDto {
 
     private String lastName;
 
-    private String fide;
-
-    private String uscf;
-
-    private String ecf;
-
 }

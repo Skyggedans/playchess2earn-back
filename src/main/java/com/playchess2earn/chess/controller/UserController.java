@@ -27,7 +27,12 @@ public class UserController {
     @Autowired
     private UserService userService;
 
-    @GetMapping("/me")
+    @GetMapping("/{id}")
+    public UserDto getUser(@PathVariable long id) {
+        return userService.getUserById(id);
+    }
+
+    @GetMapping("/@me")
     public UserDto currentUser(Authentication authentication) {
         return userService.getCurrentUser(authentication);
     }
@@ -37,14 +42,14 @@ public class UserController {
         userService.create(createDto);
     }
 
-    @PutMapping("/{id}")
-    public UserDto update(@PathVariable long id, @Valid @RequestBody UserUpdateDto updateDto) {
-        return userService.update(id, updateDto);
+    @PutMapping("/@me")
+    public UserDto update(Authentication authentication, @Valid @RequestBody UserUpdateDto updateDto) {
+        return userService.update(authentication, updateDto);
     }
 
-    @DeleteMapping("/{id}")
-    public void delete(@PathVariable long id) {
-        userService.delete(id);
+    @DeleteMapping("/@me")
+    public void delete(Authentication authentication) {
+        userService.delete(authentication);
     }
 
     @DeleteMapping("/confirm")
