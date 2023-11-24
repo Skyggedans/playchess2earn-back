@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.service;
 
+import com.playchess2earn.chess.dto.UserChangePasswordDto;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.dto.UserUpdateDto;
@@ -24,5 +25,9 @@ public interface UserService {
     void delete(long id);
 
     void confirm(String token);
+
+    void resetPassword(String email);
+
+    void changePassword(String token, UserChangePasswordDto changePasswordDto);
 
 }

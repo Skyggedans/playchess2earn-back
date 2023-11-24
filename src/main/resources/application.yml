@@ -31,7 +31,3 @@ spring:
             scope:
               - email
               - profile
-
-jwt:
-  secretKey: PlayChess2earnPlayChess2earnPlayChess2earn
-  expiration: 5000

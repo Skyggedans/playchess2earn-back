@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service.impl;
 
 import com.playchess2earn.chess.dto.Email;
+import com.playchess2earn.chess.dto.UserChangePasswordDto;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.dto.UserUpdateDto;
@@ -25,6 +26,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 @Slf4j
@@ -139,6 +141,7 @@ public class UserServiceImpl implements UserService {
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
     }
 
+    @Override
     public void confirm(String token) {
         Token existsToken = tokenRepository.findByToken(token)
                 .orElseThrow(() -> new ApiException(404, "Token not found"));
@@ -150,4 +153,39 @@ public class UserServiceImpl implements UserService {
         tokenRepository.deleteById(existsToken.getId());
     }
 
+    @Override
+    public void resetPassword(String email) {
+        User user = userRepository.findByEmail(email);
+
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+
+        Token token = new Token(user);
+        tokenRepository.save(token);
+
+        Email mail = new Email();
+        mail.setRecipient(user.getEmail());
+        mail.setSubject("Change password your account on PlayChess2earn");
+        mail.setUrl("/user/password/change?token=" + token.getToken());
+        mail.setTemplateName("reset-password");
+        emailService.sendHtml(mail);
+    }
+
+    @Override
+    public void changePassword(String token, UserChangePasswordDto changePasswordDto) {
+        Token existsToken = tokenRepository.findByToken(token)
+                .orElseThrow(() -> new ApiException(404, "Token not found"));
+
+        if (!new Date(System.currentTimeMillis() - 3600 * 1000).before(existsToken.getCreatedDate())) {
+            throw new ApiException(400, "Token expired");
+        }
+
+        User user = userRepository.findById(existsToken.getUser().getId())
+                .orElseThrow(() -> new ApiException(404, "User not found"));
+
+        user.setPassword(passwordEncoder.encode(changePasswordDto.getPassword()));
+        userRepository.save(user);
+        tokenRepository.deleteById(existsToken.getId());
+    }
 }

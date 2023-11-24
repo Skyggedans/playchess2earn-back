@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.controller;
 
+import com.playchess2earn.chess.dto.UserChangePasswordDto;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.dto.UserUpdateDto;
@@ -49,6 +50,17 @@ public class UserController {
     @DeleteMapping("/confirm")
     public void confirmEmail(@RequestParam String token) {
         userService.confirm(token);
+    }
+
+    @GetMapping("/password/reset")
+    public void resetPassword(@RequestParam String email) {
+        userService.resetPassword(email);
+    }
+
+    @PostMapping("/password/change")
+    public void changePassword(@RequestParam String token,
+                               @RequestBody @Valid UserChangePasswordDto changePasswordDto) {
+        userService.changePassword(token, changePasswordDto);
     }
 
 }
