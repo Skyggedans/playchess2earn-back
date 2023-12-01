@@ -147,7 +147,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public void delete(Authentication authentication) {
         User user = getAuthenticationUser(authentication);
-        userRepository.deleteById(user.getId());
+        user.setEnabled(false);
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
     }
 
@@ -156,7 +156,7 @@ public class UserServiceImpl implements UserService {
         Token existsToken = tokenRepository.findByToken(token)
                 .orElseThrow(() -> new ApiException(404, "Token not found"));
 
-        User user = userRepository.findById(existsToken.getUser().getId())
+        User user = userRepository.findById(existsToken.getUserId())
                 .orElseThrow(() -> new ApiException(404, "User not found"));
         user.setEnabled(true);
         userRepository.save(user);
@@ -191,7 +191,7 @@ public class UserServiceImpl implements UserService {
             throw new ApiException(400, "Token expired");
         }
 
-        User user = userRepository.findById(existsToken.getUser().getId())
+        User user = userRepository.findById(existsToken.getUserId())
                 .orElseThrow(() -> new ApiException(404, "User not found"));
 
         user.setPassword(passwordEncoder.encode(changePasswordDto.getPassword()));
