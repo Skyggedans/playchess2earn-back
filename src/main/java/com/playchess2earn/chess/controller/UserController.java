@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.controller;
 
+import com.playchess2earn.chess.dto.UserAvatarDto;
 import com.playchess2earn.chess.dto.UserChangePasswordDto;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @Slf4j
 @RestController
@@ -66,6 +68,22 @@ public class UserController {
     public void changePassword(@RequestParam String token,
                                @RequestBody @Valid UserChangePasswordDto changePasswordDto) {
         userService.changePassword(token, changePasswordDto);
+    }
+
+    @GetMapping("/avatar/@me")
+    public UserAvatarDto getCurrentAvatar(Authentication authentication) {
+        return userService.getCurrentAvatar(authentication);
+    }
+
+    @PostMapping(value = "/avatar/@me")
+    public UserAvatarDto uploadAvatar(Authentication authentication,
+                                      @RequestParam MultipartFile file) {
+        return userService.uploadAvatar(authentication, file);
+    }
+
+    @DeleteMapping("/avatar/@me")
+    public void deleteAvatar(Authentication authentication) {
+        userService.deleteAvatar(authentication);
     }
 
 }
