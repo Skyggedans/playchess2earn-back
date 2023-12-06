@@ -30,4 +30,10 @@ public class GreetingController {
         return new HelloMessage(message.getText());
     }
 
+    @MessageMapping("/connect")
+    @SendTo("/topic/notification")
+    public String onConnect(String message) {
+        return "Connected";
+    }
+
 }

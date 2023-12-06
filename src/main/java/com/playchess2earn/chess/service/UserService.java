@@ -14,7 +14,7 @@ public interface UserService {
 
     User getUserByEmail(String email);
 
-    UserDto getUserById(long id);
+    UserDto getUserById(Long id);
 
     UserDto getCurrentUser(Authentication authentication);
 
@@ -39,5 +39,7 @@ public interface UserService {
     UserAvatarDto uploadAvatar(Authentication authentication, MultipartFile file);
 
     void deleteAvatar(Authentication authentication);
+
+    User getAuthenticationUser(Authentication authentication);
 
 }

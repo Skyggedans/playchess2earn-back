@@ -62,7 +62,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public UserDto getUserById(long id) {
+    public UserDto getUserById(Long id) {
         return userMapper.mapToDto(userRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "User not found")));
     }
@@ -236,7 +236,8 @@ public class UserServiceImpl implements UserService {
         userRepository.save(user);
     }
 
-    private User getAuthenticationUser(Authentication authentication) {
+    @Override
+    public User getAuthenticationUser(Authentication authentication) {
         if (!authentication.isAuthenticated()) {
             throw new ApiException(403, "User must be authenticated");
         }

@@ -57,7 +57,7 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
     @Override
     public String getUsername() {
-        return super.getNickname();
+        return super.getEmail();
     }
 
     @Override

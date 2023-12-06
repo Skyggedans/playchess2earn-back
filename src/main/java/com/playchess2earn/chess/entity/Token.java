@@ -29,7 +29,7 @@ public class Token {
     private Date createdDate;
 
     @Column
-    private long userId;
+    private Long userId;
 
     public Token() {
     }
