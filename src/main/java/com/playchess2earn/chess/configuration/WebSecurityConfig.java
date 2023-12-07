@@ -58,7 +58,9 @@ public class WebSecurityConfig {
         messages
                 .simpDestMatchers("/topic/game").permitAll()
                 .simpDestMatchers("/topic/notification").permitAll()
+                .simpDestMatchers("/topic/event").permitAll()
                 .simpDestMatchers("/app/connect").permitAll()
+                .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
                 .simpTypeMatchers(SUBSCRIBE, MESSAGE).hasAuthority("USER")
                 .simpTypeMatchers(CONNECT, UNSUBSCRIBE, DISCONNECT, HEARTBEAT).permitAll();
         return messages.build();
