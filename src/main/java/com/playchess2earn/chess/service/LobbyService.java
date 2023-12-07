@@ -1,9 +1,8 @@
 package com.playchess2earn.chess.service;
 
+import com.playchess2earn.chess.dto.LobbyCommissionDto;
 import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
-import com.playchess2earn.chess.dto.LobbyPriorityDto;
-import com.playchess2earn.chess.dto.LobbyUpdateDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.LobbyStatus;
 
@@ -17,9 +16,9 @@ public interface LobbyService {
 
     LobbyDto create(User user, LobbyCreateDto createDto);
 
-    LobbyDto update(User user, LobbyUpdateDto updateDto);
+    LobbyDto acceptLobby(User user, Long id);
 
-    LobbyDto updatePriority(User user, LobbyPriorityDto priorityDto);
+    LobbyDto setCommission(User user, LobbyCommissionDto priorityDto);
 
     void cancel(User user);
 

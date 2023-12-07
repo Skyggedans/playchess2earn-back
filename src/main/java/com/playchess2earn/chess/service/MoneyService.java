@@ -2,10 +2,12 @@ package com.playchess2earn.chess.service;
 
 import com.playchess2earn.chess.entity.User;
 
+import java.math.BigDecimal;
+
 public interface MoneyService {
 
-    boolean hasMoneyOnBalance(User user, String amount);
+    boolean hasMoneyOnBalance(User user, BigDecimal amount);
 
-    void reserve(User user, String amount);
+    void reserve(User user, BigDecimal amount);
 
 }

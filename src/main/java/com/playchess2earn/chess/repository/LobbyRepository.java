@@ -11,7 +11,7 @@ import java.util.Optional;
 @Repository
 public interface LobbyRepository extends JpaRepository<Lobby, Long> {
 
-    List<Lobby> findAllByStatusOrderByPriorityDesc(LobbyStatus status);
+    List<Lobby> findAllByStatusOrderByCommissionDesc(LobbyStatus status);
 
     Optional<Lobby> findByCreatorAndStatus(String creatorId, LobbyStatus status);
 

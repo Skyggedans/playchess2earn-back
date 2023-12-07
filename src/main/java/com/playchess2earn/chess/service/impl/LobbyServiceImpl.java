@@ -1,9 +1,8 @@
 package com.playchess2earn.chess.service.impl;
 
+import com.playchess2earn.chess.dto.LobbyCommissionDto;
 import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
-import com.playchess2earn.chess.dto.LobbyPriorityDto;
-import com.playchess2earn.chess.dto.LobbyUpdateDto;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.LobbyStatus;
@@ -18,6 +17,7 @@ import org.springframework.messaging.simp.user.SimpUser;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,7 +43,7 @@ public class LobbyServiceImpl implements LobbyService {
     private SimpUserRegistry registry;
 
     public List<LobbyDto> getLobbies(LobbyStatus status) {
-        List<Lobby> lobbies = lobbyRepository.findAllByStatusOrderByPriorityDesc(status);
+        List<Lobby> lobbies = lobbyRepository.findAllByStatusOrderByCommissionDesc(status);
         List<LobbyDto> lobbiesDto = new ArrayList<>();
         for (Lobby lobby : lobbies) {
             LobbyDto lobbyDto = checkOnlinePlayers(lobby);
@@ -65,7 +65,7 @@ public class LobbyServiceImpl implements LobbyService {
         chooseSide(user, lobby);
         lobby.setStatus(LobbyStatus.WAIT);
         lobby.setCreator(user.getEmail());
-        lobby.setPriority(0L);
+        lobby.setCommission(new BigDecimal(0));
 
         moneyService.reserve(user, lobby.getBet());
         lobbyRepository.save(lobby);
@@ -74,16 +74,16 @@ public class LobbyServiceImpl implements LobbyService {
     }
 
     @Override
-    public LobbyDto update(User user, LobbyUpdateDto updateDto) {
-        Lobby lobby = lobbyRepository.findById(updateDto.getId())
+    public LobbyDto acceptLobby(User user, Long id) {
+        Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
-        if (lobby.getStatus().equals(LobbyStatus.ACCEPTED)) {
+        if (!lobby.getStatus().equals(LobbyStatus.WAIT)) {
             throw new ApiException(400, "Lobby is accepted");
         }
 
         moneyService.reserve(user, lobby.getBet());
-        lobby.setStatus(updateDto.getStatus());
+        lobby.setStatus(LobbyStatus.ACCEPTED);
         chooseFreeSide(user, lobby);
         lobbyRepository.save(lobby);
 
@@ -94,12 +94,12 @@ public class LobbyServiceImpl implements LobbyService {
     }
 
     @Override
-    public LobbyDto updatePriority(User user, LobbyPriorityDto priorityDto) {
+    public LobbyDto setCommission(User user, LobbyCommissionDto priorityDto) {
         Lobby lobby = lobbyRepository.findById(priorityDto.getId())
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
-        if (lobby.getStatus().equals(LobbyStatus.ACCEPTED)) {
-            throw new ApiException(400, "Lobby is accepted");
+        if (!lobby.getStatus().equals(LobbyStatus.WAIT)) {
+            throw new ApiException(400, "Lobby not found in the waiting list");
         }
 
         if (!moneyService.hasMoneyOnBalance(user, priorityDto.getCommission())) {
@@ -107,7 +107,7 @@ public class LobbyServiceImpl implements LobbyService {
         }
 
         moneyService.reserve(user, priorityDto.getCommission());
-        lobby.setPriority(lobby.getPriority() + priorityDto.getPriority());
+        lobby.setCommission(lobby.getCommission().add(priorityDto.getCommission()));
         lobbyRepository.save(lobby);
 
         socket.convertAndSend(TOPIC_GAME, lobbyMapper.mapToDto(lobby));

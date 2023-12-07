@@ -15,6 +15,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Data
 @Entity
 @Table(name = "lobbies")
@@ -25,7 +27,7 @@ public class Lobby {
     private Long id;
 
     @Column
-    private String bet;
+    private BigDecimal bet;
 
     @Column
     @Enumerated(EnumType.STRING)
@@ -69,6 +71,6 @@ public class Lobby {
     private String creator;
 
     @Column
-    private Long priority;
+    private BigDecimal commission;
 
 }

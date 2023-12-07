@@ -1,9 +1,8 @@
 package com.playchess2earn.chess.controller;
 
+import com.playchess2earn.chess.dto.LobbyCommissionDto;
 import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
-import com.playchess2earn.chess.dto.LobbyPriorityDto;
-import com.playchess2earn.chess.dto.LobbyUpdateDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.service.LobbyService;
@@ -49,16 +48,16 @@ public class LobbyController {
         return lobbyService.create(user, createDto);
     }
 
-    @PutMapping()
-    public LobbyDto update(Authentication authentication, @Valid @RequestBody LobbyUpdateDto updateDto) {
+    @PutMapping("/accept/{id}")
+    public LobbyDto acceptLobby(Authentication authentication, @PathVariable Long id) {
         User user = userService.getAuthenticationUser(authentication);
-        return lobbyService.update(user, updateDto);
+        return lobbyService.acceptLobby(user, id);
     }
 
-    @PutMapping("/priority")
-    public LobbyDto updatePriority(Authentication authentication, @Valid @RequestBody LobbyPriorityDto priorityDto) {
+    @PutMapping("/commission")
+    public LobbyDto setCommission(Authentication authentication, @Valid @RequestBody LobbyCommissionDto priorityDto) {
         User user = userService.getAuthenticationUser(authentication);
-        return lobbyService.updatePriority(user, priorityDto);
+        return lobbyService.setCommission(user, priorityDto);
     }
 
     @DeleteMapping()

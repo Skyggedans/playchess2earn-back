@@ -7,12 +7,14 @@ import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.enums.LobbyTimeMode;
 import lombok.Data;
 
+import java.math.BigDecimal;
+
 @Data
 public class LobbyDto {
 
     private Long id;
 
-    private String bet;
+    private BigDecimal bet;
 
     private LobbyTimeMode timeMode;
 
@@ -42,6 +44,6 @@ public class LobbyDto {
 
     private String creator;
 
-    private Long priority;
+    private BigDecimal commission;
 
 }
