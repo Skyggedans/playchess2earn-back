@@ -42,6 +42,7 @@ public class LobbyServiceImpl implements LobbyService {
     @Autowired
     private SimpUserRegistry registry;
 
+    @Override
     public List<LobbyDto> getLobbies(LobbyStatus status) {
         List<Lobby> lobbies = lobbyRepository.findAllByStatusOrderByCommissionDesc(status);
         List<LobbyDto> lobbiesDto = new ArrayList<>();
@@ -52,7 +53,8 @@ public class LobbyServiceImpl implements LobbyService {
         return lobbiesDto;
     }
 
-    public LobbyDto getLobby(Long id) {
+    @Override
+    public LobbyDto getLobby(String id) {
         Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
         return checkOnlinePlayers(lobby);
@@ -74,7 +76,7 @@ public class LobbyServiceImpl implements LobbyService {
     }
 
     @Override
-    public LobbyDto acceptLobby(User user, Long id) {
+    public LobbyDto acceptLobby(User user, String id) {
         Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 

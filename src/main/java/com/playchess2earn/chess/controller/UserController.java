@@ -29,9 +29,9 @@ public class UserController {
     @Autowired
     private UserService userService;
 
-    @GetMapping("/{id}")
-    public UserDto getUser(@PathVariable Long id) {
-        return userService.getUserById(id);
+    @GetMapping("/{nickname}")
+    public UserDto getUser(@PathVariable String nickname) {
+        return userService.getUser(nickname);
     }
 
     @GetMapping("/@me")

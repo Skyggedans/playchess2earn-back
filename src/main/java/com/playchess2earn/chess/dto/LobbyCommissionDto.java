@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 @Data
 public class LobbyCommissionDto {
 
-    private Long id;
+    private String id;
 
     @NotNull
     private BigDecimal commission;

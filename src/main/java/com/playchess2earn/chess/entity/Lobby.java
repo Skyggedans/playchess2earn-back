@@ -4,13 +4,12 @@ import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
 import com.playchess2earn.chess.enums.LobbyStatus;
-import com.playchess2earn.chess.enums.LobbyTimeMode;
+import com.playchess2earn.chess.listener.LobbyListener;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
@@ -20,30 +19,26 @@ import java.math.BigDecimal;
 @Data
 @Entity
 @Table(name = "lobbies")
+@EntityListeners(LobbyListener.class)
 public class Lobby {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private Long id;
+    private String id;
 
     @Column
     private BigDecimal bet;
 
     @Column
-    @Enumerated(EnumType.STRING)
-    private LobbyTimeMode timeMode;
+    private Integer time;
 
     @Column
-    private Long time;
+    private Integer timePerMove;
 
     @Column
-    private String ratingRangeMin;
+    private double ratingRangeMin;
 
     @Column
-    private String ratingRangeMax;
-
-    @Column
-    private String ratingRange;
+    private double ratingRangeMax;
 
     @Column
     @Enumerated(EnumType.STRING)

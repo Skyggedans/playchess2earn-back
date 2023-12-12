@@ -3,30 +3,29 @@ package com.playchess2earn.chess.dto;
 import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
-import com.playchess2earn.chess.enums.LobbyTimeMode;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+
+import java.math.BigDecimal;
 
 @Data
 public class LobbyCreateDto {
 
-    @NotEmpty
-    private String bet;
-
     @NotNull
-    private LobbyTimeMode timeMode;
+    private BigDecimal bet;
 
-    private Long time;
+    @Min(value = 0)
+    private Integer time;
 
-    @NotEmpty
-    private String ratingRangeMin;
+    @Min(value = 0)
+    private Integer timePerMove;
 
-    @NotEmpty
-    private String ratingRangeMax;
+    @Min(value = 0)
+    private double ratingRangeMin;
 
-    @NotEmpty
-    private String ratingRange;
+    @Min(value = 0)
+    private double ratingRangeMax;
 
     @NotNull
     private LobbyGameMode mode;

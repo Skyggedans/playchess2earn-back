@@ -12,11 +12,11 @@ public interface LobbyService {
 
     List<LobbyDto> getLobbies(LobbyStatus status);
 
-    LobbyDto getLobby(Long id);
+    LobbyDto getLobby(String id);
 
     LobbyDto create(User user, LobbyCreateDto createDto);
 
-    LobbyDto acceptLobby(User user, Long id);
+    LobbyDto acceptLobby(User user, String id);
 
     LobbyDto setCommission(User user, LobbyCommissionDto priorityDto);
 

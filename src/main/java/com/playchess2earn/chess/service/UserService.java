@@ -14,7 +14,7 @@ public interface UserService {
 
     User getUserByEmail(String email);
 
-    UserDto getUserById(Long id);
+    UserDto getUser(String nickname);
 
     UserDto getCurrentUser(Authentication authentication);
 

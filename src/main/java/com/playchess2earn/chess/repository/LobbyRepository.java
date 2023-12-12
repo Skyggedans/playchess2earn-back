@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface LobbyRepository extends JpaRepository<Lobby, Long> {
+public interface LobbyRepository extends JpaRepository<Lobby, String> {
 
     List<Lobby> findAllByStatusOrderByCommissionDesc(LobbyStatus status);
 

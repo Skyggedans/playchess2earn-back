@@ -4,7 +4,6 @@ import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
 import com.playchess2earn.chess.enums.LobbyStatus;
-import com.playchess2earn.chess.enums.LobbyTimeMode;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -12,19 +11,17 @@ import java.math.BigDecimal;
 @Data
 public class LobbyDto {
 
-    private Long id;
+    private String id;
 
     private BigDecimal bet;
 
-    private LobbyTimeMode timeMode;
+    private Integer time;
 
-    private Long time;
+    private Integer timePerMove;
 
-    private String ratingRangeMin;
+    private double ratingRangeMin;
 
-    private String ratingRangeMax;
-
-    private String ratingRange;
+    private double ratingRangeMax;
 
     private LobbyGameMode mode;
 

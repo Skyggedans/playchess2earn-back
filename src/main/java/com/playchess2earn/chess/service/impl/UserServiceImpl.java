@@ -62,8 +62,8 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public UserDto getUserById(Long id) {
-        return userMapper.mapToDto(userRepository.findById(id)
+    public UserDto getUser(String nickname) {
+        return userMapper.mapToDto(userRepository.findByNickname(nickname)
                 .orElseThrow(() -> new ApiException(404, "User not found")));
     }
 

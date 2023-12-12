@@ -38,7 +38,7 @@ public class LobbyController {
     }
 
     @GetMapping("/{id}")
-    public LobbyDto getLobby(@PathVariable Long id) {
+    public LobbyDto getLobby(@PathVariable String id) {
         return lobbyService.getLobby(id);
     }
 
@@ -49,7 +49,7 @@ public class LobbyController {
     }
 
     @PutMapping("/accept/{id}")
-    public LobbyDto acceptLobby(Authentication authentication, @PathVariable Long id) {
+    public LobbyDto acceptLobby(Authentication authentication, @PathVariable String id) {
         User user = userService.getAuthenticationUser(authentication);
         return lobbyService.acceptLobby(user, id);
     }
