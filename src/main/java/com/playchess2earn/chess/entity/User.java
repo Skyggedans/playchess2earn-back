@@ -28,6 +28,7 @@ public class User {
     @Column(unique = true)
     private String email;
 
+    @Column(unique = true)
     private String nickname;
 
     @Column
@@ -65,5 +66,8 @@ public class User {
 
     @Column
     private boolean enabled;
+
+    @Column
+    private String avatarUrl;
 
 }

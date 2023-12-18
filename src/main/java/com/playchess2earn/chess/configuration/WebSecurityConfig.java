@@ -19,7 +19,9 @@ import org.springframework.security.web.SecurityFilterChain;
 
 import static org.springframework.messaging.simp.SimpMessageType.CONNECT;
 import static org.springframework.messaging.simp.SimpMessageType.DISCONNECT;
+import static org.springframework.messaging.simp.SimpMessageType.HEARTBEAT;
 import static org.springframework.messaging.simp.SimpMessageType.MESSAGE;
+import static org.springframework.messaging.simp.SimpMessageType.SUBSCRIBE;
 import static org.springframework.messaging.simp.SimpMessageType.UNSUBSCRIBE;
 
 @Configuration
@@ -54,10 +56,13 @@ public class WebSecurityConfig {
     @Bean
     AuthorizationManager<Message<?>> messageAuthorizationManager(MessageMatcherDelegatingAuthorizationManager.Builder messages) {
         messages
-                .simpDestMatchers("/topic/preview").anonymous()
-                .simpDestMatchers("/topic/*").hasAuthority("USER")
-                .simpTypeMatchers(MESSAGE).hasAuthority("USER")
-                .simpTypeMatchers(CONNECT, UNSUBSCRIBE, DISCONNECT).permitAll();
+                .simpDestMatchers("/topic/game").permitAll()
+                .simpDestMatchers("/topic/notification").permitAll()
+                .simpDestMatchers("/topic/event").permitAll()
+                .simpDestMatchers("/app/connect").permitAll()
+                .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
+                .simpTypeMatchers(SUBSCRIBE, MESSAGE).hasAuthority("USER")
+                .simpTypeMatchers(CONNECT, UNSUBSCRIBE, DISCONNECT, HEARTBEAT).permitAll();
         return messages.build();
     }
 

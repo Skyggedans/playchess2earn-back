@@ -31,3 +31,14 @@ spring:
             scope:
               - email
               - profile
+
+  cloud:
+    gcp:
+      project-id: playchess2earn
+      credentials:
+#        location: classpath:credentials.json
+        location: credentials.json
+
+gcp:
+  bucket:
+    name: playchess2earn

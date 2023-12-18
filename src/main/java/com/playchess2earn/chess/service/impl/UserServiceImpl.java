@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service.impl;
 
 import com.playchess2earn.chess.dto.Email;
+import com.playchess2earn.chess.dto.UserAvatarDto;
 import com.playchess2earn.chess.dto.UserChangePasswordDto;
 import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
@@ -16,7 +17,9 @@ import com.playchess2earn.chess.repository.UserRepository;
 import com.playchess2earn.chess.security.UserPrincipal;
 import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo;
 import com.playchess2earn.chess.service.EmailService;
+import com.playchess2earn.chess.service.FileService;
 import com.playchess2earn.chess.service.UserService;
+import com.playchess2earn.chess.util.FileUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -24,10 +27,12 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -48,14 +53,17 @@ public class UserServiceImpl implements UserService {
     @Autowired
     private EmailService emailService;
 
+    @Autowired
+    private FileService fileService;
+
     @Override
     public User getUserByEmail(String email) {
         return userRepository.findByEmail(email);
     }
 
     @Override
-    public UserDto getUserById(long id) {
-        return userMapper.mapToDto(userRepository.findById(id)
+    public UserDto getUser(String nickname) {
+        return userMapper.mapToDto(userRepository.findByNickname(nickname)
                 .orElseThrow(() -> new ApiException(404, "User not found")));
     }
 
@@ -82,11 +90,18 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public User createOauth2User(OAuth2UserInfo oAuth2UserInfo) {
+        Map<String, Object> attributes = oAuth2UserInfo.getAttributes();
         User user = new User();
         user.setEmail(oAuth2UserInfo.getEmail());
         user.setNickname(oAuth2UserInfo.getName());
         user.setProvider(AuthProvider.GOOGLE);
         user.setRoles(List.of(Role.USER));
+
+        if (attributes.containsKey("picture")) {
+            String picture = attributes.get("picture").toString();
+            user.setAvatarUrl(picture);
+        }
+
         return userRepository.save(user);
     }
 
@@ -132,7 +147,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public void delete(Authentication authentication) {
         User user = getAuthenticationUser(authentication);
-        userRepository.deleteById(user.getId());
+        user.setEnabled(false);
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
     }
 
@@ -141,7 +156,7 @@ public class UserServiceImpl implements UserService {
         Token existsToken = tokenRepository.findByToken(token)
                 .orElseThrow(() -> new ApiException(404, "Token not found"));
 
-        User user = userRepository.findById(existsToken.getUser().getId())
+        User user = userRepository.findById(existsToken.getUserId())
                 .orElseThrow(() -> new ApiException(404, "User not found"));
         user.setEnabled(true);
         userRepository.save(user);
@@ -176,7 +191,7 @@ public class UserServiceImpl implements UserService {
             throw new ApiException(400, "Token expired");
         }
 
-        User user = userRepository.findById(existsToken.getUser().getId())
+        User user = userRepository.findById(existsToken.getUserId())
                 .orElseThrow(() -> new ApiException(404, "User not found"));
 
         user.setPassword(passwordEncoder.encode(changePasswordDto.getPassword()));
@@ -184,7 +199,45 @@ public class UserServiceImpl implements UserService {
         tokenRepository.deleteById(existsToken.getId());
     }
 
-    private User getAuthenticationUser(Authentication authentication) {
+    @Override
+    public UserAvatarDto getCurrentAvatar(Authentication authentication) {
+        User user = getAuthenticationUser(authentication);
+        return new UserAvatarDto(user.getAvatarUrl());
+    }
+
+    @Override
+    public UserAvatarDto uploadAvatar(Authentication authentication, MultipartFile file) {
+        User user = getAuthenticationUser(authentication);
+
+        if (user.getAvatarUrl() != null) {
+            String fileName = FileUtil.fileNameFromUrl(user.getAvatarUrl());
+            fileService.deleteFile(fileName);
+        }
+
+        String fileName = fileService.uploadFile(file);
+        String fileUrl = fileService.getFileUrl(fileName);
+
+        user.setAvatarUrl(fileUrl);
+        userRepository.save(user);
+
+        return new UserAvatarDto(fileUrl);
+    }
+
+    @Override
+    public void deleteAvatar(Authentication authentication) {
+        User user = getAuthenticationUser(authentication);
+
+        if (user.getAvatarUrl() != null) {
+            String fileName = FileUtil.fileNameFromUrl(user.getAvatarUrl());
+            fileService.deleteFile(fileName);
+        }
+
+        user.setAvatarUrl(null);
+        userRepository.save(user);
+    }
+
+    @Override
+    public User getAuthenticationUser(Authentication authentication) {
         if (!authentication.isAuthenticated()) {
             throw new ApiException(403, "User must be authenticated");
         }
