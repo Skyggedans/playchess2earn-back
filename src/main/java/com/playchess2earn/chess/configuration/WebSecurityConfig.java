@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.configuration;
 
 import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.security.jwt.JwtAuthenticationFilter;
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
+import com.playchess2earn.chess.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,13 +11,14 @@ import org.springframework.http.HttpMethod;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.security.authorization.AuthorizationManager;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.socket.EnableWebSocketSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import static org.springframework.messaging.simp.SimpMessageType.CONNECT;
 import static org.springframework.messaging.simp.SimpMessageType.DISCONNECT;
@@ -32,13 +35,21 @@ public class WebSecurityConfig {
     @Autowired
     private CustomOAuth2UserService customOAuth2UserService;
 
+    @Autowired
+    private OAuth2AuthenticationSuccessHandler authenticationSuccessHandler;
+
+    @Autowired
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
                 .anonymous(httpSecurityAnonymousConfigurer ->
                         httpSecurityAnonymousConfigurer.authorities(Role.ANONYMOUS.name()))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/auth/token").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
@@ -47,9 +58,12 @@ public class WebSecurityConfig {
                         .anyRequest()
                         .authenticated())
                 .oauth2Login(oauth2 -> oauth2
-                        .userInfoEndpoint(infoEndpoint -> infoEndpoint.userService(customOAuth2UserService)))
-                .formLogin(Customizer.withDefaults())
-                .csrf(AbstractHttpConfigurer::disable);
+                        .userInfoEndpoint(infoEndpoint -> infoEndpoint.userService(customOAuth2UserService))
+                        .successHandler(authenticationSuccessHandler))
+                .formLogin(login -> login.successHandler(authenticationSuccessHandler))
+                .csrf(AbstractHttpConfigurer::disable)
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
         return http.build();
     }
 

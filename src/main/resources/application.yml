@@ -42,3 +42,11 @@ spring:
 gcp:
   bucket:
     name: playchess2earn
+
+jwt:
+  secret-key: 6B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE7
+  access-cookie-key: access_token
+  refresh-cookie-key: refresh_token
+  access-token-expire-in-hours: 24
+  refresh-token-expire-in-hours: 168
+  redirectUri: /auth/token

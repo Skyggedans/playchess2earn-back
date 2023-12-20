@@ -15,7 +15,9 @@ public class WebSocketEventListener {
     public String handleWebSocketConnectListener(SessionConnectedEvent event) {
         StompHeaderAccessor stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
         String sessionId = stompAccessor.getSessionId();
-        log.info("Successful socket connection -> {} email -> {}", sessionId, event.getUser().getName());
+        if (event.getUser() != null) {
+            log.info("Successful socket connection -> {} email -> {}", sessionId, event.getUser().getName());
+        }
         return sessionId;
     }
 
@@ -23,7 +25,9 @@ public class WebSocketEventListener {
     public String handleWebSocketDisconnectListener(SessionDisconnectEvent event) {
         StompHeaderAccessor stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
         String sessionId = stompAccessor.getSessionId();
-        log.info("Connection socket closed -> {} email -> {}", sessionId, event.getUser().getName());
+        if (event.getUser() != null) {
+            log.info("Connection socket closed -> {} email -> {}", sessionId, event.getUser().getName());
+        }
         return sessionId;
     }
 
