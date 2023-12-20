@@ -16,8 +16,13 @@ public class MoneyServiceImpl implements MoneyService {
     }
 
     @Override
-    public void reserve(User user, BigDecimal amount) {
+    public void reserve(User user, String lobbyId, BigDecimal amount) {
         //TODO
+    }
+
+    @Override
+    public void cancelReserve(String lobbyId) {
+        //TODO cancel reserve by lobby id
     }
 
 }

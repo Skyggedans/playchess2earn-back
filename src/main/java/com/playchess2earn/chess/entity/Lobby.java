@@ -4,6 +4,7 @@ import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
 import com.playchess2earn.chess.enums.LobbyStatus;
+import com.playchess2earn.chess.enums.LobbyType;
 import com.playchess2earn.chess.listener.LobbyListener;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -63,9 +64,16 @@ public class Lobby {
     private LobbyStatus status;
 
     @Column
-    private String creator;
+    private String creatorNickname;
 
     @Column
     private BigDecimal commission;
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    private LobbyType type;
+
+    @Column
+    private String nicknameToChallenge;
 
 }

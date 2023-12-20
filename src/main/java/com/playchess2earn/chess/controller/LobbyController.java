@@ -60,10 +60,16 @@ public class LobbyController {
         return lobbyService.setCommission(user, priorityDto);
     }
 
-    @DeleteMapping()
-    public void cancel(Authentication authentication) {
+    @DeleteMapping("/{id}")
+    public void cancel(Authentication authentication, @PathVariable String id) {
         User user = userService.getAuthenticationUser(authentication);
-        lobbyService.cancel(user);
+        lobbyService.cancel(user, id);
+    }
+
+    @DeleteMapping("/challenge")
+    public void cancelAllChallenge(Authentication authentication) {
+        User user = userService.getAuthenticationUser(authentication);
+        lobbyService.cancelAllChallenge(user);
     }
 
 }

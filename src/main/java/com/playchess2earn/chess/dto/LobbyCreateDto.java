@@ -3,6 +3,7 @@ package com.playchess2earn.chess.dto;
 import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
+import com.playchess2earn.chess.enums.LobbyType;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -35,5 +36,10 @@ public class LobbyCreateDto {
 
     @NotNull
     private LobbyColor color;
+
+    @NotNull
+    private LobbyType type;
+
+    private String nicknameToChallenge;
 
 }

@@ -4,6 +4,7 @@ import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyRecordMode;
 import com.playchess2earn.chess.enums.LobbyStatus;
+import com.playchess2earn.chess.enums.LobbyType;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -39,8 +40,12 @@ public class LobbyDto {
 
     private boolean blackPlayerOnline;
 
-    private String creator;
+    private String creatorNickname;
 
     private BigDecimal commission;
+
+    private LobbyType type;
+
+    private String nicknameToChallenge;
 
 }

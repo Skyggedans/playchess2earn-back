@@ -20,6 +20,8 @@ public interface LobbyService {
 
     LobbyDto setCommission(User user, LobbyCommissionDto priorityDto);
 
-    void cancel(User user);
+    void cancel(User user, String id);
+
+    void cancelAllChallenge(User user);
 
 }

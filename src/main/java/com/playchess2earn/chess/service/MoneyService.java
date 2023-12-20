@@ -8,6 +8,8 @@ public interface MoneyService {
 
     boolean hasMoneyOnBalance(User user, BigDecimal amount);
 
-    void reserve(User user, BigDecimal amount);
+    void reserve(User user, String lobbyId, BigDecimal amount);
+
+    void cancelReserve(String lobbyId);
 
 }
