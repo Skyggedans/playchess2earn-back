@@ -49,7 +49,7 @@ public class WebSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/auth/token").permitAll()
+                        .requestMatchers("/auth/token").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()

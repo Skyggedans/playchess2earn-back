@@ -2,11 +2,10 @@ package com.playchess2earn.chess.controller;
 
 import com.playchess2earn.chess.dto.TokenDto;
 import com.playchess2earn.chess.service.UserService;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,9 +24,8 @@ public class AuthController {
     }
 
     @PostMapping(value = "/token")
-    public TokenDto refreshToken(HttpServletRequest request,
-                                 HttpServletResponse response) {
-        return userService.updateRefreshToken(request, response);
+    public TokenDto refreshToken(@RequestBody TokenDto tokenDto) {
+        return userService.updateRefreshToken(tokenDto);
     }
 
 }

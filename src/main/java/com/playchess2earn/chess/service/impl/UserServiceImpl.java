@@ -21,11 +21,7 @@ import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo;
 import com.playchess2earn.chess.service.EmailService;
 import com.playchess2earn.chess.service.FileService;
 import com.playchess2earn.chess.service.UserService;
-import com.playchess2earn.chess.util.CookieUtil;
 import com.playchess2earn.chess.util.FileUtil;
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,9 +40,6 @@ import java.util.Map;
 @Slf4j
 @Service
 public class UserServiceImpl implements UserService {
-
-    @Value("${jwt.access-cookie-key}")
-    private String cookieAccessTokenKey;
 
     @Value("${jwt.refresh-cookie-key}")
     private String cookieRefreshTokenKey;
@@ -271,32 +264,22 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public TokenDto updateRefreshToken(HttpServletRequest request, HttpServletResponse response) {
-        String oldAccessToken = jwtProvider.resolveToken(request);
+    public TokenDto updateRefreshToken(TokenDto tokenDto) {
+        String oldAccessToken = tokenDto.getAccessToken();
+        String oldRefreshToken = tokenDto.getRefreshToken();
 
         if (oldAccessToken == null) {
             throw new ApiException(400, "Access token is empty");
         }
-
-        String oldRefreshToken = CookieUtil.getCookie(request, cookieRefreshTokenKey)
-                .map(Cookie::getValue)
-                .orElseThrow(() -> new ApiException(400, "Cookie 'refresh_token' is empty"));
 
         if (!jwtProvider.validateToken(oldRefreshToken)) {
             throw new ApiException(400, "Not validated refresh token");
         }
 
         Authentication authentication = jwtProvider.getAuthentication(oldAccessToken);
-        UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
-
-        String savedRefreshToken = userRepository.getRefreshTokenById(userPrincipal.getId());
-
-        if (!savedRefreshToken.equals(oldRefreshToken)) {
-            throw new ApiException(400, "Not matched refresh token");
-        }
 
         String accessToken = jwtProvider.createAccessToken(authentication);
-        String refreshToken = jwtProvider.createRefreshToken(authentication, response);
+        String refreshToken = jwtProvider.createRefreshToken();
         return new TokenDto(accessToken, refreshToken);
     }
 }

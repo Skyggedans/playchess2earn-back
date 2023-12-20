@@ -27,12 +27,6 @@ public class JwtProvider {
     @Value("${jwt.secret-key}")
     private String secretKey;
 
-    @Value("${jwt.access-cookie-key}")
-    private String cookieAccessTokenKey;
-
-    @Value("${jwt.refresh-cookie-key}")
-    private String cookieRefreshTokenKey;
-
     @Value("${jwt.access-token-expire-in-hours}")
     private Long accessTokenExpire;
 
@@ -61,29 +55,15 @@ public class JwtProvider {
                 .compact();
     }
 
-    public String createRefreshToken(Authentication authentication, HttpServletResponse response) {
+    public String createRefreshToken() {
         Date now = new Date();
         Date validity = new Date(now.getTime() + refreshTokenExpire * 60 * 60 * 1000);
 
-        String refreshToken = Jwts.builder()
+        return Jwts.builder()
                 .signWith(SignatureAlgorithm.HS512, secretKey)
                 .setIssuedAt(now)
                 .setExpiration(validity)
                 .compact();
-
-        UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
-        User user = userRepository.findByEmail(userPrincipal.getEmail());
-        userRepository.updateRefreshToken(user.getId(), refreshToken);
-
-        ResponseCookie cookie = ResponseCookie.from(cookieRefreshTokenKey, refreshToken)
-                .httpOnly(true)
-                .secure(true)
-                .maxAge(refreshTokenExpire * 60 * 60 * 1000)
-                .path("/")
-                .build();
-
-        response.addHeader("Set-Cookie", cookie.toString());
-        return refreshToken;
     }
 
     public boolean validateToken(String accessToken) {

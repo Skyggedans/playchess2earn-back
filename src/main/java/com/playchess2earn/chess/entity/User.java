@@ -70,7 +70,4 @@ public class User {
     @Column
     private String avatarUrl;
 
-    @Column
-    private String refreshToken;
-
 }
