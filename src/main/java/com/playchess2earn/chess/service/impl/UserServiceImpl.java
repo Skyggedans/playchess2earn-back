@@ -41,9 +41,6 @@ import java.util.Map;
 @Service
 public class UserServiceImpl implements UserService {
 
-    @Value("${jwt.refresh-cookie-key}")
-    private String cookieRefreshTokenKey;
-
     @Autowired
     private UserRepository userRepository;
 
