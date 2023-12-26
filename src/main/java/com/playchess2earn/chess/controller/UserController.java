@@ -2,7 +2,6 @@ package com.playchess2earn.chess.controller;
 
 import com.playchess2earn.chess.dto.UserAvatarDto;
 import com.playchess2earn.chess.dto.UserChangePasswordDto;
-import com.playchess2earn.chess.dto.UserCreateDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.dto.UserUpdateDto;
 import com.playchess2earn.chess.service.UserService;
@@ -37,11 +36,6 @@ public class UserController {
     @GetMapping("/@me")
     public UserDto currentUser(Authentication authentication) {
         return userService.getCurrentUser(authentication);
-    }
-
-    @PostMapping()
-    public void create(@Valid @RequestBody UserCreateDto createDto) {
-        userService.create(createDto);
     }
 
     @PutMapping("/@me")

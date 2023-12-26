@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.configuration;
 
 import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.security.jwt.JwtAuthenticationEntryPoint;
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationFilter;
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
 import com.playchess2earn.chess.security.oauth2.OAuth2AuthenticationSuccessHandler;
@@ -10,7 +11,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -41,6 +44,9 @@ public class WebSecurityConfig {
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
+    @Autowired
+    private JwtAuthenticationEntryPoint entryPoint;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -49,7 +55,7 @@ public class WebSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
-                        .requestMatchers("/auth/token").permitAll()
+                        .requestMatchers("/auth/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
@@ -60,7 +66,8 @@ public class WebSecurityConfig {
                 .oauth2Login(oauth2 -> oauth2
                         .userInfoEndpoint(infoEndpoint -> infoEndpoint.userService(customOAuth2UserService))
                         .successHandler(authenticationSuccessHandler))
-                .formLogin(login -> login.successHandler(authenticationSuccessHandler))
+                .formLogin(AbstractHttpConfigurer::disable)
+                .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint))
                 .csrf(AbstractHttpConfigurer::disable)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
@@ -84,6 +91,11 @@ public class WebSecurityConfig {
     public ChannelInterceptor csrfChannelInterceptor() {
         return new ChannelInterceptor() {
         };
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
+        return configuration.getAuthenticationManager();
     }
 
 }
