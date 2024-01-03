@@ -4,6 +4,7 @@ import com.playchess2earn.chess.enums.Role;
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationEntryPoint;
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationFilter;
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
+import com.playchess2earn.chess.security.oauth2.GoogleOAuthResolver;
 import com.playchess2earn.chess.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +48,9 @@ public class WebSecurityConfig {
     @Autowired
     private JwtAuthenticationEntryPoint entryPoint;
 
+    @Autowired
+    private GoogleOAuthResolver resolver;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -65,7 +69,8 @@ public class WebSecurityConfig {
                         .authenticated())
                 .oauth2Login(oauth2 -> oauth2
                         .userInfoEndpoint(infoEndpoint -> infoEndpoint.userService(customOAuth2UserService))
-                        .successHandler(authenticationSuccessHandler))
+                        .successHandler(authenticationSuccessHandler)
+                        .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver)))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint))
                 .csrf(AbstractHttpConfigurer::disable)

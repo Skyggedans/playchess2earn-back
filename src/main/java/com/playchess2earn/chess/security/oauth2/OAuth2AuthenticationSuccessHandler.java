@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.security.oauth2;
 
+import com.playchess2earn.chess.configuration.JwtProps;
 import com.playchess2earn.chess.security.jwt.JwtProvider;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -19,8 +20,8 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
-    @Value("${jwt.redirectUri}")
-    private String redirectUri;
+    @Autowired
+    private JwtProps jwtProps;
 
     @Autowired
     private JwtProvider jwtProvider;
@@ -43,7 +44,9 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
         String accessToken = jwtProvider.createAccessToken(authentication);
         String refreshToken = jwtProvider.createRefreshToken();
 
-        return UriComponentsBuilder.fromUriString(redirectUri)
+        JwtProps.RedirectUri state = jwtProps.getRedirectUri(request.getParameter("state"));
+        return UriComponentsBuilder.fromUriString(state.getEndpoint())
+                .host(state.getHost())
                 .queryParam("accessToken", accessToken)
                 .queryParam("refreshToken", refreshToken)
                 .build().toUriString();
