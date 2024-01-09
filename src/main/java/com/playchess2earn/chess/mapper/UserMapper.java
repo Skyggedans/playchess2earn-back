@@ -14,4 +14,6 @@ public interface UserMapper {
 
     UserDto mapToDto(User user);
 
+    User mapToUser(UserDto dto);
+
 }

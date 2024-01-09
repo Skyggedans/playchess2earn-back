@@ -1,4 +1,10 @@
 spring:
+  cache:
+    type: redis
+  data:
+    redis:
+      host: localhost
+      port: 6379
   datasource:
     url: jdbc:postgresql://localhost:5432/chess
     username: postgres
@@ -56,3 +62,7 @@ jwt:
       endpoint: /auth/token
       isDefault: true
 
+scheduler:
+  cron:
+    game:
+      timeIsOver: 0 * * * * * # every minute

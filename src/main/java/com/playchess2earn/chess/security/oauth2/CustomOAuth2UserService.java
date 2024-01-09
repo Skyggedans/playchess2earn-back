@@ -25,7 +25,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         String provider = userRequest.getClientRegistration().getRegistrationId();
         OAuth2User oAuth2User = super.loadUser(userRequest);
         OAuth2UserInfo oAuth2UserInfo = OAuth2UserFactory.getOAuth2UserInfo(provider, oAuth2User.getAttributes());
-        User user = userService.getUserByEmail(oAuth2UserInfo.getEmail());
+        User user = userService.loadUserByEmail(oAuth2UserInfo.getEmail());
 
         if (user == null) {
             user = userService.createOauth2User(oAuth2UserInfo);

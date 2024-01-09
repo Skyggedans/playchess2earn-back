@@ -10,6 +10,7 @@ import com.playchess2earn.chess.enums.LobbyType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.LobbyMapper;
 import com.playchess2earn.chess.repository.LobbyRepository;
+import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.MoneyService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,9 +26,8 @@ import java.util.List;
 @Service
 public class LobbyServiceImpl implements LobbyService {
 
-    private final String TOPIC_GAME = "/topic/game";
-    private final String TOPIC_GAME_ID = "/topic/game/%s";
-    private final String TOPIC_GAME_CHALLENGE_TO = "/topic/game/challenge/%s";
+    private final String TOPIC_LOBBY = "/topic/lobby";
+    private final String TOPIC_LOBBY_CHALLENGE_TO = "/topic/lobby/challenge/%s";
 
     @Autowired
     private LobbyRepository lobbyRepository;
@@ -43,6 +43,9 @@ public class LobbyServiceImpl implements LobbyService {
 
     @Autowired
     private SimpUserRegistry registry;
+
+    @Autowired
+    private GameService gameService;
 
     @Override
     public List<LobbyDto> getLobbies(LobbyStatus status) {
@@ -83,11 +86,11 @@ public class LobbyServiceImpl implements LobbyService {
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
 
         if (lobby.getType().equals(LobbyType.CHALLENGE)) {
-            socket.convertAndSend(String.format(TOPIC_GAME_CHALLENGE_TO, lobby.getNicknameToChallenge()), lobbyDto);
+            socket.convertAndSend(String.format(TOPIC_LOBBY_CHALLENGE_TO, lobby.getNicknameToChallenge()), lobbyDto);
             return lobbyDto;
         }
 
-        socket.convertAndSend(TOPIC_GAME, lobbyDto);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
         return lobbyDto;
     }
 
@@ -103,10 +106,12 @@ public class LobbyServiceImpl implements LobbyService {
         moneyService.reserve(user, lobby.getId(), lobby.getBet());
         lobby.setStatus(LobbyStatus.ACCEPTED);
         chooseFreeSide(user, lobby);
+        lobby.setConfirmedNickname(user.getNickname());
+
+        gameService.create(lobby);
         lobbyRepository.save(lobby);
 
-        socket.convertAndSend(TOPIC_GAME, lobbyMapper.mapToDto(lobby));
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, lobby.getId()), lobbyMapper.mapToDto(lobby));
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
 
         return lobbyMapper.mapToDto(lobby);
     }
@@ -128,7 +133,7 @@ public class LobbyServiceImpl implements LobbyService {
         lobby.setCommission(lobby.getCommission().add(priorityDto.getCommission()));
         lobbyRepository.save(lobby);
 
-        socket.convertAndSend(TOPIC_GAME, lobbyMapper.mapToDto(lobby));
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
 
         return lobbyMapper.mapToDto(lobby);
     }
@@ -151,7 +156,7 @@ public class LobbyServiceImpl implements LobbyService {
 
         lobby.setStatus(LobbyStatus.CANCELED);
         lobbyRepository.save(lobby);
-        socket.convertAndSend(TOPIC_GAME, lobbyMapper.mapToDto(lobby));
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
     }
 
     @Override
@@ -169,7 +174,7 @@ public class LobbyServiceImpl implements LobbyService {
 
             lobby.setStatus(LobbyStatus.CANCELED);
             lobbyRepository.save(lobby);
-            socket.convertAndSend(TOPIC_GAME, lobbyMapper.mapToDto(lobby));
+            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
         });
     }
 

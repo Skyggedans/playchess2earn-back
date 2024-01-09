@@ -24,6 +24,8 @@ import com.playchess2earn.chess.service.UserService;
 import com.playchess2earn.chess.util.FileUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -61,9 +63,23 @@ public class UserServiceImpl implements UserService {
     @Autowired
     private JwtProvider jwtProvider;
 
+    @Lazy
+    @Autowired
+    private UserService self;
+
     @Override
-    public User getUserByEmail(String email) {
+    public User loadUserByEmail(String email) {
         return userRepository.findByEmail(email);
+    }
+
+    @Cacheable(value = "users_cache", key = "#email")
+    @Override
+    public UserDto getByEmail(String email) {
+        User user = userRepository.findByEmail(email);
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+        return userMapper.mapToDto(user);
     }
 
     @Override
@@ -250,7 +266,7 @@ public class UserServiceImpl implements UserService {
         User user = null;
         Object principal = authentication.getPrincipal();
         if (principal instanceof UserPrincipal userPrincipal) {
-            user = userRepository.findByEmail(userPrincipal.getEmail());
+            user = userMapper.mapToUser(self.getByEmail(userPrincipal.getEmail()));
         }
 
         if (user == null) {

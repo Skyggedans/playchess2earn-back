@@ -60,6 +60,7 @@ public class WebSecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
                         .requestMatchers("/auth/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/game/{gameId}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
@@ -82,10 +83,14 @@ public class WebSecurityConfig {
     @Bean
     AuthorizationManager<Message<?>> messageAuthorizationManager(MessageMatcherDelegatingAuthorizationManager.Builder messages) {
         messages
-                .simpDestMatchers("/topic/game").permitAll()
+                .simpDestMatchers("/topic/game/{gameId}").permitAll()
+                .simpDestMatchers("/topic/game/move/{gameId}").permitAll()
+                .simpDestMatchers("/topic/message/chat/game/{gameId}/spectators").permitAll()
+                .simpDestMatchers("/topic/lobby").permitAll()
                 .simpDestMatchers("/topic/notification").permitAll()
                 .simpDestMatchers("/topic/event").permitAll()
                 .simpDestMatchers("/app/connect").permitAll()
+                .simpDestMatchers("/app/message/chat/game/{gameId}/spectators").permitAll()
                 .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
                 .simpTypeMatchers(SUBSCRIBE, MESSAGE).hasAuthority("USER")
                 .simpTypeMatchers(CONNECT, UNSUBSCRIBE, DISCONNECT, HEARTBEAT).permitAll();

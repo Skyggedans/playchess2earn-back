@@ -42,6 +42,8 @@ public class LobbyDto {
 
     private String creatorNickname;
 
+    private String confirmedNickname;
+
     private BigDecimal commission;
 
     private LobbyType type;
