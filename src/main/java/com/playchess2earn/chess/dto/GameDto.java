@@ -2,7 +2,7 @@ package com.playchess2earn.chess.dto;
 
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.entity.GameMove;
-import com.playchess2earn.chess.entity.Lobby;
+import com.playchess2earn.chess.enums.LobbyGameTime;
 import lombok.Data;
 
 import java.util.List;
@@ -24,7 +24,9 @@ public class GameDto {
 
     private Integer time;
 
-    private Integer timePerMove;
+    private Integer timeIncrement;
+
+    private LobbyGameTime gameTime;
 
     private boolean start;
 
@@ -34,5 +36,4 @@ public class GameDto {
 
     private Side winnerSide;
 
-    private Lobby lobby;
 }

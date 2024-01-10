@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.entity;
 
 import com.github.bhlangonijr.chesslib.Side;
+import com.playchess2earn.chess.enums.LobbyGameTime;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,7 +9,6 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
@@ -45,7 +45,11 @@ public class Game {
     private Integer time;
 
     @Column
-    private Integer timePerMove;
+    private Integer timeIncrement;
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    private LobbyGameTime gameTime;
 
     @Column
     private boolean start;
@@ -63,6 +67,5 @@ public class Game {
 
     @OneToOne(fetch = FetchType.EAGER)
     @MapsId
-    @JoinColumn(name = "id")
     private Lobby lobby;
 }

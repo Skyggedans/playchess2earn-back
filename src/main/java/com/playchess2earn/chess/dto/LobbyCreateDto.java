@@ -2,7 +2,7 @@ package com.playchess2earn.chess.dto;
 
 import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyRecordMode;
+import com.playchess2earn.chess.enums.LobbyGameTime;
 import com.playchess2earn.chess.enums.LobbyType;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -20,7 +20,10 @@ public class LobbyCreateDto {
     private Integer time;
 
     @Min(value = 0)
-    private Integer timePerMove;
+    private Integer timeIncrement;
+
+    @NotNull
+    private LobbyGameTime gameTime;
 
     @Min(value = 0)
     private double ratingRangeMin;
@@ -32,7 +35,7 @@ public class LobbyCreateDto {
     private LobbyGameMode mode;
 
     @NotNull
-    private LobbyRecordMode recordMode;
+    private boolean recordMode;
 
     @NotNull
     private LobbyColor color;

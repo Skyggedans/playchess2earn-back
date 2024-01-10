@@ -34,4 +34,6 @@ public class UserDto {
 
     private String avatarUrl;
 
+    private String reputation;
+
 }

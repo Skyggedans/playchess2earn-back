@@ -2,12 +2,13 @@ package com.playchess2earn.chess.dto;
 
 import com.playchess2earn.chess.enums.LobbyColor;
 import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyRecordMode;
+import com.playchess2earn.chess.enums.LobbyGameTime;
 import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.enums.LobbyType;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.Date;
 
 @Data
 public class LobbyDto {
@@ -18,7 +19,9 @@ public class LobbyDto {
 
     private Integer time;
 
-    private Integer timePerMove;
+    private Integer timeIncrement;
+
+    private LobbyGameTime gameTime;
 
     private double ratingRangeMin;
 
@@ -26,15 +29,15 @@ public class LobbyDto {
 
     private LobbyGameMode mode;
 
-    private LobbyRecordMode recordMode;
+    private boolean recordMode;
 
     private LobbyColor color;
 
     private LobbyStatus status;
 
-    private String whitePlayer;
+    private UserDto whitePlayer;
 
-    private String blackPlayer;
+    private UserDto blackPlayer;
 
     private boolean whitePlayerOnline;
 
@@ -44,10 +47,14 @@ public class LobbyDto {
 
     private String confirmedNickname;
 
+    private UserDto creatorUser;
+
     private BigDecimal commission;
 
     private LobbyType type;
 
     private String nicknameToChallenge;
+
+    private Date createdAt;
 
 }

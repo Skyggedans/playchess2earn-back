@@ -9,6 +9,8 @@ import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,8 +21,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/lobby")
@@ -33,8 +33,12 @@ public class LobbyController {
     private LobbyService lobbyService;
 
     @GetMapping
-    public List<LobbyDto> getLobbies(@RequestParam LobbyStatus status) {
-        return lobbyService.getLobbies(status);
+    public Page<LobbyDto> getLobbies(Authentication authentication,
+                                     Pageable pageable,
+                                     @RequestParam LobbyStatus status,
+                                     @RequestParam(required = false) String owner) {
+        User user = userService.getAuthenticationUser(authentication);
+        return lobbyService.getLobbies(user, pageable, status, owner);
     }
 
     @GetMapping("/{id}")

@@ -12,9 +12,11 @@ import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.LobbyGameTime;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.exception.GameException;
 import com.playchess2earn.chess.mapper.GameMapper;
+import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.GameRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.MoveService;
@@ -55,6 +57,9 @@ public class GameServiceImpl implements GameService {
     private UserService userService;
 
     @Autowired
+    private UserMapper userMapper;
+
+    @Autowired
     private CacheManager cacheManager;
 
     @Autowired
@@ -79,8 +84,8 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public void create(Lobby lobby) {
-        UserDto whitePlayer = userService.getByEmail(lobby.getWhitePlayer());
-        UserDto blackPlayer = userService.getByEmail(lobby.getBlackPlayer());
+        UserDto whitePlayer = userMapper.mapToDto(lobby.getWhitePlayer());
+        UserDto blackPlayer = userMapper.mapToDto(lobby.getBlackPlayer());
         if (whitePlayer == null || blackPlayer == null) {
             throw new ApiException(404, "User not found");
         }
@@ -90,7 +95,8 @@ public class GameServiceImpl implements GameService {
         game.setTimeWhitePlayer(lobby.getTime());
         game.setTimeBlackPlayer(lobby.getTime());
         game.setTime(lobby.getTime());
-        game.setTimePerMove(lobby.getTimePerMove());
+        game.setTimeIncrement(lobby.getTimeIncrement());
+        game.setGameTime(lobby.getGameTime());
         game.setLobby(lobby);
         game.setCurrentSide(Side.WHITE);
         game.setMoves(new ArrayList<>());
@@ -115,8 +121,8 @@ public class GameServiceImpl implements GameService {
         List<GameMove> moves = game.getMoves();
         Move move = new Move(fromSquare, toSquare);
 
-        validGame(user, game, board, move);
         timeIsOver(game, currentTime);
+        validGame(user, game, board, move);
 
         if (side.equals(Side.BLACK) && !game.isStart()) {
             game.setStart(true);
@@ -141,17 +147,17 @@ public class GameServiceImpl implements GameService {
     public void timeIsOver(Game game, long currentTime) {
         Side side = game.getCurrentSide();
         List<GameMove> moves = game.getMoves();
-        if (game.isStart() && !moves.isEmpty()) {
+        if (game.isStart() && !moves.isEmpty() && game.getGameTime().equals(LobbyGameTime.LIMITED)) {
             GameMove lastMove = moves.get(moves.size() - 1);
             int difference = (int) ((currentTime - lastMove.getTime()) / 1000);
 
             if (side.equals(Side.WHITE)) {
-                int time = (game.getTimeWhitePlayer() - difference) + game.getTimePerMove();
+                int time = (game.getTimeWhitePlayer() - difference) + game.getTimeIncrement();
                 game.setTimeWhitePlayer(time);
             }
 
             if (side.equals(Side.BLACK)) {
-                int time = (game.getTimeBlackPlayer() - difference) + game.getTimePerMove();
+                int time = (game.getTimeBlackPlayer() - difference) + game.getTimeIncrement();
                 game.setTimeBlackPlayer(time);
             }
 

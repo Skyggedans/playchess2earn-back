@@ -9,19 +9,22 @@ import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.enums.LobbyType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.LobbyMapper;
+import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.LobbyRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.MoneyService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.user.SimpUser;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class LobbyServiceImpl implements LobbyService {
@@ -36,6 +39,9 @@ public class LobbyServiceImpl implements LobbyService {
     private LobbyMapper lobbyMapper;
 
     @Autowired
+    private UserMapper userMapper;
+
+    @Autowired
     private MoneyService moneyService;
 
     @Autowired
@@ -48,14 +54,15 @@ public class LobbyServiceImpl implements LobbyService {
     private GameService gameService;
 
     @Override
-    public List<LobbyDto> getLobbies(LobbyStatus status) {
-        List<Lobby> lobbies = lobbyRepository.findAllByStatusOrderByCommissionDesc(status);
-        List<LobbyDto> lobbiesDto = new ArrayList<>();
-        for (Lobby lobby : lobbies) {
-            LobbyDto lobbyDto = checkOnlinePlayers(lobby);
-            lobbiesDto.add(lobbyDto);
+    public Page<LobbyDto> getLobbies(User user, Pageable pageable, LobbyStatus status, String owner) {
+        if (Objects.equals(owner, "@me")) {
+            return lobbyRepository
+                    .findAllByCreatorNicknameAndStatusOrderByCommissionDesc(pageable, user.getNickname(), status)
+                    .map(this::checkOnlinePlayers);
         }
-        return lobbiesDto;
+
+        return lobbyRepository.findAllByStatusOrderByCommissionDesc(pageable, status)
+                .map(this::checkOnlinePlayers);
     }
 
     @Override
@@ -180,13 +187,13 @@ public class LobbyServiceImpl implements LobbyService {
 
     private void chooseSide(User user, Lobby lobby) {
         switch (lobby.getColor()) {
-            case BLACK -> lobby.setBlackPlayer(user.getEmail());
-            case WHITE -> lobby.setWhitePlayer(user.getEmail());
+            case BLACK -> lobby.setBlackPlayer(user);
+            case WHITE -> lobby.setWhitePlayer(user);
             default -> {
                 if (Math.random() > 0.5) {
-                    lobby.setBlackPlayer(user.getEmail());
+                    lobby.setBlackPlayer(user);
                 } else {
-                    lobby.setWhitePlayer(user.getEmail());
+                    lobby.setWhitePlayer(user);
                 }
             }
         }
@@ -194,9 +201,9 @@ public class LobbyServiceImpl implements LobbyService {
 
     private void chooseFreeSide(User user, Lobby lobby) {
         if (lobby.getBlackPlayer() == null) {
-            lobby.setBlackPlayer(user.getEmail());
+            lobby.setBlackPlayer(user);
         } else {
-            lobby.setWhitePlayer(user.getEmail());
+            lobby.setWhitePlayer(user);
         }
     }
 
@@ -207,10 +214,10 @@ public class LobbyServiceImpl implements LobbyService {
         SimpUser blackUser = null;
 
         if (lobby.getWhitePlayer() != null) {
-            whiteUser = registry.getUser(lobby.getWhitePlayer());
+            whiteUser = registry.getUser(lobby.getWhitePlayer().getEmail());
         }
         if (lobby.getBlackPlayer() != null) {
-            blackUser = registry.getUser(lobby.getBlackPlayer());
+            blackUser = registry.getUser(lobby.getBlackPlayer().getEmail());
         }
 
         lobbyDto.setWhitePlayerOnline(whiteUser != null);

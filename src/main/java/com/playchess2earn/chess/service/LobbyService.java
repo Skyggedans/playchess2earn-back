@@ -5,12 +5,12 @@ import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.LobbyStatus;
-
-import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface LobbyService {
 
-    List<LobbyDto> getLobbies(LobbyStatus status);
+    Page<LobbyDto> getLobbies(User user, Pageable pageable, LobbyStatus status, String owner);
 
     LobbyDto getLobby(String id);
 
