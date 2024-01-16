@@ -6,12 +6,15 @@ import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.move.Move;
 import com.google.gson.Gson;
 import com.playchess2earn.chess.dto.GameDto;
+import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.dto.UserDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.GameMoveStatus;
+import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.exception.GameException;
@@ -19,6 +22,7 @@ import com.playchess2earn.chess.mapper.GameMapper;
 import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.GameRepository;
 import com.playchess2earn.chess.service.GameService;
+import com.playchess2earn.chess.service.MoneyService;
 import com.playchess2earn.chess.service.MoveService;
 import com.playchess2earn.chess.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,9 +69,12 @@ public class GameServiceImpl implements GameService {
     @Autowired
     private Gson gson;
 
+    @Autowired
+    private MoneyService moneyService;
+
     @Override
     public List<Game> findAllStartedGame() {
-        return gameRepository.findAllByStartTrueAndFinishFalse();
+        return gameRepository.findAllByStatus(GameStatus.PROGRESS);
     }
 
     @Lazy
@@ -97,6 +104,7 @@ public class GameServiceImpl implements GameService {
         game.setTime(lobby.getTime());
         game.setTimeIncrement(lobby.getTimeIncrement());
         game.setGameTime(lobby.getGameTime());
+        game.setStatus(GameStatus.START);
         game.setLobby(lobby);
         game.setCurrentSide(Side.WHITE);
         game.setMoves(new ArrayList<>());
@@ -107,25 +115,39 @@ public class GameServiceImpl implements GameService {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToDto(game));
     }
 
-    @CachePut(value = "games_cache", key = "#gameId")
+    @CachePut(value = "games_cache", key = "#game.id")
     @Override
-    public GameDto move(String gameId, GameMoveDto gameMoveDto, Authentication authentication) {
+    public GameDto update(Game game) {
+        return gameMapper.mapToDto(gameRepository.save(game));
+    }
+
+    @Override
+    public void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication) {
         User user = userService.getAuthenticationUser(authentication);
         Game game = gameMapper.mapToGame(self.getGame(gameId));
 
-        Board board = gson.fromJson(cacheManager.getCache(CACHE_CHESS_BOARD_NAME).get(game.getId(), String.class), Board.class);
+        hasAccess(user, game);
+
+        if (!game.getStatus().isProgress()) {
+            throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "Game not in progress", gameMapper.mapToDto(game));
+        }
+
+
+        Board board = getBoard(game);
         Square fromSquare = Square.valueOf(gameMoveDto.getFromSquare().toUpperCase());
         Square toSquare = Square.valueOf(gameMoveDto.getToSquare().toUpperCase());
         Side side = board.getSideToMove();
+        Side userSide = getSideByNickname(game, user);
         long currentTime = System.currentTimeMillis();
         List<GameMove> moves = game.getMoves();
         Move move = new Move(fromSquare, toSquare);
 
         timeIsOver(game, currentTime);
-        validGame(user, game, board, move);
+        validGame(game, board, move, userSide);
 
-        if (side.equals(Side.BLACK) && !game.isStart()) {
-            game.setStart(true);
+        if (side.equals(Side.BLACK) && game.getStatus().equals(GameStatus.START)) {
+            game.setStatus(GameStatus.PROGRESS);
         }
 
         board.doMove(move, true);
@@ -134,20 +156,37 @@ public class GameServiceImpl implements GameService {
         moves.add(gameMove);
 
         game.setCurrentSide(side.flip());
-        gameRepository.save(game);
+        GameDto gameDto = self.update(game);
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
 
         socket.convertAndSend(String.format(TOPIC_GAME_MOVE_ID, game.getId()), gameMove);
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToDto(game));
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
+    }
 
-        return gameMapper.mapToDto(game);
+    @Override
+    public void interaction(Authentication authentication, String gameId, GameInteractionDto interaction) {
+        User user = userService.getAuthenticationUser(authentication);
+        Game game = gameMapper.mapToGame(self.getGame(gameId));
+
+        hasAccess(user, game);
+
+        switch (interaction.getInteraction()) {
+            case DRAW -> draw(interaction, user, game);
+            case GIVE_UP -> giveUp(user, game);
+            case REVERT_MOVE -> revertMove(interaction, user, game);
+            case CANCEL_GAME -> cancelGame(user, game);
+        }
+
+        GameDto gameDto = self.update(game);
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
+
     }
 
     @Override
     public void timeIsOver(Game game, long currentTime) {
         Side side = game.getCurrentSide();
         List<GameMove> moves = game.getMoves();
-        if (game.isStart() && !moves.isEmpty() && game.getGameTime().equals(LobbyGameTime.LIMITED)) {
+        if (game.getStatus().equals(GameStatus.PROGRESS) && !moves.isEmpty() && game.getGameTime().equals(LobbyGameTime.LIMITED)) {
             GameMove lastMove = moves.get(moves.size() - 1);
             int difference = (int) ((currentTime - lastMove.getTime()) / 1000);
 
@@ -163,29 +202,117 @@ public class GameServiceImpl implements GameService {
 
             if (game.getTimeWhitePlayer() <= 0 || game.getTimeBlackPlayer() <= 0) {
                 game.setWinnerSide(side.flip());
-                game.setFinish(true);
-                gameRepository.save(game);
-                socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), game);
+                game.setStatus(GameStatus.FINISH);
+                GameDto gameDto = self.update(game);
+                socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
             }
         }
     }
 
-    private void validGame(User user, Game game, Board board, Move move) {
-        if (game.isFinish()) {
+    private void validGame(Game game, Board board, Move move, Side userSide) {
+        if (!board.legalMoves().contains(move) || !board.getSideToMove().equals(userSide)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
-                    400, "Game is finish", gameMapper.mapToDto(game));
+                    400, "Is not legal move", gameMapper.mapToDto(game));
         }
+    }
 
+    private void hasAccess(User user, Game game) {
         if (!game.getWhitePlayerNickname().equals(user.getNickname())
                 && !game.getBlackPlayerNickname().equals(user.getNickname())) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     400, "User does not have access", gameMapper.mapToDto(game));
         }
+    }
 
-        if (!board.legalMoves().contains(move)) {
-            throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
-                    400, "Is not legal move", gameMapper.mapToDto(game));
+    private Board getBoard(Game game) {
+        return gson.fromJson(cacheManager.getCache(CACHE_CHESS_BOARD_NAME).get(game.getId(), String.class), Board.class);
+    }
+
+    private Side getSideByNickname(Game game, User user) {
+        return game.getWhitePlayerNickname().equals(user.getNickname()) ? Side.WHITE : Side.BLACK;
+    }
+
+    private boolean isOfferConfirmed(GameInteractionDto interaction, User user, Game game, GameStatus status) {
+        switch (interaction.getAction()) {
+            case OFFER -> {
+                if (!game.getStatus().equals(GameStatus.PROGRESS)) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Game not in progress", gameMapper.mapToDto(game));
+                }
+                if (game.getOfferNickname() != null) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Offer has been sent", gameMapper.mapToDto(game));
+                }
+                game.setOfferNickname(user.getNickname());
+                game.setStatus(GameStatus.getStatus(interaction.getAction(), interaction.getInteraction()));
+            }
+            case CONFIRM -> {
+                if (!game.getStatus().equals(status)) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Unable to confirm the offer", gameMapper.mapToDto(game));
+                }
+
+                if (game.getOfferNickname().equals(user.getNickname())) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Please wait for your opponent to consider your offer", gameMapper.mapToDto(game));
+                }
+                game.setOfferNickname(null);
+                game.setStatus(GameStatus.PROGRESS);
+                return true;
+            }
+            case CANCEL -> {
+                if (game.getOfferNickname() == null) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Can't be canceled", gameMapper.mapToDto(game));
+                }
+                game.setOfferNickname(null);
+                game.setStatus(GameStatus.PROGRESS);
+            }
         }
+        return false;
+    }
+
+    private void draw(GameInteractionDto interaction, User user, Game game) {
+        if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_DRAW)) {
+            game.setStatus(GameStatus.DRAW);
+        }
+    }
+
+    private void giveUp(User user, Game game) {
+        if (!game.getStatus().equals(GameStatus.PROGRESS)) {
+            throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "Game not in progress", gameMapper.mapToDto(game));
+        }
+
+        Side side = getSideByNickname(game, user);
+        game.setStatus(GameStatus.GIVE_UP);
+        game.setWinnerSide(side.flip());
+    }
+
+    private void revertMove(GameInteractionDto interaction, User user, Game game) {
+        if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_REVERT_MOVE)) {
+            if (game.getMoves().isEmpty()) {
+                throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                        400, "Impossible revert move", gameMapper.mapToDto(game));
+            }
+            Board board = getBoard(game);
+            board.undoMove();
+            GameMove gameMove = game.getMoves().get(game.getMoves().size() - 1);
+            gameMove.setStatus(GameMoveStatus.REVERT_MOVE);
+            socket.convertAndSend(String.format(TOPIC_GAME_MOVE_ID, game.getId()), gameMove);
+            cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
+            moveService.update(gameMove);
+        }
+    }
+
+    private void cancelGame(User user, Game game) {
+        if (!game.getStatus().equals(GameStatus.START)) {
+            throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "You cannot cancel a game in progress", gameMapper.mapToDto(game));
+        }
+
+        moneyService.takeCommission(user);
+        game.setStatus(GameStatus.CANCEL);
     }
 
 }

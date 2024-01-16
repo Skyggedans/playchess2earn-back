@@ -76,7 +76,7 @@ public class Lobby {
     private String creatorNickname;
 
     @Column
-    private String confirmedNickname;
+    private String acceptedNickname;
 
     @Column
     private BigDecimal commission;

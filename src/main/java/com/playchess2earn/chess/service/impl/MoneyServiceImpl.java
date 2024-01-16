@@ -25,4 +25,9 @@ public class MoneyServiceImpl implements MoneyService {
         //TODO cancel reserve by lobby id
     }
 
+    @Override
+    public void takeCommission(User user) {
+        //TODO take commission for cancel game
+    }
+
 }

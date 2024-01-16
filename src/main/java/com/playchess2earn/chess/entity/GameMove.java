@@ -3,6 +3,7 @@ package com.playchess2earn.chess.entity;
 import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
+import com.playchess2earn.chess.enums.GameMoveStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -40,5 +41,7 @@ public class GameMove {
 
     @Column
     private Long time;
+
+    private GameMoveStatus status;
 
 }

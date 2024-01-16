@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.entity;
 
 import com.github.bhlangonijr.chesslib.Side;
+import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -52,10 +53,11 @@ public class Game {
     private LobbyGameTime gameTime;
 
     @Column
-    private boolean start;
+    @Enumerated(EnumType.STRING)
+    private GameStatus status;
 
     @Column
-    private boolean finish;
+    private String offerNickname;
 
     @Column
     @Enumerated(EnumType.STRING)

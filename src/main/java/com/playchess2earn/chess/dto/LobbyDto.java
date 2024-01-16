@@ -45,9 +45,7 @@ public class LobbyDto {
 
     private String creatorNickname;
 
-    private String confirmedNickname;
-
-    private UserDto creatorUser;
+    private String acceptedNickname;
 
     private BigDecimal commission;
 

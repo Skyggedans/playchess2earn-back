@@ -8,4 +8,6 @@ public interface MoveService {
 
     GameMove create(Move move, Side side, long currentTime);
 
+    GameMove update(GameMove gameMove);
+
 }

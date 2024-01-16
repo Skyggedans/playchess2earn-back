@@ -2,6 +2,7 @@ package com.playchess2earn.chess.dto;
 
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.entity.GameMove;
+import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
 import lombok.Data;
 
@@ -28,12 +29,14 @@ public class GameDto {
 
     private LobbyGameTime gameTime;
 
-    private boolean start;
+    private GameStatus status;
 
-    private boolean finish;
+    private String offerNickname;
 
     private Side currentSide;
 
     private Side winnerSide;
+
+    private LobbyDto lobby;
 
 }

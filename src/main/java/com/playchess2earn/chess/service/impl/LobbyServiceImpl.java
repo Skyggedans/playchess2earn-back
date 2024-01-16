@@ -9,7 +9,6 @@ import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.enums.LobbyType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.LobbyMapper;
-import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.LobbyRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
@@ -18,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.messaging.simp.user.SimpUser;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.stereotype.Service;
 
@@ -39,9 +37,6 @@ public class LobbyServiceImpl implements LobbyService {
     private LobbyMapper lobbyMapper;
 
     @Autowired
-    private UserMapper userMapper;
-
-    @Autowired
     private MoneyService moneyService;
 
     @Autowired
@@ -58,18 +53,18 @@ public class LobbyServiceImpl implements LobbyService {
         if (Objects.equals(owner, "@me")) {
             return lobbyRepository
                     .findAllByCreatorNicknameAndStatusOrderByCommissionDesc(pageable, user.getNickname(), status)
-                    .map(this::checkOnlinePlayers);
+                    .map(lobby -> lobbyMapper.checkOnlinePlayers(lobby));
         }
 
         return lobbyRepository.findAllByStatusOrderByCommissionDesc(pageable, status)
-                .map(this::checkOnlinePlayers);
+                .map(lobby -> lobbyMapper.checkOnlinePlayers(lobby));
     }
 
     @Override
     public LobbyDto getLobby(String id) {
         Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
-        return checkOnlinePlayers(lobby);
+        return lobbyMapper.checkOnlinePlayers(lobby);
     }
 
     @Override
@@ -110,10 +105,14 @@ public class LobbyServiceImpl implements LobbyService {
             throw new ApiException(400, "Lobby is accepted");
         }
 
+        if (lobby.getCreatorNickname().equals(user.getNickname())) {
+            throw new ApiException(400, "Unable to accept game");
+        }
+
         moneyService.reserve(user, lobby.getId(), lobby.getBet());
         lobby.setStatus(LobbyStatus.ACCEPTED);
         chooseFreeSide(user, lobby);
-        lobby.setConfirmedNickname(user.getNickname());
+        lobby.setAcceptedNickname(user.getNickname());
 
         gameService.create(lobby);
         lobbyRepository.save(lobby);
@@ -205,24 +204,6 @@ public class LobbyServiceImpl implements LobbyService {
         } else {
             lobby.setWhitePlayer(user);
         }
-    }
-
-    private LobbyDto checkOnlinePlayers(Lobby lobby) {
-        LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
-
-        SimpUser whiteUser = null;
-        SimpUser blackUser = null;
-
-        if (lobby.getWhitePlayer() != null) {
-            whiteUser = registry.getUser(lobby.getWhitePlayer().getEmail());
-        }
-        if (lobby.getBlackPlayer() != null) {
-            blackUser = registry.getUser(lobby.getBlackPlayer().getEmail());
-        }
-
-        lobbyDto.setWhitePlayerOnline(whiteUser != null);
-        lobbyDto.setBlackPlayerOnline(blackUser != null);
-        return lobbyDto;
     }
 
 }

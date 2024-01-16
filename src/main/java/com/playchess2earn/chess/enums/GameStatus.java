@@ -1,0 +1,38 @@
+package com.playchess2earn.chess.enums;
+
+import lombok.Getter;
+
+import java.util.Objects;
+
+@Getter
+public enum GameStatus {
+
+    START(true, null, null),
+    PROGRESS(true, null, null),
+    FINISH(false, null, null),
+    OFFER_DRAW(false, GameAction.OFFER, GameInteraction.DRAW),
+    DRAW(false, GameAction.CONFIRM, GameInteraction.DRAW),
+    GIVE_UP(false, null, GameInteraction.GIVE_UP),
+    OFFER_REVERT_MOVE(false, GameAction.OFFER, GameInteraction.REVERT_MOVE),
+    CANCEL(false, null, null);
+
+    private final boolean isProgress;
+    private final GameAction action;
+    private final GameInteraction interaction;
+
+    GameStatus(boolean isProgress, GameAction action, GameInteraction interaction) {
+        this.isProgress = isProgress;
+        this.action = action;
+        this.interaction = interaction;
+    }
+
+    public static GameStatus getStatus(GameAction action, GameInteraction interaction) {
+        for (GameStatus status : values()) {
+            if (Objects.equals(status.getAction(), action) && Objects.equals(status.getInteraction(), interaction)) {
+                return status;
+            }
+        }
+        return null;
+    }
+
+}

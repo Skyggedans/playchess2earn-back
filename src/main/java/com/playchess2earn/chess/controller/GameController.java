@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.controller;
 
 import com.playchess2earn.chess.dto.GameDto;
+import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.exception.GameException;
 import com.playchess2earn.chess.exception.GameExceptionDto;
@@ -39,6 +40,13 @@ public class GameController {
                      @DestinationVariable("gameId") String gameId,
                      @Payload GameMoveDto gameMoveDto) {
         gameService.move(gameId, gameMoveDto, authentication);
+    }
+
+    @MessageMapping("/game/interaction/{gameId}")
+    public void interaction(Authentication authentication,
+                            @DestinationVariable("gameId") String gameId,
+                            @Payload GameInteractionDto interactionDto) {
+        gameService.interaction(authentication, gameId, interactionDto);
     }
 
     @MessageExceptionHandler

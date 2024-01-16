@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service;
 
 import com.playchess2earn.chess.dto.GameDto;
+import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.Lobby;
@@ -16,7 +17,11 @@ public interface GameService {
 
     void create(Lobby lobby);
 
-    GameDto move(String gameId, GameMoveDto gameMoveDto, Authentication authentication);
+    GameDto update(Game game);
+
+    void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication);
+
+    void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
 
     void timeIsOver(Game game, long currentTime);
 

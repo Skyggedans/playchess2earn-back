@@ -3,6 +3,7 @@ package com.playchess2earn.chess.service.impl;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.move.Move;
 import com.playchess2earn.chess.entity.GameMove;
+import com.playchess2earn.chess.enums.GameMoveStatus;
 import com.playchess2earn.chess.repository.GameMoveRepository;
 import com.playchess2earn.chess.service.MoveService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,8 +23,14 @@ public class MoveServiceImpl implements MoveService {
         gameMove.setPromotion(move.getPromotion());
         gameMove.setSide(side);
         gameMove.setTime(currentTime);
+        gameMove.setStatus(GameMoveStatus.MOVE);
         gameMoveRepository.save(gameMove);
         return gameMove;
+    }
+
+    @Override
+    public GameMove update(GameMove gameMove) {
+        return gameMoveRepository.save(gameMove);
     }
 
 }

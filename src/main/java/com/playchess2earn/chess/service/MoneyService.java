@@ -12,4 +12,6 @@ public interface MoneyService {
 
     void cancelReserve(String lobbyId);
 
+    void takeCommission(User user);
+
 }
