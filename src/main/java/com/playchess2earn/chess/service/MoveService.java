@@ -1,12 +1,13 @@
 package com.playchess2earn.chess.service;
 
+import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.move.Move;
 import com.playchess2earn.chess.entity.GameMove;
 
 public interface MoveService {
 
-    GameMove create(Move move, Side side, long currentTime);
+    GameMove create(Move move, Piece piece, Side side, long currentTime);
 
     GameMove update(GameMove gameMove);
 

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service.impl;
 
 import com.github.bhlangonijr.chesslib.Board;
+import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
 import com.github.bhlangonijr.chesslib.move.Move;
@@ -137,6 +138,7 @@ public class GameServiceImpl implements GameService {
         Board board = getBoard(game);
         Square fromSquare = Square.valueOf(gameMoveDto.getFromSquare().toUpperCase());
         Square toSquare = Square.valueOf(gameMoveDto.getToSquare().toUpperCase());
+        Piece piece = board.getPiece(fromSquare);
         Side side = board.getSideToMove();
         Side userSide = getSideByNickname(game, user);
         long currentTime = System.currentTimeMillis();
@@ -152,7 +154,7 @@ public class GameServiceImpl implements GameService {
 
         board.doMove(move, true);
 
-        GameMove gameMove = moveService.create(move, side, currentTime);
+        GameMove gameMove = moveService.create(move, piece, side, currentTime);
         moves.add(gameMove);
 
         game.setCurrentSide(side.flip());
@@ -186,7 +188,7 @@ public class GameServiceImpl implements GameService {
     public void timeIsOver(Game game, long currentTime) {
         Side side = game.getCurrentSide();
         List<GameMove> moves = game.getMoves();
-        if (game.getStatus().equals(GameStatus.PROGRESS) && !moves.isEmpty() && game.getGameTime().equals(LobbyGameTime.LIMITED)) {
+        if (game.getStatus().isProgress() && moves.size() >= 2 && game.getGameTime().equals(LobbyGameTime.LIMITED)) {
             GameMove lastMove = moves.get(moves.size() - 1);
             int difference = (int) ((currentTime - lastMove.getTime()) / 1000);
 

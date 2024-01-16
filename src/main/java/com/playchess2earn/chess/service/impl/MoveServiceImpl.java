@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.service.impl;
 
+import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.move.Move;
 import com.playchess2earn.chess.entity.GameMove;
@@ -16,11 +17,12 @@ public class MoveServiceImpl implements MoveService {
     private GameMoveRepository gameMoveRepository;
 
     @Override
-    public GameMove create(Move move, Side side, long currentTime) {
+    public GameMove create(Move move, Piece piece, Side side, long currentTime) {
         GameMove gameMove = new GameMove();
         gameMove.setFromSquare(move.getFrom());
         gameMove.setToSquare(move.getTo());
-        gameMove.setPromotion(move.getPromotion());
+        gameMove.setPiece(piece);
+        gameMove.setFenSymbol(piece.getFenSymbol());
         gameMove.setSide(side);
         gameMove.setTime(currentTime);
         gameMove.setStatus(GameMoveStatus.MOVE);

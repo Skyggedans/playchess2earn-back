@@ -33,7 +33,10 @@ public class GameMove {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private Piece promotion;
+    private Piece piece;
+
+    @Column
+    private String fenSymbol;
 
     @Column
     @Enumerated(EnumType.STRING)

@@ -53,11 +53,19 @@ public class LobbyServiceImpl implements LobbyService {
         if (Objects.equals(owner, "@me")) {
             return lobbyRepository
                     .findAllByCreatorNicknameAndStatusOrderByCommissionDesc(pageable, user.getNickname(), status)
-                    .map(lobby -> lobbyMapper.checkOnlinePlayers(lobby));
+                    .map(lobby -> {
+                        LobbyDto lobbyDto = lobbyMapper.checkOnlinePlayers(lobby);
+                        lobbyDto.setPosition(lobbyRepository.findPosition(lobbyDto.getId(), LobbyStatus.WAIT.name()));
+                        return lobbyDto;
+                    });
         }
 
         return lobbyRepository.findAllByStatusOrderByCommissionDesc(pageable, status)
-                .map(lobby -> lobbyMapper.checkOnlinePlayers(lobby));
+                .map(lobby -> {
+                    LobbyDto lobbyDto = lobbyMapper.checkOnlinePlayers(lobby);
+                    lobbyDto.setPosition(lobbyRepository.findPosition(lobbyDto.getId(), LobbyStatus.WAIT.name()));
+                    return lobbyDto;
+                });
     }
 
     @Override
@@ -86,6 +94,7 @@ public class LobbyServiceImpl implements LobbyService {
         moneyService.reserve(user, lobby.getId(), lobby.getBet());
         lobbyRepository.save(lobby);
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
+        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId() ,LobbyStatus.WAIT.name()));
 
         if (lobby.getType().equals(LobbyType.CHALLENGE)) {
             socket.convertAndSend(String.format(TOPIC_LOBBY_CHALLENGE_TO, lobby.getNicknameToChallenge()), lobbyDto);
@@ -117,9 +126,11 @@ public class LobbyServiceImpl implements LobbyService {
         gameService.create(lobby);
         lobbyRepository.save(lobby);
 
-        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
+        LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
 
-        return lobbyMapper.mapToDto(lobby);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
+
+        return lobbyDto;
     }
 
     @Override
@@ -139,9 +150,12 @@ public class LobbyServiceImpl implements LobbyService {
         lobby.setCommission(lobby.getCommission().add(priorityDto.getCommission()));
         lobbyRepository.save(lobby);
 
-        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
+        LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
+        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId() ,LobbyStatus.WAIT.name()));
 
-        return lobbyMapper.mapToDto(lobby);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
+
+        return lobbyDto;
     }
 
     @Override

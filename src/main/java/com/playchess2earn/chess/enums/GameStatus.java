@@ -10,10 +10,10 @@ public enum GameStatus {
     START(true, null, null),
     PROGRESS(true, null, null),
     FINISH(false, null, null),
-    OFFER_DRAW(false, GameAction.OFFER, GameInteraction.DRAW),
+    OFFER_DRAW(true, GameAction.OFFER, GameInteraction.DRAW),
     DRAW(false, GameAction.CONFIRM, GameInteraction.DRAW),
     GIVE_UP(false, null, GameInteraction.GIVE_UP),
-    OFFER_REVERT_MOVE(false, GameAction.OFFER, GameInteraction.REVERT_MOVE),
+    OFFER_REVERT_MOVE(true, GameAction.OFFER, GameInteraction.REVERT_MOVE),
     CANCEL(false, null, null);
 
     private final boolean isProgress;
