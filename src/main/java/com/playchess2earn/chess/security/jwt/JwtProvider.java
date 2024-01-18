@@ -5,6 +5,7 @@ import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.repository.UserRepository;
 import com.playchess2earn.chess.security.UserPrincipal;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -67,6 +68,23 @@ public class JwtProvider {
     public boolean validateToken(String accessToken) {
         Jws<Claims> claimsJws = Jwts.parser().setSigningKey(secretKey).build().parseSignedClaims(accessToken);
         return !claimsJws.getBody().getExpiration().before(new Date());
+    }
+
+    public Authentication getAuthenticationExpiredToken(String accessToken) {
+        String email;
+        try {
+            email = Jwts.parser().setSigningKey(secretKey).build().parseClaimsJws(accessToken).getBody().getSubject();
+        } catch (ExpiredJwtException e) {
+            email = e.getClaims().getSubject();
+        }
+        User user = userRepository.findByEmail(email);
+
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+
+        UserPrincipal userPrincipal = new UserPrincipal(user);
+        return new UsernamePasswordAuthenticationToken(userPrincipal, "", userPrincipal.getAuthorities());
     }
 
     public Authentication getAuthentication(String accessToken) {

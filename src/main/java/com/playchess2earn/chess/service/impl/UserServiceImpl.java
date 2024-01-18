@@ -288,7 +288,7 @@ public class UserServiceImpl implements UserService {
             throw new ApiException(400, "Not validated refresh token");
         }
 
-        Authentication authentication = jwtProvider.getAuthentication(oldAccessToken);
+        Authentication authentication = jwtProvider.getAuthenticationExpiredToken(oldAccessToken);
 
         String accessToken = jwtProvider.createAccessToken(authentication);
         String refreshToken = jwtProvider.createRefreshToken();
