@@ -21,7 +21,7 @@ import java.util.List;
 @Data
 @Entity
 @Table(name = "games")
-public class Game {
+public class Game extends AbstractEntity {
 
     @Id
     private String id;
@@ -35,6 +35,9 @@ public class Game {
     @Column
     @OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     private List<GameMove> moves;
+
+    @Column
+    private String fen;
 
     @Column
     private Integer timeWhitePlayer;

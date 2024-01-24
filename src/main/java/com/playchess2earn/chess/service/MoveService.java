@@ -7,7 +7,7 @@ import com.playchess2earn.chess.entity.GameMove;
 
 public interface MoveService {
 
-    GameMove create(Move move, Piece piece, Side side, String fen, long currentTime);
+    GameMove create(Move move, Piece piece, Side side, long currentTime);
 
     GameMove update(GameMove gameMove);
 

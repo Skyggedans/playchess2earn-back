@@ -17,7 +17,7 @@ import lombok.Data;
 @Data
 @Entity
 @Table(name = "moves")
-public class GameMove {
+public class GameMove extends AbstractEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -34,9 +34,6 @@ public class GameMove {
     @Column
     @Enumerated(EnumType.STRING)
     private Piece piece;
-
-    @Column
-    private String fen;
 
     @Column
     private String fenSymbol;

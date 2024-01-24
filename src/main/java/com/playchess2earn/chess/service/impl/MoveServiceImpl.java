@@ -17,12 +17,11 @@ public class MoveServiceImpl implements MoveService {
     private GameMoveRepository gameMoveRepository;
 
     @Override
-    public GameMove create(Move move, Piece piece, Side side, String fen, long currentTime) {
+    public GameMove create(Move move, Piece piece, Side side, long currentTime) {
         GameMove gameMove = new GameMove();
         gameMove.setFromSquare(move.getFrom());
         gameMove.setToSquare(move.getTo());
         gameMove.setPiece(piece);
-        gameMove.setFen(fen);
         gameMove.setFenSymbol(piece.getFenSymbol());
         gameMove.setSide(side);
         gameMove.setTime(currentTime);

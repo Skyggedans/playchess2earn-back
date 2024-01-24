@@ -208,7 +208,7 @@ public class UserServiceImpl implements UserService {
         Token existsToken = tokenRepository.findByToken(token)
                 .orElseThrow(() -> new ApiException(404, "Token not found"));
 
-        if (!new Date(System.currentTimeMillis() - 3600 * 1000).before(existsToken.getCreatedDate())) {
+        if (!new Date(System.currentTimeMillis() - 3600 * 1000).before(existsToken.getCreatedAt())) {
             throw new ApiException(400, "Token expired");
         }
 

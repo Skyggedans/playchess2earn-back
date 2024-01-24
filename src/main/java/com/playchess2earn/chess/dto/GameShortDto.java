@@ -11,6 +11,8 @@ public class GameShortDto {
 
     private Integer timeBlackPlayer;
 
+    private String fen;
+
     private GameStatus status;
 
     private Side currentSide;

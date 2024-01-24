@@ -97,6 +97,7 @@ public class GameServiceImpl implements GameService {
         if (whitePlayer == null || blackPlayer == null) {
             throw new ApiException(404, "User not found");
         }
+        Board board = new Board();
         Game game = new Game();
         game.setWhitePlayerNickname(whitePlayer.getNickname());
         game.setBlackPlayerNickname(blackPlayer.getNickname());
@@ -109,9 +110,9 @@ public class GameServiceImpl implements GameService {
         game.setLobby(lobby);
         game.setCurrentSide(Side.WHITE);
         game.setMoves(new ArrayList<>());
+        game.setFen(board.getFen());
         gameRepository.save(game);
 
-        Board board = new Board();
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
         socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToDto(game));
     }
@@ -155,9 +156,9 @@ public class GameServiceImpl implements GameService {
         board.doMove(move, true);
         String fen = board.getFen();
 
-        GameMove gameMove = moveService.create(move, piece, side, fen, currentTime);
+        GameMove gameMove = moveService.create(move, piece, side, currentTime);
         moves.add(gameMove);
-
+        game.setFen(fen);
         game.setCurrentSide(side.flip());
         GameDto gameDto = self.update(game);
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));

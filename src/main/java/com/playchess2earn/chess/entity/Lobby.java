@@ -15,19 +15,15 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
 import lombok.Data;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
-import java.util.Date;
 
 @Data
 @Entity
 @Table(name = "lobbies")
 @EntityListeners(LobbyListener.class)
-public class Lobby {
+public class Lobby extends AbstractEntity {
 
     @Id
     private String id;
@@ -87,10 +83,5 @@ public class Lobby {
 
     @Column
     private String nicknameToChallenge;
-
-    @CreationTimestamp
-    @Temporal(TemporalType.TIMESTAMP)
-    @Column
-    private Date createdAt;
 
 }

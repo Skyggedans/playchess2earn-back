@@ -6,17 +6,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
 import lombok.Data;
 
-import java.util.Date;
 import java.util.UUID;
 
 @Data
 @Entity
 @Table(name = "tokens")
-public class Token {
+public class Token extends AbstractEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -24,9 +21,6 @@ public class Token {
 
     @Column
     private String token;
-
-    @Temporal(TemporalType.TIMESTAMP)
-    private Date createdDate;
 
     @Column
     private Long userId;
@@ -36,7 +30,6 @@ public class Token {
 
     public Token(User user) {
         this.userId = user.getId();
-        createdDate = new Date();
         token = UUID.randomUUID().toString();
     }
 
