@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.repository;
 
+import com.playchess2earn.chess.dto.LobbyFilterDto;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.enums.LobbyType;
@@ -16,11 +17,28 @@ import java.util.List;
 public interface LobbyRepository extends JpaRepository<Lobby, String> {
 
     @Query(value = "SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobbies l WHERE l.status = :status) as ranked WHERE ranked.id = :lobbyId", nativeQuery = true)
-    int findPosition(@Param("lobbyId") String lobbyId, @Param("status") String status);
+    Integer findPosition(@Param("lobbyId") String lobbyId, @Param("status") String status);
 
-    Page<Lobby> findAllByStatusOrderByCommissionDesc(Pageable pageable, LobbyStatus status);
+    @Query(value = "SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobbies l" +
+            " WHERE (:#{#filter.status == null} = true OR l.status = :#{#filter.status?.name()})" +
+            " AND (:#{#filter.mode == null} = true OR l.mode = :#{#filter.mode?.name()})" +
+            " AND (:#{#filter.time == null} = true OR l.time = :#{#filter.time})" +
+            " AND (:#{#filter.timeIncrement == null} = true OR l.time_increment = :#{#filter.timeIncrement})" +
+            " AND (:#{#filter.bet == null} = true OR l.bet = :#{#filter.bet})" +
+            " AND (:#{#filter.recordMode == null} = true OR l.record_mode = :#{#filter.recordMode}))" +
+            " AS ranked WHERE ranked.id = :#{#filter.id}", nativeQuery = true)
+    Integer findFilterPosition(@Param("filter") LobbyFilterDto filter);
 
-    Page<Lobby> findAllByCreatorNicknameAndStatusOrderByCommissionDesc(Pageable pageable, String nickname, LobbyStatus status);
+    @Query("select l from Lobby l" +
+            " where (:#{#filter.status == null} = true or l.status = :#{#filter.status})" +
+            " and (:#{#filter.mode == null} = true or l.mode = :#{#filter.mode})" +
+            " and (:#{#filter.time} is null or l.time = :#{#filter.time})" +
+            " and (:#{#filter.timeIncrement} is null or l.timeIncrement = :#{#filter.timeIncrement})" +
+            " and (:#{#filter.bet} is null or l.bet = :#{#filter.bet})" +
+            " and (:#{#filter.recordMode} is null or l.recordMode = :#{#filter.recordMode})" +
+            " and (:#{#filter.owner} is null or l.creatorNickname = :#{#filter.owner})" +
+            " order by l.commission desc ")
+    Page<Lobby> filter(Pageable pageable, LobbyFilterDto filter);
 
     boolean existsByCreatorNicknameAndNicknameToChallengeAndStatus(String creatorNickname, String nicknameToChallenge,
                                                                    LobbyStatus status);

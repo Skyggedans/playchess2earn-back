@@ -10,6 +10,6 @@ import java.util.List;
 @Repository
 public interface GameRepository extends JpaRepository<Game, String> {
 
-    List<Game> findAllByStatus(GameStatus status);
+    List<Game> findAllByStatusIn(List<GameStatus> status);
 
 }

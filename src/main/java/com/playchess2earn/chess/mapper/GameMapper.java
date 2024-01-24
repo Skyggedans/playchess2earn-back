@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.mapper;
 
 import com.playchess2earn.chess.dto.GameDto;
+import com.playchess2earn.chess.dto.GameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -18,5 +19,7 @@ public interface GameMapper {
     GameDto mapToDto(Game game);
 
     Game mapToGame(GameDto dto);
+
+    GameShortDto mapToShort(GameDto dto);
 
 }

@@ -55,6 +55,6 @@ public class LobbyDto {
 
     private Date createdAt;
 
-    private int position;
+    private Integer position;
 
 }

@@ -75,7 +75,7 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public List<Game> findAllStartedGame() {
-        return gameRepository.findAllByStatus(GameStatus.PROGRESS);
+        return gameRepository.findAllByStatusIn(List.of(GameStatus.PROGRESS, GameStatus.OFFER_DRAW, GameStatus.OFFER_REVERT_MOVE));
     }
 
     @Lazy
@@ -153,8 +153,9 @@ public class GameServiceImpl implements GameService {
         }
 
         board.doMove(move, true);
+        String fen = board.getFen();
 
-        GameMove gameMove = moveService.create(move, piece, side, currentTime);
+        GameMove gameMove = moveService.create(move, piece, side, fen, currentTime);
         moves.add(gameMove);
 
         game.setCurrentSide(side.flip());
@@ -162,7 +163,7 @@ public class GameServiceImpl implements GameService {
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
 
         socket.convertAndSend(String.format(TOPIC_GAME_MOVE_ID, game.getId()), gameMove);
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
     }
 
     @Override
@@ -180,7 +181,7 @@ public class GameServiceImpl implements GameService {
         }
 
         GameDto gameDto = self.update(game);
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
 
     }
 
@@ -206,7 +207,7 @@ public class GameServiceImpl implements GameService {
                 game.setWinnerSide(side.flip());
                 game.setStatus(GameStatus.FINISH);
                 GameDto gameDto = self.update(game);
-                socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameDto);
+                socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
             }
         }
     }

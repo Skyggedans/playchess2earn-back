@@ -2,6 +2,7 @@ package com.playchess2earn.chess.mapper;
 
 import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
+import com.playchess2earn.chess.dto.LobbyFilterDto;
 import com.playchess2earn.chess.entity.Lobby;
 import org.mapstruct.Mapper;
 import org.mapstruct.MappingConstants;
@@ -26,6 +27,8 @@ public abstract class LobbyMapper {
     public abstract Lobby mapToEntity(LobbyCreateDto createDto);
 
     public abstract LobbyDto mapToDto(Lobby lobby);
+
+    public abstract LobbyFilterDto mapToFilter(LobbyDto lobbyDto);
 
     public abstract List<LobbyDto> mapToDto(List<Lobby> lobby);
 

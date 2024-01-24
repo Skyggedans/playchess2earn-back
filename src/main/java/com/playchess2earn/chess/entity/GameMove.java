@@ -36,6 +36,9 @@ public class GameMove {
     private Piece piece;
 
     @Column
+    private String fen;
+
+    @Column
     private String fenSymbol;
 
     @Column
@@ -45,6 +48,8 @@ public class GameMove {
     @Column
     private Long time;
 
+    @Column
+    @Enumerated(EnumType.STRING)
     private GameMoveStatus status;
 
 }

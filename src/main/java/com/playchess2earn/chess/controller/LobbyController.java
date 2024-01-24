@@ -3,13 +3,15 @@ package com.playchess2earn.chess.controller;
 import com.playchess2earn.chess.dto.LobbyCommissionDto;
 import com.playchess2earn.chess.dto.LobbyCreateDto;
 import com.playchess2earn.chess.dto.LobbyDto;
+import com.playchess2earn.chess.dto.LobbyFilterDto;
+import com.playchess2earn.chess.dto.LobbyResponseDto;
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.LobbyGameMode;
 import com.playchess2earn.chess.enums.LobbyStatus;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+
 @RestController
 @RequestMapping("/lobby")
 public class LobbyController {
@@ -33,12 +37,26 @@ public class LobbyController {
     private LobbyService lobbyService;
 
     @GetMapping
-    public Page<LobbyDto> getLobbies(Authentication authentication,
-                                     Pageable pageable,
-                                     @RequestParam LobbyStatus status,
-                                     @RequestParam(required = false) String owner) {
+    public LobbyResponseDto getLobbies(Authentication authentication,
+                                       Pageable pageable,
+                                       @RequestParam(required = false) LobbyStatus status,
+                                       @RequestParam(required = false) Integer time,
+                                       @RequestParam(required = false) Integer timeIncrement,
+                                       @RequestParam(required = false) LobbyGameMode mode,
+                                       @RequestParam(required = false) BigDecimal bet,
+                                       @RequestParam(required = false) boolean recordMode,
+                                       @RequestParam(required = false) String owner) {
         User user = userService.getAuthenticationUser(authentication);
-        return lobbyService.getLobbies(user, pageable, status, owner);
+        LobbyFilterDto filter = LobbyFilterDto.builder()
+                .status(status)
+                .time(time)
+                .timeIncrement(timeIncrement)
+                .mode(mode)
+                .bet(bet)
+                .recordMode(recordMode)
+                .owner(owner)
+                .build();
+        return lobbyService.getLobbies(user, pageable, filter);
     }
 
     @GetMapping("/{id}")
