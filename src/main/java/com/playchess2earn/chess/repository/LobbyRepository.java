@@ -32,11 +32,11 @@ public interface LobbyRepository extends JpaRepository<Lobby, String> {
     @Query("select l from Lobby l" +
             " where (:#{#filter.status == null} = true or l.status = :#{#filter.status})" +
             " and (:#{#filter.mode == null} = true or l.mode = :#{#filter.mode})" +
-            " and (:#{#filter.time} is null or l.time = :#{#filter.time})" +
-            " and (:#{#filter.timeIncrement} is null or l.timeIncrement = :#{#filter.timeIncrement})" +
-            " and (:#{#filter.bet} is null or l.bet = :#{#filter.bet})" +
-            " and (:#{#filter.recordMode} is null or l.recordMode = :#{#filter.recordMode})" +
-            " and (:#{#filter.owner} is null or l.creatorNickname = :#{#filter.owner})" +
+            " and (:#{#filter.time == null} = true or l.time = :#{#filter.time})" +
+            " and (:#{#filter.timeIncrement == null} = true or l.timeIncrement = :#{#filter.timeIncrement})" +
+            " and (:#{#filter.bet == null} = true or l.bet = :#{#filter.bet})" +
+            " and (:#{#filter.recordMode == null} = true or l.recordMode = :#{#filter.recordMode})" +
+            " and (:#{#filter.owner == null} = true or l.creatorNickname = :#{#filter.owner} or l.acceptedNickname = :#{#filter.owner})" +
             " order by l.commission desc ")
     Page<Lobby> filter(Pageable pageable, LobbyFilterDto filter);
 
