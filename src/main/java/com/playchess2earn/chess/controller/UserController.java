@@ -64,6 +64,11 @@ public class UserController {
         userService.changePassword(token, changePasswordDto);
     }
 
+    @GetMapping("/avatar/{nickname}")
+    public UserAvatarDto getAvatar(@PathVariable String nickname) {
+        return userService.getAvatar(nickname);
+    }
+
     @GetMapping("/avatar/@me")
     public UserAvatarDto getCurrentAvatar(Authentication authentication) {
         return userService.getCurrentAvatar(authentication);

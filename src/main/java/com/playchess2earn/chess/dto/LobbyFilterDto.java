@@ -27,7 +27,7 @@ public class LobbyFilterDto {
 
     private LobbyGameMode mode;
 
-    private boolean recordMode;
+    private Boolean recordMode;
 
     private String owner;
 
