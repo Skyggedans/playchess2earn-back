@@ -67,7 +67,14 @@ scheduler:
     game:
       timeIsOver: 0 * * * * * # every minute
 
+urls:
+  web-client: http://playchess2earn.com
+  server: http://api.playchess2earn.com
+
 cors:
-  subdomains: >
-    https://example.com,
-    https://example2.com
+  subdomains: https://api.playchess2earn.com,
+    https://playchess2earn.com,
+    http://api.playchess2earn.com,
+    http://playchess2earn.com,
+    http://localhost:8081,
+    http://localhost:8080
