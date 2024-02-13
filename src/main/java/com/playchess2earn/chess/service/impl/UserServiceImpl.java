@@ -155,7 +155,7 @@ public class UserServiceImpl implements UserService {
         Email email = new Email();
         email.setRecipient(user.getEmail());
         email.setSubject("Confirm your account on PlayChess2earn");
-        email.setUrl(webClientUrl + "/user/confirm?token=" + token.getToken());
+        email.setUrl(webClientUrl + "/emailconfirm/" + token.getToken());
         email.setTemplateName("registration");
         emailService.sendHtml(email);
     }
