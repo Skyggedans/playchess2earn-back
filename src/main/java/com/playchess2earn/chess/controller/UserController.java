@@ -48,7 +48,7 @@ public class UserController {
         userService.delete(authentication);
     }
 
-    @DeleteMapping("/confirm")
+    @GetMapping("/confirm")
     public void confirmEmail(@RequestParam String token) {
         userService.confirm(token);
     }

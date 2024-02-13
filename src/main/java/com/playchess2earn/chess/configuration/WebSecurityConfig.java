@@ -76,7 +76,7 @@ public class WebSecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/user/avatar/{nickname}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
-                        .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/confirm").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/complaint").hasAuthority(Role.ADMIN.name())
                         .requestMatchers("/ws/**").permitAll()
