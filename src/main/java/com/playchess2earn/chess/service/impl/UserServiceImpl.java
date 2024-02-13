@@ -43,13 +43,6 @@ import java.util.Map;
 @Service
 //@Configuration
 public class UserServiceImpl implements UserService {
-
-    @Value("${urls.web-client}")
-    private String webClientUrl;
-
-    @Value("${urls.server}")
-    private String serverUrl;
-
     @Autowired
     private UserRepository userRepository;
 
@@ -155,7 +148,7 @@ public class UserServiceImpl implements UserService {
         Email email = new Email();
         email.setRecipient(user.getEmail());
         email.setSubject("Confirm your account on PlayChess2earn");
-        email.setUrl(webClientUrl + "/emailconfirm/" + token.getToken());
+        email.setUrl("/emailconfirm/" + token.getToken());
         email.setTemplateName("registration");
         emailService.sendHtml(email);
     }
@@ -206,7 +199,7 @@ public class UserServiceImpl implements UserService {
         Email mail = new Email();
         mail.setRecipient(user.getEmail());
         mail.setSubject("Change password your account on PlayChess2earn");
-        mail.setUrl(webClientUrl + "/user/password/change?token=" + token.getToken());
+        mail.setUrl("/user/password/change?token=" + token.getToken());
         mail.setTemplateName("reset-password");
         emailService.sendHtml(mail);
     }
