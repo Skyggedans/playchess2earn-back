@@ -35,7 +35,7 @@ public class LobbyCreateDto {
     private LobbyGameMode mode;
 
     @NotNull
-    private boolean recordMode;
+    private Boolean recordMode;
 
     @NotNull
     private LobbyColor color;

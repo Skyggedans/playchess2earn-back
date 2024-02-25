@@ -7,6 +7,7 @@ import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
 import com.playchess2earn.chess.security.oauth2.GoogleOAuthResolver;
 import com.playchess2earn.chess.security.oauth2.OAuth2AuthenticationSuccessHandler;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,15 +15,20 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.CorsConfigurer;
 import org.springframework.security.config.annotation.web.socket.EnableWebSocketSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+
+import java.util.List;
 
 import static org.springframework.messaging.simp.SimpMessageType.CONNECT;
 import static org.springframework.messaging.simp.SimpMessageType.DISCONNECT;
@@ -35,6 +41,9 @@ import static org.springframework.messaging.simp.SimpMessageType.UNSUBSCRIBE;
 @EnableWebSecurity
 @EnableWebSocketSecurity
 public class WebSecurityConfig {
+
+    @Value("${cors.subdomains}")
+    private List<String> subdomains;
 
     @Autowired
     private CustomOAuth2UserService customOAuth2UserService;
@@ -61,9 +70,13 @@ public class WebSecurityConfig {
                         .requestMatchers("/").permitAll()
                         .requestMatchers("/auth/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/game/{gameId}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/lobby").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/{nickname}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/@me").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/avatar/{nickname}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/password/reset").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
-                        .requestMatchers(HttpMethod.DELETE, "/user/confirm").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/confirm").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/complaint").hasAuthority(Role.ADMIN.name())
                         .requestMatchers("/ws/**").permitAll()
@@ -76,7 +89,9 @@ public class WebSecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint))
                 .csrf(AbstractHttpConfigurer::disable)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .cors(corsCustomizer());
+
+        http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
@@ -105,8 +120,19 @@ public class WebSecurityConfig {
     }
 
     @Bean
+    public Customizer<CorsConfigurer<HttpSecurity>> corsCustomizer() {
+        return (corsConfigurer) -> {
+            CorsConfiguration corsConfiguration = new CorsConfiguration();
+            corsConfiguration.setAllowedOrigins(subdomains);
+            corsConfiguration.setAllowedMethods(List.of("*"));
+            corsConfiguration.setAllowedHeaders(List.of("*"));
+            corsConfiguration.setAllowCredentials(true); // You might need to adjust this based on your requirements
+            corsConfigurer.configurationSource(request -> corsConfiguration);
+        };
+    }
+
+    @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
         return configuration.getAuthenticationManager();
     }
-
 }

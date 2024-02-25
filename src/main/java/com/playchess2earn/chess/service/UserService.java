@@ -37,6 +37,8 @@ public interface UserService {
 
     void changePassword(String token, UserChangePasswordDto changePasswordDto);
 
+    UserAvatarDto getAvatar(String nickname);
+
     UserAvatarDto getCurrentAvatar(Authentication authentication);
 
     UserAvatarDto uploadAvatar(Authentication authentication, MultipartFile file);

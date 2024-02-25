@@ -24,6 +24,7 @@ import com.playchess2earn.chess.service.UserService;
 import com.playchess2earn.chess.util.FileUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.core.Authentication;
@@ -40,8 +41,8 @@ import java.util.Map;
 
 @Slf4j
 @Service
+//@Configuration
 public class UserServiceImpl implements UserService {
-
     @Autowired
     private UserRepository userRepository;
 
@@ -147,7 +148,7 @@ public class UserServiceImpl implements UserService {
         Email email = new Email();
         email.setRecipient(user.getEmail());
         email.setSubject("Confirm your account on PlayChess2earn");
-        email.setUrl("/user/confirm?token=" + token.getToken());
+        email.setUrl("/emailconfirm/" + token.getToken());
         email.setTemplateName("registration");
         emailService.sendHtml(email);
     }
@@ -221,6 +222,13 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public UserAvatarDto getAvatar(String nickname) {
+        UserDto user = userMapper.mapToDto(userRepository.findByNickname(nickname)
+                .orElseThrow(() -> new ApiException(404, "User not found")));
+        return new UserAvatarDto(user.getAvatarUrl());
+    }
+
+    @Override
     public UserAvatarDto getCurrentAvatar(Authentication authentication) {
         User user = getAuthenticationUser(authentication);
         return new UserAvatarDto(user.getAvatarUrl());
@@ -265,6 +273,16 @@ public class UserServiceImpl implements UserService {
 
         User user = null;
         Object principal = authentication.getPrincipal();
+        if (authentication.getPrincipal() instanceof String authName) {
+            user = new User();
+            user.setEmail(authName);
+            user.setNickname(authName);
+            List<Role> roles = new ArrayList<>();
+            for (GrantedAuthority authority : authentication.getAuthorities()) {
+                roles.add(Role.valueOf(authority.getAuthority()));
+            }
+            user.setRoles(roles);
+        }
         if (principal instanceof UserPrincipal userPrincipal) {
             user = userMapper.mapToUser(self.getByEmail(userPrincipal.getEmail()));
         }

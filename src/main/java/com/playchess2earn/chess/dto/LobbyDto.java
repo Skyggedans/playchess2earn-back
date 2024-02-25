@@ -31,7 +31,7 @@ public class LobbyDto {
 
     private LobbyGameMode mode;
 
-    private boolean recordMode;
+    private Boolean recordMode;
 
     private LobbyColor color;
 

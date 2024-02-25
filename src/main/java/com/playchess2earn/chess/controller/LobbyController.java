@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,15 +38,15 @@ public class LobbyController {
     private LobbyService lobbyService;
 
     @GetMapping
-    public LobbyResponseDto getLobbies(Authentication authentication,
-                                       Pageable pageable,
+    public LobbyResponseDto getLobbies(Pageable pageable,
                                        @RequestParam(required = false) LobbyStatus status,
                                        @RequestParam(required = false) Integer time,
                                        @RequestParam(required = false) Integer timeIncrement,
                                        @RequestParam(required = false) LobbyGameMode mode,
                                        @RequestParam(required = false) BigDecimal bet,
-                                       @RequestParam(required = false) boolean recordMode,
+                                       @RequestParam(required = false) Boolean recordMode,
                                        @RequestParam(required = false) String owner) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         User user = userService.getAuthenticationUser(authentication);
         LobbyFilterDto filter = LobbyFilterDto.builder()
                 .status(status)

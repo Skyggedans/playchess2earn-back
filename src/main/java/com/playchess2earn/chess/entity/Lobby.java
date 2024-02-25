@@ -52,7 +52,7 @@ public class Lobby extends AbstractEntity {
     private LobbyGameMode mode;
 
     @Column
-    private boolean recordMode;
+    private Boolean recordMode;
 
     @Column
     @Enumerated(EnumType.STRING)

@@ -48,7 +48,7 @@ public class UserController {
         userService.delete(authentication);
     }
 
-    @DeleteMapping("/confirm")
+    @GetMapping("/confirm")
     public void confirmEmail(@RequestParam String token) {
         userService.confirm(token);
     }
@@ -62,6 +62,11 @@ public class UserController {
     public void changePassword(@RequestParam String token,
                                @RequestBody @Valid UserChangePasswordDto changePasswordDto) {
         userService.changePassword(token, changePasswordDto);
+    }
+
+    @GetMapping("/avatar/{nickname}")
+    public UserAvatarDto getAvatar(@PathVariable String nickname) {
+        return userService.getAvatar(nickname);
     }
 
     @GetMapping("/avatar/@me")
