@@ -111,6 +111,8 @@ public class GameServiceImpl implements GameService {
         game.setCurrentSide(Side.WHITE);
         game.setMoves(new ArrayList<>());
         game.setFen(board.getFen());
+        game.setHalfMoves(board.getHalfMoveCounter());
+        game.setFullMoves(board.getMoveCounter());
         gameRepository.save(game);
 
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
@@ -135,7 +137,6 @@ public class GameServiceImpl implements GameService {
                     400, "Game not in progress", gameMapper.mapToDto(game));
         }
 
-
         Board board = getBoard(game);
         Square fromSquare = Square.valueOf(gameMoveDto.getFromSquare().toUpperCase());
         Square toSquare = Square.valueOf(gameMoveDto.getToSquare().toUpperCase());
@@ -144,7 +145,12 @@ public class GameServiceImpl implements GameService {
         Side userSide = getSideByNickname(game, user);
         long currentTime = System.currentTimeMillis();
         List<GameMove> moves = game.getMoves();
-        Move move = new Move(fromSquare, toSquare);
+        
+        Move move = gameMoveDto.getPromotion() != null 
+            ? new Move(fromSquare, toSquare, Piece.fromFenSymbol(gameMoveDto.getPromotion())) 
+            : new Move(fromSquare, toSquare);
+        
+        move.setSan(gameMoveDto.getSan());
 
         timeIsOver(game, currentTime);
         validGame(game, board, move, userSide);
@@ -152,18 +158,23 @@ public class GameServiceImpl implements GameService {
         if (side.equals(Side.BLACK) && game.getStatus().equals(GameStatus.START)) {
             game.setStatus(GameStatus.PROGRESS);
         }
-
+        
         board.doMove(move, true);
-        String fen = board.getFen();
 
+        String fen = board.getFen();
         GameMove gameMove = moveService.create(move, piece, side, currentTime);
+
+        gameMove.setUci(gameMoveDto.getUci());
+
         moves.add(gameMove);
         game.setFen(fen);
+        game.setHalfMoves(board.getHalfMoveCounter());
+        game.setFullMoves(board.getMoveCounter());
         game.setCurrentSide(side.flip());
+        game.setLastMove(gameMove);
         GameDto gameDto = self.update(game);
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
 
-        socket.convertAndSend(String.format(TOPIC_GAME_MOVE_ID, game.getId()), gameMove);
         socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
     }
 
@@ -214,7 +225,13 @@ public class GameServiceImpl implements GameService {
     }
 
     private void validGame(Game game, Board board, Move move, Side userSide) {
-        if (!board.legalMoves().contains(move) || !board.getSideToMove().equals(userSide)) {
+        final boolean hasValidMove = board.legalMoves().stream().anyMatch(validMove -> 
+            validMove.getFrom().equals(move.getFrom()) && 
+            validMove.getTo().equals(move.getTo()) && 
+            validMove.getPromotion() == move.getPromotion()
+        );
+
+        if (!hasValidMove || !board.getSideToMove().equals(userSide)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     400, "Is not legal move", gameMapper.mapToDto(game));
         }

@@ -23,9 +23,11 @@ public class MoveServiceImpl implements MoveService {
         gameMove.setToSquare(move.getTo());
         gameMove.setPiece(piece);
         gameMove.setFenSymbol(piece.getFenSymbol());
+        gameMove.setSanSymbol(piece.getSanSymbol());
         gameMove.setSide(side);
         gameMove.setTime(currentTime);
         gameMove.setStatus(GameMoveStatus.MOVE);
+        gameMove.setSan(move.getSan());
         gameMoveRepository.save(gameMove);
         return gameMove;
     }

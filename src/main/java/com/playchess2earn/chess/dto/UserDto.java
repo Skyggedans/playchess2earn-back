@@ -1,11 +1,13 @@
 package com.playchess2earn.chess.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.playchess2earn.chess.enums.Role;
 import lombok.Data;
 
 import java.util.List;
 
 @Data
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class UserDto {
 
     private Long id;

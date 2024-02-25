@@ -39,6 +39,15 @@ public class GameMove extends AbstractEntity {
     private String fenSymbol;
 
     @Column
+    private String san;
+
+    @Column
+    private String uci;
+
+    @Column
+    private String sanSymbol;
+
+    @Column
     @Enumerated(EnumType.STRING)
     private Side side;
 

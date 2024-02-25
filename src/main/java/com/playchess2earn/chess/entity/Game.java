@@ -3,6 +3,7 @@ package com.playchess2earn.chess.entity;
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
+
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -10,6 +11,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
@@ -38,6 +40,12 @@ public class Game extends AbstractEntity {
 
     @Column
     private String fen;
+
+    @Column
+    private Integer halfMoves;
+
+    @Column
+    private Integer fullMoves;
 
     @Column
     private Integer timeWhitePlayer;
@@ -73,4 +81,8 @@ public class Game extends AbstractEntity {
     @OneToOne(fetch = FetchType.EAGER)
     @MapsId
     private Lobby lobby;
+
+    @OneToOne(fetch = FetchType.EAGER, optional = true)
+    @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
+    private GameMove lastMove;
 }
