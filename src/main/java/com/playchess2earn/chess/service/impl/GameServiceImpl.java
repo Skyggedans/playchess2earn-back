@@ -31,6 +31,7 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -132,9 +133,13 @@ public class GameServiceImpl implements GameService {
 
         hasAccess(user, game);
 
+        if (game.getStatus() == GameStatus.OFFER_DRAW || game.getStatus() == GameStatus.OFFER_REVERT_MOVE) {
+            game.setStatus(GameStatus.PROGRESS);
+        }
+
         if (!game.getStatus().isProgress()) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
-                    400, "Game not in progress", gameMapper.mapToDto(game));
+                    HttpStatus.BAD_REQUEST.value(), "Game not in progress", gameMapper.mapToDto(game));
         }
 
         Board board = getBoard(game);
