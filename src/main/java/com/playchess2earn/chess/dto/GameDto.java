@@ -34,9 +34,6 @@ public class GameDto extends GameShortDto {
     @JsonProperty("gt")
     private LobbyGameTime gameTime;
     
-    @JsonProperty("on")
-    private String offerNickname;
-    
     @JsonProperty("l")
     private LobbyDto lobby;
 }

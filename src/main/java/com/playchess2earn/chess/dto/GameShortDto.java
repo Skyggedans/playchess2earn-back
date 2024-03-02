@@ -24,6 +24,9 @@ public class GameShortDto {
     
     @JsonProperty("lm")
     private GameMoveDto lastMove;
+
+    @JsonProperty("on")
+    private String offerNickname;
     
     @JsonProperty("s")
     private GameStatus status;

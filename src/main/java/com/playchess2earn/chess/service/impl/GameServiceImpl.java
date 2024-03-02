@@ -177,6 +177,17 @@ public class GameServiceImpl implements GameService {
         game.setFullMoves(board.getMoveCounter());
         game.setCurrentSide(side.flip());
         game.setLastMove(gameMove);
+        
+        if (board.isDraw()) {
+            game.setStatus(GameStatus.DRAW);
+            game.setCurrentSide(null);
+            game.setWinnerSide(null);
+        } else if (board.isMated()) {
+            game.setStatus(GameStatus.FINISH);
+            game.setCurrentSide(null);
+            game.setWinnerSide(side);
+        }
+
         GameDto gameDto = self.update(game);
         cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
 
