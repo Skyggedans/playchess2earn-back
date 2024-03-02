@@ -21,6 +21,12 @@ public class GameDto extends GameShortDto {
     @JsonProperty("bp")
     private String blackPlayerNickname;
     
+    @JsonProperty("ws")
+    private Integer whitePlayerScore;
+    
+    @JsonProperty("bs")
+    private Integer blackPlayerScore;
+    
     @JsonProperty("m")
     private List<GameMoveDto> moves;
     

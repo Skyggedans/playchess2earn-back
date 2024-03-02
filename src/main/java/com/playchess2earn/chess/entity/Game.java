@@ -51,7 +51,13 @@ public class Game extends AbstractEntity {
     private Integer timeWhitePlayer;
 
     @Column
+    private Integer whitePlayerScore = 0;
+
+    @Column
     private Integer timeBlackPlayer;
+
+    @Column
+    private Integer blackPlayerScore = 0;
 
     @Column
     private Integer time;

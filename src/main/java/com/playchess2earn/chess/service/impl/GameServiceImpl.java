@@ -186,6 +186,12 @@ public class GameServiceImpl implements GameService {
             game.setStatus(GameStatus.FINISH);
             game.setCurrentSide(null);
             game.setWinnerSide(side);
+            
+            if (side == Side.WHITE) {
+                game.setWhitePlayerScore(game.getWhitePlayerScore() + 1);
+            } else {
+                game.setBlackPlayerScore(game.getBlackPlayerScore() + 1);
+            }
         }
 
         GameDto gameDto = self.update(game);
@@ -232,8 +238,17 @@ public class GameServiceImpl implements GameService {
             }
 
             if (game.getTimeWhitePlayer() <= 0 || game.getTimeBlackPlayer() <= 0) {
-                game.setWinnerSide(side.flip());
+                Side winnerSide = side.flip();
+
+                game.setWinnerSide(winnerSide);
                 game.setStatus(GameStatus.TIMEOUT);
+
+                if (winnerSide == Side.WHITE) {
+                    game.setWhitePlayerScore(game.getWhitePlayerScore() + 1);
+                } else {
+                    game.setBlackPlayerScore(game.getBlackPlayerScore() + 1);
+                }
+    
                 GameDto gameDto = self.update(game);
                 socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
             }
@@ -322,8 +337,16 @@ public class GameServiceImpl implements GameService {
         }
 
         Side side = getSideByNickname(game, user);
+        Side winnerSide = side.flip();
+
         game.setStatus(GameStatus.GIVE_UP);
-        game.setWinnerSide(side.flip());
+        game.setWinnerSide(winnerSide);
+
+        if (winnerSide == Side.WHITE) {
+            game.setWhitePlayerScore(game.getWhitePlayerScore() + 1);
+        } else {
+            game.setBlackPlayerScore(game.getBlackPlayerScore() + 1);
+        }
     }
 
     private void revertMove(GameInteractionDto interaction, User user, Game game) {

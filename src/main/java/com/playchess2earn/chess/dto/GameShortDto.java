@@ -31,9 +31,9 @@ public class GameShortDto {
     @JsonProperty("s")
     private GameStatus status;
     
-    @JsonProperty("cs")
+    @JsonProperty("c")
     private Side currentSide;
     
-    @JsonProperty("ws")
+    @JsonProperty("w")
     private Side winnerSide;
 }
