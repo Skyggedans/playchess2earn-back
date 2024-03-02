@@ -10,6 +10,7 @@ public enum GameStatus {
     START(true, null, null),
     PROGRESS(true, null, null),
     FINISH(false, null, null),
+    TIMEOUT(false, null, null),
     OFFER_DRAW(true, GameAction.OFFER, GameInteraction.DRAW),
     DRAW(false, GameAction.CONFIRM, GameInteraction.DRAW),
     GIVE_UP(false, null, GameInteraction.GIVE_UP),

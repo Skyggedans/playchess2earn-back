@@ -233,7 +233,7 @@ public class GameServiceImpl implements GameService {
 
             if (game.getTimeWhitePlayer() <= 0 || game.getTimeBlackPlayer() <= 0) {
                 game.setWinnerSide(side.flip());
-                game.setStatus(GameStatus.FINISH);
+                game.setStatus(GameStatus.TIMEOUT);
                 GameDto gameDto = self.update(game);
                 socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
             }
