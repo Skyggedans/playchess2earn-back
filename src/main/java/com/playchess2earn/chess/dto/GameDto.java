@@ -2,7 +2,6 @@ package com.playchess2earn.chess.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.enums.LobbyGameTime;
 import lombok.Getter;
 import lombok.Setter;
@@ -23,7 +22,7 @@ public class GameDto extends GameShortDto {
     private String blackPlayerNickname;
     
     @JsonProperty("m")
-    private List<GameMove> moves;
+    private List<GameMoveDto> moves;
     
     @JsonProperty("t")
     private Integer time;

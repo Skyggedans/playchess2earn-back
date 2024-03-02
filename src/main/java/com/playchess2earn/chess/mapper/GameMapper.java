@@ -11,11 +11,12 @@ import org.mapstruct.ReportingPolicy;
 @Mapper(
         componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        uses = LobbyMapper.class
+        uses = {LobbyMapper.class, GameMoveMapper.class}
 )
 public interface GameMapper {
 
     @Mapping(source = "lobby", target = "lobby", qualifiedByName = "checkOnlinePlayers")
+    @Mapping(source = "moves", target = "moves")
     GameDto mapToDto(Game game);
 
     Game mapToGame(GameDto dto);
