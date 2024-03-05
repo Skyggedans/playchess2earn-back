@@ -177,6 +177,7 @@ public class GameServiceImpl implements GameService {
         game.setFullMoves(board.getMoveCounter());
         game.setCurrentSide(side.flip());
         game.setLastMove(gameMove);
+        game.setStatus(GameStatus.PROGRESS);
         
         if (board.isDraw()) {
             game.setStatus(GameStatus.DRAW);
@@ -287,7 +288,7 @@ public class GameServiceImpl implements GameService {
     private boolean isOfferConfirmed(GameInteractionDto interaction, User user, Game game, GameStatus status) {
         switch (interaction.getAction()) {
             case OFFER -> {
-                if (!game.getStatus().equals(GameStatus.PROGRESS)) {
+                if (!game.getStatus().isProgress()) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             400, "Game not in progress", gameMapper.mapToDto(game));
                 }
@@ -355,18 +356,26 @@ public class GameServiceImpl implements GameService {
                 throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                         400, "Impossible revert move", gameMapper.mapToDto(game));
             }
+            
             Board board = getBoard(game);
             board.undoMove();
+
+            game.getMoves().remove(game.getMoves().size() - 1);
+            
             GameMove gameMove = game.getMoves().get(game.getMoves().size() - 1);
-            gameMove.setStatus(GameMoveStatus.REVERT_MOVE);
-            socket.convertAndSend(String.format(TOPIC_GAME_MOVE_ID, game.getId()), gameMove);
+            game.setFen(board.getFen());
+            game.setHalfMoves(board.getHalfMoveCounter());
+            game.setFullMoves(board.getMoveCounter());
+            game.setCurrentSide(board.getSideToMove());
+            game.setLastMove(gameMove);
+            game.setStatus(GameStatus.REVERT_MOVE);
+
             cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
-            moveService.update(gameMove);
         }
     }
 
     private void cancelGame(User user, Game game) {
-        if (!game.getStatus().equals(GameStatus.START)) {
+        if (!game.getStatus().equals(GameStatus.START) && !game.getStatus().equals(GameStatus.REVERT_MOVE)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     400, "You cannot cancel a game in progress", gameMapper.mapToDto(game));
         }
