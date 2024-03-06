@@ -40,4 +40,7 @@ public class GameShortDto {
     @JsonProperty("tp")
     private Integer timesPlayed;
 
+    @JsonProperty("ro")
+    private Boolean rematchOffered;
+
 }

@@ -37,6 +37,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 @Service
@@ -94,11 +95,15 @@ public class GameServiceImpl implements GameService {
     public void create(Lobby lobby) {
         UserDto whitePlayer = userMapper.mapToDto(lobby.getWhitePlayer());
         UserDto blackPlayer = userMapper.mapToDto(lobby.getBlackPlayer());
+        
         if (whitePlayer == null || blackPlayer == null) {
             throw new ApiException(404, "User not found");
         }
+        
         Board board = new Board();
         Game game = new Game();
+
+        game.setCreatedAt(new Date());
         game.setWhitePlayerNickname(whitePlayer.getNickname());
         game.setBlackPlayerNickname(blackPlayer.getNickname());
         game.setTimeWhitePlayer(lobby.getTime());
@@ -321,10 +326,48 @@ public class GameServiceImpl implements GameService {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             400, "Can't be canceled", gameMapper.mapToDto(game));
                 }
+                
+                game.setStatus(game.getRematchOffered() ? GameStatus.FINISH : GameStatus.PROGRESS);
                 game.setOfferNickname(null);
-                game.setStatus(GameStatus.PROGRESS);
             }
         }
+        return false;
+    }
+
+    private boolean isRematchOfferConfirmed(GameInteractionDto interaction, User user, Game game) {
+        switch (interaction.getAction()) {
+            case OFFER -> {
+                if (game.getOfferNickname() != null) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                            400, "Offer has been sent", gameMapper.mapToDto(game));
+                }
+                game.setOfferNickname(user.getNickname());
+                game.setRematchOffered(true);
+            }
+            case CONFIRM -> {
+                if (!game.getRematchOffered()) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "Unable to confirm the offer", gameMapper.mapToDto(game));
+                }
+                
+                if (game.getOfferNickname().equals(user.getNickname())) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "Please wait for your opponent to consider your offer", gameMapper.mapToDto(game));
+                }
+                game.setOfferNickname(null);
+                return true;
+            }
+            case CANCEL -> {
+                if (game.getOfferNickname() == null) {
+                    throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    400, "Can't be canceled", gameMapper.mapToDto(game));
+                }
+                
+                game.setOfferNickname(null);
+                game.setRematchOffered(false);
+            }
+        }
+        
         return false;
     }
 
@@ -389,7 +432,7 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public void rematch(GameInteractionDto interaction, User user, Game game) {
-        if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_REMATCH)) {
+        if (isRematchOfferConfirmed(interaction, user, game)) {
             Board board = new Board();
             Lobby lobby = game.getLobby();
             

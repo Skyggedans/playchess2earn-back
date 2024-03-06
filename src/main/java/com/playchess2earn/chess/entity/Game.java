@@ -95,4 +95,7 @@ public class Game extends AbstractEntity {
     @Column
     private Integer timesPlayed = 0;
 
+    @Column
+    private Boolean rematchOffered;
+
 }
