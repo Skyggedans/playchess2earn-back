@@ -36,4 +36,8 @@ public class GameShortDto {
     
     @JsonProperty("w")
     private Side winnerSide;
+        
+    @JsonProperty("tp")
+    private Integer timesPlayed;
+
 }

@@ -16,6 +16,7 @@ public enum GameStatus {
     GIVE_UP(false, null, GameInteraction.GIVE_UP),
     OFFER_REVERT_MOVE(true, GameAction.OFFER, GameInteraction.REVERT_MOVE),
     REVERT_MOVE(true, GameAction.CONFIRM, GameInteraction.REVERT_MOVE),
+    OFFER_REMATCH(false, GameAction.OFFER, GameInteraction.REMATCH),
     CANCEL(false, null, null);
 
     private final boolean isProgress;

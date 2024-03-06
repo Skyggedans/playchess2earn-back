@@ -91,4 +91,8 @@ public class Game extends AbstractEntity {
     @OneToOne(cascade = CascadeType.ALL, fetch = FetchType.EAGER, optional = true)
     @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
     private GameMove lastMove;
+
+    @Column
+    private Integer timesPlayed = 0;
+
 }

@@ -14,7 +14,7 @@ import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.GameMoveStatus;
+import com.playchess2earn.chess.enums.GameInteraction;
 import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
 import com.playchess2earn.chess.exception.ApiException;
@@ -43,7 +43,6 @@ import java.util.List;
 public class GameServiceImpl implements GameService {
 
     private final String TOPIC_GAME_ID = "/topic/game/%s";
-    private final String TOPIC_GAME_MOVE_ID = "/topic/game/move/%s";
     private final String TOPIC_GAME_ERROR_ID = "/topic/game/error/%s";
     private final String CACHE_CHESS_BOARD_NAME = "boards_cache";
 
@@ -213,11 +212,15 @@ public class GameServiceImpl implements GameService {
             case GIVE_UP -> giveUp(user, game);
             case REVERT_MOVE -> revertMove(interaction, user, game);
             case CANCEL_GAME -> cancelGame(user, game);
+            case REMATCH -> rematch(interaction, user, game);
         }
 
         GameDto gameDto = self.update(game);
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), gameMapper.mapToShort(gameDto));
 
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, game.getId()), switch (interaction.getInteraction()) {
+            case REMATCH -> gameDto;
+            default -> gameMapper.mapToShort(gameDto);
+        });
     }
 
     @Override
@@ -288,7 +291,7 @@ public class GameServiceImpl implements GameService {
     private boolean isOfferConfirmed(GameInteractionDto interaction, User user, Game game, GameStatus status) {
         switch (interaction.getAction()) {
             case OFFER -> {
-                if (!game.getStatus().isProgress()) {
+                if (!(game.getStatus().isProgress() || interaction.getInteraction().equals(GameInteraction.REMATCH))) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             400, "Game not in progress", gameMapper.mapToDto(game));
                 }
@@ -384,4 +387,26 @@ public class GameServiceImpl implements GameService {
         game.setStatus(GameStatus.CANCEL);
     }
 
+    @Override
+    public void rematch(GameInteractionDto interaction, User user, Game game) {
+        if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_REMATCH)) {
+            Board board = new Board();
+            Lobby lobby = game.getLobby();
+            
+            game.setTimeWhitePlayer(lobby.getTime());
+            game.setTimeBlackPlayer(lobby.getTime());
+            game.setStatus(GameStatus.START);
+            game.setCurrentSide(Side.WHITE);
+            game.setMoves(new ArrayList<>());
+            game.setFen(board.getFen());
+            game.setHalfMoves(board.getHalfMoveCounter());
+            game.setFullMoves(board.getMoveCounter());
+            game.setTimesPlayed(game.getTimesPlayed() + 1);
+            game.setLastMove(null);
+            game.setWinnerSide(null);
+            gameRepository.save(game);
+
+            cacheManager.getCache(CACHE_CHESS_BOARD_NAME).put(game.getId(), gson.toJson(board));
+        }
+    }
 }

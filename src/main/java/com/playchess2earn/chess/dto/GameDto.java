@@ -41,4 +41,5 @@ public class GameDto extends GameShortDto {
     
     @JsonProperty("l")
     private LobbyDto lobby;
+
 }

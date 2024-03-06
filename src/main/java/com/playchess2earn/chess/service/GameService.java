@@ -5,6 +5,8 @@ import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.Lobby;
+import com.playchess2earn.chess.entity.User;
+
 import org.springframework.security.core.Authentication;
 
 import java.util.List;
@@ -24,5 +26,7 @@ public interface GameService {
     void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
 
     void timeIsOver(Game game, long currentTime);
+
+    void rematch(GameInteractionDto interaction, User user, Game game);
 
 }
