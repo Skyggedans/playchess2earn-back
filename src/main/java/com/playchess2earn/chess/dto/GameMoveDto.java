@@ -20,6 +20,9 @@ public class GameMoveDto {
     
     @JsonProperty("s")
     private String san;
+
+    @JsonProperty("tm")
+    private Long time;
     
     @JsonProperty("u")
     private String uci;

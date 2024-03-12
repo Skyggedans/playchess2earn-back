@@ -50,7 +50,7 @@ public class ComplaintServiceImpl implements ComplaintService {
 
     @Override
     public void create(Authentication authentication, ComplaintCreateDto createDto) {
-        GameDto gameDto = gameService.getGame(createDto.getGameId());
+        GameDto gameDto = gameService.getGameDto(createDto.getGameId());
         User user = userService.getAuthenticationUser(authentication);
         String nicknameOpponent = getNicknameOpponent(user, gameDto);
 
@@ -88,7 +88,7 @@ public class ComplaintServiceImpl implements ComplaintService {
             throw new ApiException(400, "The complaint is reviewed or already reviewed");
         }
 
-        GameDto gameDto = gameService.getGame(complaint.getGameId());
+        GameDto gameDto = gameService.getGameDto(complaint.getGameId());
         User user = userService.getAuthenticationUser(authentication);
         hasAccess(user.getNickname(), gameDto);
 

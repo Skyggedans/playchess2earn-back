@@ -50,7 +50,7 @@ public class MessageController {
                                  @DestinationVariable("gameId") String gameId,
                                  @Payload ChatMessage message) {
         User user = userService.getAuthenticationUser(authentication);
-        GameDto game = gameService.getGame(gameId);
+        GameDto game = gameService.getGameDto(gameId);
         if (!game.getWhitePlayerNickname().equals(user.getNickname()) &&
                 !game.getBlackPlayerNickname().equals(user.getNickname())) {
             throw new MessageException(400, "No access to chat");

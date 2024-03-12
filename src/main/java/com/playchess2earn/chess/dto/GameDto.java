@@ -30,12 +30,6 @@ public class GameDto extends GameShortDto {
     @JsonProperty("m")
     private List<GameMoveDto> moves;
     
-    @JsonProperty("t")
-    private Integer time;
-    
-    @JsonProperty("ti")
-    private Integer timeIncrement;
-    
     @JsonProperty("gt")
     private LobbyGameTime gameTime;
     

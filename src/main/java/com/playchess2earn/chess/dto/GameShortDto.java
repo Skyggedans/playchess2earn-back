@@ -4,17 +4,18 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.enums.GameStatus;
+
 import lombok.Data;
 
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class GameShortDto {
     
-    @JsonProperty("tw")
-    private Integer timeWhitePlayer;
+    @JsonProperty("wt")
+    private Integer whitePlayerTime;
     
-    @JsonProperty("tb")
-    private Integer timeBlackPlayer;
+    @JsonProperty("bt")
+    private Integer blackPlayerTime;
     
     @JsonProperty("hm")
     private Integer halfMoves;

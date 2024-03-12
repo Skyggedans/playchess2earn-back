@@ -32,7 +32,7 @@ public class GameController {
 
     @GetMapping("/{gameId}")
     public GameDto getGame(@PathVariable String gameId) {
-        return gameService.getGame(gameId);
+        return gameService.getGameDto(gameId);
     }
 
     @MessageMapping("/game/move/{gameId}")

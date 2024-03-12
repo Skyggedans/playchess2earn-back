@@ -17,7 +17,8 @@ public class MoveServiceImpl implements MoveService {
     private GameMoveRepository gameMoveRepository;
 
     @Override
-    public GameMove create(Move move, Piece piece, Side side, long currentTime) {
+    public GameMove create(Move move, Piece piece, Side side, String uci, long currentTime, int whitePlayerTime,
+            int blackPlayerTime) {
         GameMove gameMove = new GameMove();
         gameMove.setFromSquare(move.getFrom());
         gameMove.setToSquare(move.getTo());
@@ -26,10 +27,13 @@ public class MoveServiceImpl implements MoveService {
         gameMove.setSanSymbol(piece.getSanSymbol());
         gameMove.setSide(side);
         gameMove.setTime(currentTime);
+        gameMove.setWhitePlayerTime(whitePlayerTime);
+        gameMove.setBlackPlayerTime(blackPlayerTime);
         gameMove.setStatus(GameMoveStatus.MOVE);
         gameMove.setSan(move.getSan());
-        gameMoveRepository.save(gameMove);
-        return gameMove;
+        gameMove.setUci(uci);
+
+        return gameMoveRepository.save(gameMove);
     }
 
     @Override

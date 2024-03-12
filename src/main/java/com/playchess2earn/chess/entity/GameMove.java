@@ -55,6 +55,12 @@ public class GameMove extends AbstractEntity {
     private Long time;
 
     @Column
+    private Integer whitePlayerTime;
+
+    @Column
+    private Integer blackPlayerTime;
+
+    @Column
     @Enumerated(EnumType.STRING)
     private GameMoveStatus status;
 

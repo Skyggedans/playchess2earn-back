@@ -19,12 +19,12 @@ public enum GameStatus {
     OFFER_REMATCH(false, GameAction.OFFER, GameInteraction.REMATCH),
     CANCEL(false, null, null);
 
-    private final boolean isProgress;
+    private final boolean isInProgress;
     private final GameAction action;
     private final GameInteraction interaction;
 
-    GameStatus(boolean isProgress, GameAction action, GameInteraction interaction) {
-        this.isProgress = isProgress;
+    GameStatus(boolean isInProgress, GameAction action, GameInteraction interaction) {
+        this.isInProgress = isInProgress;
         this.action = action;
         this.interaction = interaction;
     }

@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.entity;
 
+import java.util.List;
+
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.LobbyGameTime;
@@ -17,8 +19,6 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.Data;
-
-import java.util.List;
 
 @Data
 @Entity
@@ -48,22 +48,16 @@ public class Game extends AbstractEntity {
     private Integer fullMoves;
 
     @Column
-    private Integer timeWhitePlayer;
+    private Integer whitePlayerTime;
 
     @Column
     private Integer whitePlayerScore = 0;
 
     @Column
-    private Integer timeBlackPlayer;
+    private Integer blackPlayerTime;
 
     @Column
     private Integer blackPlayerScore = 0;
-
-    @Column
-    private Integer time;
-
-    @Column
-    private Integer timeIncrement;
 
     @Column
     @Enumerated(EnumType.STRING)

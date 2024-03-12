@@ -159,7 +159,7 @@ public class LobbyServiceImpl implements LobbyService {
         chooseFreeSide(user, lobby);
         lobby.setAcceptedNickname(user.getNickname());
 
-        gameService.create(lobby);
+        gameService.createGame(lobby);
         lobbyRepository.save(lobby);
 
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
