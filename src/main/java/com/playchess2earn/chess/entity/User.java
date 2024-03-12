@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.entity;
 
 import com.playchess2earn.chess.enums.AuthProvider;
-import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.enums.UserRole;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
@@ -41,7 +41,7 @@ public class User extends AbstractEntity {
     @Column
     @ElementCollection(fetch = FetchType.EAGER)
     @Enumerated(EnumType.STRING)
-    private List<Role> roles;
+    private List<UserRole> roles;
 
     @Column
     private String country;

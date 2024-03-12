@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.enums.UserRole;
 import lombok.Data;
 
 import java.util.List;
@@ -16,7 +16,7 @@ public class UserDto {
 
     private String nickname;
 
-    private List<Role> roles;
+    private List<UserRole> roles;
 
     private String country;
 

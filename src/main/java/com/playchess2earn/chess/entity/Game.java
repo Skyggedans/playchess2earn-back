@@ -4,7 +4,7 @@ import java.util.List;
 
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.enums.GameStatus;
-import com.playchess2earn.chess.enums.LobbyGameTime;
+import com.playchess2earn.chess.enums.GameTimeLimit;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -61,7 +61,7 @@ public class Game extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyGameTime gameTime;
+    private GameTimeLimit timeLimit;
 
     @Column
     @Enumerated(EnumType.STRING)

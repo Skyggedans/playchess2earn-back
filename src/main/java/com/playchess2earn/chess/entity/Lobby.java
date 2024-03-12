@@ -1,10 +1,10 @@
 package com.playchess2earn.chess.entity;
 
-import com.playchess2earn.chess.enums.LobbyColor;
-import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyGameTime;
-import com.playchess2earn.chess.enums.LobbyStatus;
-import com.playchess2earn.chess.enums.LobbyType;
+import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.enums.GameTimeLimit;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
+import com.playchess2earn.chess.enums.GameType;
 import com.playchess2earn.chess.listener.LobbyListener;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -39,7 +39,7 @@ public class Lobby extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyGameTime gameTime;
+    private GameTimeLimit timeLimit;
 
     @Column
     private double ratingRangeMin;
@@ -49,14 +49,14 @@ public class Lobby extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyGameMode mode;
+    private GameVariant variant;
 
     @Column
-    private Boolean recordMode;
+    private Boolean recordable;
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyColor color;
+    private GameSide side;
 
     @ManyToOne(fetch = FetchType.EAGER)
     private User whitePlayer;
@@ -66,7 +66,7 @@ public class Lobby extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyStatus status;
+    private GameLobbyStatus status;
 
     @Column
     private String creatorNickname;
@@ -79,7 +79,7 @@ public class Lobby extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyType type;
+    private GameType type;
 
     @Column
     private String nicknameToChallenge;

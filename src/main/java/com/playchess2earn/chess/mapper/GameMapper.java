@@ -12,7 +12,7 @@ import com.playchess2earn.chess.dto.GameDto;
 import com.playchess2earn.chess.dto.GameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameMove;
-import com.playchess2earn.chess.enums.LobbyGameTime;
+import com.playchess2earn.chess.enums.GameTimeLimit;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE, uses = {
         LobbyMapper.class, GameMoveMapper.class })
@@ -35,7 +35,7 @@ public interface GameMapper {
         dto.setWhitePlayerTime(game.getWhitePlayerTime());
         dto.setBlackPlayerTime(game.getBlackPlayerTime());
 
-        if (game.getGameTime().equals(LobbyGameTime.LIMITED) && game.getStatus().isInProgress()
+        if (game.getTimeLimit().equals(GameTimeLimit.LIMITED) && game.getStatus().isInProgress()
                 && game.getMoves().size() > 1) {
             final long currentTime = System.currentTimeMillis();
             final GameMove lastMove = game.getLastMove();

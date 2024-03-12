@@ -1,9 +1,9 @@
 package com.playchess2earn.chess.dto;
 
-import com.playchess2earn.chess.enums.LobbyColor;
-import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyGameTime;
-import com.playchess2earn.chess.enums.LobbyType;
+import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.enums.GameTimeLimit;
+import com.playchess2earn.chess.enums.GameType;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -23,7 +23,7 @@ public class LobbyCreateDto {
     private Integer timeIncrement;
 
     @NotNull
-    private LobbyGameTime gameTime;
+    private GameTimeLimit timeLimit;
 
     @Min(value = 0)
     private double ratingRangeMin;
@@ -32,16 +32,16 @@ public class LobbyCreateDto {
     private double ratingRangeMax;
 
     @NotNull
-    private LobbyGameMode mode;
+    private GameVariant variant;
 
     @NotNull
-    private Boolean recordMode;
+    private Boolean recordable;
 
     @NotNull
-    private LobbyColor color;
+    private GameSide side;
 
     @NotNull
-    private LobbyType type;
+    private GameType type;
 
     private String nicknameToChallenge;
 

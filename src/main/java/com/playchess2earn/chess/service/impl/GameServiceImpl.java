@@ -28,7 +28,7 @@ import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.GameStatus;
-import com.playchess2earn.chess.enums.LobbyGameTime;
+import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.exception.GameException;
 import com.playchess2earn.chess.mapper.GameMapper;
@@ -120,7 +120,7 @@ public class GameServiceImpl implements GameService {
         game.setBlackPlayerNickname(blackPlayer.getNickname());
         game.setWhitePlayerTime(lobby.getTime());
         game.setBlackPlayerTime(lobby.getTime());
-        game.setGameTime(lobby.getGameTime());
+        game.setTimeLimit(lobby.getTimeLimit());
         game.setStatus(GameStatus.START);
         game.setLobby(lobby);
         game.setCurrentSide(Side.WHITE);
@@ -139,9 +139,7 @@ public class GameServiceImpl implements GameService {
     @Override
     // @Cacheable(value = CACHE_GAMES, key = "#gameId")
     public Game getGame(String gameId) {
-        final Game game = gameRepository.findById(gameId).orElseThrow(() -> new ApiException(404, "Game not found"));
-
-        return game;
+        return gameRepository.findById(gameId).orElseThrow(() -> new ApiException(404, "Game not found"));
     }
 
     @Override
@@ -182,7 +180,8 @@ public class GameServiceImpl implements GameService {
 
         checkAccess(user, game);
 
-        if (game.getStatus().equals(GameStatus.OFFER_DRAW) || game.getStatus().equals(GameStatus.OFFER_REVERT_MOVE)) {
+        if (game.getStatus().equals(GameStatus.OFFER_DRAW) || game.getStatus().equals(GameStatus.OFFER_REVERT_MOVE)
+                || game.getStatus().equals(GameStatus.REVERT_MOVE)) {
             game.setStatus(GameStatus.PROGRESS);
         }
 
@@ -195,7 +194,7 @@ public class GameServiceImpl implements GameService {
         final Square fromSquare = Square.valueOf(gameMoveDto.getFromSquare().toUpperCase());
         final Square toSquare = Square.valueOf(gameMoveDto.getToSquare().toUpperCase());
         final Piece piece = board.getPiece(fromSquare);
-        final Side receivedMoveSide = board.getSideToMove();
+        final Side currentMoveSide = board.getSideToMove();
         final Side userSide = getSideByNickname(game, user);
 
         final Move move = gameMoveDto.getPromotion() != null
@@ -207,30 +206,30 @@ public class GameServiceImpl implements GameService {
         board.doMove(move, true);
         putBoardToCache(gameId, board);
 
-        final Side nextMoveSide = receivedMoveSide.flip();
         final long currentTime = System.currentTimeMillis();
 
-        updateGameTimers(game, receivedMoveSide, currentTime);
+        updateGameTimers(game, currentMoveSide, currentTime);
 
-        final GameMove gameMove = moveService.create(move, piece, receivedMoveSide, gameMoveDto.getUci(), currentTime,
+        final GameMove gameMove = moveService.create(move, piece, currentMoveSide, gameMoveDto.getUci(), currentTime,
                 game.getWhitePlayerTime(), game.getBlackPlayerTime());
+        final Side nextMoveSide = currentMoveSide.flip();
 
-        game.setFen(board.getFen());
-        game.setHalfMoves(board.getHalfMoveCounter());
-        game.setFullMoves(board.getMoveCounter());
-        game.setCurrentSide(nextMoveSide);
-        game.setLastMove(gameMove);
         game.getMoves().add(gameMove);
+        game.setCurrentSide(nextMoveSide);
+        game.setFen(board.getFen());
+        game.setFullMoves(board.getMoveCounter());
+        game.setHalfMoves(board.getHalfMoveCounter());
+        game.setLastMove(gameMove);
 
-        if (receivedMoveSide.equals(Side.BLACK) && game.getStatus().equals(GameStatus.START)) {
+        if (currentMoveSide.equals(Side.BLACK) && game.getStatus().equals(GameStatus.START)) {
             game.setStatus(GameStatus.PROGRESS);
         }
 
-        if (board.isDraw()) {
+        if (board.isDraw() || board.isInsufficientMaterial()) {
             declareDraw(game);
         } else if (board.isMated()) {
-            declareCheckmate(game, receivedMoveSide);
-        } else if (game.getLobby().getGameTime().equals(LobbyGameTime.LIMITED)
+            declareCheckmate(game, currentMoveSide);
+        } else if (game.getLobby().getTimeLimit().equals(GameTimeLimit.LIMITED)
                 && game.getStatus().equals(GameStatus.PROGRESS)) {
             updateGameTimersCache(game, nextMoveSide);
         }
@@ -245,22 +244,22 @@ public class GameServiceImpl implements GameService {
         if (isRematchOfferConfirmed(interaction, user, game)) {
             final Board board = new Board();
             final Lobby lobby = game.getLobby();
-            
+
             putBoardToCache(game.getId(), board);
 
-            game.setWhitePlayerTime(lobby.getTime());
             game.setBlackPlayerTime(lobby.getTime());
-            game.setStatus(GameStatus.START);
             game.setCurrentSide(Side.WHITE);
             game.setFen(board.getFen());
-            game.setHalfMoves(board.getHalfMoveCounter());
             game.setFullMoves(board.getMoveCounter());
-            game.setTimesPlayed(game.getTimesPlayed() + 1);
+            game.setHalfMoves(board.getHalfMoveCounter());
             game.setLastMove(null);
             game.setMoves(new ArrayList<>());
-            game.setWinnerSide(null);
-            game.setRematchOffered(null);
             game.setOfferNickname(null);
+            game.setRematchOffered(null);
+            game.setStatus(GameStatus.START);
+            game.setTimesPlayed(game.getTimesPlayed() + 1);
+            game.setWhitePlayerTime(lobby.getTime());
+            game.setWinnerSide(null);
         }
     }
 
@@ -464,7 +463,9 @@ public class GameServiceImpl implements GameService {
 
     private void revertMove(GameInteractionDto interaction, User user, Game game) {
         if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_REVERT_MOVE)) {
-            if (game.getMoves().isEmpty()) {
+            final List<GameMove> moves = game.getMoves();
+
+            if (moves.isEmpty()) {
                 throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()), 400, "Impossible revert move",
                         gameMapper.mapToDto(game));
             }
@@ -474,28 +475,33 @@ public class GameServiceImpl implements GameService {
             board.undoMove();
             putBoardToCache(game.getId(), board);
 
-            game.getMoves().remove(game.getMoves().size() - 1);
+            moves.remove(moves.size() - 1);
 
-            final GameMove gameMove = game.getMoves().get(game.getMoves().size() - 1);
+            final GameMove gameMove = moves.get(moves.size() - 1);
             final Side currentSide = board.getSideToMove();
 
             game.setBlackPlayerTime(gameMove.getBlackPlayerTime());
-            game.setFen(board.getFen());
-            game.setHalfMoves(board.getHalfMoveCounter());
-            game.setFullMoves(board.getMoveCounter());
             game.setCurrentSide(currentSide);
+            game.setFen(board.getFen());
+            game.setFullMoves(board.getMoveCounter());
+            game.setHalfMoves(board.getHalfMoveCounter());
             game.setLastMove(gameMove);
             game.setStatus(GameStatus.REVERT_MOVE);
             game.setWhitePlayerTime(gameMove.getWhitePlayerTime());
 
-            updateGameTimersCache(game, currentSide);
+            if (moves.size() >= 2) {
+                updateGameTimersCache(game, currentSide);
+            } else {
+                evictGameTimersFromCache(game.getId());
+            }
         }
     }
 
     private void updateGameTimers(Game game, Side side, long currentTime) {
         final List<GameMove> moves = game.getMoves();
+        final GameTimeLimit gameTime = game.getLobby().getTimeLimit();
 
-        if (game.getLobby().getGameTime().equals(LobbyGameTime.LIMITED) && game.getStatus().isInProgress()
+        if (gameTime.equals(GameTimeLimit.LIMITED) && game.getStatus().isInProgress()
                 && moves.size() >= 2) {
             final GameMove prevMove = game.getLastMove();
             final long timeSpentOnMove = currentTime - prevMove.getTime();

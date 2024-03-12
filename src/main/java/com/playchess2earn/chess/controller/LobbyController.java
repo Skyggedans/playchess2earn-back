@@ -6,8 +6,8 @@ import com.playchess2earn.chess.dto.LobbyDto;
 import com.playchess2earn.chess.dto.LobbyFilterDto;
 import com.playchess2earn.chess.dto.LobbyResponseDto;
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyStatus;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.UserService;
 import jakarta.validation.Valid;
@@ -39,12 +39,12 @@ public class LobbyController {
 
     @GetMapping
     public LobbyResponseDto getLobbies(Pageable pageable,
-                                       @RequestParam(required = false) LobbyStatus status,
+                                       @RequestParam(required = false) GameLobbyStatus status,
                                        @RequestParam(required = false) Integer time,
                                        @RequestParam(required = false) Integer timeIncrement,
-                                       @RequestParam(required = false) LobbyGameMode mode,
+                                       @RequestParam(required = false) GameVariant variant,
                                        @RequestParam(required = false) BigDecimal bet,
-                                       @RequestParam(required = false) Boolean recordMode,
+                                       @RequestParam(required = false) Boolean recordable,
                                        @RequestParam(required = false) String owner) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         User user = userService.getAuthenticationUser(authentication);
@@ -52,9 +52,9 @@ public class LobbyController {
                 .status(status)
                 .time(time)
                 .timeIncrement(timeIncrement)
-                .mode(mode)
+                .variant(variant)
                 .bet(bet)
-                .recordMode(recordMode)
+                .recordable(recordable)
                 .owner(owner)
                 .build();
         return lobbyService.getLobbies(user, pageable, filter);

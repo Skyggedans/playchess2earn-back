@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.security;
 
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.enums.UserRole;
 import lombok.Data;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -40,10 +40,10 @@ public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        List<Role> roles = getRoles();
+        List<UserRole> roles = getRoles();
         List<SimpleGrantedAuthority> authorities = new ArrayList<>();
 
-        for (Role role : roles) {
+        for (UserRole role : roles) {
             authorities.add(new SimpleGrantedAuthority(role.name()));
         }
 

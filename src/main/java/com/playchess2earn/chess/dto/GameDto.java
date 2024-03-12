@@ -2,7 +2,7 @@ package com.playchess2earn.chess.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.playchess2earn.chess.enums.LobbyGameTime;
+import com.playchess2earn.chess.enums.GameTimeLimit;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -30,8 +30,8 @@ public class GameDto extends GameShortDto {
     @JsonProperty("m")
     private List<GameMoveDto> moves;
     
-    @JsonProperty("gt")
-    private LobbyGameTime gameTime;
+    @JsonProperty("tl")
+    private GameTimeLimit timeLimit;
     
     @JsonProperty("l")
     private LobbyDto lobby;
