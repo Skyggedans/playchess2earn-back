@@ -30,7 +30,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureMessageBroker(MessageBrokerRegistry config) {
         config.enableSimpleBroker("/topic")
                 .setTaskScheduler(heartBeatScheduler())
-                .setHeartbeatValue(new long[]{0, 15000});
+                .setHeartbeatValue(new long[]{15000, 15000});
         config.setApplicationDestinationPrefixes("/app");
     }
 

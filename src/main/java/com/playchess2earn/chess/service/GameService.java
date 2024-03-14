@@ -1,28 +1,30 @@
 package com.playchess2earn.chess.service;
 
+import org.springframework.security.core.Authentication;
+
 import com.playchess2earn.chess.dto.GameDto;
 import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.Lobby;
-import org.springframework.security.core.Authentication;
-
-import java.util.List;
+import com.playchess2earn.chess.entity.User;
 
 public interface GameService {
 
-    List<Game> findAllStartedGame();
+    void checkGameTimers(String gameId);
 
-    GameDto getGame(String gameId);
+    void createGame(Lobby lobby);
 
-    void create(Lobby lobby);
+    Game getGame(String gameId);
 
-    GameDto update(Game game);
-
-    void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication);
+    GameDto getGameDto(String gameId);
 
     void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
 
-    void timeIsOver(Game game, long currentTime);
+    void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication);
+
+    void rematch(GameInteractionDto interaction, User user, Game game);
+
+    GameDto saveGameAndMemoGameDto(Game game);
 
 }

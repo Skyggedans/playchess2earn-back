@@ -1,16 +1,18 @@
 package com.playchess2earn.chess.dto;
 
-import com.playchess2earn.chess.enums.LobbyColor;
-import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyGameTime;
-import com.playchess2earn.chess.enums.LobbyStatus;
-import com.playchess2earn.chess.enums.LobbyType;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.enums.GameTimeLimit;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
+import com.playchess2earn.chess.enums.GameType;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.util.Date;
 
 @Data
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class LobbyDto {
 
     private String id;
@@ -21,19 +23,19 @@ public class LobbyDto {
 
     private Integer timeIncrement;
 
-    private LobbyGameTime gameTime;
+    private GameTimeLimit timeLimit;
 
     private double ratingRangeMin;
 
     private double ratingRangeMax;
 
-    private LobbyGameMode mode;
+    private GameVariant variant;
 
-    private Boolean recordMode;
+    private Boolean recordable;
 
-    private LobbyColor color;
+    private GameSide side;
 
-    private LobbyStatus status;
+    private GameLobbyStatus status;
 
     private UserDto whitePlayer;
 
@@ -49,7 +51,7 @@ public class LobbyDto {
 
     private BigDecimal commission;
 
-    private LobbyType type;
+    private GameType type;
 
     private String nicknameToChallenge;
 

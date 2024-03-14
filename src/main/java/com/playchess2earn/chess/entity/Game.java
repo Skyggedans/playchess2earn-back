@@ -1,8 +1,11 @@
 package com.playchess2earn.chess.entity;
 
+import java.util.List;
+
 import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.enums.GameStatus;
-import com.playchess2earn.chess.enums.LobbyGameTime;
+import com.playchess2earn.chess.enums.GameTimeLimit;
+
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -10,13 +13,12 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.Data;
-
-import java.util.List;
 
 @Data
 @Entity
@@ -40,20 +42,26 @@ public class Game extends AbstractEntity {
     private String fen;
 
     @Column
-    private Integer timeWhitePlayer;
+    private Integer halfMoves;
 
     @Column
-    private Integer timeBlackPlayer;
+    private Integer fullMoves;
 
     @Column
-    private Integer time;
+    private Integer whitePlayerTime;
 
     @Column
-    private Integer timeIncrement;
+    private Integer whitePlayerScore = 0;
+
+    @Column
+    private Integer blackPlayerTime;
+
+    @Column
+    private Integer blackPlayerScore = 0;
 
     @Column
     @Enumerated(EnumType.STRING)
-    private LobbyGameTime gameTime;
+    private GameTimeLimit timeLimit;
 
     @Column
     @Enumerated(EnumType.STRING)
@@ -73,4 +81,15 @@ public class Game extends AbstractEntity {
     @OneToOne(fetch = FetchType.EAGER)
     @MapsId
     private Lobby lobby;
+
+    @OneToOne(cascade = CascadeType.ALL, fetch = FetchType.EAGER, optional = true)
+    @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
+    private GameMove lastMove;
+
+    @Column
+    private Integer timesPlayed = 0;
+
+    @Column
+    private Boolean rematchOffered;
+
 }

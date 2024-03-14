@@ -10,7 +10,7 @@ import com.playchess2earn.chess.dto.UserUpdateDto;
 import com.playchess2earn.chess.entity.Token;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.AuthProvider;
-import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.enums.UserRole;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.TokenRepository;
@@ -94,9 +94,9 @@ public class UserServiceImpl implements UserService {
             UserDto userDto = new UserDto();
             userDto.setEmail(authName);
             userDto.setNickname(authName);
-            List<Role> roles = new ArrayList<>();
+            List<UserRole> roles = new ArrayList<>();
             for (GrantedAuthority authority : authentication.getAuthorities()) {
-                roles.add(Role.valueOf(authority.getAuthority()));
+                roles.add(UserRole.valueOf(authority.getAuthority()));
             }
             userDto.setRoles(roles);
             return userDto;
@@ -115,7 +115,7 @@ public class UserServiceImpl implements UserService {
         user.setEmail(oAuth2UserInfo.getEmail());
         user.setNickname(oAuth2UserInfo.getName());
         user.setProvider(AuthProvider.GOOGLE);
-        user.setRoles(List.of(Role.USER));
+        user.setRoles(List.of(UserRole.USER));
 
         if (attributes.containsKey("picture")) {
             String picture = attributes.get("picture").toString();
@@ -137,7 +137,7 @@ public class UserServiceImpl implements UserService {
         user.setNickname(createDto.getNickname());
         user.setPassword(passwordEncoder.encode(createDto.getPassword()));
         user.setProvider(AuthProvider.LOCAL);
-        user.setRoles(List.of(Role.USER));
+        user.setRoles(List.of(UserRole.USER));
         userRepository.save(user);
 
         Token token = new Token(user);
@@ -275,9 +275,9 @@ public class UserServiceImpl implements UserService {
             user = new User();
             user.setEmail(authName);
             user.setNickname(authName);
-            List<Role> roles = new ArrayList<>();
+            List<UserRole> roles = new ArrayList<>();
             for (GrantedAuthority authority : authentication.getAuthorities()) {
-                roles.add(Role.valueOf(authority.getAuthority()));
+                roles.add(UserRole.valueOf(authority.getAuthority()));
             }
             user.setRoles(roles);
         }

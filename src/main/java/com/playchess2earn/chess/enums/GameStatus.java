@@ -10,18 +10,21 @@ public enum GameStatus {
     START(true, null, null),
     PROGRESS(true, null, null),
     FINISH(false, null, null),
+    TIMEOUT(false, null, null),
     OFFER_DRAW(true, GameAction.OFFER, GameInteraction.DRAW),
     DRAW(false, GameAction.CONFIRM, GameInteraction.DRAW),
     GIVE_UP(false, null, GameInteraction.GIVE_UP),
     OFFER_REVERT_MOVE(true, GameAction.OFFER, GameInteraction.REVERT_MOVE),
+    REVERT_MOVE(true, GameAction.CONFIRM, GameInteraction.REVERT_MOVE),
+    OFFER_REMATCH(false, GameAction.OFFER, GameInteraction.REMATCH),
     CANCEL(false, null, null);
 
-    private final boolean isProgress;
+    private final boolean isInProgress;
     private final GameAction action;
     private final GameInteraction interaction;
 
-    GameStatus(boolean isProgress, GameAction action, GameInteraction interaction) {
-        this.isProgress = isProgress;
+    GameStatus(boolean isInProgress, GameAction action, GameInteraction interaction) {
+        this.isInProgress = isInProgress;
         this.action = action;
         this.interaction = interaction;
     }

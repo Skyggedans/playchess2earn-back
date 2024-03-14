@@ -11,8 +11,8 @@ import com.playchess2earn.chess.dto.LobbyFilterDto;
 import com.playchess2earn.chess.dto.LobbyResponseDto;
 import com.playchess2earn.chess.entity.Lobby;
 import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.LobbyStatus;
-import com.playchess2earn.chess.enums.LobbyType;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
+import com.playchess2earn.chess.enums.GameType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.LobbyMapper;
 import com.playchess2earn.chess.repository.LobbyRepository;
@@ -114,23 +114,23 @@ public class LobbyServiceImpl implements LobbyService {
         Lobby lobby = lobbyMapper.mapToEntity(createDto);
 
         chooseSide(user, lobby);
-        lobby.setStatus(LobbyStatus.WAIT);
+        lobby.setStatus(GameLobbyStatus.WAIT);
         lobby.setCreatorNickname(user.getNickname());
         lobby.setCommission(new BigDecimal(0));
 
-        if (lobby.getType().equals(LobbyType.CHALLENGE)) {
+        if (lobby.getType().equals(GameType.CHALLENGE)) {
             if (lobbyRepository.existsByCreatorNicknameAndNicknameToChallengeAndStatus(lobby.getCreatorNickname(),
-                    lobby.getNicknameToChallenge(), LobbyStatus.WAIT)) {
+                    lobby.getNicknameToChallenge(), GameLobbyStatus.WAIT)) {
                 throw new ApiException(400, "Challenge is already");
             }
         }
 
-        moneyService.reserve(user, lobby.getId(), lobby.getBet());
+        moneyService.reserve(user, lobby.getId(), lobby.getBet()); 
         lobbyRepository.save(lobby);
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
-        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), LobbyStatus.WAIT.name()));
+        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), GameLobbyStatus.WAIT.name()));
 
-        if (lobby.getType().equals(LobbyType.CHALLENGE)) {
+        if (lobby.getType().equals(GameType.CHALLENGE)) {
             socket.convertAndSend(String.format(TOPIC_LOBBY_CHALLENGE_TO, lobby.getNicknameToChallenge()), lobbyDto);
             return lobbyDto;
         }
@@ -146,7 +146,7 @@ public class LobbyServiceImpl implements LobbyService {
         Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
-        if (!lobby.getStatus().equals(LobbyStatus.WAIT)) {
+        if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
             throw new ApiException(400, "Lobby is accepted");
         }
 
@@ -155,11 +155,11 @@ public class LobbyServiceImpl implements LobbyService {
         }
 
         moneyService.reserve(user, lobby.getId(), lobby.getBet());
-        lobby.setStatus(LobbyStatus.ACCEPTED);
+        lobby.setStatus(GameLobbyStatus.ACCEPTED);
         chooseFreeSide(user, lobby);
         lobby.setAcceptedNickname(user.getNickname());
 
-        gameService.create(lobby);
+        gameService.createGame(lobby);
         lobbyRepository.save(lobby);
 
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
@@ -174,7 +174,7 @@ public class LobbyServiceImpl implements LobbyService {
         Lobby lobby = lobbyRepository.findById(priorityDto.getId())
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
-        if (!lobby.getStatus().equals(LobbyStatus.WAIT)) {
+        if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
             throw new ApiException(400, "Lobby not found in the waiting list");
         }
 
@@ -187,7 +187,7 @@ public class LobbyServiceImpl implements LobbyService {
         lobbyRepository.save(lobby);
 
         LobbyDto lobbyDto = lobbyMapper.mapToDto(lobby);
-        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), LobbyStatus.WAIT.name()));
+        lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), GameLobbyStatus.WAIT.name()));
 
         findPositionByFilter(lobbyDto);
 
@@ -201,7 +201,7 @@ public class LobbyServiceImpl implements LobbyService {
         Lobby lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
-        if (!lobby.getStatus().equals(LobbyStatus.WAIT)) {
+        if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
             throw new ApiException(400, "Lobby is accepted");
         }
 
@@ -212,7 +212,7 @@ public class LobbyServiceImpl implements LobbyService {
 
         moneyService.cancelReserve(id);
 
-        lobby.setStatus(LobbyStatus.CANCELED);
+        lobby.setStatus(GameLobbyStatus.CANCELED);
         lobbyRepository.save(lobby);
         socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
     }
@@ -220,7 +220,7 @@ public class LobbyServiceImpl implements LobbyService {
     @Override
     public void cancelAllChallenge(User user) {
         List<Lobby> lobbies = lobbyRepository.findByCreatorNicknameAndTypeAndStatus(user.getNickname(),
-                LobbyType.CHALLENGE, LobbyStatus.WAIT);
+                GameType.CHALLENGE, GameLobbyStatus.WAIT);
 
         lobbies.forEach(lobby -> {
             if (!(lobby.getCreatorNickname().equals(user.getNickname())
@@ -230,14 +230,14 @@ public class LobbyServiceImpl implements LobbyService {
 
             moneyService.cancelReserve(lobby.getId());
 
-            lobby.setStatus(LobbyStatus.CANCELED);
+            lobby.setStatus(GameLobbyStatus.CANCELED);
             lobbyRepository.save(lobby);
             socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
         });
     }
 
     private void chooseSide(User user, Lobby lobby) {
-        switch (lobby.getColor()) {
+        switch (lobby.getSide()) {
             case BLACK -> lobby.setBlackPlayer(user);
             case WHITE -> lobby.setWhitePlayer(user);
             default -> {

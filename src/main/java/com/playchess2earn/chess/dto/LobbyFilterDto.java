@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.dto;
 
-import com.playchess2earn.chess.enums.LobbyGameMode;
-import com.playchess2earn.chess.enums.LobbyStatus;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,11 +23,11 @@ public class LobbyFilterDto {
 
     private Integer timeIncrement;
 
-    private LobbyStatus status;
+    private GameLobbyStatus status;
 
-    private LobbyGameMode mode;
+    private GameVariant variant;
 
-    private Boolean recordMode;
+    private Boolean recordable;
 
     private String owner;
 

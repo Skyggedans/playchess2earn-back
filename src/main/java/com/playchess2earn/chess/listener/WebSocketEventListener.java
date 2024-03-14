@@ -37,7 +37,7 @@ public class WebSocketEventListener {
             log.info("Successful subscribe -> {} destination -> {} email -> {}", sessionId, destination, event.getUser().getName());
             String[] urls = destination.split("/");
             String gameId = urls[urls.length - 1];
-            GameDto gameDto = gameService.getGame(gameId);
+            GameDto gameDto = gameService.getGameDto(gameId);
             socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.getId()), gameDto);
         }
         return sessionId;
