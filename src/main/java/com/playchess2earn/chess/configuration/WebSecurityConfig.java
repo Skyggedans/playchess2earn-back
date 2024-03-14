@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.configuration;
 
-import com.playchess2earn.chess.enums.Role;
+import com.playchess2earn.chess.enums.UserRole;
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationEntryPoint;
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationFilter;
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService;
@@ -64,7 +64,7 @@ public class WebSecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
                 .anonymous(httpSecurityAnonymousConfigurer ->
-                        httpSecurityAnonymousConfigurer.authorities(Role.ANONYMOUS.name()))
+                        httpSecurityAnonymousConfigurer.authorities(UserRole.ANONYMOUS.name()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/").permitAll()
@@ -78,7 +78,7 @@ public class WebSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/user/password/change").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/confirm").permitAll()
                         .requestMatchers(HttpMethod.POST, "/user").permitAll()
-                        .requestMatchers(HttpMethod.PUT, "/complaint").hasAuthority(Role.ADMIN.name())
+                        .requestMatchers(HttpMethod.PUT, "/complaint").hasAuthority(UserRole.ADMIN.name())
                         .requestMatchers("/ws/**").permitAll()
                         .anyRequest()
                         .authenticated())
