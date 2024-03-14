@@ -41,7 +41,6 @@ import java.util.Map;
 
 @Slf4j
 @Service
-//@Configuration
 public class UserServiceImpl implements UserService {
     @Autowired
     private UserRepository userRepository;
@@ -88,7 +87,6 @@ public class UserServiceImpl implements UserService {
         return userMapper.mapToDto(userRepository.findByNickname(nickname)
                 .orElseThrow(() -> new ApiException(404, "User not found")));
     }
-
 
     @Override
     public UserDto getCurrentUser(Authentication authentication) {
