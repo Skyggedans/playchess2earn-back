@@ -188,7 +188,7 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findByEmail(email);
 
         if (user == null) {
-            throw new ApiException(404, "User not found");
+            return;
         }
 
         Token token = new Token(user);
