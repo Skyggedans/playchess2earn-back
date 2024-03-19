@@ -6,6 +6,8 @@ import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameLobbyStatus;
 import com.playchess2earn.chess.enums.GameType;
 import com.playchess2earn.chess.listener.LobbyListener;
+
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -13,17 +15,20 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 
 @Data
 @Entity
+@EqualsAndHashCode(callSuper = true)
 @Table(name = "lobbies")
 @EntityListeners(LobbyListener.class)
-public class Lobby extends AbstractEntity {
+public class LobbyGame extends AbstractEntity {
 
     @Id
     private String id;
@@ -42,10 +47,10 @@ public class Lobby extends AbstractEntity {
     private GameTimeLimit timeLimit;
 
     @Column
-    private double ratingRangeMin;
+    private Integer ratingRangeMin;
 
     @Column
-    private double ratingRangeMax;
+    private Integer ratingRangeMax;
 
     @Column
     @Enumerated(EnumType.STRING)
@@ -83,5 +88,9 @@ public class Lobby extends AbstractEntity {
 
     @Column
     private String nicknameToChallenge;
+
+    @ManyToOne(cascade = CascadeType.MERGE, fetch = FetchType.EAGER, optional = true)
+    @JoinColumn(name="creator_id", referencedColumnName="id", nullable=true)
+    private User creator;
 
 }

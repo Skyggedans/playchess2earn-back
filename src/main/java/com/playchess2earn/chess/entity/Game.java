@@ -18,10 +18,18 @@ import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
 
 @Data
 @Entity
+@Builder
+@NoArgsConstructor 
+@AllArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 @Table(name = "games")
 public class Game extends AbstractEntity {
 
@@ -51,13 +59,13 @@ public class Game extends AbstractEntity {
     private Integer whitePlayerTime;
 
     @Column
-    private Integer whitePlayerScore = 0;
+    private Integer whitePlayerScore;
 
     @Column
     private Integer blackPlayerTime;
 
     @Column
-    private Integer blackPlayerScore = 0;
+    private Integer blackPlayerScore;
 
     @Column
     @Enumerated(EnumType.STRING)
@@ -80,14 +88,14 @@ public class Game extends AbstractEntity {
 
     @OneToOne(fetch = FetchType.EAGER)
     @MapsId
-    private Lobby lobby;
+    private LobbyGame lobby;
 
     @OneToOne(cascade = CascadeType.ALL, fetch = FetchType.EAGER, optional = true)
     @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
     private GameMove lastMove;
 
     @Column
-    private Integer timesPlayed = 0;
+    private Integer timesPlayed;
 
     @Column
     private Boolean rematchOffered;

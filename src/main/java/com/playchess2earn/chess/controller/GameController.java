@@ -37,15 +37,15 @@ public class GameController {
 
     @MessageMapping("/game/move/{gameId}")
     public void move(Authentication authentication,
-                     @DestinationVariable("gameId") String gameId,
-                     @Payload GameMoveDto gameMoveDto) {
+            @DestinationVariable("gameId") String gameId,
+            @Payload GameMoveDto gameMoveDto) {
         gameService.move(gameId, gameMoveDto, authentication);
     }
 
     @MessageMapping("/game/interaction/{gameId}")
     public void interaction(Authentication authentication,
-                            @DestinationVariable("gameId") String gameId,
-                            @Payload GameInteractionDto interactionDto) {
+            @DestinationVariable("gameId") String gameId,
+            @Payload GameInteractionDto interactionDto) {
         gameService.interaction(authentication, gameId, interactionDto);
     }
 

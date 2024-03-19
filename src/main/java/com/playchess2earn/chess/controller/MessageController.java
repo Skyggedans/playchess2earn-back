@@ -38,8 +38,8 @@ public class MessageController {
 
     @MessageMapping("/message/chat/private/{username}")
     public void messagePrivateChat(Authentication authentication,
-                                   @DestinationVariable("username") String username,
-                                   @Payload ChatMessage message) {
+            @DestinationVariable("username") String username,
+            @Payload ChatMessage message) {
         message.setUsername(authentication.getName());
 
         socket.convertAndSend(String.format("/topic/message/chat/private/%s", username), message);
@@ -47,8 +47,8 @@ public class MessageController {
 
     @MessageMapping("/message/chat/game/{gameId}/players")
     public void lobbyChatPlayers(Authentication authentication,
-                                 @DestinationVariable("gameId") String gameId,
-                                 @Payload ChatMessage message) {
+            @DestinationVariable("gameId") String gameId,
+            @Payload ChatMessage message) {
         User user = userService.getAuthenticationUser(authentication);
         GameDto game = gameService.getGameDto(gameId);
         if (!game.getWhitePlayerNickname().equals(user.getNickname()) &&
@@ -62,8 +62,8 @@ public class MessageController {
 
     @MessageMapping("/message/chat/game/{gameId}/spectators")
     public void lobbyChatSpectators(Authentication authentication,
-                                    @DestinationVariable("gameId") String gameId,
-                                    @Payload ChatMessage message) {
+            @DestinationVariable("gameId") String gameId,
+            @Payload ChatMessage message) {
         message.setUsername(authentication.getName());
 
         socket.convertAndSend(String.format("/topic/message/chat/game/%s/spectators", gameId), message);

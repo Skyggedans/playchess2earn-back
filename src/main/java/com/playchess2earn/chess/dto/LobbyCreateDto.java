@@ -4,6 +4,8 @@ import com.playchess2earn.chess.enums.GameSide;
 import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameType;
+
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -25,11 +27,13 @@ public class LobbyCreateDto {
     @NotNull
     private GameTimeLimit timeLimit;
 
+    @Min(value = -750)
+    @Max(value = 0)
+    private Integer ratingRangeMin;
+    
     @Min(value = 0)
-    private double ratingRangeMin;
-
-    @Min(value = 0)
-    private double ratingRangeMax;
+    @Max(value = 750)
+    private Integer ratingRangeMax;
 
     @NotNull
     private GameVariant variant;

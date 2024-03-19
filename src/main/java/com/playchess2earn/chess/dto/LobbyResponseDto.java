@@ -10,6 +10,6 @@ public class LobbyResponseDto {
 
     private String topicFilterName;
 
-    private Page<LobbyDto> page;
+    private Page<LobbyGameDto> page;
 
 }

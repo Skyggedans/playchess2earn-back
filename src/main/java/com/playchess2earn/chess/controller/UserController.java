@@ -60,27 +60,27 @@ public class UserController {
 
     @PostMapping("/password/change")
     public void changePassword(@RequestParam String token,
-                               @RequestBody @Valid UserChangePasswordDto changePasswordDto) {
+            @RequestBody @Valid UserChangePasswordDto changePasswordDto) {
         userService.changePassword(token, changePasswordDto);
     }
 
-    @GetMapping("/avatar/{nickname}")
+    @GetMapping("/{nickname}/avatar")
     public UserAvatarDto getAvatar(@PathVariable String nickname) {
         return userService.getAvatar(nickname);
     }
 
-    @GetMapping("/avatar/@me")
+    @GetMapping("/@me/avatar")
     public UserAvatarDto getCurrentAvatar(Authentication authentication) {
         return userService.getCurrentAvatar(authentication);
     }
 
-    @PostMapping(value = "/avatar/@me")
+    @PostMapping("/@me/avatar")
     public UserAvatarDto uploadAvatar(Authentication authentication,
-                                      @RequestParam MultipartFile file) {
+            @RequestParam MultipartFile file) {
         return userService.uploadAvatar(authentication, file);
     }
 
-    @DeleteMapping("/avatar/@me")
+    @DeleteMapping("/@me/avatar")
     public void deleteAvatar(Authentication authentication) {
         userService.deleteAvatar(authentication);
     }

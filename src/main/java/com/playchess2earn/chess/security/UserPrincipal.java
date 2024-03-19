@@ -3,6 +3,8 @@ package com.playchess2earn.chess.security;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.UserRole;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -14,9 +16,9 @@ import java.util.List;
 import java.util.Map;
 
 @Data
+@EqualsAndHashCode(callSuper = true)
 public class UserPrincipal extends User implements UserDetails, OAuth2User {
 
-    private String name;
     private Map<String, Object> attributes;
 
     public UserPrincipal(User user) {

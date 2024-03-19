@@ -34,6 +34,6 @@ public class GameDto extends GameShortDto {
     private GameTimeLimit timeLimit;
     
     @JsonProperty("l")
-    private LobbyDto lobby;
+    private LobbyGameDto lobby;
 
 }

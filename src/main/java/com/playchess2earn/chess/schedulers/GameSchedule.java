@@ -18,13 +18,12 @@ public class GameSchedule {
     private GameService gameService;
 
     @Autowired
-    @Qualifier("asyncTaskExecutor")
+    @Qualifier("asyncExecutor")
     private ThreadPoolTaskExecutor executorService;
 
     @Autowired
     private RedisTemplate<String, Object> redisTemplate;
 
-    // @Async("asyncTaskExecutor")
     @Scheduled(fixedRate = 200)
     public void gameTimersChecker() {
         redisTemplate
@@ -32,7 +31,7 @@ public class GameSchedule {
                 .parallelStream()
                 .forEach(key -> {
                     executorService.submit(() -> {
-                        final String gameId = key.split("::", 2)[1];
+                        var gameId = key.split("::", 2)[1];
 
                         gameService.checkGameTimers(gameId);
                     });

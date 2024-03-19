@@ -1,22 +1,25 @@
 package com.playchess2earn.chess.entity;
 
+import org.springframework.data.redis.core.TimeToLive;
+
 import com.github.bhlangonijr.chesslib.Side;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 @Data
+@AllArgsConstructor
 @EqualsAndHashCode(callSuper = false)
 public class GameTimers {
 
-    public String gameId;
-
     public Side side;
 
-    public long expiration;
+    public Long expiration;
 
-    public GameTimers(String gameId) {
-        this.gameId = gameId;
+    @TimeToLive
+    public Long getTimeToLive() {
+        return expiration - System.currentTimeMillis() + 60000;
     }
 
 }

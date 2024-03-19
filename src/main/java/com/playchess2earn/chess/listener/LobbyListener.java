@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.listener;
 
-import com.playchess2earn.chess.entity.Lobby;
+import com.playchess2earn.chess.entity.LobbyGame;
 import jakarta.persistence.PrePersist;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +13,7 @@ public class LobbyListener {
     private final String ALLOWED_CHARACTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
     @PrePersist
-    public void preSave(Lobby lobby) {
+    public void preSave(LobbyGame lobby) {
         lobby.setId(generateRandomId(8));
     }
 

@@ -13,11 +13,13 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.util.List;
 
 @Data
 @Entity
+@EqualsAndHashCode(callSuper = true)
 @Table(name = "users")
 public class User extends AbstractEntity {
 
@@ -71,6 +73,6 @@ public class User extends AbstractEntity {
     private String avatarUrl;
 
     @Column
-    private String reputation;
+    private Integer rating;
 
 }

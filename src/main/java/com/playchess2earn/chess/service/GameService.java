@@ -6,14 +6,14 @@ import com.playchess2earn.chess.dto.GameDto;
 import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.entity.Game;
-import com.playchess2earn.chess.entity.Lobby;
+import com.playchess2earn.chess.entity.LobbyGame;
 import com.playchess2earn.chess.entity.User;
 
 public interface GameService {
 
     void checkGameTimers(String gameId);
 
-    void createGame(Lobby lobby);
+    void createGame(LobbyGame lobby);
 
     Game getGame(String gameId);
 
@@ -26,5 +26,7 @@ public interface GameService {
     void rematch(GameInteractionDto interaction, User user, Game game);
 
     GameDto saveGameAndMemoGameDto(Game game);
+
+    void sendFullGameState(String gameId);
 
 }

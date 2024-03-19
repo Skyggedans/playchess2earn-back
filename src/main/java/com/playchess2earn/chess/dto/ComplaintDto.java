@@ -24,6 +24,6 @@ public class ComplaintDto {
 
     private Date updatedAt;
 
-    private boolean active;
+    private Boolean active;
 
 }

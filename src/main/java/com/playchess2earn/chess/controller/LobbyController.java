@@ -1,16 +1,7 @@
 package com.playchess2earn.chess.controller;
 
-import com.playchess2earn.chess.dto.LobbyCommissionDto;
-import com.playchess2earn.chess.dto.LobbyCreateDto;
-import com.playchess2earn.chess.dto.LobbyDto;
-import com.playchess2earn.chess.dto.LobbyFilterDto;
-import com.playchess2earn.chess.dto.LobbyResponseDto;
-import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.enums.GameVariant;
-import com.playchess2earn.chess.enums.GameLobbyStatus;
-import com.playchess2earn.chess.service.LobbyService;
-import com.playchess2earn.chess.service.UserService;
-import jakarta.validation.Valid;
+import java.math.BigDecimal;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
@@ -25,7 +16,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
+import com.playchess2earn.chess.dto.LobbyCommissionDto;
+import com.playchess2earn.chess.dto.LobbyCreateDto;
+import com.playchess2earn.chess.dto.LobbyFilterDto;
+import com.playchess2earn.chess.dto.LobbyGameDto;
+import com.playchess2earn.chess.dto.LobbyResponseDto;
+import com.playchess2earn.chess.enums.GameLobbyStatus;
+import com.playchess2earn.chess.enums.GameVariant;
+import com.playchess2earn.chess.service.LobbyService;
+import com.playchess2earn.chess.service.UserService;
+
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/lobby")
@@ -39,16 +40,17 @@ public class LobbyController {
 
     @GetMapping
     public LobbyResponseDto getLobbies(Pageable pageable,
-                                       @RequestParam(required = false) GameLobbyStatus status,
-                                       @RequestParam(required = false) Integer time,
-                                       @RequestParam(required = false) Integer timeIncrement,
-                                       @RequestParam(required = false) GameVariant variant,
-                                       @RequestParam(required = false) BigDecimal bet,
-                                       @RequestParam(required = false) Boolean recordable,
-                                       @RequestParam(required = false) String owner) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        User user = userService.getAuthenticationUser(authentication);
-        LobbyFilterDto filter = LobbyFilterDto.builder()
+            @RequestParam(required = false) GameLobbyStatus status,
+            @RequestParam(required = false) Integer time,
+            @RequestParam(required = false) Integer timeIncrement,
+            @RequestParam(required = false) GameVariant variant,
+            @RequestParam(required = false) BigDecimal bet,
+            @RequestParam(required = false) Boolean recordable,
+            @RequestParam(required = false) String owner) {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        var user = userService.getAuthenticationUser(authentication);
+
+        var filter = LobbyFilterDto.builder()
                 .status(status)
                 .time(time)
                 .timeIncrement(timeIncrement)
@@ -57,42 +59,49 @@ public class LobbyController {
                 .recordable(recordable)
                 .owner(owner)
                 .build();
-        return lobbyService.getLobbies(user, pageable, filter);
+
+        return lobbyService.getGames(user, pageable, filter);
     }
 
     @GetMapping("/{id}")
-    public LobbyDto getLobby(@PathVariable String id) {
-        return lobbyService.getLobby(id);
+    public LobbyGameDto getLobby(@PathVariable String id) {
+        return lobbyService.getGame(id);
     }
 
     @PostMapping()
-    public LobbyDto create(Authentication authentication, @Valid @RequestBody LobbyCreateDto createDto) {
-        User user = userService.getAuthenticationUser(authentication);
-        return lobbyService.create(user, createDto);
+    public LobbyGameDto create(Authentication authentication, @Valid @RequestBody LobbyCreateDto createDto) {
+        var user = userService.getAuthenticationUser(authentication);
+
+        return lobbyService.createGame(user, createDto);
     }
 
-    @PutMapping("/accept/{id}")
-    public LobbyDto acceptLobby(Authentication authentication, @PathVariable String id) {
-        User user = userService.getAuthenticationUser(authentication);
-        return lobbyService.acceptLobby(user, id);
+    @PutMapping("/{id}/accept")
+    public LobbyGameDto acceptLobby(Authentication authentication, @PathVariable String id) {
+        var user = userService.getAuthenticationUser(authentication);
+
+        return lobbyService.acceptGame(user, id);
     }
 
     @PutMapping("/commission")
-    public LobbyDto setCommission(Authentication authentication, @Valid @RequestBody LobbyCommissionDto priorityDto) {
-        User user = userService.getAuthenticationUser(authentication);
+    public LobbyGameDto setCommission(Authentication authentication,
+            @Valid @RequestBody LobbyCommissionDto priorityDto) {
+        var user = userService.getAuthenticationUser(authentication);
+
         return lobbyService.setCommission(user, priorityDto);
     }
 
     @DeleteMapping("/{id}")
     public void cancel(Authentication authentication, @PathVariable String id) {
-        User user = userService.getAuthenticationUser(authentication);
-        lobbyService.cancel(user, id);
+        var user = userService.getAuthenticationUser(authentication);
+
+        lobbyService.cancelGame(user, id);
     }
 
     @DeleteMapping("/challenge")
     public void cancelAllChallenge(Authentication authentication) {
-        User user = userService.getAuthenticationUser(authentication);
-        lobbyService.cancelAllChallenge(user);
+        var user = userService.getAuthenticationUser(authentication);
+
+        lobbyService.cancelAllChallenges(user);
     }
 
 }
