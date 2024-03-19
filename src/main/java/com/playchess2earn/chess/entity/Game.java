@@ -56,10 +56,12 @@ public class Game extends AbstractEntity {
     private Integer fullMoves;
 
     @Column
-    private Integer whitePlayerTime;
-
+    @Builder.Default
+    private Integer whitePlayerTime = 0;
+    
     @Column
-    private Integer whitePlayerScore;
+    @Builder.Default
+    private Integer whitePlayerScore = 0;
 
     @Column
     private Integer blackPlayerTime;
@@ -95,7 +97,8 @@ public class Game extends AbstractEntity {
     private GameMove lastMove;
 
     @Column
-    private Integer timesPlayed;
+    @Builder.Default
+    private Integer timesPlayed = 0;
 
     @Column
     private Boolean rematchOffered;
