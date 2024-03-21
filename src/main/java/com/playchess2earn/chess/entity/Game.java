@@ -43,7 +43,7 @@ public class Game extends AbstractEntity {
     private String blackPlayerNickname;
 
     @Column
-    @OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
+    @OneToMany(cascade = CascadeType.MERGE, fetch = FetchType.EAGER)
     private List<GameMove> moves;
 
     @Column
@@ -92,7 +92,7 @@ public class Game extends AbstractEntity {
     @MapsId
     private LobbyGame lobby;
 
-    @OneToOne(cascade = CascadeType.ALL, fetch = FetchType.EAGER, optional = true)
+    @OneToOne(cascade = CascadeType.MERGE, fetch = FetchType.EAGER, optional = true)
     @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
     private GameMove lastMove;
 

@@ -39,7 +39,7 @@ public class LobbyController {
     private LobbyService lobbyService;
 
     @GetMapping
-    public LobbyResponseDto getLobbies(Pageable pageable,
+    public LobbyResponseDto getLobbyGames(Pageable pageable,
             @RequestParam(required = false) GameLobbyStatus status,
             @RequestParam(required = false) Integer time,
             @RequestParam(required = false) Integer timeIncrement,
@@ -64,7 +64,7 @@ public class LobbyController {
     }
 
     @GetMapping("/{id}")
-    public LobbyGameDto getLobby(@PathVariable String id) {
+    public LobbyGameDto getLobbyGame(@PathVariable String id) {
         return lobbyService.getGame(id);
     }
 

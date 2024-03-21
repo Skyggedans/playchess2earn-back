@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.service;
 
+import java.util.List;
+
 import org.springframework.security.core.Authentication;
 
 import com.playchess2earn.chess.dto.GameDto;
@@ -19,9 +21,11 @@ public interface GameService {
 
     GameDto getGameDto(String gameId);
 
+    List<GameDto> getAllRunningGames();
+
     void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
 
-    void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication);
+    void move(Authentication authentication, String gameId, GameMoveDto gameMoveDto);
 
     void rematch(GameInteractionDto interaction, User user, Game game);
 

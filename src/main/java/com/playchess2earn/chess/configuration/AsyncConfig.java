@@ -10,7 +10,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig {
 
     @Bean(name = "asyncExecutor")
-    public ThreadPoolTaskExecutor  asyncExecutor() {
+    public ThreadPoolTaskExecutor asyncExecutor() {
         var executor = new ThreadPoolTaskExecutor();
 
         executor.setCorePoolSize(5);
@@ -18,7 +18,8 @@ public class AsyncConfig {
         executor.setQueueCapacity(25);
         executor.setThreadNamePrefix("Async-");
         executor.initialize();
-        
+
         return executor;
     }
+    
 }

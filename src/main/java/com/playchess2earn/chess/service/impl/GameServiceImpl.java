@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service.impl;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import com.playchess2earn.chess.dto.GameDto;
 import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
 import com.playchess2earn.chess.entity.Game;
+import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.LobbyGame;
 import com.playchess2earn.chess.entity.User;
@@ -33,7 +35,6 @@ import com.playchess2earn.chess.mapper.GameMapper;
 import com.playchess2earn.chess.repository.GameRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.MoneyService;
-import com.playchess2earn.chess.service.MoveService;
 import com.playchess2earn.chess.service.UserService;
 
 @Service
@@ -42,6 +43,7 @@ public class GameServiceImpl implements GameService {
     private static final String CACHE_GAME_TIMERS = "timers_cache";
     private static final String CACHE_CHESS_BOARD_NAME = "boards_cache";
     private static final String CACHE_GAMES = "games_cache";
+    private static final String CACHE_RUNNING_GAMES = "running_games_cache";
     private static final String TOPIC_GAME_ID = "/topic/game/%s";
     private static final String TOPIC_GAME_ERROR_ID = "/topic/game/error/%s";
 
@@ -59,9 +61,6 @@ public class GameServiceImpl implements GameService {
 
     @Autowired
     private MoneyService moneyService;
-
-    @Autowired
-    private MoveService moveService;
 
     @Lazy
     @Autowired
@@ -146,8 +145,16 @@ public class GameServiceImpl implements GameService {
     // @Cacheable(value = CACHE_GAMES, key = "#gameId")
     public GameDto getGameDto(String gameId) {
         var game = self.getGame(gameId);
-
+        
         return gameMapper.mapToDto(game);
+    }
+    
+    @Override
+    // @Cacheable(value = CACHE_GAMES, key = "#gameId")
+    public List<GameDto> getAllRunningGames() {
+        var games = gameRepository.findAllByStatusIn(List.of(GameStatus.START));
+
+        return games.stream().map(gameMapper::mapToDto).toList();
     }
 
     @Override
@@ -174,7 +181,7 @@ public class GameServiceImpl implements GameService {
     }
 
     @Override
-    public void move(String gameId, GameMoveDto gameMoveDto, Authentication authentication) {
+    public void move(Authentication authentication, String gameId, GameMoveDto gameMoveDto) {
         var user = userService.getAuthenticationUser(authentication);
         var game = getGame(gameId);
 
@@ -209,8 +216,20 @@ public class GameServiceImpl implements GameService {
 
         updateGameTimers(game, currentMoveSide, currentTime);
 
-        var gameMove = moveService.create(move, piece, currentMoveSide, gameMoveDto.getUci(), currentTime,
-                game.getWhitePlayerTime(), game.getBlackPlayerTime());
+        var gameMove = GameMove.builder()
+            .fromSquare(move.getFrom())
+            .toSquare(move.getTo())
+            .piece(piece)
+            .fenSymbol(piece.getFenSymbol())
+            .sanSymbol(piece.getSanSymbol())
+            .side(currentMoveSide)
+            .time(currentTime)
+            .whitePlayerTime(game.getWhitePlayerTime())
+            .blackPlayerTime(game.getBlackPlayerTime())
+            .san(move.getSan())
+            .uci(gameMoveDto.getUci())
+            .build();
+
         var nextMoveSide = currentMoveSide.flip();
 
         game.getMoves().add(gameMove);

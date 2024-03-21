@@ -30,11 +30,12 @@ public enum GameStatus {
     }
 
     public static GameStatus getStatus(GameAction action, GameInteraction interaction) {
-        for (GameStatus status : values()) {
+        for (var status : values()) {
             if (Objects.equals(status.getAction(), action) && Objects.equals(status.getInteraction(), interaction)) {
                 return status;
             }
         }
+
         return null;
     }
 

@@ -3,7 +3,7 @@ package com.playchess2earn.chess.entity;
 import com.github.bhlangonijr.chesslib.Piece;
 import com.github.bhlangonijr.chesslib.Side;
 import com.github.bhlangonijr.chesslib.Square;
-import com.playchess2earn.chess.enums.GameMoveStatus;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,10 +12,18 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
 
 @Data
 @Entity
+@Builder
+@NoArgsConstructor 
+@AllArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 @Table(name = "moves")
 public class GameMove extends AbstractEntity {
 
@@ -59,9 +67,5 @@ public class GameMove extends AbstractEntity {
 
     @Column
     private Integer blackPlayerTime;
-
-    @Column
-    @Enumerated(EnumType.STRING)
-    private GameMoveStatus status;
 
 }
