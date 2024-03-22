@@ -48,7 +48,7 @@ public class LobbyController {
             @RequestParam(required = false) Boolean recordable,
             @RequestParam(required = false) String owner) {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         var filter = LobbyFilterDto.builder()
                 .status(status)
@@ -70,14 +70,14 @@ public class LobbyController {
 
     @PostMapping()
     public LobbyGameDto create(Authentication authentication, @Valid @RequestBody LobbyCreateDto createDto) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         return lobbyService.createGame(user, createDto);
     }
 
     @PutMapping("/{id}/accept")
     public LobbyGameDto acceptLobby(Authentication authentication, @PathVariable String id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         return lobbyService.acceptGame(user, id);
     }
@@ -85,21 +85,21 @@ public class LobbyController {
     @PutMapping("/commission")
     public LobbyGameDto setCommission(Authentication authentication,
             @Valid @RequestBody LobbyCommissionDto priorityDto) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         return lobbyService.setCommission(user, priorityDto);
     }
 
     @DeleteMapping("/{id}")
     public void cancel(Authentication authentication, @PathVariable String id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         lobbyService.cancelGame(user, id);
     }
 
     @DeleteMapping("/challenge")
     public void cancelAllChallenge(Authentication authentication) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         lobbyService.cancelAllChallenges(user);
     }

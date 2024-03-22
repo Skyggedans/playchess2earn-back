@@ -172,7 +172,7 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public void interaction(Authentication authentication, String gameId, GameInteractionDto interaction) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         var game = self.getGame(gameId);
 
         checkAccess(user, game);
@@ -195,7 +195,7 @@ public class GameServiceImpl implements GameService {
 
     @Override
     public void move(Authentication authentication, String gameId, GameMoveDto gameMoveDto) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         var game = getGame(gameId);
 
         checkAccess(user, game);
@@ -559,7 +559,7 @@ public class GameServiceImpl implements GameService {
             ttl = Math.max(game.getWhitePlayerTime(), game.getBlackPlayerTime()) / 1000
                     + Duration.ofSeconds(300).toSeconds();
         } else {
-            ttl = Duration.ofMillis(System.currentTimeMillis() + Duration.ofDays(1).toMillis()).toSeconds();
+            ttl = Duration.ofDays(1).toSeconds();
         }
 
         redisTemplate.expire(CACHE_BOARDS + "::" + game.getId(), ttl,

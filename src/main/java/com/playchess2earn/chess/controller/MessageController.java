@@ -49,7 +49,7 @@ public class MessageController {
     public void lobbyChatPlayers(Authentication authentication,
             @DestinationVariable("gameId") String gameId,
             @Payload ChatMessage message) {
-        User user = userService.getAuthenticationUser(authentication);
+        User user = userService.getAuthenticatedUser(authentication);
         GameDto game = gameService.getGameDto(gameId);
         if (!game.getWhitePlayerNickname().equals(user.getNickname()) &&
                 !game.getBlackPlayerNickname().equals(user.getNickname())) {

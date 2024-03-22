@@ -102,7 +102,7 @@ public class UserServiceImpl implements UserService {
             return userDto;
         }
 
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
         UserDto userDto = userMapper.mapToDto(user);
         userDto.setRoles(user.getRoles());
         return userDto;
@@ -153,7 +153,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserDto update(Authentication authentication, UserUpdateDto updateDto) {
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
 
         user.setNickname(updateDto.getNickname());
         user.setCountry(updateDto.getCountry());
@@ -166,7 +166,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void delete(Authentication authentication) {
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
         user.setEnabled(false);
         SecurityContextHolder.getContext().getAuthentication().setAuthenticated(false);
     }
@@ -228,13 +228,13 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserAvatarDto getCurrentAvatar(Authentication authentication) {
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
         return new UserAvatarDto(user.getAvatarUrl());
     }
 
     @Override
     public UserAvatarDto uploadAvatar(Authentication authentication, MultipartFile file) {
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
 
         if (user.getAvatarUrl() != null) {
             String fileName = FileUtil.fileNameFromUrl(user.getAvatarUrl());
@@ -252,7 +252,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void deleteAvatar(Authentication authentication) {
-        User user = getAuthenticationUser(authentication);
+        User user = getAuthenticatedUser(authentication);
 
         if (user.getAvatarUrl() != null) {
             String fileName = FileUtil.fileNameFromUrl(user.getAvatarUrl());
@@ -264,7 +264,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public User getAuthenticationUser(Authentication authentication) {
+    public User getAuthenticatedUser(Authentication authentication) {
         if (!authentication.isAuthenticated()) {
             throw new ApiException(403, "User must be authenticated");
         }

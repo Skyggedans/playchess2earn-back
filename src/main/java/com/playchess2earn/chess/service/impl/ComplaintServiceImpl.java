@@ -51,7 +51,7 @@ public class ComplaintServiceImpl implements ComplaintService {
     @Override
     public void create(Authentication authentication, ComplaintCreateDto createDto) {
         GameDto gameDto = gameService.getGameDto(createDto.getGameId());
-        User user = userService.getAuthenticationUser(authentication);
+        User user = userService.getAuthenticatedUser(authentication);
         String nicknameOpponent = getNicknameOpponent(user, gameDto);
 
         hasAccess(user.getNickname(), gameDto);
@@ -89,7 +89,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         }
 
         GameDto gameDto = gameService.getGameDto(complaint.getGameId());
-        User user = userService.getAuthenticationUser(authentication);
+        User user = userService.getAuthenticatedUser(authentication);
         hasAccess(user.getNickname(), gameDto);
 
         if (!complaint.getCreatedBy().equals(user.getNickname())) {

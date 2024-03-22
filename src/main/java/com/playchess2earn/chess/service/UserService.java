@@ -45,7 +45,7 @@ public interface UserService {
 
     void deleteAvatar(Authentication authentication);
 
-    User getAuthenticationUser(Authentication authentication);
+    User getAuthenticatedUser(Authentication authentication);
 
     TokenDto updateRefreshToken(TokenDto tokenDto);
 

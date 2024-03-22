@@ -45,7 +45,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public NotificationDto getById(Authentication authentication, long id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
@@ -54,7 +54,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public List<NotificationDto> getAllUnread(Authentication authentication) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         return getAllUnread(user);
     }
@@ -69,7 +69,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void delete(Authentication authentication, long id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
@@ -78,14 +78,14 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void deleteAll(Authentication authentication) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
 
         notificationRepository.deleteByToUserId(user.getId());
     }
 
     @Override
     public void accept(Authentication authentication, long id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
@@ -104,7 +104,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void decline(Authentication authentication, long id) {
-        var user = userService.getAuthenticationUser(authentication);
+        var user = userService.getAuthenticatedUser(authentication);
         Notification notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
