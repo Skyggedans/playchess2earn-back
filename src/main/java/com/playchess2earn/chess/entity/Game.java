@@ -62,12 +62,14 @@ public class Game extends AbstractEntity {
     @Column
     @Builder.Default
     private Integer whitePlayerScore = 0;
-
+    
     @Column
-    private Integer blackPlayerTime;
-
+    @Builder.Default
+    private Integer blackPlayerTime = 0;
+    
     @Column
-    private Integer blackPlayerScore;
+    @Builder.Default
+    private Integer blackPlayerScore = 0;
 
     @Column
     @Enumerated(EnumType.STRING)
