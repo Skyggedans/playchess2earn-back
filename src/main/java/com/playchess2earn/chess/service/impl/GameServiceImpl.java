@@ -553,13 +553,13 @@ public class GameServiceImpl implements GameService {
     private void updateBoardCache(Game game, Board board) {
         cacheManager.getCache(CACHE_BOARDS).put(game.getId(), gson.toJson(board));
 
-        long ttl = -1;
+        long ttl;
 
         if (game.getTimeLimit().equals(GameTimeLimit.LIMITED)) {
             ttl = Math.max(game.getWhitePlayerTime(), game.getBlackPlayerTime()) / 1000
                     + Duration.ofSeconds(300).toSeconds();
         } else {
-            ttl = System.currentTimeMillis() + Duration.ofDays(1).toSeconds();
+            ttl = Duration.ofMillis(System.currentTimeMillis() + Duration.ofDays(1).toMillis()).toSeconds();
         }
 
         redisTemplate.expire(CACHE_BOARDS + "::" + game.getId(), ttl,
