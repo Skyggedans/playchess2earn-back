@@ -10,13 +10,10 @@ import lombok.Getter;
 @AllArgsConstructor
 public class GameExceptionDto {
 
-    @JsonProperty("code")
     private int code;
 
-    @JsonProperty("message")
     private String message;
 
-    @JsonProperty("game")
     private GameDto game;
 
 }

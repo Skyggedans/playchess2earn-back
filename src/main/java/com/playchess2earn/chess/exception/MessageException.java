@@ -9,10 +9,8 @@ import lombok.Getter;
 @AllArgsConstructor
 public class MessageException extends RuntimeException {
 
-    @JsonProperty("code")
     private int code;
 
-    @JsonProperty("message")
     private String message;
 
 }

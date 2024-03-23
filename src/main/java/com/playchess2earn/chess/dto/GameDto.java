@@ -15,25 +15,18 @@ public class GameDto extends GameShortDto {
 
     private String id;
 
-    @JsonProperty("wp")
     private String whitePlayerNickname;
     
-    @JsonProperty("bp")
     private String blackPlayerNickname;
     
-    @JsonProperty("ws")
     private Integer whitePlayerScore;
     
-    @JsonProperty("bs")
     private Integer blackPlayerScore;
     
-    @JsonProperty("m")
     private List<GameMoveDto> moves;
     
-    @JsonProperty("tl")
     private GameTimeLimit timeLimit;
     
-    @JsonProperty("l")
     private LobbyGameDto lobby;
 
 }

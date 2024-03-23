@@ -10,16 +10,12 @@ import lombok.Getter;
 @AllArgsConstructor
 public class GameException extends RuntimeException {
 
-    @JsonProperty("destination")
     private String destination;
 
-    @JsonProperty("code")
     private int code;
 
-    @JsonProperty("message")
     private String message;
 
-    @JsonProperty("game")
     private GameDto game;
 
 }

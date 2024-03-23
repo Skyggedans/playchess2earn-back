@@ -11,37 +11,26 @@ import lombok.Data;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class GameShortDto {
     
-    @JsonProperty("wt")
     private Integer whitePlayerTime;
     
-    @JsonProperty("bt")
     private Integer blackPlayerTime;
     
-    @JsonProperty("hm")
     private Integer halfMoves;
     
-    @JsonProperty("fm")
     private Integer fullMoves;
     
-    @JsonProperty("lm")
     private GameMoveDto lastMove;
 
-    @JsonProperty("on")
     private String offerNickname;
     
-    @JsonProperty("s")
     private GameStatus status;
     
-    @JsonProperty("c")
     private Side currentSide;
     
-    @JsonProperty("w")
     private Side winnerSide;
         
-    @JsonProperty("tp")
     private Integer timesPlayed;
 
-    @JsonProperty("ro")
     private Boolean rematchOffered;
 
 }
