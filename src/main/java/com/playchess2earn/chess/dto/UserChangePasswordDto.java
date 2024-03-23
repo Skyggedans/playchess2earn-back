@@ -6,7 +6,7 @@ import lombok.Data;
 @Data
 public class UserChangePasswordDto {
 
-    @NotEmpty
+    @NotEmpty(message = "required")
     private String password;
 
 }

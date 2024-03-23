@@ -10,7 +10,7 @@ public class LobbyCommissionDto {
 
     private String id;
 
-    @NotNull
+    @NotNull(message = "required")
     private BigDecimal commission;
 
 }

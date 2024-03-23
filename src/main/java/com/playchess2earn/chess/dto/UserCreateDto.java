@@ -8,16 +8,16 @@ import lombok.Data;
 @Data
 public class UserCreateDto {
 
-    @Email
-    @NotEmpty
+    @Email(message = "notEmail")
+    @NotEmpty(message = "required")
     private String email;
 
-    @NotEmpty
-    @Size(min = 2, max = 16)
+    @NotEmpty(message = "required")
+    @Size(min = 2, max = 16, message = "length")
     private String nickname;
 
-    @NotEmpty
-    @Size(min = 5)
+    @NotEmpty(message = "required")
+    @Size(min = 5, message = "length")
     private String password;
 
 }

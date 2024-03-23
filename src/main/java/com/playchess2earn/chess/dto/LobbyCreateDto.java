@@ -5,7 +5,6 @@ import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameType;
 
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -15,36 +14,32 @@ import java.math.BigDecimal;
 @Data
 public class LobbyCreateDto {
 
-    @NotNull
+    @NotNull(message = "required")
     private BigDecimal bet;
 
-    @Min(value = 0)
+    @Min(value = 0, message = "")
     private Integer time;
 
-    @Min(value = 0)
+    @Min(value = 0, message = "")
     private Integer timeIncrement;
 
-    @NotNull
+    @NotNull(message = "required")
     private GameTimeLimit timeLimit;
 
-    @Min(value = -750)
-    @Max(value = 0)
     private Integer ratingRangeMin;
     
-    @Min(value = 0)
-    @Max(value = 750)
     private Integer ratingRangeMax;
 
-    @NotNull
+    @NotNull(message = "required")
     private GameVariant variant;
 
-    @NotNull
+    @NotNull(message = "required")
     private Boolean recordable;
 
-    @NotNull
+    @NotNull(message = "required")
     private GameSide side;
 
-    @NotNull
+    @NotNull(message = "required")
     private GameType type;
 
     private String nicknameToChallenge;
