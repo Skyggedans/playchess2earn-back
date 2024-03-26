@@ -11,5 +11,9 @@ import java.util.List;
 public interface GameRepository extends JpaRepository<Game, String> {
 
     List<Game> findAllByStatusIn(List<GameStatus> status);
+    
+    List<Game> findAllByLobbyCreatorIdAndStatusInOrderByUpdatedAtDesc(long creatorId, List<GameStatus> status);
+    
+    List<Game> findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(long whitePlayerId, long blackPlayerId, List<GameStatus> status);
 
 }

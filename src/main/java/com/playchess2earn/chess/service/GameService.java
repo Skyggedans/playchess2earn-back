@@ -8,6 +8,7 @@ import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.dto.GameDto;
 import com.playchess2earn.chess.dto.GameInteractionDto;
 import com.playchess2earn.chess.dto.GameMoveDto;
+import com.playchess2earn.chess.dto.GameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.LobbyGame;
@@ -23,9 +24,9 @@ public interface GameService {
 
     GameDto getGameDto(String gameId);
 
-    GameTimers getGameTimers(String gameId, Side side, Long expiration);
+    GameTimers getGameTimers(String gameId, Side side, long expiration);
 
-    List<GameDto> getAllRunningGames();
+    List<GameDto> getRunningGames(long userId);
 
     void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
 
@@ -35,6 +36,12 @@ public interface GameService {
 
     GameDto saveGameAndMemoGameDto(Game game);
 
-    void sendFullGameState(String gameId);
+    void sendShortGameState(GameShortDto gameDto);
+    
+    void sendFullGameState(GameDto gameDto);
+
+    void sendRunningGames(long userId, List<GameDto> runningGames);
+
+    List<GameDto> updateUsersRunningGamesCache(long userId, Game game);
 
 }

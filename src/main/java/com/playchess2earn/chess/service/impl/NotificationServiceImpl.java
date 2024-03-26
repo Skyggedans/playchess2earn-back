@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.service.impl;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -15,7 +16,6 @@ import com.playchess2earn.chess.enums.NotificationType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.NotificationMapper;
 import com.playchess2earn.chess.repository.NotificationRepository;
-import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.NotificationService;
 import com.playchess2earn.chess.service.UserService;
@@ -24,9 +24,6 @@ import com.playchess2earn.chess.service.UserService;
 public class NotificationServiceImpl implements NotificationService {
 
     private static final String TOPIC_NOTIFICATIONS = "/topic/notifications/%s";
-
-    @Autowired
-    private GameService gameService;
 
     @Autowired
     private LobbyService lobbyService;
@@ -64,7 +61,7 @@ public class NotificationServiceImpl implements NotificationService {
         return notificationRepository.findAllByToUserIdAndRead(user.getId(), false)
                 .stream()
                 .map(notificationMapper::mapToDto)
-                .toList();
+                .collect(Collectors.toList());
     }
 
     @Override

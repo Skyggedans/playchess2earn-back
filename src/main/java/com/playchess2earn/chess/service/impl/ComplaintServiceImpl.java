@@ -18,6 +18,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class ComplaintServiceImpl implements ComplaintService {
@@ -39,7 +40,7 @@ public class ComplaintServiceImpl implements ComplaintService {
         return complaintRepository.findAllByGameIdAndActiveTrue(gameId)
                 .stream()
                 .map(complaintMapper::mapToDto)
-                .toList();
+                .collect(Collectors.toList());
     }
 
     @Override

@@ -23,6 +23,7 @@ public class WebSocketEventListener {
 
     private final String TOPIC_GAME_ID_PATTERN = "/topic/game/[^/]+$";
     private final String TOPIC_NOTIFICATIONS_PATTERN = "/topic/notifications/[^/]+$";
+    private final String TOPIC_RUNNING_PATTERN = "/topic/running/[^/]+$";
 
     @Autowired
     private GameService gameService;
@@ -44,7 +45,7 @@ public class WebSocketEventListener {
                 var urlParts = destination.split("/");
                 var gameId = urlParts[urlParts.length - 1];
 
-                gameService.sendFullGameState(gameId);
+                gameService.sendFullGameState(gameService.getGameDto(gameId));
             }
 
             if (areUrlsEqual(destination, TOPIC_NOTIFICATIONS_PATTERN)) {
@@ -58,6 +59,20 @@ public class WebSocketEventListener {
                         && userToken.getPrincipal() instanceof UserPrincipal userPrincipal
                         && userId.equals(userPrincipal.getId())) {
                     notificationService.sendAllUnread(userPrincipal);
+                }
+            }
+
+            if (areUrlsEqual(destination, TOPIC_RUNNING_PATTERN)) {
+                log.info("Subscribe to running games, session: {}, destination: {}, email: {}", sessionId, destination,
+                        event.getUser().getName());
+
+                var urlParts = destination.split("/");
+                Long userId = Long.parseLong(urlParts[urlParts.length - 1]);
+
+                if (event.getUser() instanceof UsernamePasswordAuthenticationToken userToken
+                        && userToken.getPrincipal() instanceof UserPrincipal userPrincipal
+                        && userId.equals(userPrincipal.getId())) {
+                    gameService.sendRunningGames(userPrincipal.getId(), gameService.getRunningGames(userId));
                 }
             }
         }

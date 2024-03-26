@@ -11,6 +11,11 @@ import lombok.Data;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class GameShortDto {
     
+    private String id;
+
+    @JsonProperty("f")
+    private String fen;
+
     @JsonProperty("wt")
     private Integer whitePlayerTime;
     
