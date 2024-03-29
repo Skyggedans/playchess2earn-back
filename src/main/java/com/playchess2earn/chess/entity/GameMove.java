@@ -63,6 +63,9 @@ public class GameMove extends AbstractEntity {
     private Long time;
 
     @Column
+    private Integer number;
+
+    @Column
     private Integer whitePlayerTime;
 
     @Column

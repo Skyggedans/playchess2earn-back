@@ -29,4 +29,8 @@ public class GameMoveDto {
     
     @JsonProperty("p")
     private String promotion;
+
+    @JsonProperty("n")
+    private Integer number;
+
 }

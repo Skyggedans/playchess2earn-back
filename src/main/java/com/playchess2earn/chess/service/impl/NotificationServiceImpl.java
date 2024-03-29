@@ -16,6 +16,7 @@ import com.playchess2earn.chess.enums.NotificationType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.NotificationMapper;
 import com.playchess2earn.chess.repository.NotificationRepository;
+import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.NotificationService;
 import com.playchess2earn.chess.service.UserService;
@@ -24,6 +25,9 @@ import com.playchess2earn.chess.service.UserService;
 public class NotificationServiceImpl implements NotificationService {
 
     private static final String TOPIC_NOTIFICATIONS = "/topic/notifications/%s";
+
+    @Autowired
+    private GameService gameService;
 
     @Autowired
     private LobbyService lobbyService;
@@ -42,8 +46,8 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public NotificationDto getById(Authentication authentication, long id) {
-        var user = userService.getAuthenticatedUser(authentication);
-        var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
+        final var user = userService.getAuthenticatedUser(authentication);
+        final var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
         return notificationMapper.mapToDto(notification);
@@ -51,7 +55,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public List<NotificationDto> getAllUnread(Authentication authentication) {
-        var user = userService.getAuthenticatedUser(authentication);
+        final var user = userService.getAuthenticatedUser(authentication);
 
         return getAllUnread(user);
     }
@@ -66,8 +70,8 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void delete(Authentication authentication, long id) {
-        var user = userService.getAuthenticatedUser(authentication);
-        var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
+        final var user = userService.getAuthenticatedUser(authentication);
+        final var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
         notificationRepository.delete(notification);
@@ -75,81 +79,78 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void deleteAll(Authentication authentication) {
-        var user = userService.getAuthenticatedUser(authentication);
+        final var user = userService.getAuthenticatedUser(authentication);
 
         notificationRepository.deleteByToUserId(user.getId());
     }
 
     @Override
     public void accept(Authentication authentication, long id) {
-        var user = userService.getAuthenticatedUser(authentication);
-        var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
+        final var user = userService.getAuthenticatedUser(authentication);
+        final var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
         switch (notification.getType()) {
-            case GAME_ACCEPTED:
             case INVITE_TO_GAME: {
-                var game = notification.getLobbyGame();
+                final var game = notification.getLobbyGame();
 
-                // gameService.createGame(game);
-                notificationRepository.delete(notification);
-
-                break;
+                gameService.createGame(game);
+                sendGameAccepted(game.getCreator(), game);
             }
+            default:
         }
+
+        notificationRepository.delete(notification);
     }
 
     @Override
     public void decline(Authentication authentication, long id) {
-        var user = userService.getAuthenticatedUser(authentication);
-        Notification notification = notificationRepository.findByIdAndToUserId(id, user.getId())
+        final var user = userService.getAuthenticatedUser(authentication);
+        final var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
         switch (notification.getType()) {
-            case GAME_ACCEPTED:
-            case INVITE_TO_GAME: {
-                var game = notification.getLobbyGame();
+            case GAME_ACCEPTED, INVITE_TO_GAME: {
+                final var game = notification.getLobbyGame();
 
                 lobbyService.cancelGame(user, game.getId());
-                notificationRepository.delete(notification);
-
-                break;
             }
         }
-
+        
+        notificationRepository.delete(notification);
     }
 
     @Override
     public void sendAllUnread(User user) {
-        var notifications = getAllUnread(user);
+        final var notifications = getAllUnread(user);
 
         socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, user.getId()), notifications);
     }
 
     @Override
     public void sendGameAccepted(User byUser, LobbyGame game) {
-        var notification = notificationRepository.save(Notification.builder()
+        final var notification = notificationRepository.save(Notification.builder()
                 .type(NotificationType.GAME_ACCEPTED)
                 .fromUser(byUser)
                 .toUser(game.getCreator())
                 .lobbyGame(game)
                 .build());
 
-        var notifications = List.of(notificationMapper.mapToDto(notification));
+        final var notifications = List.of(notificationMapper.mapToDto(notification));
 
         socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, game.getCreator().getId()), notifications);
     }
 
     @Override
     public void sendInviteToGame(User toUser, LobbyGame game) {
-        var notification = notificationRepository.save(Notification.builder()
+        final var notification = notificationRepository.save(Notification.builder()
                 .type(NotificationType.INVITE_TO_GAME)
                 .fromUser(game.getCreator())
                 .toUser(toUser)
                 .lobbyGame(game)
                 .build());
 
-        var notifications = List.of(notificationMapper.mapToDto(notification));
+        final var notifications = List.of(notificationMapper.mapToDto(notification));
 
         socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, toUser.getId()), notifications);
     }

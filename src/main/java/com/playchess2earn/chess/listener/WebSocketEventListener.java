@@ -45,7 +45,7 @@ public class WebSocketEventListener {
                 var urlParts = destination.split("/");
                 var gameId = urlParts[urlParts.length - 1];
 
-                gameService.sendFullGameState(gameService.getGameDto(gameId));
+                gameService.sendGameState(gameService.getGameDto(gameId));
             }
 
             if (areUrlsEqual(destination, TOPIC_NOTIFICATIONS_PATTERN)) {

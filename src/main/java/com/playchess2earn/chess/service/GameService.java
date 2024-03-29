@@ -36,9 +36,7 @@ public interface GameService {
 
     GameDto saveGameAndMemoGameDto(Game game);
 
-    void sendShortGameState(GameShortDto gameDto);
-    
-    void sendFullGameState(GameDto gameDto);
+    void sendGameState(GameShortDto gameDto);
 
     void sendRunningGames(long userId, List<GameDto> runningGames);
 
