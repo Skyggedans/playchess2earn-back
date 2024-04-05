@@ -8,7 +8,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
-import com.playchess2earn.chess.dto.NotificationDto;
+import com.playchess2earn.chess.dto.stomp.StompNotificationDto;
 import com.playchess2earn.chess.entity.LobbyGame;
 import com.playchess2earn.chess.entity.Notification;
 import com.playchess2earn.chess.entity.User;
@@ -45,26 +45,26 @@ public class NotificationServiceImpl implements NotificationService {
     private UserService userService;
 
     @Override
-    public NotificationDto getById(Authentication authentication, long id) {
+    public StompNotificationDto getById(Authentication authentication, long id) {
         final var user = userService.getAuthenticatedUser(authentication);
         final var notification = notificationRepository.findByIdAndToUserId(id, user.getId())
                 .orElseThrow(() -> new ApiException(404, "Notification not found"));
 
-        return notificationMapper.mapToDto(notification);
+        return notificationMapper.mapToStompDto(notification);
     }
 
     @Override
-    public List<NotificationDto> getAllUnread(Authentication authentication) {
+    public List<StompNotificationDto> getAllUnread(Authentication authentication) {
         final var user = userService.getAuthenticatedUser(authentication);
 
         return getAllUnread(user);
     }
 
     @Override
-    public List<NotificationDto> getAllUnread(User user) {
+    public List<StompNotificationDto> getAllUnread(User user) {
         return notificationRepository.findAllByToUserIdAndRead(user.getId(), false)
                 .stream()
-                .map(notificationMapper::mapToDto)
+                .map(notificationMapper::mapToStompDto)
                 .collect(Collectors.toList());
     }
 
@@ -136,7 +136,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .lobbyGame(game)
                 .build());
 
-        final var notifications = List.of(notificationMapper.mapToDto(notification));
+        final var notifications = List.of(notificationMapper.mapToStompDto(notification));
 
         socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, game.getCreator().getId()), notifications);
     }
@@ -150,7 +150,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .lobbyGame(game)
                 .build());
 
-        final var notifications = List.of(notificationMapper.mapToDto(notification));
+        final var notifications = List.of(notificationMapper.mapToStompDto(notification));
 
         socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, toUser.getId()), notifications);
     }

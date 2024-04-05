@@ -1,14 +1,16 @@
-package com.playchess2earn.chess.dto;
+package com.playchess2earn.chess.dto.stomp;
 
 import java.util.Date;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.playchess2earn.chess.enums.NotificationType;
 
 import lombok.Data;
 
 @Data
-public class NotificationDto {
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class StompNotificationDto {
 
     private Long id;
 
@@ -22,13 +24,13 @@ public class NotificationDto {
     private String message;
 
     @JsonProperty("l")
-    private LobbyGameDto lobbyGame;
+    private StompLobbyGameDto lobbyGame;
 
     @JsonProperty("fu")
-    private UserDto fromUser;
+    private StompUserDto fromUser;
     
     @JsonProperty("tu")
-    private UserDto toUser;
+    private StompUserDto toUser;
 
     @JsonProperty("r")
     private boolean read;

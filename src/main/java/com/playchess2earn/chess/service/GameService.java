@@ -5,10 +5,10 @@ import java.util.List;
 import org.springframework.security.core.Authentication;
 
 import com.github.bhlangonijr.chesslib.Side;
-import com.playchess2earn.chess.dto.GameDto;
-import com.playchess2earn.chess.dto.GameInteractionDto;
-import com.playchess2earn.chess.dto.GameMoveDto;
-import com.playchess2earn.chess.dto.GameShortDto;
+import com.playchess2earn.chess.dto.stomp.StompGameDto;
+import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto;
+import com.playchess2earn.chess.dto.stomp.StompGameMoveDto;
+import com.playchess2earn.chess.dto.stomp.StompGameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.LobbyGame;
@@ -22,24 +22,24 @@ public interface GameService {
 
     Game getGame(String gameId);
 
-    GameDto getGameDto(String gameId);
+    StompGameDto getGameDto(String gameId);
 
     GameTimers getGameTimers(String gameId, Side side, long expiration);
 
-    List<GameDto> getRunningGames(long userId);
+    List<StompGameDto> getRunningGames(long userId);
 
-    void interaction(Authentication authentication, String gameId, GameInteractionDto gameInteractionDto);
+    void interaction(Authentication authentication, String gameId, StompGameInteractionDto gameInteractionDto);
 
-    void move(Authentication authentication, String gameId, GameMoveDto gameMoveDto);
+    void move(Authentication authentication, String gameId, StompGameMoveDto gameMoveDto);
 
-    void rematch(GameInteractionDto interaction, User user, Game game);
+    void rematch(StompGameInteractionDto interaction, User user, Game game);
 
-    GameDto saveGameAndMemoGameDto(Game game);
+    StompGameDto saveGameAndMemoGameDto(Game game);
 
-    void sendGameState(GameShortDto gameDto);
+    void sendGameState(StompGameShortDto gameDto);
 
-    void sendRunningGames(long userId, List<GameDto> runningGames);
+    void sendRunningGames(long userId, List<StompGameDto> runningGames);
 
-    List<GameDto> updateUsersRunningGamesCache(long userId, Game game);
+    List<StompGameDto> updateUsersRunningGamesCache(long userId, Game game);
 
 }

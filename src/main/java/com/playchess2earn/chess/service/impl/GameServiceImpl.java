@@ -27,10 +27,10 @@ import com.github.bhlangonijr.chesslib.move.Move;
 import com.github.bhlangonijr.chesslib.move.MoveList;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.Gson;
-import com.playchess2earn.chess.dto.GameDto;
-import com.playchess2earn.chess.dto.GameInteractionDto;
-import com.playchess2earn.chess.dto.GameMoveDto;
-import com.playchess2earn.chess.dto.GameShortDto;
+import com.playchess2earn.chess.dto.stomp.StompGameDto;
+import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto;
+import com.playchess2earn.chess.dto.stomp.StompGameMoveDto;
+import com.playchess2earn.chess.dto.stomp.StompGameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.GameTimers;
@@ -52,7 +52,6 @@ class SanMoveList extends MoveList {
         return MoveList.encodeToSan(board, move);
     }
 }
-
 
 @Service
 public class GameServiceImpl implements GameService {
@@ -121,7 +120,7 @@ public class GameServiceImpl implements GameService {
 
                 final var gameDto = self.saveGameAndMemoGameDto(game);
 
-                sendGameState(gameMapper.mapToShort(gameDto));
+                sendGameState(gameMapper.mapToStompShortDto(gameDto));
                 updateRunningGamesCachesAndSend(game);
             }
         });
@@ -170,10 +169,10 @@ public class GameServiceImpl implements GameService {
 
     @Override
     // @Cacheable(value = CACHE_GAMES, key = "#gameId")
-    public GameDto getGameDto(String gameId) {
+    public StompGameDto getGameDto(String gameId) {
         final var game = self.getGame(gameId);
 
-        return gameMapper.mapToDto(game);
+        return gameMapper.mapToStompDto(game);
     }
 
     @Override
@@ -184,17 +183,17 @@ public class GameServiceImpl implements GameService {
 
     @Override
     @Cacheable(value = CACHE_RUNNING_GAMES, key = "#userId")
-    public List<GameDto> getRunningGames(long userId) {
+    public List<StompGameDto> getRunningGames(long userId) {
         final var games = gameRepository
                 .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(userId, userId,
                         List.of(GameStatus.START, GameStatus.PROGRESS, GameStatus.OFFER_DRAW,
                                 GameStatus.OFFER_REVERT_MOVE, GameStatus.REVERT_MOVE));
 
-        return games.stream().map(gameMapper::mapToDto).collect(Collectors.toList());
+        return games.stream().map(gameMapper::mapToStompDto).collect(Collectors.toList());
     }
 
     @Override
-    public void interaction(Authentication authentication, String gameId, GameInteractionDto interaction) {
+    public void interaction(Authentication authentication, String gameId, StompGameInteractionDto interaction) {
         final var user = userService.getAuthenticatedUser(authentication);
         final var game = self.getGame(gameId);
 
@@ -212,14 +211,14 @@ public class GameServiceImpl implements GameService {
 
         switch (interaction.getInteraction()) {
             case REMATCH -> sendGameState(gameDto);
-            default -> sendGameState(gameMapper.mapToShort(gameDto));
+            default -> sendGameState(gameMapper.mapToStompShortDto(gameDto));
         }
 
         updateRunningGamesCachesAndSend(game);
     }
 
     @Override
-    public void move(Authentication authentication, String gameId, GameMoveDto gameMoveDto) {
+    public void move(Authentication authentication, String gameId, StompGameMoveDto gameMoveDto) {
         final var user = userService.getAuthenticatedUser(authentication);
         final var game = getGame(gameId);
 
@@ -232,7 +231,7 @@ public class GameServiceImpl implements GameService {
 
         if (!game.getStatus().isInProgress()) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()), HttpStatus.BAD_REQUEST.value(),
-                    "Game not in progress", gameMapper.mapToDto(game));
+                    "Game not in progress", gameMapper.mapToStompDto(game));
         }
 
         final var board = getBoard(gameId);
@@ -246,9 +245,9 @@ public class GameServiceImpl implements GameService {
                 : new Move(fromSquare, toSquare);
 
         validateMove(game, board, move, userSide);
-        
+
         final var san = SanMoveList.encodeToSan(board, move); // Calls doMove() under the hood by chance
-        
+
         updateBoardCache(game, board);
         move.setSan(san);
 
@@ -295,12 +294,12 @@ public class GameServiceImpl implements GameService {
 
         final var gameDto = self.saveGameAndMemoGameDto(game);
 
-        sendGameState(gameMapper.mapToShort(gameDto));
+        sendGameState(gameMapper.mapToStompShortDto(gameDto));
         updateRunningGamesCachesAndSend(game);
     }
 
     @Override
-    public void rematch(GameInteractionDto interaction, User user, Game game) {
+    public void rematch(StompGameInteractionDto interaction, User user, Game game) {
         if (isRematchOfferConfirmed(interaction, user, game)) {
             final var board = new Board();
 
@@ -326,24 +325,24 @@ public class GameServiceImpl implements GameService {
 
     @Override
     @CachePut(value = CACHE_GAMES, key = "#game.id")
-    public GameDto saveGameAndMemoGameDto(Game game) {
-        final var gameDto = gameMapper.mapToDto(gameRepository.save(game));
+    public StompGameDto saveGameAndMemoGameDto(Game game) {
+        final var gameDto = gameMapper.mapToStompDto(gameRepository.save(game));
 
         return gameDto;
     }
 
     @Override
-    public void sendGameState(GameShortDto gameDto) {
+    public void sendGameState(StompGameShortDto gameDto) {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.getId()), gameDto);
     }
 
     @Override
-    public void sendRunningGames(long userId, List<GameDto> runningGames) {
+    public void sendRunningGames(long userId, List<StompGameDto> runningGames) {
         socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames);
     }
 
     @CachePut(value = CACHE_RUNNING_GAMES, key = "#userId")
-    public List<GameDto> updateUsersRunningGamesCache(long userId, Game game) {
+    public List<StompGameDto> updateUsersRunningGamesCache(long userId, Game game) {
         return xSync.evaluate(userId, () -> {
             final var runningGames = self.getRunningGames(userId);
 
@@ -351,12 +350,12 @@ public class GameServiceImpl implements GameService {
                 runningGames.removeIf(gameDto -> gameDto.getId().equals(game.getId()));
 
                 if (game.getStatus().isInProgress() || game.getStatus().equals(GameStatus.OFFER_REMATCH)) {
-                    runningGames.add(0, gameMapper.mapToDto(game));
+                    runningGames.add(0, gameMapper.mapToStompDto(game));
                 }
 
                 return runningGames;
             } else {
-                return List.of(gameMapper.mapToDto(game));
+                return List.of(gameMapper.mapToStompDto(game));
             }
         });
     }
@@ -365,7 +364,7 @@ public class GameServiceImpl implements GameService {
         if (!game.getStatus().equals(GameStatus.START) && !game.getStatus().equals(GameStatus.REVERT_MOVE)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                    "Cannot cancel a game in progress", gameMapper.mapToDto(game));
+                    "Cannot cancel a game in progress", gameMapper.mapToStompDto(game));
         }
 
         moneyService.takeCommission(user);
@@ -379,7 +378,7 @@ public class GameServiceImpl implements GameService {
                 && !game.getBlackPlayerNickname().equals(user.getNickname())) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     HttpStatusCodes.STATUS_CODE_FORBIDDEN, "User is not in the game",
-                    gameMapper.mapToDto(game));
+                    gameMapper.mapToStompDto(game));
         }
     }
 
@@ -405,7 +404,7 @@ public class GameServiceImpl implements GameService {
         clearGameCaches(game);
     }
 
-    private void draw(GameInteractionDto interaction, User user, Game game) {
+    private void draw(StompGameInteractionDto interaction, User user, Game game) {
         if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_DRAW)) {
             declareDraw(game);
         }
@@ -446,7 +445,7 @@ public class GameServiceImpl implements GameService {
         if (!game.getStatus().equals(GameStatus.PROGRESS)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Game not in progress",
-                    gameMapper.mapToDto(game));
+                    gameMapper.mapToStompDto(game));
         }
 
         final var side = getSideByNickname(game, user);
@@ -467,7 +466,7 @@ public class GameServiceImpl implements GameService {
         }
     }
 
-    private boolean isOfferConfirmed(GameInteractionDto interaction, User user, Game game, GameStatus status) {
+    private boolean isOfferConfirmed(StompGameInteractionDto interaction, User user, Game game, GameStatus status) {
         game.setRematchOffered(null);
 
         switch (interaction.getAction()) {
@@ -475,13 +474,13 @@ public class GameServiceImpl implements GameService {
                 if (!game.getStatus().isInProgress()) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Game not in progress", gameMapper.mapToDto(game));
+                            "Game not in progress", gameMapper.mapToStompDto(game));
                 }
 
                 if (game.getOfferNickname() != null) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Offer has been sent", gameMapper.mapToDto(game));
+                            "Offer has been sent", gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(user.getNickname());
@@ -491,13 +490,13 @@ public class GameServiceImpl implements GameService {
                 if (!game.getStatus().equals(status)) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Unable to confirm the offer", gameMapper.mapToDto(game));
+                            "Unable to confirm the offer", gameMapper.mapToStompDto(game));
                 }
 
                 if (game.getOfferNickname().equals(user.getNickname())) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Please wait for your opponent to consider your offer", gameMapper.mapToDto(game));
+                            "Please wait for your opponent to consider your offer", gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(null);
@@ -509,7 +508,7 @@ public class GameServiceImpl implements GameService {
                 if (game.getOfferNickname() == null) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Game can't be canceled",
-                            gameMapper.mapToDto(game));
+                            gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(null);
@@ -520,13 +519,13 @@ public class GameServiceImpl implements GameService {
         return false;
     }
 
-    private boolean isRematchOfferConfirmed(GameInteractionDto interaction, User user, Game game) {
+    private boolean isRematchOfferConfirmed(StompGameInteractionDto interaction, User user, Game game) {
         switch (interaction.getAction()) {
             case OFFER -> {
                 if (game.getOfferNickname() != null) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Offer has been sent", gameMapper.mapToDto(game));
+                            "Offer has been sent", gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(user.getNickname());
@@ -536,13 +535,13 @@ public class GameServiceImpl implements GameService {
                 if (!game.getRematchOffered()) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Unable to confirm the offer", gameMapper.mapToDto(game));
+                            "Unable to confirm the offer", gameMapper.mapToStompDto(game));
                 }
 
                 if (game.getOfferNickname().equals(user.getNickname())) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST,
-                            "Please wait for your opponent to consider your offer", gameMapper.mapToDto(game));
+                            "Please wait for your opponent to consider your offer", gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(null);
@@ -553,7 +552,7 @@ public class GameServiceImpl implements GameService {
                 if (game.getOfferNickname() == null) {
                     throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                             HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Game can't be canceled",
-                            gameMapper.mapToDto(game));
+                            gameMapper.mapToStompDto(game));
                 }
 
                 game.setOfferNickname(null);
@@ -564,14 +563,14 @@ public class GameServiceImpl implements GameService {
         return false;
     }
 
-    private void revertMove(GameInteractionDto interaction, User user, Game game) {
+    private void revertMove(StompGameInteractionDto interaction, User user, Game game) {
         if (isOfferConfirmed(interaction, user, game, GameStatus.OFFER_REVERT_MOVE)) {
             final var moves = game.getMoves();
 
             if (moves.isEmpty()) {
                 throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                         HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Unable to revert move",
-                        gameMapper.mapToDto(game));
+                        gameMapper.mapToStompDto(game));
             }
 
             final var board = getBoard(game.getId());
@@ -667,7 +666,7 @@ public class GameServiceImpl implements GameService {
         if (!hasValidMove || !board.getSideToMove().equals(side)) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Move is illegal",
-                    gameMapper.mapToDto(game));
+                    gameMapper.mapToStompDto(game));
         }
     }
 

@@ -25,11 +25,13 @@ import com.playchess2earn.chess.enums.GameLobbyStatus;
 import com.playchess2earn.chess.enums.GameType;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.mapper.LobbyMapper;
+import com.playchess2earn.chess.mapper.UserMapper;
 import com.playchess2earn.chess.repository.LobbyRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.LobbyService;
 import com.playchess2earn.chess.service.MoneyService;
 import com.playchess2earn.chess.service.NotificationService;
+import com.playchess2earn.chess.service.UserService;
 
 @Service
 public class LobbyServiceImpl implements LobbyService {
@@ -64,40 +66,47 @@ public class LobbyServiceImpl implements LobbyService {
     @Autowired
     private RedisTemplate<String, Object> redisTemplate;
 
+    @Autowired
+    private UserMapper userMapper;
+
+    @Autowired
+    private UserService userService;
+
     @Override
     public LobbyResponseDto getGames(User user, Pageable pageable, LobbyFilterDto filterDto) {
         if (Objects.equals(filterDto.getOwner(), "@me")) {
             filterDto.setOwner(user.getNickname());
         }
 
+        final var cachedFilters = redisTemplate.opsForHash().entries(CACHE_FILTER_NAME).entrySet();
         String topicFilterName = null;
         var match = false;
-        var filters = redisTemplate.opsForHash().entries(CACHE_FILTER_NAME).entrySet();
 
-        for (var existFilters : filters) {
-            var existFilter = objectMapper.convertValue(existFilters.getValue(), LobbyFilterDto.class);
-            var resultFilter = createCommonFieldsFilter(existFilter, filterDto);
+        for (var filter : cachedFilters) {
+            final var existingFilter = objectMapper.convertValue(filter.getValue(), LobbyFilterDto.class);
+            final var resultingFilter = createCommonFieldsFilter(existingFilter, filterDto);
 
-            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, existFilters.getKey());
+            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, filter.getKey());
 
-            if (filterDto.equals(resultFilter)) {
+            if (filterDto.equals(resultingFilter)) {
                 match = true;
+                
                 break;
             }
         }
 
         if (!match) {
-            var filterId = UUID.randomUUID();
+            final var filterId = UUID.randomUUID();
 
             topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, filterId);
             redisTemplate.opsForHash().put(CACHE_FILTER_NAME, filterId.toString(), filterDto);
             redisTemplate.expire(CACHE_FILTER_NAME, Duration.ofMinutes(10));
         }
 
-        var pageDto = lobbyRepository.filter(pageable, filterDto)
+        final var pageDto = lobbyRepository.filter(pageable, filterDto)
                 .map(lobby -> {
-                    var lobbyDto = lobbyMapper.checkOnlinePlayers(lobby);
-                    var lobbyFilterDto = lobbyMapper.mapToFilter(lobbyDto);
+                    final var lobbyDto = lobbyMapper.mapToDto(lobby);
+                    final var lobbyFilterDto = lobbyMapper.mapToFilter(lobbyDto);
 
                     lobbyDto.setPosition(lobbyRepository.findFilterPosition(lobbyFilterDto));
 
@@ -112,15 +121,15 @@ public class LobbyServiceImpl implements LobbyService {
 
     @Override
     public LobbyGameDto getGame(String id) {
-        var lobby = lobbyRepository.findById(id)
+        final var lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby game not found"));
 
-        return lobbyMapper.checkOnlinePlayers(lobby);
+        return lobbyMapper.mapToDto(lobby);
     }
 
     @Override
     public LobbyGameDto createGame(User user, LobbyCreateDto createDto) {
-        var lobby = lobbyMapper.mapToEntity(createDto);
+        final var lobby = lobbyMapper.mapToEntity(createDto);
 
         chooseSide(user, lobby);
         lobby.setStatus(GameLobbyStatus.WAIT);
@@ -138,25 +147,30 @@ public class LobbyServiceImpl implements LobbyService {
         moneyService.reserve(user, lobby.getId(), lobby.getBet());
         lobbyRepository.save(lobby);
 
-        var lobbyDto = lobbyMapper.mapToDto(lobby);
+        final var lobbyDto = lobbyMapper.mapToDto(lobby);
 
         lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), GameLobbyStatus.WAIT.name()));
 
         if (lobby.getType().equals(GameType.CHALLENGE)) {
-            socket.convertAndSend(String.format(TOPIC_LOBBY_CHALLENGE_TO, lobby.getNicknameToChallenge()), lobbyDto);
+            socket.convertAndSend(String.format(TOPIC_LOBBY_CHALLENGE_TO, lobby.getNicknameToChallenge()),
+                    lobbyMapper.mapToStompDto(lobbyDto));
+
+            final var userToChallenge = userService.getUser(lobby.getNicknameToChallenge());
+
+            notificationService.sendInviteToGame(userMapper.mapToEntity(userToChallenge), lobby);
 
             return lobbyDto;
         }
 
-        findPositionByFilter(lobbyDto);
-        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
+        updatePositionFromFilterAndSend(lobbyDto);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(lobbyDto));
 
         return lobbyDto;
     }
 
     @Override
     public LobbyGameDto acceptGame(User user, String id) {
-        var lobby = lobbyRepository.findById(id)
+        final var lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
         if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
@@ -177,16 +191,16 @@ public class LobbyServiceImpl implements LobbyService {
         notificationService.sendGameAccepted(user, lobby);
         gameService.createGame(lobby);
 
-        var lobbyDto = lobbyMapper.mapToDto(lobby);
+        final var lobbyDto = lobbyMapper.mapToDto(lobby);
 
-        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(lobbyDto));
 
         return lobbyDto;
     }
 
     @Override
     public LobbyGameDto setCommission(User user, LobbyCommissionDto priorityDto) {
-        var lobby = lobbyRepository.findById(priorityDto.getId())
+        final var lobby = lobbyRepository.findById(priorityDto.getId())
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
         if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
@@ -201,19 +215,19 @@ public class LobbyServiceImpl implements LobbyService {
         lobby.setCommission(lobby.getCommission().add(priorityDto.getCommission()));
         lobbyRepository.save(lobby);
 
-        var lobbyDto = lobbyMapper.mapToDto(lobby);
+        final var lobbyDto = lobbyMapper.mapToDto(lobby);
 
         lobbyDto.setPosition(lobbyRepository.findPosition(lobby.getId(), GameLobbyStatus.WAIT.name()));
-        findPositionByFilter(lobbyDto);
+        updatePositionFromFilterAndSend(lobbyDto);
 
-        socket.convertAndSend(TOPIC_LOBBY, lobbyDto);
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(lobbyDto));
 
         return lobbyDto;
     }
 
     @Override
     public void cancelGame(User user, String id) {
-        var lobby = lobbyRepository.findById(id)
+        final var lobby = lobbyRepository.findById(id)
                 .orElseThrow(() -> new ApiException(404, "Lobby not found"));
 
         if (!lobby.getStatus().equals(GameLobbyStatus.WAIT)) {
@@ -230,12 +244,12 @@ public class LobbyServiceImpl implements LobbyService {
         lobby.setStatus(GameLobbyStatus.CANCELED);
         lobbyRepository.save(lobby);
 
-        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
+        socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(lobby));
     }
 
     @Override
     public void cancelAllChallenges(User user) {
-        var lobbyGames = lobbyRepository.findByCreatorNicknameAndTypeAndStatus(user.getNickname(),
+        final var lobbyGames = lobbyRepository.findByCreatorNicknameAndTypeAndStatus(user.getNickname(),
                 GameType.CHALLENGE, GameLobbyStatus.WAIT);
 
         lobbyGames.forEach(lobby -> {
@@ -249,7 +263,7 @@ public class LobbyServiceImpl implements LobbyService {
             lobby.setStatus(GameLobbyStatus.CANCELED);
             lobbyRepository.save(lobby);
 
-            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToDto(lobby));
+            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(lobby));
         });
     }
 
@@ -275,33 +289,34 @@ public class LobbyServiceImpl implements LobbyService {
         }
     }
 
-    private void findPositionByFilter(LobbyGameDto lobbyDto) {
-        var lobbyFilterDto = lobbyMapper.mapToFilter(lobbyDto);
+    private void updatePositionFromFilterAndSend(LobbyGameDto lobbyDto) {
+        final var lobbyFilterDto = lobbyMapper.mapToFilter(lobbyDto);
 
         redisTemplate.opsForHash().entries(CACHE_FILTER_NAME).forEach((filterId, dto) -> {
-            var filterDto = objectMapper.convertValue(dto, LobbyFilterDto.class);
-            var resultFilter = createCommonFieldsFilter(filterDto, lobbyFilterDto);
+            final var filterDto = objectMapper.convertValue(dto, LobbyFilterDto.class);
+            final var resultFilter = createCommonFieldsFilter(filterDto, lobbyFilterDto);
 
             if (filterDto.equals(resultFilter)) {
                 resultFilter.setId(lobbyDto.getId());
                 lobbyDto.setPosition(lobbyRepository.findFilterPosition(resultFilter));
 
-                socket.convertAndSend(String.format(TOPIC_LOBBY_FILTER_ID, filterId), lobbyDto);
+                socket.convertAndSend(String.format(TOPIC_LOBBY_FILTER_ID, filterId),
+                        lobbyMapper.mapToStompDto(lobbyDto));
             }
         });
     }
 
     private LobbyFilterDto createCommonFieldsFilter(LobbyFilterDto firstFilter, LobbyFilterDto secondFilter) {
         try {
-            var firstFilterJson = objectMapper.writeValueAsString(firstFilter);
-            var secondFilterJson = objectMapper.writeValueAsString(secondFilter);
-            var firstFilterNode = objectMapper.readTree(firstFilterJson);
-            var secondFilterJsonNode = objectMapper.readTree(secondFilterJson);
-            var resultNode = objectMapper.createObjectNode();
+            final var firstFilterJson = objectMapper.writeValueAsString(firstFilter);
+            final var secondFilterJson = objectMapper.writeValueAsString(secondFilter);
+            final var firstFilterNode = objectMapper.readTree(firstFilterJson);
+            final var secondFilterJsonNode = objectMapper.readTree(secondFilterJson);
+            final var resultNode = objectMapper.createObjectNode();
 
             firstFilterNode.fieldNames().forEachRemaining(fieldName -> {
-                var childNode1 = firstFilterNode.get(fieldName);
-                var childNode2 = secondFilterJsonNode.get(fieldName);
+                final var childNode1 = firstFilterNode.get(fieldName);
+                final var childNode2 = secondFilterJsonNode.get(fieldName);
 
                 if (childNode1 != null && childNode2 != null && !childNode1.isNull() && !childNode2.isNull()) {
                     if (childNode1.equals(childNode2)) {

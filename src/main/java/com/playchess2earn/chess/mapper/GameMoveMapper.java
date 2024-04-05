@@ -4,7 +4,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.MappingConstants;
 import org.mapstruct.ReportingPolicy;
 
-import com.playchess2earn.chess.dto.GameMoveDto;
+import com.playchess2earn.chess.dto.stomp.StompGameMoveDto;
 import com.playchess2earn.chess.entity.GameMove;
 
 @Mapper(
@@ -13,8 +13,8 @@ import com.playchess2earn.chess.entity.GameMove;
 )
 public interface GameMoveMapper {
 
-    GameMoveDto mapToDto(GameMove gameMove);
+    StompGameMoveDto mapToStompDto(GameMove gameMove);
 
-    GameMove mapToGameMove(GameMoveDto dto);
+    GameMove mapToEntity(StompGameMoveDto dto);
 
 }

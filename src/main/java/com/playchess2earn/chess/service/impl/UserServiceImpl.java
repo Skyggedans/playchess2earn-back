@@ -282,7 +282,7 @@ public class UserServiceImpl implements UserService {
             user.setRoles(roles);
         }
         if (principal instanceof UserPrincipal userPrincipal) {
-            user = userMapper.mapToUser(self.getByEmail(userPrincipal.getEmail()));
+            user = userMapper.mapToEntity(self.getByEmail(userPrincipal.getEmail()));
         }
 
         if (user == null) {

@@ -1,4 +1,4 @@
-package com.playchess2earn.chess.dto;
+package com.playchess2earn.chess.dto.stomp;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -9,7 +9,7 @@ import lombok.Data;
 
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public class GameShortDto {
+public class StompGameShortDto {
     
     private String id;
 
@@ -18,31 +18,31 @@ public class GameShortDto {
 
     @JsonProperty("wt")
     private Integer whitePlayerTime;
-    
+
     @JsonProperty("bt")
     private Integer blackPlayerTime;
-    
+
     @JsonProperty("hm")
     private Integer halfMoves;
-    
+
     @JsonProperty("fm")
     private Integer fullMoves;
-    
+
     @JsonProperty("lm")
-    private GameMoveDto lastMove;
+    private StompGameMoveDto lastMove;
 
     @JsonProperty("on")
     private String offerNickname;
-    
+
     @JsonProperty("s")
     private GameStatus status;
-    
+
     @JsonProperty("c")
     private Side currentSide;
-    
+
     @JsonProperty("w")
     private Side winnerSide;
-        
+
     @JsonProperty("tp")
     private Integer timesPlayed;
 

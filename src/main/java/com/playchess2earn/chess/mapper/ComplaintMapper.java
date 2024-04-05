@@ -14,6 +14,6 @@ public interface ComplaintMapper {
 
     ComplaintDto mapToDto(Complaint complaint);
 
-    Complaint mapToComplaint(ComplaintDto dto);
+    Complaint mapToEntity(ComplaintDto dto);
 
 }

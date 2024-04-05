@@ -1,13 +1,5 @@
 package com.playchess2earn.chess.controller;
 
-import com.playchess2earn.chess.dto.ChatMessage;
-import com.playchess2earn.chess.dto.EventMessage;
-import com.playchess2earn.chess.dto.GameDto;
-import com.playchess2earn.chess.entity.User;
-import com.playchess2earn.chess.exception.MessageException;
-import com.playchess2earn.chess.service.GameService;
-import com.playchess2earn.chess.service.UserService;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -17,7 +9,12 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 
-@Slf4j
+import com.playchess2earn.chess.dto.ChatMessage;
+import com.playchess2earn.chess.dto.EventMessage;
+import com.playchess2earn.chess.exception.MessageException;
+import com.playchess2earn.chess.service.GameService;
+import com.playchess2earn.chess.service.UserService;
+
 @Controller
 public class MessageController {
 
@@ -49,10 +46,10 @@ public class MessageController {
     public void lobbyChatPlayers(Authentication authentication,
             @DestinationVariable("gameId") String gameId,
             @Payload ChatMessage message) {
-        User user = userService.getAuthenticatedUser(authentication);
-        GameDto game = gameService.getGameDto(gameId);
-        if (!game.getWhitePlayerNickname().equals(user.getNickname()) &&
-                !game.getBlackPlayerNickname().equals(user.getNickname())) {
+        final var user = userService.getAuthenticatedUser(authentication);
+        final var gameDto = gameService.getGameDto(gameId);
+        if (!gameDto.getWhitePlayerNickname().equals(user.getNickname()) &&
+                !gameDto.getBlackPlayerNickname().equals(user.getNickname())) {
             throw new MessageException(400, "No access to chat");
         }
         message.setUsername(authentication.getName());

@@ -8,8 +8,8 @@ import org.mapstruct.MappingTarget;
 import org.mapstruct.ReportingPolicy;
 
 import com.github.bhlangonijr.chesslib.Side;
-import com.playchess2earn.chess.dto.GameDto;
-import com.playchess2earn.chess.dto.GameShortDto;
+import com.playchess2earn.chess.dto.stomp.StompGameDto;
+import com.playchess2earn.chess.dto.stomp.StompGameShortDto;
 import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 
@@ -19,18 +19,14 @@ public interface GameMapper {
 
     @Mapping(target = "whitePlayerTime", ignore = true)
     @Mapping(target = "blackPlayerTime", ignore = true)
-    @Mapping(source = "lobby", target = "lobby", qualifiedByName = "checkOnlinePlayers")
-    @Mapping(source = "moves", target = "moves")
-    GameDto mapToDto(Game game);
+    StompGameDto mapToStompDto(Game game);
 
-    Game mapToGame(GameDto dto);
+    StompGameShortDto mapToStompShortDto(StompGameDto dto);
 
-    // @Mapping(target = "whitePlayerTime", ignore = true)
-    // @Mapping(target = "blackPlayerTime", ignore = true)
-    GameShortDto mapToShort(GameDto dto);
+    Game mapToEntity(StompGameDto dto);
 
     @AfterMapping
-    default void calculateRemainingTimes(Game game, @MappingTarget GameDto dto) {
+    default void calculateRemainingTimes(Game game, @MappingTarget StompGameDto dto) {
         dto.setWhitePlayerTime(game.getWhitePlayerTime());
         dto.setBlackPlayerTime(game.getBlackPlayerTime());
 

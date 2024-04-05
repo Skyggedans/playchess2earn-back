@@ -72,7 +72,9 @@ public class WebSocketEventListener {
                 if (event.getUser() instanceof UsernamePasswordAuthenticationToken userToken
                         && userToken.getPrincipal() instanceof UserPrincipal userPrincipal
                         && userId.equals(userPrincipal.getId())) {
-                    gameService.sendRunningGames(userPrincipal.getId(), gameService.getRunningGames(userId));
+                    final var runningGames = gameService.getRunningGames(userId);
+                    
+                    gameService.sendRunningGames(userPrincipal.getId(), runningGames);
                 }
             }
         }

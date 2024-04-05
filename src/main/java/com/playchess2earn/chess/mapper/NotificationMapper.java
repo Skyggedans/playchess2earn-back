@@ -4,17 +4,15 @@ import org.mapstruct.Mapper;
 import org.mapstruct.MappingConstants;
 import org.mapstruct.ReportingPolicy;
 
-import com.playchess2earn.chess.dto.NotificationDto;
+import com.playchess2earn.chess.dto.stomp.StompNotificationDto;
 import com.playchess2earn.chess.entity.Notification;
 
-@Mapper(
-        componentModel = MappingConstants.ComponentModel.SPRING,
-        unmappedTargetPolicy = ReportingPolicy.IGNORE
-)
+@Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE, uses = {
+        GameMapper.class, UserMapper.class, LobbyMapper.class })
 public interface NotificationMapper {
 
-    NotificationDto mapToDto(Notification notification);
+    StompNotificationDto mapToStompDto(Notification notification);
 
-    Notification mapToEntity(NotificationDto notificationDto);
+    Notification mapToEntity(StompNotificationDto notificationDto);
 
 }

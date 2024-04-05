@@ -25,7 +25,7 @@ public interface LobbyRepository extends JpaRepository<LobbyGame, String> {
             " AND (:#{#filter.time == null} = true OR l.time = :#{#filter.time})" +
             " AND (:#{#filter.timeIncrement == null} = true OR l.time_increment = :#{#filter.timeIncrement})" +
             " AND (:#{#filter.bet == null} = true OR l.bet = :#{#filter.bet})" +
-            " AND (:#{#filter.recordable == null} = true OR l.record_mode = :#{#filter.recordable}))" +
+            " AND (:#{#filter.recordable == null} = true OR l.recordable = :#{#filter.recordable}))" +
             " AS ranked WHERE ranked.id = :#{#filter.id}", nativeQuery = true)
     Integer findFilterPosition(@Param("filter") LobbyFilterDto filter);
 

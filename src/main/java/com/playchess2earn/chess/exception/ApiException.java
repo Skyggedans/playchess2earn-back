@@ -6,10 +6,8 @@ import lombok.Getter;
 @Getter
 public class ApiException extends RuntimeException {
 
-    @JsonProperty("code")
     private int code;
 
-    @JsonProperty("message")
     private String message;
 
     public ApiException(int code, String message) {

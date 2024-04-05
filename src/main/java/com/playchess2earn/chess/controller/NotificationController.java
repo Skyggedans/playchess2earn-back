@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.playchess2earn.chess.dto.NotificationDto;
+import com.playchess2earn.chess.dto.stomp.StompNotificationDto;
 import com.playchess2earn.chess.service.NotificationService;
 
 @RestController
@@ -22,12 +22,12 @@ public class NotificationController {
     private NotificationService notificationService;
 
     @GetMapping("/{notificationId}")
-    public NotificationDto getById(Authentication authentication, @PathVariable Long notificationId) {
+    public StompNotificationDto getById(Authentication authentication, @PathVariable Long notificationId) {
         return notificationService.getById(authentication, notificationId);
     }
 
     @GetMapping("/")
-    public List<NotificationDto> getAll(Authentication authentication) {
+    public List<StompNotificationDto> getAll(Authentication authentication) {
         return notificationService.getAllUnread(authentication);
     }
 

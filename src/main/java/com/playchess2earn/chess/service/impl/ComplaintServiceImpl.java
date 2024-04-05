@@ -3,7 +3,7 @@ package com.playchess2earn.chess.service.impl;
 import com.playchess2earn.chess.dto.ComplaintCreateDto;
 import com.playchess2earn.chess.dto.ComplaintDto;
 import com.playchess2earn.chess.dto.ComplaintUpdateDto;
-import com.playchess2earn.chess.dto.GameDto;
+import com.playchess2earn.chess.dto.stomp.StompGameDto;
 import com.playchess2earn.chess.entity.Complaint;
 import com.playchess2earn.chess.entity.User;
 import com.playchess2earn.chess.enums.ComplaintStatus;
@@ -51,7 +51,7 @@ public class ComplaintServiceImpl implements ComplaintService {
 
     @Override
     public void create(Authentication authentication, ComplaintCreateDto createDto) {
-        GameDto gameDto = gameService.getGameDto(createDto.getGameId());
+        StompGameDto gameDto = gameService.getGameDto(createDto.getGameId());
         User user = userService.getAuthenticatedUser(authentication);
         String nicknameOpponent = getNicknameOpponent(user, gameDto);
 
@@ -89,7 +89,7 @@ public class ComplaintServiceImpl implements ComplaintService {
             throw new ApiException(400, "The complaint is reviewed or already reviewed");
         }
 
-        GameDto gameDto = gameService.getGameDto(complaint.getGameId());
+        StompGameDto gameDto = gameService.getGameDto(complaint.getGameId());
         User user = userService.getAuthenticatedUser(authentication);
         hasAccess(user.getNickname(), gameDto);
 
@@ -102,14 +102,14 @@ public class ComplaintServiceImpl implements ComplaintService {
         complaintRepository.save(complaint);
     }
 
-    private void hasAccess(String nickname, GameDto gameDto) {
+    private void hasAccess(String nickname, StompGameDto gameDto) {
         if (!gameDto.getWhitePlayerNickname().equals(nickname)
                 && !gameDto.getBlackPlayerNickname().equals(nickname)) {
             throw new ApiException(400, "User does not have access");
         }
     }
 
-    private String getNicknameOpponent(User user, GameDto gameDto) {
+    private String getNicknameOpponent(User user, StompGameDto gameDto) {
         return gameDto.getWhitePlayerNickname().equals(user.getNickname())
                 ? gameDto.getBlackPlayerNickname()
                 : gameDto.getWhitePlayerNickname();

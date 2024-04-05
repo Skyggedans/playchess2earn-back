@@ -1,4 +1,4 @@
-package com.playchess2earn.chess.dto;
+package com.playchess2earn.chess.dto.stomp;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.playchess2earn.chess.enums.GameAction;
@@ -7,7 +7,7 @@ import lombok.Data;
 
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public class GameInteractionDto {
+public class StompGameInteractionDto {
 
     private GameAction action;
 
