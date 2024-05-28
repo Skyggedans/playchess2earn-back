@@ -4,7 +4,6 @@ import java.util.List;
 
 import org.springframework.security.core.Authentication;
 
-import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.dto.stomp.StompGameDto;
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto;
 import com.playchess2earn.chess.dto.stomp.StompGameMoveDto;
@@ -13,9 +12,9 @@ import com.playchess2earn.chess.entity.Game;
 import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.LobbyGame;
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.GameSide;
 
 public interface GameService {
-
     void checkGameTimers(String gameId);
 
     void createGame(LobbyGame lobby);
@@ -24,11 +23,11 @@ public interface GameService {
 
     StompGameDto getGameDto(String gameId);
 
-    GameTimers getGameTimers(String gameId, Side side, long expiration);
+    GameTimers getGameTimers(String gameId, GameSide side, long expiration);
 
     List<StompGameDto> getRunningGames(long userId);
 
-    void interaction(Authentication authentication, String gameId, StompGameInteractionDto gameInteractionDto);
+    void processInteraction(Authentication authentication, String gameId, StompGameInteractionDto gameInteractionDto);
 
     void move(Authentication authentication, String gameId, StompGameMoveDto gameMoveDto);
 
@@ -38,8 +37,9 @@ public interface GameService {
 
     void sendGameState(StompGameShortDto gameDto);
 
+    void sendRunningGames(long userId);
+
     void sendRunningGames(long userId, List<StompGameDto> runningGames);
 
     List<StompGameDto> updateUsersRunningGamesCache(long userId, Game game);
-
 }

@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.dto;
 
-import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameSideSelection;
 import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameType;
@@ -37,7 +37,7 @@ public class LobbyCreateDto {
     private Boolean recordable;
 
     @NotNull(message = "required")
-    private GameSide side;
+    private GameSideSelection side;
 
     @NotNull(message = "required")
     private GameType type;

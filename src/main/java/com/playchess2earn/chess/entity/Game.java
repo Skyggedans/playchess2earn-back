@@ -2,7 +2,7 @@ package com.playchess2earn.chess.entity;
 
 import java.util.List;
 
-import com.github.bhlangonijr.chesslib.Side;
+import com.playchess2earn.chess.enums.GameSide;
 import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 
@@ -27,12 +27,11 @@ import lombok.NoArgsConstructor;
 @Data
 @Entity
 @Builder
-@NoArgsConstructor 
+@NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(callSuper = true)
 @Table(name = "games")
 public class Game extends AbstractEntity {
-
     @Id
     private String id;
 
@@ -50,6 +49,9 @@ public class Game extends AbstractEntity {
     private String fen;
 
     @Column
+    private String sans;
+
+    @Column
     private Integer halfMoves;
 
     @Column
@@ -58,15 +60,15 @@ public class Game extends AbstractEntity {
     @Column
     @Builder.Default
     private Integer whitePlayerTime = 0;
-    
+
     @Column
     @Builder.Default
     private Integer whitePlayerScore = 0;
-    
+
     @Column
     @Builder.Default
     private Integer blackPlayerTime = 0;
-    
+
     @Column
     @Builder.Default
     private Integer blackPlayerScore = 0;
@@ -84,18 +86,18 @@ public class Game extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private Side currentSide;
+    private GameSide currentSide;
 
     @Column
     @Enumerated(EnumType.STRING)
-    private Side winnerSide;
+    private GameSide winnerSide;
 
     @OneToOne(fetch = FetchType.EAGER)
     @MapsId
     private LobbyGame lobby;
 
     @OneToOne(cascade = CascadeType.MERGE, fetch = FetchType.EAGER, optional = true)
-    @JoinColumn(name="last_move_id", referencedColumnName="id", nullable=true)
+    @JoinColumn(name = "last_move_id", referencedColumnName = "id", nullable = true)
     private GameMove lastMove;
 
     @Column
@@ -104,5 +106,4 @@ public class Game extends AbstractEntity {
 
     @Column
     private Boolean rematchOffered;
-
 }

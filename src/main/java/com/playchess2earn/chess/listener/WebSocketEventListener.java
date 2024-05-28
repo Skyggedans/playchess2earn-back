@@ -33,17 +33,17 @@ public class WebSocketEventListener {
 
     @EventListener
     public String handleWebSocketConnectListener(SessionSubscribeEvent event) {
-        var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
-        var sessionId = stompAccessor.getSessionId();
-        var destination = stompAccessor.getDestination();
+        final var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
+        final var sessionId = stompAccessor.getSessionId();
+        final var destination = stompAccessor.getDestination();
 
         if (event.getUser() != null && destination != null) {
             if (areUrlsEqual(destination, TOPIC_GAME_ID_PATTERN)) {
                 log.info("Subscribe to game, session: {}, destination: {}, email: {}", sessionId, destination,
                         event.getUser().getName());
 
-                var urlParts = destination.split("/");
-                var gameId = urlParts[urlParts.length - 1];
+                final var urlParts = destination.split("/");
+                final var gameId = urlParts[urlParts.length - 1];
 
                 gameService.sendGameState(gameService.getGameDto(gameId));
             }
@@ -52,13 +52,13 @@ public class WebSocketEventListener {
                 log.info("Subscribe to notifications, session: {}, destination: {}, email: {}", sessionId, destination,
                         event.getUser().getName());
 
-                var urlParts = destination.split("/");
-                Long userId = Long.parseLong(urlParts[urlParts.length - 1]);
+                final var urlParts = destination.split("/");
+                final Long userId = Long.parseLong(urlParts[urlParts.length - 1]);
 
                 if (event.getUser() instanceof UsernamePasswordAuthenticationToken userToken
                         && userToken.getPrincipal() instanceof UserPrincipal userPrincipal
                         && userId.equals(userPrincipal.getId())) {
-                    notificationService.sendAllUnread(userPrincipal);
+                    notificationService.sendAllUnread(userPrincipal.getId());
                 }
             }
 
@@ -66,15 +66,13 @@ public class WebSocketEventListener {
                 log.info("Subscribe to running games, session: {}, destination: {}, email: {}", sessionId, destination,
                         event.getUser().getName());
 
-                var urlParts = destination.split("/");
-                Long userId = Long.parseLong(urlParts[urlParts.length - 1]);
+                final var urlParts = destination.split("/");    
+                final Long userId = Long.parseLong(urlParts[urlParts.length - 1]);
 
                 if (event.getUser() instanceof UsernamePasswordAuthenticationToken userToken
                         && userToken.getPrincipal() instanceof UserPrincipal userPrincipal
                         && userId.equals(userPrincipal.getId())) {
-                    final var runningGames = gameService.getRunningGames(userId);
-                    
-                    gameService.sendRunningGames(userPrincipal.getId(), runningGames);
+                    gameService.sendRunningGames(userPrincipal.getId());
                 }
             }
         }
@@ -84,8 +82,8 @@ public class WebSocketEventListener {
 
     @EventListener
     public String handleWebSocketConnectListener(SessionConnectedEvent event) {
-        var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
-        var sessionId = stompAccessor.getSessionId();
+        final var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
+        final var sessionId = stompAccessor.getSessionId();
 
         if (event.getUser() != null) {
             log.info("Successful socket connection, session: {}, email: {}", sessionId, event.getUser().getName());
@@ -96,8 +94,8 @@ public class WebSocketEventListener {
 
     @EventListener
     public String handleWebSocketDisconnectListener(SessionDisconnectEvent event) {
-        var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
-        var sessionId = stompAccessor.getSessionId();
+        final var stompAccessor = StompHeaderAccessor.wrap(event.getMessage());
+        final var sessionId = stompAccessor.getSessionId();
 
         if (event.getUser() != null) {
             log.info("Connection socket closed, session: {}, email: {}", sessionId, event.getUser().getName());
@@ -107,8 +105,8 @@ public class WebSocketEventListener {
     }
 
     private boolean areUrlsEqual(String destination, String pattern) {
-        var p = Pattern.compile(pattern);
-        var matcher = p.matcher(destination);
+        final var p = Pattern.compile(pattern);
+        final var matcher = p.matcher(destination);
 
         return matcher.find();
     }

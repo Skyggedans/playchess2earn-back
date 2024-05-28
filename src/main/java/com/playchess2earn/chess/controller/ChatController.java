@@ -16,7 +16,7 @@ import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.UserService;
 
 @Controller
-public class MessageController {
+public class ChatController {
 
     @Autowired
     private SimpMessagingTemplate socket;
@@ -48,12 +48,14 @@ public class MessageController {
             @Payload ChatMessage message) {
         final var user = userService.getAuthenticatedUser(authentication);
         final var gameDto = gameService.getGameDto(gameId);
+        
         if (!gameDto.getWhitePlayerNickname().equals(user.getNickname()) &&
                 !gameDto.getBlackPlayerNickname().equals(user.getNickname())) {
             throw new MessageException(400, "No access to chat");
         }
+        
         message.setUsername(authentication.getName());
-
+        
         socket.convertAndSend(String.format("/topic/message/chat/game/%s/players", gameId), message);
     }
 

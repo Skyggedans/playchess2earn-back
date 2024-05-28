@@ -14,7 +14,7 @@ public interface NotificationService {
 
     List<StompNotificationDto> getAllUnread(Authentication authentication);
 
-    List<StompNotificationDto> getAllUnread(User user);
+    List<StompNotificationDto> getAllUnread(long userId);
 
     void accept(Authentication authentication, long id);
 
@@ -24,7 +24,7 @@ public interface NotificationService {
 
     void decline(Authentication authentication, long id);
 
-    void sendAllUnread(User user);
+    void sendAllUnread(long userId);
 
     void sendGameAccepted(User byUser, LobbyGame game);
 

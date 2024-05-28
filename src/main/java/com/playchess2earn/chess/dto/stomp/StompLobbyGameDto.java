@@ -6,7 +6,7 @@ import java.util.Date;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.playchess2earn.chess.enums.GameLobbyStatus;
-import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameSideSelection;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameType;
 import com.playchess2earn.chess.enums.GameVariant;
@@ -44,7 +44,7 @@ public class StompLobbyGameDto {
     private Boolean recordable;
 
     @JsonProperty("s")
-    private GameSide side;
+    private GameSideSelection side;
 
     @JsonProperty("st")
     private GameLobbyStatus status;

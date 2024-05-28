@@ -45,7 +45,7 @@ public class GameController {
     public void interaction(Authentication authentication,
             @DestinationVariable("gameId") String gameId,
             @Payload StompGameInteractionDto interactionDto) {
-        gameService.interaction(authentication, gameId, interactionDto);
+        gameService.processInteraction(authentication, gameId, interactionDto);
     }
 
     @MessageExceptionHandler

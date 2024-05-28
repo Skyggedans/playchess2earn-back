@@ -3,7 +3,7 @@ package com.playchess2earn.chess.enums;
 public enum GameVariant {
     CLASSIC,
     CRAZY_HOUSE,
-    CHESS_360,
+    CHESS_960,
     KING_OF_HILL,
     THREE_CHECK,
     ANTICHESS,

@@ -2,7 +2,7 @@ package com.playchess2earn.chess.dto.stomp;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.github.bhlangonijr.chesslib.Side;
+import com.playchess2earn.chess.enums.GameSide;
 import com.playchess2earn.chess.enums.GameStatus;
 
 import lombok.Data;
@@ -10,7 +10,6 @@ import lombok.Data;
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class StompGameShortDto {
-    
     private String id;
 
     @JsonProperty("f")
@@ -38,15 +37,14 @@ public class StompGameShortDto {
     private GameStatus status;
 
     @JsonProperty("c")
-    private Side currentSide;
+    private GameSide currentSide;
 
     @JsonProperty("w")
-    private Side winnerSide;
+    private GameSide winnerSide;
 
     @JsonProperty("tp")
     private Integer timesPlayed;
 
     @JsonProperty("ro")
     private Boolean rematchOffered;
-
 }

@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.entity;
 
-import com.github.bhlangonijr.chesslib.Side;
+import com.playchess2earn.chess.enums.GameSide;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @EqualsAndHashCode(callSuper = false)
 public class GameTimers {
 
-    public Side side;
+    public GameSide side;
 
     public Long expiration;
 

@@ -1,8 +1,6 @@
 package com.playchess2earn.chess.entity;
 
-import com.github.bhlangonijr.chesslib.Piece;
-import com.github.bhlangonijr.chesslib.Side;
-import com.github.bhlangonijr.chesslib.Square;
+import com.playchess2earn.chess.enums.GameSide;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -21,30 +19,23 @@ import lombok.NoArgsConstructor;
 @Data
 @Entity
 @Builder
-@NoArgsConstructor 
+@NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(callSuper = true)
 @Table(name = "moves")
 public class GameMove extends AbstractEntity {
-
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
 
     @Column
-    @Enumerated(EnumType.STRING)
-    private Square fromSquare;
+    private String fromSquare;
 
     @Column
-    @Enumerated(EnumType.STRING)
-    private Square toSquare;
+    private String toSquare;
 
     @Column
-    @Enumerated(EnumType.STRING)
-    private Piece piece;
-
-    @Column
-    private String fenSymbol;
+    private Character piece;
 
     @Column
     private String san;
@@ -53,14 +44,14 @@ public class GameMove extends AbstractEntity {
     private String uci;
 
     @Column
-    private String sanSymbol;
-
-    @Column
     @Enumerated(EnumType.STRING)
-    private Side side;
+    private GameSide side;
 
     @Column
     private Long time;
+
+    @Column
+    private Boolean isDrop;
 
     @Column
     private Integer number;
@@ -70,5 +61,4 @@ public class GameMove extends AbstractEntity {
 
     @Column
     private Integer blackPlayerTime;
-
 }

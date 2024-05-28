@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.entity;
 
-import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameSideSelection;
 import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameLobbyStatus;
@@ -61,7 +61,7 @@ public class LobbyGame extends AbstractEntity {
 
     @Column
     @Enumerated(EnumType.STRING)
-    private GameSide side;
+    private GameSideSelection side;
 
     @ManyToOne(fetch = FetchType.EAGER)
     private User whitePlayer;

@@ -51,6 +51,6 @@ public class StompUserDto {
     private String avatarUrl;
 
     @JsonProperty("ra")
-    private String rating;
+    private Integer rating;
 
 }

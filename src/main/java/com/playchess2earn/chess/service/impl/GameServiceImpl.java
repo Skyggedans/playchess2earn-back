@@ -2,6 +2,7 @@ package com.playchess2earn.chess.service.impl;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -19,12 +20,6 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import com.antkorwin.xsync.XSync;
-import com.github.bhlangonijr.chesslib.Board;
-import com.github.bhlangonijr.chesslib.Piece;
-import com.github.bhlangonijr.chesslib.Side;
-import com.github.bhlangonijr.chesslib.Square;
-import com.github.bhlangonijr.chesslib.move.Move;
-import com.github.bhlangonijr.chesslib.move.MoveList;
 import com.google.api.client.http.HttpStatusCodes;
 import com.google.gson.Gson;
 import com.playchess2earn.chess.dto.stomp.StompGameDto;
@@ -36,21 +31,32 @@ import com.playchess2earn.chess.entity.GameMove;
 import com.playchess2earn.chess.entity.GameTimers;
 import com.playchess2earn.chess.entity.LobbyGame;
 import com.playchess2earn.chess.entity.User;
+import com.playchess2earn.chess.enums.GameSide;
 import com.playchess2earn.chess.enums.GameStatus;
 import com.playchess2earn.chess.enums.GameTimeLimit;
+import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.exception.ApiException;
 import com.playchess2earn.chess.exception.GameException;
 import com.playchess2earn.chess.mapper.GameMapper;
+import com.playchess2earn.chess.mapper.lichess.LichessMapper;
 import com.playchess2earn.chess.repository.GameRepository;
 import com.playchess2earn.chess.service.GameService;
 import com.playchess2earn.chess.service.MoneyService;
 import com.playchess2earn.chess.service.UserService;
 
-// Make encodeToSan() visible
-class SanMoveList extends MoveList {
-    public static String encodeToSan(Board board, Move move) {
-        return MoveList.encodeToSan(board, move);
-    }
+import chess.LichessGame;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import lombok.Builder;
+import lombok.Data;
+
+@Data
+@Builder
+class LichessCacheEntry {
+    @Enumerated(EnumType.STRING)
+    private GameVariant variant;
+
+    private List<String> sans;
 }
 
 @Service
@@ -59,6 +65,7 @@ public class GameServiceImpl implements GameService {
     private static final String CACHE_GAME_TIMERS = "timers_cache";
     private static final String CACHE_BOARDS = "boards_cache";
     private static final String CACHE_GAMES = "games_cache";
+    private static final String CACHE_LICHESS_GAMES = "lichess_cache";
     private static final String CACHE_RUNNING_GAMES = "running_games_cache";
     private static final String TOPIC_GAME_ID = "/topic/game/%s";
     private static final String TOPIC_GAME_ERROR_ID = "/topic/game/error/%s";
@@ -75,6 +82,9 @@ public class GameServiceImpl implements GameService {
 
     @Autowired
     private Gson gson;
+
+    @Autowired
+    private LichessMapper lichessMapper;
 
     @Autowired
     private MoneyService moneyService;
@@ -102,10 +112,10 @@ public class GameServiceImpl implements GameService {
             final var expired = gameTimers.getExpiration() <= currentTime;
 
             if (expired) {
-                final var winnerSide = gameTimers.getSide().flip();
+                final var winnerSide = gameTimers.getSide().negate();
                 final var game = self.getGame(gameId);
 
-                if (gameTimers.getSide().equals(Side.WHITE)) {
+                if (gameTimers.getSide().equals(GameSide.WHITE)) {
                     game.setWhitePlayerTime(0);
                 } else {
                     game.setBlackPlayerTime(0);
@@ -135,7 +145,8 @@ public class GameServiceImpl implements GameService {
             throw new ApiException(HttpStatusCodes.STATUS_CODE_NOT_FOUND, "User not found");
         }
 
-        final var board = new Board();
+        final var variant = lichessMapper.mapToLichessVariant(lobby.getVariant());
+        final var lichessGameMapper = LichessGame.create(variant);
 
         final var game = Game.builder()
                 .whitePlayerNickname(whitePlayerUser.getNickname())
@@ -145,17 +156,16 @@ public class GameServiceImpl implements GameService {
                 .timeLimit(lobby.getTimeLimit())
                 .status(GameStatus.START)
                 .lobby(lobby)
-                .currentSide(Side.WHITE)
+                .currentSide(GameSide.WHITE)
                 .moves(new ArrayList<>())
-                .fen(board.getFen())
-                .halfMoves(board.getHalfMoveCounter())
-                .fullMoves(board.getMoveCounter())
+                .fen(lichessGameMapper.getFen())
+                .halfMoves(lichessGameMapper.getPly())
+                .fullMoves(lichessGameMapper.getFullMoveNumber())
                 .build();
-
-        updateBoardCache(game, board);
 
         final var gameDto = self.saveGameAndMemoGameDto(game);
 
+        updateLichessGamesCache(game, lichessGameMapper);
         sendGameState(gameDto);
         updateRunningGamesCachesAndSend(game);
     }
@@ -177,7 +187,7 @@ public class GameServiceImpl implements GameService {
 
     @Override
     @Cacheable(value = CACHE_GAME_TIMERS, key = "#gameId")
-    public GameTimers getGameTimers(String gameId, Side side, long expiration) {
+    public GameTimers getGameTimers(String gameId, GameSide side, long expiration) {
         return new GameTimers(side, expiration);
     }
 
@@ -193,7 +203,7 @@ public class GameServiceImpl implements GameService {
     }
 
     @Override
-    public void interaction(Authentication authentication, String gameId, StompGameInteractionDto interaction) {
+    public void processInteraction(Authentication authentication, String gameId, StompGameInteractionDto interaction) {
         final var user = userService.getAuthenticatedUser(authentication);
         final var game = self.getGame(gameId);
 
@@ -234,58 +244,88 @@ public class GameServiceImpl implements GameService {
                     "Game not in progress", gameMapper.mapToStompDto(game));
         }
 
-        final var board = getBoard(gameId);
-        final var fromSquare = Square.valueOf(gameMoveDto.getFromSquare().toUpperCase());
-        final var toSquare = Square.valueOf(gameMoveDto.getToSquare().toUpperCase());
-        final var piece = board.getPiece(fromSquare);
-        final var currentMoveSide = board.getSideToMove();
-        final var userSide = getSideByNickname(game, user);
-        final var move = gameMoveDto.getPromotion() != null
-                ? new Move(fromSquare, toSquare, Piece.fromFenSymbol(gameMoveDto.getPromotion()))
-                : new Move(fromSquare, toSquare);
+        final var lichessGame = getLichessGame(gameId);
+        final var fromSquare = gameMoveDto.getFromSquare();
+        final var toSquare = gameMoveDto.getToSquare();
+        final var orig = LichessGame.getSquareFromKey(fromSquare).getAsInt();
+        final var dest = LichessGame.getSquareFromKey(toSquare).getAsInt();
+        final var legalMoves = lichessGame.getLegalMoves();
 
-        validateMove(game, board, move, userSide);
+        final var piece = lichessGame.getPieceAt(orig)
+                .orElseThrow(() -> new GameException(String.format(TOPIC_GAME_ERROR_ID,
+                        game.getId()),
+                        HttpStatus.BAD_REQUEST.value(),
+                        "No piece at specified square", gameMapper.mapToStompDto(game)));
 
-        final var san = SanMoveList.encodeToSan(board, move); // Calls doMove() under the hood by chance
+        final var currentMoveSide = lichessMapper.mapToGameSide(lichessGame.getCurrentColor());
+        String san = "";
+        String uci = "";
 
-        updateBoardCache(game, board);
-        move.setSan(san);
+        // if (gameMoveDto.getIsDrop()) {
+        // final var role = gameMoveDto.get
+        // final var maybeDrop = promotion != null ? lichessGame.drop(dest)
+        // : lichessGame.move(orig, dest);
+
+        // final var moveResult = maybeDrop
+        // .orElseThrow(() -> new GameException(String.format(TOPIC_GAME_ERROR_ID,
+        // game.getId()),
+        // HttpStatus.BAD_REQUEST.value(),
+        // "Move was unsuccessful", gameMapper.mapToStompDto(game)));
+
+        // san = moveResult.san();
+        // uci = lichessGame.getMoveUci(moveResult);
+        // } else {
+        final var promotion = gameMoveDto.getPromotion();
+
+        if (promotion != null) {
+            validateMove(game, lichessGame, orig, dest, promotion);
+            lichessGame.move(orig, dest, promotion);
+        } else {
+            validateMove(game, lichessGame, orig, dest);
+            lichessGame.move(orig, dest);
+        }
+
+        san = lichessGame.getLastMoveSan().orElse(null);
+        uci = lichessGame.getLastMoveUci().orElse(null);
+        // }
+
+        updateLichessGamesCache(game, lichessGame);
 
         final var currentTime = System.currentTimeMillis();
 
         updatePlayerTimes(game, currentMoveSide, currentTime);
 
         final var gameMove = GameMove.builder()
-                .fromSquare(move.getFrom())
-                .toSquare(move.getTo())
+                .fromSquare(fromSquare)
+                .toSquare(toSquare)
                 .piece(piece)
-                .fenSymbol(piece.getFenSymbol())
-                .sanSymbol(piece.getSanSymbol())
                 .side(currentMoveSide)
                 .time(currentTime)
                 .whitePlayerTime(game.getWhitePlayerTime())
                 .blackPlayerTime(game.getBlackPlayerTime())
-                .san(move.getSan())
-                .uci(gameMoveDto.getUci())
-                .number(board.getMoveCounter())
+                .san(san)
+                .uci(uci)
+                .number(lichessGame.getFullMoveNumber())
                 .build();
 
-        final var nextMoveSide = currentMoveSide.flip();
+        final var nextMoveSide = currentMoveSide.negate();
+        final var sans = String.join(" ", lichessGame.getSans());
 
         game.getMoves().add(gameMove);
         game.setCurrentSide(nextMoveSide);
-        game.setFen(board.getFen());
-        game.setFullMoves(board.getMoveCounter());
-        game.setHalfMoves(board.getHalfMoveCounter());
+        game.setFen(lichessGame.getFen());
+        game.setSans(sans);
+        game.setHalfMoves(lichessGame.getPly());
+        game.setFullMoves(lichessGame.getFullMoveNumber());
         game.setLastMove(gameMove);
 
-        if (currentMoveSide.equals(Side.BLACK) && game.getStatus().equals(GameStatus.START)) {
+        if (currentMoveSide.equals(GameSide.BLACK) && game.getStatus().equals(GameStatus.START)) {
             game.setStatus(GameStatus.PROGRESS);
         }
 
-        if (board.isDraw() || board.isInsufficientMaterial()) {
+        if (lichessGame.isAutoDraw() || lichessGame.isInsufficientMaterial()) {
             declareDraw(game);
-        } else if (board.isMated()) {
+        } else if (lichessGame.isCheckMate()) {
             declareCheckmate(game, currentMoveSide);
         } else if (game.getLobby().getTimeLimit().equals(GameTimeLimit.LIMITED)
                 && game.getStatus().equals(GameStatus.PROGRESS)) {
@@ -301,17 +341,18 @@ public class GameServiceImpl implements GameService {
     @Override
     public void rematch(StompGameInteractionDto interaction, User user, Game game) {
         if (isRematchOfferConfirmed(interaction, user, game)) {
-            final var board = new Board();
+            final var lichessVariant = lichessMapper.mapToLichessVariant(game.getLobby().getVariant());
+            final var lichessGame = LichessGame.create(lichessVariant);
 
-            updateBoardCache(game, board);
+            updateLichessGamesCache(game, lichessGame);
 
             final var lobby = game.getLobby();
 
             game.setBlackPlayerTime(lobby.getTime());
-            game.setCurrentSide(Side.WHITE);
-            game.setFen(board.getFen());
-            game.setFullMoves(board.getMoveCounter());
-            game.setHalfMoves(board.getHalfMoveCounter());
+            game.setCurrentSide(GameSide.WHITE);
+            game.setFen(lichessGame.getFen());
+            game.setHalfMoves(lichessGame.getPly());
+            game.setFullMoves(lichessGame.getFullMoveNumber());
             game.setLastMove(null);
             game.setMoves(new ArrayList<>());
             game.setOfferNickname(null);
@@ -334,6 +375,13 @@ public class GameServiceImpl implements GameService {
     @Override
     public void sendGameState(StompGameShortDto gameDto) {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.getId()), gameDto);
+    }
+
+    @Override
+    public void sendRunningGames(long userId) {
+        final var runningGames = self.getRunningGames(userId);
+
+        socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames);
     }
 
     @Override
@@ -387,7 +435,7 @@ public class GameServiceImpl implements GameService {
         evictGameTimersFromCache(game.getId());
     }
 
-    private void declareCheckmate(Game game, Side side) {
+    private void declareCheckmate(Game game, GameSide side) {
         game.setStatus(GameStatus.FINISH);
         game.setCurrentSide(null);
         game.setWinnerSide(side);
@@ -418,27 +466,38 @@ public class GameServiceImpl implements GameService {
         cacheManager.getCache(CACHE_GAME_TIMERS).evict(gameId);
     }
 
-    private Board getBoard(String gameId) {
-        final var boardJson = cacheManager.getCache(CACHE_BOARDS).get(gameId, String.class);
+    private LichessGame getLichessGame(String gameId) {
+        final var json = cacheManager.getCache(CACHE_LICHESS_GAMES).get(gameId, String.class);
 
-        if (boardJson != null) {
-            return gson.fromJson(boardJson, Board.class);
+        if (json != null) {
+            final var entry = gson.fromJson(json, LichessCacheEntry.class);
+            final var variant = lichessMapper.mapToLichessVariant(entry.getVariant());
+
+            return LichessGame.create(variant, entry.getSans());
         } else {
-            final var game = self.getGame(gameId);
-            final var board = new Board();
-
-            board.loadFromFen(game.getFen());
-
-            return board;
+            return getDefaultLichessGame(gameId);
         }
+    }
+
+    private LichessGame getDefaultLichessGame(String gameId) {
+        final var game = self.getGame(gameId);
+        final var variant = lichessMapper.mapToLichessVariant(game.getLobby().getVariant());
+        final var sans = Arrays.asList(game.getSans().split(" "));
+
+        return LichessGame.create(variant, sans);
     }
 
     private Optional<GameTimers> getGameTimersFromCache(String gameId) {
         return Optional.ofNullable(cacheManager.getCache(CACHE_GAME_TIMERS).get(gameId, GameTimers.class));
     }
 
-    private Side getSideByNickname(Game game, User user) {
-        return game.getWhitePlayerNickname().equals(user.getNickname()) ? Side.WHITE : Side.BLACK;
+    // private Color getColorByNickname(Game game, User user) {
+    //     return game.getWhitePlayerNickname().equals(user.getNickname()) ? LichessColorHolder.white()
+    //             : LichessColorHolder.black();
+    // }
+
+    private GameSide getSideByNickname(Game game, User user) {
+        return game.getWhitePlayerNickname().equals(user.getNickname()) ? GameSide.WHITE : GameSide.BLACK;
     }
 
     private void giveUp(User user, Game game) {
@@ -449,7 +508,7 @@ public class GameServiceImpl implements GameService {
         }
 
         final var side = getSideByNickname(game, user);
-        final var winnerSide = side.flip();
+        final var winnerSide = side.negate();
 
         game.setStatus(GameStatus.GIVE_UP);
         game.setWinnerSide(winnerSide);
@@ -458,8 +517,8 @@ public class GameServiceImpl implements GameService {
         clearGameCaches(game);
     }
 
-    private void incrementScoreForWinner(Game game, Side winnerSide) {
-        if (winnerSide.equals(Side.WHITE)) {
+    private void incrementScoreForWinner(Game game, GameSide winnerSide) {
+        if (winnerSide.equals(GameSide.WHITE)) {
             game.setWhitePlayerScore(game.getWhitePlayerScore() + 1);
         } else {
             game.setBlackPlayerScore(game.getBlackPlayerScore() + 1);
@@ -573,26 +632,27 @@ public class GameServiceImpl implements GameService {
                         gameMapper.mapToStompDto(game));
             }
 
-            final var board = getBoard(game.getId());
+            final var lichessGame = getLichessGame(game.getId());
 
-            board.undoMove();
-            updateBoardCache(game, board);
+            lichessGame.undoMove();
+            updateLichessGamesCache(game, lichessGame);
 
             moves.remove(moves.size() - 1);
 
             final var gameMove = moves.get(moves.size() - 1);
-            final var currentSide = board.getSideToMove();
+            final var currentColor = lichessGame.getCurrentColor();
+            final var currentSide = lichessMapper.mapToGameSide(currentColor);
 
             game.setBlackPlayerTime(gameMove.getBlackPlayerTime());
             game.setCurrentSide(currentSide);
-            game.setFen(board.getFen());
-            game.setFullMoves(board.getMoveCounter());
-            game.setHalfMoves(board.getHalfMoveCounter());
+            game.setFen(lichessGame.getFen());
+            game.setHalfMoves(lichessGame.getPly());
+            game.setFullMoves(lichessGame.getFullMoveNumber());
             game.setLastMove(gameMove);
             game.setStatus(GameStatus.REVERT_MOVE);
             game.setWhitePlayerTime(gameMove.getWhitePlayerTime());
 
-            if (moves.size() >= 2) {
+            if (game.getTimeLimit().equals(GameTimeLimit.LIMITED) && moves.size() >= 2) {
                 updateGameTimersCache(game, currentSide);
             } else {
                 evictGameTimersFromCache(game.getId());
@@ -600,8 +660,15 @@ public class GameServiceImpl implements GameService {
         }
     }
 
-    private void updateBoardCache(Game game, Board board) {
-        cacheManager.getCache(CACHE_BOARDS).put(game.getId(), gson.toJson(board));
+    private void updateLichessGamesCache(Game game, LichessGame lichessGame) {
+        final var entry = LichessCacheEntry.builder()
+                .variant(game.getLobby().getVariant())
+                .sans(lichessGame.getSans())
+                .build();
+
+        final var json = gson.toJson(entry);
+
+        cacheManager.getCache(CACHE_LICHESS_GAMES).put(game.getId(), json);
 
         long ttl;
 
@@ -612,7 +679,7 @@ public class GameServiceImpl implements GameService {
             ttl = Duration.ofDays(1).toSeconds();
         }
 
-        redisTemplate.expire(CACHE_BOARDS + "::" + game.getId(), ttl, TimeUnit.SECONDS);
+        redisTemplate.expire(CACHE_LICHESS_GAMES + "::" + game.getId(), ttl, TimeUnit.SECONDS);
     }
 
     private void updateRunningGamesCachesAndSend(Game game) {
@@ -625,9 +692,9 @@ public class GameServiceImpl implements GameService {
         sendRunningGames(blackPlayerId, blackPlayerRunningGames);
     }
 
-    private void updateGameTimersCache(Game game, Side side) {
+    private void updateGameTimersCache(Game game, GameSide side) {
         final var currentTime = System.currentTimeMillis();
-        final var timeLeft = side.equals(Side.WHITE) ? game.getWhitePlayerTime()
+        final var timeLeft = side.equals(GameSide.WHITE) ? game.getWhitePlayerTime()
                 : game.getBlackPlayerTime();
         final var timeExpiration = currentTime + timeLeft;
 
@@ -637,7 +704,7 @@ public class GameServiceImpl implements GameService {
                 TimeUnit.SECONDS);
     }
 
-    private void updatePlayerTimes(Game game, Side side, Long currentTime) {
+    private void updatePlayerTimes(Game game, GameSide side, Long currentTime) {
         final var moves = game.getMoves();
         final var gameTime = game.getLobby().getTimeLimit();
 
@@ -646,7 +713,7 @@ public class GameServiceImpl implements GameService {
             final var lastMove = game.getLastMove();
             final Long timeSpentOnMove = currentTime - lastMove.getTime();
 
-            if (side.equals(Side.WHITE)) {
+            if (side.equals(GameSide.WHITE)) {
                 final Long timeLeft = game.getWhitePlayerTime() - timeSpentOnMove + game.getLobby().getTimeIncrement();
 
                 game.setWhitePlayerTime(timeLeft.intValue());
@@ -658,16 +725,23 @@ public class GameServiceImpl implements GameService {
         }
     }
 
-    private void validateMove(Game game, Board board, Move move, Side side) {
-        final var hasValidMove = board.legalMoves().stream()
-                .anyMatch(validMove -> validMove.getFrom().equals(move.getFrom())
-                        && validMove.getTo().equals(move.getTo()) && validMove.getPromotion() == move.getPromotion());
+    private void validateMove(Game game, LichessGame lichessGame, int from, int to) {
+        final var hasValidMove = lichessGame.isMoveLegal(from, to);
 
-        if (!hasValidMove || !board.getSideToMove().equals(side)) {
+        if (!hasValidMove) {
             throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
                     HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Move is illegal",
                     gameMapper.mapToStompDto(game));
         }
     }
 
+    private void validateMove(Game game, LichessGame lichessGame, int from, int to, char promotion) {
+        final var hasValidMove = lichessGame.isMoveLegal(from, to, promotion);
+
+        if (!hasValidMove) {
+            throw new GameException(String.format(TOPIC_GAME_ERROR_ID, game.getId()),
+                    HttpStatusCodes.STATUS_CODE_BAD_REQUEST, "Move is illegal",
+                    gameMapper.mapToStompDto(game));
+        }
+    }
 }

@@ -15,20 +15,20 @@ public class StompGameMoveDto {
     @JsonProperty("t")
     private String toSquare;
     
-    @JsonProperty("ss")
-    private String sanSymbol;
-    
     @JsonProperty("s")
     private String san;
 
-    @JsonProperty("tm")
-    private Long time;
-    
     @JsonProperty("u")
     private String uci;
     
+    @JsonProperty("tm")
+    private Long time;
+    
     @JsonProperty("p")
-    private String promotion;
+    private Character promotion;
+
+    @JsonProperty("d")
+    private Boolean isDrop;
 
     @JsonProperty("n")
     private Integer number;

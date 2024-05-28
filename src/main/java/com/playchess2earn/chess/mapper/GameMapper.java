@@ -7,10 +7,10 @@ import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.ReportingPolicy;
 
-import com.github.bhlangonijr.chesslib.Side;
 import com.playchess2earn.chess.dto.stomp.StompGameDto;
 import com.playchess2earn.chess.dto.stomp.StompGameShortDto;
 import com.playchess2earn.chess.entity.Game;
+import com.playchess2earn.chess.enums.GameSide;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE, uses = {
@@ -36,7 +36,7 @@ public interface GameMapper {
             var lastMove = game.getLastMove();
             var difference = Long.valueOf(currentTime - lastMove.getTime()).intValue();
 
-            if (game.getCurrentSide().equals(Side.WHITE)) {
+            if (game.getCurrentSide().equals(GameSide.WHITE)) {
                 if (game.getWhitePlayerTime() > difference) {
                     dto.setWhitePlayerTime(game.getWhitePlayerTime() - difference);
                 }

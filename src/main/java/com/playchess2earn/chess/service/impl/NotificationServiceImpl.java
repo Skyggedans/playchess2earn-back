@@ -57,12 +57,12 @@ public class NotificationServiceImpl implements NotificationService {
     public List<StompNotificationDto> getAllUnread(Authentication authentication) {
         final var user = userService.getAuthenticatedUser(authentication);
 
-        return getAllUnread(user);
+        return getAllUnread(user.getId());
     }
 
     @Override
-    public List<StompNotificationDto> getAllUnread(User user) {
-        return notificationRepository.findAllByToUserIdAndRead(user.getId(), false)
+    public List<StompNotificationDto> getAllUnread(long userId) {
+        return notificationRepository.findAllByToUserIdAndRead(userId, false)
                 .stream()
                 .map(notificationMapper::mapToStompDto)
                 .collect(Collectors.toList());
@@ -121,10 +121,10 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
-    public void sendAllUnread(User user) {
-        final var notifications = getAllUnread(user);
+    public void sendAllUnread(long userId) {
+        final var notifications = getAllUnread(userId);
 
-        socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, user.getId()), notifications);
+        socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, userId), notifications);
     }
 
     @Override

@@ -2,7 +2,7 @@ package com.playchess2earn.chess.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.playchess2earn.chess.enums.GameSide;
+import com.playchess2earn.chess.enums.GameSideSelection;
 import com.playchess2earn.chess.enums.GameVariant;
 import com.playchess2earn.chess.enums.GameTimeLimit;
 import com.playchess2earn.chess.enums.GameLobbyStatus;
@@ -34,7 +34,7 @@ public class LobbyGameDto {
     
     private Boolean recordable;
     
-    private GameSide side;
+    private GameSideSelection side;
     
     private GameLobbyStatus status;
     

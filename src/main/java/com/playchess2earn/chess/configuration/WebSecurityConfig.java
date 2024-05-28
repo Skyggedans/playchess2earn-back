@@ -93,7 +93,9 @@ public class WebSecurityConfig {
 
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
-        return http.build();
+        final var r = http.build();
+
+        return r;
     }
 
     @Bean
