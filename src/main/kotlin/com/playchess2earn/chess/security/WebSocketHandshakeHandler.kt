@@ -1,0 +1,40 @@
+package com.playchess2earn.chess.security
+
+import com.playchess2earn.chess.security.jwt.JwtProvider
+import org.springframework.http.server.ServerHttpRequest
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.stereotype.Component
+import org.springframework.web.socket.WebSocketHandler
+import org.springframework.web.socket.server.support.DefaultHandshakeHandler
+import java.security.Principal
+
+@Component
+class WebsocketHandshakeHandler(
+    private val jwtProvider: JwtProvider
+) : DefaultHandshakeHandler() {
+    override fun determineUser(
+        request: ServerHttpRequest, wsHandler: WebSocketHandler, attributes: Map<String, Any>
+    ): Principal? {
+        if (!request.uri.query.startsWith(TOKEN_QUERY)) {
+            return SecurityContextHolder.getContext().authentication
+        }
+
+        val token = request.uri.query.substring(TOKEN_QUERY.length)
+
+        if (token.isEmpty()) {
+            return SecurityContextHolder.getContext().authentication
+        }
+
+        if (jwtProvider.validateToken(token)) {
+            val authentication = jwtProvider.getAuthentication(token)
+
+            SecurityContextHolder.getContext().authentication = authentication
+        }
+
+        return SecurityContextHolder.getContext().authentication
+    }
+
+    companion object {
+        private const val TOKEN_QUERY = "token="
+    }
+}

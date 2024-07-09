@@ -1,0 +1,342 @@
+package com.playchess2earn.chess.service.impl
+
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.dto.*
+import com.playchess2earn.chess.entity.LobbyGame
+import com.playchess2earn.chess.entity.User
+import com.playchess2earn.chess.entity.copy
+import com.playchess2earn.chess.enums.GameSideSelection
+import com.playchess2earn.chess.enums.GameType
+import com.playchess2earn.chess.enums.LobbyGameStatus
+import com.playchess2earn.chess.exception.ApiException
+import com.playchess2earn.chess.mapper.LobbyMapper
+import com.playchess2earn.chess.mapper.UserMapper
+import com.playchess2earn.chess.repository.LobbyRepository
+import com.playchess2earn.chess.service.*
+import org.springframework.context.annotation.Lazy
+import org.springframework.data.domain.Pageable
+import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.http.HttpStatus
+import org.springframework.messaging.simp.SimpMessagingTemplate
+import org.springframework.stereotype.Service
+import java.time.Duration
+import java.util.*
+import java.util.function.Consumer
+
+@Service
+class LobbyServiceImpl(
+    private val lobbyRepository: LobbyRepository,
+    private val lobbyMapper: LobbyMapper,
+    private val moneyService: MoneyService,
+    private val socket: SimpMessagingTemplate,
+    private val gameService: GameService,
+    @Lazy private val notificationService: NotificationService,
+    private val objectMapper: ObjectMapper,
+    private val redisTemplate: RedisTemplate<String, Any>,
+    private val userMapper: UserMapper,
+    private val userService: UserService,
+) : LobbyService {
+    override fun getGames(user: User, pageable: Pageable, filter: LobbyFilterDto): LobbyResponseDto {
+        val filter = if (filter.owner == "@me") {
+            filter.copy(
+                owner = user.nickname
+            )
+        } else {
+            filter
+        }
+
+        val cachedFilters: Set<Map.Entry<Any, Any>> =
+            redisTemplate.opsForHash<Any, Any>().entries(CACHE_FILTER_NAME).entries
+        var topicFilterName: String? = null
+        var match = false
+
+        for ((key, value) in cachedFilters) {
+            val existingFilter = objectMapper.convertValue(value, LobbyFilterDto::class.java)
+            val resultingFilter = createCommonFieldsFilter(existingFilter, filter)
+
+            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, key)
+
+            if (filter == resultingFilter) {
+                match = true
+
+                break
+            }
+        }
+
+        if (!match) {
+            val filterId = UUID.randomUUID()
+
+            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, filterId)
+            redisTemplate.opsForHash<Any, Any>().put(CACHE_FILTER_NAME, filterId.toString(), filter)
+            redisTemplate.expire(CACHE_FILTER_NAME, Duration.ofMinutes(10))
+        }
+
+        val pageDto = lobbyRepository.filter(pageable, filter).map { lobby: LobbyGame ->
+            val lobbyGameDto = lobbyMapper.mapToDto(lobby)
+            val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
+
+            lobbyGameDto.copy(
+                position = lobbyRepository.findFilterPosition(lobbyFilterDto)
+            )
+        }
+
+        return LobbyResponseDto(
+            topicFilterName = topicFilterName!!,
+            page = pageDto
+        )
+    }
+
+    override fun getGame(id: String): LobbyGameDto {
+        val lobby = lobbyRepository.findById(id).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game not found")
+        }
+
+        return lobbyMapper.mapToDto(lobby)
+    }
+
+    override fun createGame(user: User, createDto: LobbyGameCreateDto): LobbyGameDto {
+        val lobbyGame = LobbyGame(
+            bet = createDto.bet,
+            creator = user,
+            creatorNickname = user.nickname,
+            nicknameToChallenge = createDto.nicknameToChallenge,
+            recordable = createDto.recordable,
+            side = createDto.side,
+            time = createDto.time,
+            timeIncrement = createDto.timeIncrement,
+            timeLimit = createDto.timeLimit,
+            type = createDto.type,
+            ratingRangeMin = createDto.ratingRangeMin,
+            ratingRangeMax = createDto.ratingRangeMax,
+            variant = createDto.variant,
+        ).let {
+            chooseSide(user, it)
+        }
+
+        if (lobbyGame.type == GameType.CHALLENGE) {
+            if (lobbyRepository.existsByCreatorNicknameAndNicknameToChallengeAndStatus(
+                    lobbyGame.creatorNickname, lobbyGame.nicknameToChallenge!!, LobbyGameStatus.WAIT
+                )
+            ) {
+                throw ApiException(HttpStatus.BAD_REQUEST.value(), "Challenge is already created")
+            }
+        }
+
+
+        return lobbyRepository.save(lobbyGame).let {
+            lobbyMapper.mapToDto(it)
+        }.also {
+            moneyService.reserve(user, it.id!!, it.bet)
+        }.let {
+            it.copy(
+                position = lobbyRepository.findPosition(it.id!!, LobbyGameStatus.WAIT.name)
+            )
+        }.also {
+            if (it.type == GameType.CHALLENGE) {
+                socket.convertAndSend(
+                    String.format(TOPIC_LOBBY_CHALLENGE_TO, it.nicknameToChallenge),
+                    lobbyMapper.mapToStompDto(it)
+                )
+
+                val userToChallenge = userService.getUser(it.nicknameToChallenge!!)
+
+                notificationService.sendInviteToGame(userMapper.mapToEntity(userToChallenge), lobbyGame)
+            }
+        }.also {
+            updatePositionFromFilterAndSend(it)
+            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+        }
+    }
+
+    override fun acceptGame(user: User, id: String): LobbyGameDto {
+        val lobby = lobbyRepository.findById(id).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby not found")
+        }
+
+        if (lobby.status != LobbyGameStatus.WAIT) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby is accepted")
+        }
+
+        if (lobby.creatorNickname == user.nickname) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Unable to accept game")
+        }
+
+        moneyService.reserve(user, lobby.id!!, lobby.bet)
+
+        return chooseFreeSide(user, lobby).copy(
+            status = LobbyGameStatus.ACCEPTED,
+            acceptedNickname = user.nickname
+        ).let {
+            lobbyRepository.save(it)
+        }.let {
+            notificationService.sendGameAccepted(user, it)
+            gameService.createGame(it)
+            lobbyMapper.mapToDto(it)
+        }.also {
+            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+        }
+    }
+
+    override fun setGameCommission(user: User, priorityDto: LobbyCommissionDto): LobbyGameDto {
+        val lobby = lobbyRepository.findById(priorityDto.id).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby not found")
+        }
+
+        if (lobby.status != LobbyGameStatus.WAIT) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby game not found in the waiting list")
+        }
+
+        if (!moneyService.hasMoneyOnBalance(user, priorityDto.commission)) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Not enough money")
+        }
+
+        moneyService.reserve(user, lobby.id!!, priorityDto.commission)
+
+        return lobby.copy(
+            commission = lobby.commission.add(priorityDto.commission)
+        ).let {
+            lobbyMapper.mapToDto(lobbyRepository.save(it))
+        }.let {
+            it.copy(
+                position = lobbyRepository.findPosition(it.id!!, LobbyGameStatus.WAIT.name)
+            )
+        }.also {
+            updatePositionFromFilterAndSend(it)
+        }
+    }
+
+    override fun cancelGame(user: User, id: String) {
+        val lobby = lobbyRepository.findById(id).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby not found")
+        }
+
+        if (lobby.status != LobbyGameStatus.WAIT) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby is accepted")
+        }
+
+        if (!(lobby.creatorNickname == user.nickname || lobby.nicknameToChallenge == user.nickname)) {
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby cannot be canceled")
+        }
+
+        moneyService.cancelReserve(id)
+
+        lobby.copy(
+            status = LobbyGameStatus.CANCELED
+        ).let {
+            lobbyRepository.save(it)
+        }.also {
+            socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+        }
+    }
+
+    override fun cancelAllChallenges(user: User) {
+        val lobbyGames = lobbyRepository.findByCreatorNicknameAndTypeAndStatus(
+            user.nickname, GameType.CHALLENGE, LobbyGameStatus.WAIT
+        )
+
+        lobbyGames.forEach(Consumer { lobby: LobbyGame ->
+            if (!(lobby.creatorNickname == user.nickname || lobby.nicknameToChallenge == user.nickname)) {
+                throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby cannot be canceled")
+            }
+
+            moneyService.cancelReserve(lobby.id!!)
+
+            lobby.copy(
+                status = LobbyGameStatus.CANCELED
+            ).let {
+                lobbyRepository.save(it)
+            }.also {
+                socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+            }
+        })
+    }
+
+    private fun chooseSide(user: User, lobby: LobbyGame): LobbyGame =
+        when (lobby.side) {
+            GameSideSelection.BLACK -> lobby.copy(
+                blackPlayer = user
+            )
+
+            GameSideSelection.WHITE -> lobby.copy(
+                whitePlayer = user
+            )
+
+            else -> {
+                if (Math.random() > 0.5) {
+                    lobby.copy(
+                        blackPlayer = user
+                    )
+                } else {
+                    lobby.copy(
+                        whitePlayer = user
+                    )
+                }
+            }
+        }
+
+    private fun chooseFreeSide(user: User, lobby: LobbyGame): LobbyGame =
+        if (lobby.blackPlayer == null) {
+            lobby.copy(
+                blackPlayer = user
+            )
+        } else {
+            lobby.copy(
+                whitePlayer = user
+            )
+        }
+
+    private fun updatePositionFromFilterAndSend(lobbyGameDto: LobbyGameDto) {
+        val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
+
+        redisTemplate.opsForHash<Any, Any>().entries(CACHE_FILTER_NAME).forEach { (filterId: Any?, dto: Any?) ->
+            val filterDto = objectMapper.convertValue(dto, LobbyFilterDto::class.java)
+            val resultFilter = createCommonFieldsFilter(filterDto, lobbyFilterDto)
+
+            if (filterDto == resultFilter) {
+                lobbyGameDto.copy(
+                    position = lobbyRepository.findFilterPosition(
+                        resultFilter.copy(
+                            id = lobbyGameDto.id
+                        )
+                    )
+                ).also {
+                    socket.convertAndSend(String.format(TOPIC_LOBBY_FILTER_ID, filterId), lobbyMapper.mapToStompDto(it))
+                }
+            }
+        }
+    }
+
+    private fun createCommonFieldsFilter(firstFilter: LobbyFilterDto, secondFilter: LobbyFilterDto): LobbyFilterDto {
+        try {
+            val firstFilterJson = objectMapper.writeValueAsString(firstFilter)
+            val secondFilterJson = objectMapper.writeValueAsString(secondFilter)
+            val firstFilterNode = objectMapper.readTree(firstFilterJson)
+            val secondFilterJsonNode = objectMapper.readTree(secondFilterJson)
+            val resultNode = objectMapper.createObjectNode()
+
+            firstFilterNode.fieldNames().forEachRemaining { fieldName: String? ->
+                val childNode1 = firstFilterNode[fieldName]
+                val childNode2 = secondFilterJsonNode[fieldName]
+
+                if (childNode1 != null && childNode2 != null && !childNode1.isNull &&
+                    !childNode2.isNull && childNode1 == childNode2
+                ) {
+                    resultNode.set<JsonNode>(fieldName, childNode1)
+                }
+            }
+
+            return objectMapper.treeToValue(resultNode, LobbyFilterDto::class.java)
+        } catch (e: JsonProcessingException) {
+            throw RuntimeException(e)
+        }
+    }
+
+    companion object {
+        private const val TOPIC_LOBBY = "/topic/lobby"
+        private const val TOPIC_LOBBY_FILTER_ID = "/topic/lobby/filter/%s"
+        private const val TOPIC_LOBBY_CHALLENGE_TO = "/topic/lobby/challenge/%s"
+        private const val CACHE_FILTER_NAME = "filters"
+    }
+}

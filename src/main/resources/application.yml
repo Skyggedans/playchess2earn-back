@@ -32,8 +32,8 @@ spring:
       client:
         registration:
           google:
-            clientId: your_clientId
-            clientSecret: your_clientSecret
+            clientId: 46428390551-rkp8qmohits404noup38vhb0n1n236bt.apps.googleusercontent.com
+            clientSecret: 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
             scope:
               - email
               - profile
@@ -42,8 +42,8 @@ spring:
     gcp:
       project-id: playchess2earn
       credentials:
-#        location: classpath:credentials.json
-        location: credentials.json
+        location: classpath:credentials.json
+#        location: credentials.json
 
 gcp:
   bucket:
@@ -72,9 +72,11 @@ urls:
   server: http://api.playchess2earn.com
 
 cors:
-  subdomains: https://api.playchess2earn.com,
+  subdomains: >
+    https://api.playchess2earn.com,
     https://playchess2earn.com,
     http://api.playchess2earn.com,
     http://playchess2earn.com,
     http://localhost:8081,
-    http://localhost:8080
+    http://localhost:8080,
+    http://localhost:8090

@@ -1,0 +1,103 @@
+package com.playchess2earn.chess.entity
+
+import com.playchess2earn.chess.enums.AuthProvider
+import com.playchess2earn.chess.enums.UserRole
+import jakarta.persistence.*
+import java.util.*
+
+@Entity
+@Table(name = "users")
+class User(
+    @Id
+    @GeneratedValue(strategy = GenerationType.AUTO)
+    val id: Long? = null,
+
+    @Column(unique = true)
+    val email: String,
+
+    @Column(unique = true)
+    val nickname: String,
+
+    @Column
+    val password: String? = null,
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    val provider: AuthProvider? = null,
+
+    @Column
+    @ElementCollection(fetch = FetchType.EAGER)
+    @Enumerated(EnumType.STRING)
+    val roles: List<UserRole>,
+
+    @Column
+    val country: String? = null,
+
+    @Column
+    val bio: String? = null,
+
+    @Column
+    val firstName: String? = null,
+
+    @Column
+    val lastName: String? = null,
+
+    @Column
+    val fide: String? = null,
+
+    @Column
+    val uscf: String? = null,
+
+    @Column
+    val ecf: String? = null,
+
+    @Column
+    val enabled: Boolean = false,
+
+    @Column
+    val avatarUrl: String? = null,
+
+    @Column
+    val rating: Int = 1500,
+) : AbstractEntity()
+
+fun User.copy(
+    id: Long? = this.id,
+    email: String = this.email,
+    nickname: String = this.nickname,
+    password: String? = this.password,
+    provider: AuthProvider? = this.provider,
+    roles: List<UserRole> = this.roles,
+    country: String? = this.country,
+    bio: String? = this.bio,
+    firstName: String? = this.firstName,
+    lastName: String? = this.lastName,
+    fide: String? = this.fide,
+    uscf: String? = this.uscf,
+    ecf: String? = this.ecf,
+    enabled: Boolean = this.enabled,
+    avatarUrl: String? = this.avatarUrl,
+    rating: Int = this.rating,
+    createdAt: Date? = this.createdAt,
+    updatedAt: Date? = this.updatedAt,
+): User = User(
+    id = id,
+    email = email,
+    nickname = nickname,
+    password = password,
+    provider = provider,
+    roles = roles,
+    country = country,
+    bio = bio,
+    firstName = firstName,
+    lastName = lastName,
+    fide = fide,
+    uscf = uscf,
+    ecf = ecf,
+    enabled = enabled,
+    avatarUrl = avatarUrl,
+    rating = rating
+).apply {
+    this.createdAt = createdAt
+    this.updatedAt = updatedAt
+}

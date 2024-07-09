@@ -1,0 +1,107 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+plugins {
+    id("org.springframework.boot") version "3.2.5"
+    id("io.spring.dependency-management") version "1.1.4"
+    kotlin("jvm") version "1.9.24"
+    kotlin("kapt") version "1.9.24"
+    kotlin("plugin.spring") version "1.9.24"
+    kotlin("plugin.jpa") version "1.9.24"
+    kotlin("plugin.lombok") version "1.9.24"
+    kotlin("plugin.allopen") version "1.9.24"
+    id("io.freefair.lombok") version "8.6"
+}
+
+group = "com.playchess2earn"
+version = "0.0.1-SNAPSHOT"
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+configurations {
+    compileOnly {
+        extendsFrom(configurations.annotationProcessor.get())
+    }
+}
+
+repositories {
+    mavenCentral()
+    mavenLocal()
+    maven { url = uri("https://jitpack.io") }
+}
+
+allOpen {
+    annotation("jakarta.persistence.Entity")
+    annotation("jakarta.persistence.Embeddable")
+    annotation("jakarta.persistence.MappedSuperclass")
+}
+
+kapt {
+    keepJavacAnnotationProcessors = true
+}
+
+springBoot {
+    mainClass.set("com.playchess2earn.chess.ChessApplicationKt")
+}
+
+extra["springCloudGcpVersion"] = "4.9.4"
+extra["springCloudVersion"] = "2022.0.5"
+
+dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    implementation("org.springframework.boot:spring-boot-starter-mail")
+    implementation("org.springframework.boot:spring-boot-starter-oauth2-client")
+    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+    implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
+    implementation("org.springframework.boot:spring-boot-configuration-processor")
+    implementation("org.springframework.security:spring-security-messaging")
+    implementation("com.antkorwin:xsync:1.3")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+    implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
+    implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
+    implementation("io.jsonwebtoken:jjwt:0.12.3")
+    implementation("org.jetbrains.kotlin:kotlin-reflect")
+    implementation("org.lichess:scalachess_3:16.0.6")
+    implementation("org.lichess:scalalib-core_3:11.1.5")
+    implementation("org.mapstruct:mapstruct:1.5.5.Final")
+    implementation("org.mapstruct.extensions.spring:mapstruct-spring-annotations:1.1.1")
+    implementation("org.scala-lang:scala3-library_3:3.3.3")
+    implementation("org.typelevel:cats-core_3:2.10.0")
+    implementation("org.typelevel:alleycats-core_3:2.10.0")
+    implementation("org.typelevel:cats-parse_3:1.0.0")
+    implementation("org.typelevel:kittens_3:3.3.0")
+    compileOnly("org.projectlombok:lombok")
+    runtimeOnly("org.postgresql:postgresql")
+    annotationProcessor("org.mapstruct:mapstruct-processor:1.5.5.Final")
+    annotationProcessor("org.projectlombok:lombok:1.18.30")
+    annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    kapt("org.mapstruct:mapstruct-processor:1.5.3.Final")
+}
+
+dependencyManagement {
+    imports {
+        mavenBom("com.google.cloud:spring-cloud-gcp-dependencies:${property("springCloudGcpVersion")}")
+        mavenBom("org.springframework.cloud:spring-cloud-dependencies:${property("springCloudVersion")}")
+    }
+}
+
+tasks.withType<KotlinCompile> {
+    kotlinOptions {
+        freeCompilerArgs += "-Xjsr305=strict"
+        jvmTarget = "21"
+    }
+}
+
+tasks.withType<Test> {
+    useJUnitPlatform()
+}
+
+tasks.bootBuildImage {
+    builder.set("paketobuildpacks/builder-jammy-base:latest")
+}
