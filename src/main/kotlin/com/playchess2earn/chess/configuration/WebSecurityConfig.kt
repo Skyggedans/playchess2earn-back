@@ -15,7 +15,6 @@ import org.springframework.messaging.simp.SimpMessageType
 import org.springframework.messaging.support.ChannelInterceptor
 import org.springframework.security.authentication.AuthenticationManager
 import org.springframework.security.authorization.AuthorizationManager
-import org.springframework.security.config.Customizer
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
@@ -29,6 +28,9 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher
 import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.CorsConfigurationSource
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+
 
 @Configuration
 @EnableWebSecurity
@@ -44,7 +46,7 @@ class WebSecurityConfig(
     @Bean
     @Throws(Exception::class)
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
-        http.invoke {
+        http {
             anonymous {
                 authorities = listOf(SimpleGrantedAuthority(UserRole.ANONYMOUS.name))
             }
@@ -76,15 +78,15 @@ class WebSecurityConfig(
                 }
                 authenticationSuccessHandler = authSuccessHandler
             }
-            formLogin { disable() }
+            cors { }
             csrf { disable() }
-            cors { corsCustomizer() }
+            formLogin { disable() }
+//            cors { Customizer.withDefaults<CorsConfiguration>() }
             exceptionHandling { entryPoint }
+            addFilterBefore<UsernamePasswordAuthenticationFilter>(jwtAuthenticationFilter)
         }
 
-        return http
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
-            .build()
+        return http.build()
     }
 
     @Bean
@@ -110,17 +112,19 @@ class WebSecurityConfig(
     fun csrfChannelInterceptor(): ChannelInterceptor = object : ChannelInterceptor {}
 
     @Bean
-    fun corsCustomizer(): Customizer<CorsConfigurer<HttpSecurity?>> = Customizer { corsConfigurer ->
+    fun corsConfigurationSource(): CorsConfigurationSource {
         val corsConfiguration = CorsConfiguration().apply {
             allowedOrigins = subdomains
             allowedMethods = listOf("*")
             allowedHeaders = listOf("*")
-            allowCredentials = true // You might need to adjust this based on your requirements
+            allowCredentials = false // You might need to adjust this based on your requirements
         }
 
-        corsConfigurer.configurationSource {
-            corsConfiguration
+        val source = UrlBasedCorsConfigurationSource().apply {
+            registerCorsConfiguration("/**", corsConfiguration)
         }
+
+        return source
     }
 
     @Bean

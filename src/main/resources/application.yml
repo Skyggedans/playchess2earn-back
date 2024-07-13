@@ -42,8 +42,8 @@ spring:
     gcp:
       project-id: playchess2earn
       credentials:
-        location: classpath:credentials.json
-#        location: credentials.json
+#        location: classpath:credentials.json
+        location: file:./credentials.json
 
 gcp:
   bucket:
