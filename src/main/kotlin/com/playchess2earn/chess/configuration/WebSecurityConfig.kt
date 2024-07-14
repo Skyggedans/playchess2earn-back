@@ -81,7 +81,6 @@ class WebSecurityConfig(
             cors { }
             csrf { disable() }
             formLogin { disable() }
-//            cors { Customizer.withDefaults<CorsConfiguration>() }
             exceptionHandling { entryPoint }
             addFilterBefore<UsernamePasswordAuthenticationFilter>(jwtAuthenticationFilter)
         }
@@ -117,7 +116,7 @@ class WebSecurityConfig(
             allowedOrigins = subdomains
             allowedMethods = listOf("*")
             allowedHeaders = listOf("*")
-            allowCredentials = false // You might need to adjust this based on your requirements
+            allowCredentials = true // You might need to adjust this based on your requirements
         }
 
         val source = UrlBasedCorsConfigurationSource().apply {
