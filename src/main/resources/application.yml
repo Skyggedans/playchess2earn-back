@@ -32,8 +32,8 @@ spring:
       client:
         registration:
           google:
-            clientId: 46428390551-rkp8qmohits404noup38vhb0n1n236bt.apps.googleusercontent.com
-            clientSecret: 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
+            clientId: your_google_client_id
+            clientSecret: your_google_client_secret
             scope:
               - email
               - profile
@@ -50,10 +50,10 @@ gcp:
     name: playchess2earn
 
 jwt:
-  secret-key: 6B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE76B64DCA4E72F58EDIKU9AAB215FE7
+  secret-key: your_secret_key
   access-token-expire-in-hours: 24
   refresh-token-expire-in-hours: 168
-  redirectsUri:
+  redirectUris:
     desktop:
       host: http://localhost:12345
       endpoint: /auth/token

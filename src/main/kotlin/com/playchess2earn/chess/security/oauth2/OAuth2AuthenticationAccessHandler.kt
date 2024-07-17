@@ -10,14 +10,12 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
-import java.io.IOException
 
 @Component
 class OAuth2AuthenticationSuccessHandler(
     private val jwtProps: JwtProps,
     private val jwtProvider: JwtProvider,
 ) : SimpleUrlAuthenticationSuccessHandler() {
-    @Throws(IOException::class)
     override fun onAuthenticationSuccess(
         request: HttpServletRequest,
         response: HttpServletResponse,
@@ -41,6 +39,7 @@ class OAuth2AuthenticationSuccessHandler(
     ): String {
         val accessToken = jwtProvider.createAccessToken(authentication)
         val refreshToken = jwtProvider.createRefreshToken()
+
         val state = jwtProps.getRedirectUri(request.getParameter("state")) ?: throw ApiException(
             HttpStatus.NOT_FOUND.value(),
             "Device not found"

@@ -18,7 +18,6 @@ import org.springframework.security.authorization.AuthorizationManager
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
-import org.springframework.security.config.annotation.web.configurers.*
 import org.springframework.security.config.annotation.web.invoke
 import org.springframework.security.config.annotation.web.socket.EnableWebSocketSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
@@ -44,7 +43,6 @@ class WebSecurityConfig(
     private val resolver: GoogleOAuthResolver,
 ) {
     @Bean
-    @Throws(Exception::class)
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
         http {
             anonymous {
@@ -93,17 +91,19 @@ class WebSecurityConfig(
         return messages.simpDestMatchers("/topic/game/{gameId}").permitAll()
             .simpDestMatchers("/topic/game/move/{gameId}").permitAll()
             .simpDestMatchers("/topic/message/chat/game/{gameId}/spectators").permitAll()
-            .simpDestMatchers("/topic/lobby").permitAll().simpDestMatchers("/topic/notification").permitAll()
-            .simpDestMatchers("/topic/event").permitAll().simpDestMatchers("/app/connect").permitAll()
+            .simpDestMatchers("/topic/lobby").permitAll()
+            .simpDestMatchers("/topic/notification").permitAll()
+            .simpDestMatchers("/topic/event").permitAll()
+            .simpDestMatchers("/app/connect").permitAll()
             .simpDestMatchers("/app/message/chat/game/{gameId}/spectators").permitAll()
             .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
-            .simpTypeMatchers(SimpMessageType.SUBSCRIBE, SimpMessageType.MESSAGE).hasAuthority("USER").simpTypeMatchers(
+            .simpTypeMatchers(SimpMessageType.SUBSCRIBE, SimpMessageType.MESSAGE).hasAuthority("USER")
+            .simpTypeMatchers(
                 SimpMessageType.CONNECT,
                 SimpMessageType.UNSUBSCRIBE,
                 SimpMessageType.DISCONNECT,
                 SimpMessageType.HEARTBEAT
-            )
-            .permitAll()
+            ).permitAll()
             .build()
     }
 
@@ -116,7 +116,7 @@ class WebSecurityConfig(
             allowedOrigins = subdomains
             allowedMethods = listOf("*")
             allowedHeaders = listOf("*")
-            allowCredentials = true // You might need to adjust this based on your requirements
+            allowCredentials = true
         }
 
         val source = UrlBasedCorsConfigurationSource().apply {
@@ -127,7 +127,6 @@ class WebSecurityConfig(
     }
 
     @Bean
-    @Throws(Exception::class)
     fun authenticationManager(configuration: AuthenticationConfiguration): AuthenticationManager =
         configuration.authenticationManager
 }
