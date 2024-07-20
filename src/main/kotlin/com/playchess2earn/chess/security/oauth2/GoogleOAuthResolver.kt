@@ -20,11 +20,15 @@ class GoogleOAuthResolver(
         return DefaultOAuth2AuthorizationRequestResolver(
             clientRegistrationRepository,
             OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI
-        ).resolve(request)?.let { oauth2AuthorizationRequest ->
-            val authRequest = OAuth2AuthorizationRequest.from(oauth2AuthorizationRequest)
+        ).resolve(request)?.let {
+            val authRequest = OAuth2AuthorizationRequest.from(it)
 
             request.getParameter("device")?.let { device ->
-                jwtProps.getRedirectUri(device) ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "Device not found")
+                jwtProps.getRedirectUri(device) ?: throw ApiException(
+                    HttpStatus.NOT_FOUND.value(),
+                    "Device not found",
+                )
+
                 authRequest.state(device)
             }
 

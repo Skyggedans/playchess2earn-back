@@ -25,7 +25,10 @@ class CustomOAuth2UserService(
             null -> userService.createOauth2User(oAuth2UserInfo)
             else -> {
                 if (user.provider == AuthProvider.LOCAL) {
-                    throw ApiException(HttpStatus.BAD_REQUEST.value(), "User already registered with local provider")
+                    throw ApiException(
+                        HttpStatus.CONFLICT.value(),
+                        "User already registered with local provider",
+                    )
                 }
 
                 userService.updateOauth2User(user, oAuth2UserInfo)

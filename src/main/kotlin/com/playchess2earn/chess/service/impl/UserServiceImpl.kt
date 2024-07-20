@@ -84,13 +84,10 @@ class UserServiceImpl(
             provider = AuthProvider.GOOGLE,
             roles = listOf(UserRole.USER)
         ).let {
-            if (attributes.containsKey("picture")) {
-                it.copy(
-                    avatarUrl = attributes["picture"] as? String
-                )
-            } else {
-                it
-            }
+            if (attributes.containsKey("picture")) it.copy(
+                avatarUrl = attributes["picture"] as? String
+            )
+            else it
         }.let {
             userRepository.save(it)
         }

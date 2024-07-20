@@ -6,7 +6,6 @@ import com.playchess2earn.chess.security.UserPrincipal
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Keys
-import jakarta.annotation.PostConstruct
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
@@ -23,12 +22,7 @@ class JwtProvider(
     @Value("\${jwt.refresh-token-expire-in-hours}") private val refreshTokenExpireInHours: Long,
     private val userRepository: UserRepository,
 ) {
-    lateinit var key: SecretKey
-
-    @PostConstruct
-    protected fun init() {
-        key = Keys.hmacShaKeyFor(secretKey.toByteArray())
-    }
+    val key: SecretKey = Keys.hmacShaKeyFor(secretKey.toByteArray())
 
     fun createAccessToken(authentication: Authentication): String {
         val now = Date()
@@ -57,18 +51,14 @@ class JwtProvider(
             .compact()
     }
 
-    fun validateToken(accessToken: String): Boolean {
-        val claimsJws = Jwts
-            .parser()
-            .verifyWith(key)
-            .build()
-            .parseSignedClaims(accessToken)
-
-        return !claimsJws
-            .payload
-            .expiration
-            .before(Date())
-    }
+    fun validateToken(accessToken: String): Boolean = !Jwts
+        .parser()
+        .verifyWith(key)
+        .build()
+        .parseSignedClaims(accessToken)
+        .payload
+        .expiration
+        .before(Date())
 
     fun getAuthenticationExpiredToken(accessToken: String): Authentication {
         val email = try {

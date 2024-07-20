@@ -24,7 +24,6 @@ class OAuth2AuthenticationSuccessHandler(
         val targetUrl = determineTargetUrl(request, response, authentication)
 
         if (response.isCommitted) {
-            // log.debug("Response has already been committed")
             return
         }
 
@@ -45,8 +44,7 @@ class OAuth2AuthenticationSuccessHandler(
             "Device not found"
         )
 
-        return UriComponentsBuilder.fromUriString(state.endpoint!!)
-            .host(state.host)
+        return UriComponentsBuilder.fromUriString(state.endpoint)
             .queryParam("accessToken", accessToken)
             .queryParam("refreshToken", refreshToken)
             .build()
