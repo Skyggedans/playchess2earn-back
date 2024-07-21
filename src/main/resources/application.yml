@@ -55,7 +55,7 @@ jwt:
   refresh-token-expire-in-hours: 168
   redirect-uris:
     desktop:
-      endpoint: http://localhost:12345/auth/token
+      endpoint: http://localhost:38321/auth
     web:
       endpoint: https://playchess2earn.com/auth.html
       is-default: true
@@ -75,6 +75,6 @@ cors:
     https://playchess2earn.com,
     http://api.playchess2earn.com,
     http://playchess2earn.com,
-    http://localhost:8081,
     http://localhost:8080,
+    http://localhost:8081,
     http://localhost:8090
