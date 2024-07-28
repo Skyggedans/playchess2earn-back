@@ -2,6 +2,7 @@ package com.playchess2earn.chess.service.impl
 
 import com.antkorwin.xsync.XSync
 import com.google.gson.Gson
+import com.playchess2earn.chess.dto.LobbyGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
 import com.playchess2earn.chess.dto.stomp.StompGameMoveDto
@@ -11,6 +12,7 @@ import com.playchess2earn.chess.enums.*
 import com.playchess2earn.chess.exception.ApiException
 import com.playchess2earn.chess.exception.GameException
 import com.playchess2earn.chess.mapper.GameMapper
+import com.playchess2earn.chess.mapper.LobbyMapper
 import com.playchess2earn.chess.mapper.lichess.LichessMapper
 import com.playchess2earn.chess.repository.GameRepository
 import com.playchess2earn.chess.service.GameService
@@ -43,6 +45,7 @@ class GameServiceImpl(
     private val gameRepository: GameRepository,
     private val gson: Gson,
     private val lichessMapper: LichessMapper,
+    private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
     private val redisTemplate: RedisTemplate<String, Any>,
     @Lazy private val self: GameService,
@@ -320,6 +323,15 @@ class GameServiceImpl(
     override fun sendGameState(gameDto: StompGameDto) =
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
 
+    override fun sendGameState(lobbyGameDto: LobbyGameDto) {
+        val gameDto = if (lobbyGameDto.status == LobbyGameStatus.WAIT)
+            getEphemeralGameState(lobbyGameDto)
+        else
+            self.getGameDto(lobbyGameDto.id!!)
+
+        socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+    }
+
     override fun sendRunningGames(userId: Long) {
         val runningGames = self.getRunningGames(userId)
 
@@ -337,7 +349,8 @@ class GameServiceImpl(
             }.let {
                 if (game.status.isInProgress || game.status == GameStatus.OFFER_REMATCH)
                     listOf(gameMapper.mapToStompDto(game)) + it
-                else it
+                else
+                    it
             }
         }
 
@@ -408,6 +421,21 @@ class GameServiceImpl(
 
     private fun evictGameTimersFromCache(gameId: String) =
         cacheManager.getCache(CACHE_GAME_TIMERS)!!.evict(gameId)
+
+    private fun getEphemeralGameState(lobbyGameDto: LobbyGameDto): StompGameDto = StompGameDto(
+        blackPlayerScore = 0,
+        blackPlayerTime = lobbyGameDto.time,
+        fullMoves = 0,
+        halfMoves = 0,
+        id = lobbyGameDto.id!!,
+        lobby = lobbyMapper.mapToStompDto(lobbyGameDto),
+        moves = emptyList(),
+        rematchOffered = false,
+        status = GameStatus.WAITING_FOR_OPPONENT,
+        timesPlayed = 0,
+        whitePlayerScore = 0,
+        whitePlayerTime = lobbyGameDto.time,
+    )
 
     private fun getLichessGame(gameId: String): LichessGame {
         val json = cacheManager.getCache(CACHE_LICHESS_GAMES)!!.get(

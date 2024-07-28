@@ -2,8 +2,8 @@ package com.playchess2earn.chess.repository
 
 import com.playchess2earn.chess.dto.LobbyFilterDto
 import com.playchess2earn.chess.entity.LobbyGame
-import com.playchess2earn.chess.enums.LobbyGameStatus
 import com.playchess2earn.chess.enums.GameType
+import com.playchess2earn.chess.enums.LobbyGameStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.Query
@@ -29,10 +29,10 @@ interface LobbyRepository : CrudRepository<LobbyGame, String> {
                 AND (:#{#filter.timeIncrement == null} = true OR l.time_increment = :#{#filter.timeIncrement})
                 AND (:#{#filter.bet == null} = true OR l.bet = :#{#filter.bet})
                 AND (:#{#filter.recordable == null} = true OR l.recordable = :#{#filter.recordable}))
-            AS ranked WHERE ranked.id = :#{#filter.id}
+            AS ranked WHERE ranked.id = :#{#gameId}
         """, nativeQuery = true
     )
-    fun findFilterPosition(@Param("filter") filter: LobbyFilterDto): Int?
+    fun findFilterPosition(@Param("filter") filter: LobbyFilterDto, @Param("gameId") gameId: String): Int?
 
     @Query(
         value = """
@@ -44,17 +44,17 @@ interface LobbyRepository : CrudRepository<LobbyGame, String> {
                 AND (:#{#filter.timeIncrement == null} = true or l.timeIncrement = :#{#filter.timeIncrement})
                 AND (:#{#filter.bet == null} = true or l.bet = :#{#filter.bet})
                 AND (:#{#filter.recordable == null} = true or l.recordable = :#{#filter.recordable})
-                AND (:#{#filter.owner == null} = true or l.creatorNickname = :#{#filter.owner} or l.acceptedNickname = :#{#filter.owner})
+                AND (:#{#filter.nickname == null} = true or l.creatorNickname = :#{#filter.nickname} or l.acceptedNickname = :#{#filter.nickname})
             ORDER BY l.commission desc
         """
     )
     fun filter(pageable: Pageable, filter: LobbyFilterDto): Page<LobbyGame>
 
     fun existsByCreatorNicknameAndNicknameToChallengeAndStatus(
-        creatorNickname: String, nicknameToChallenge: String, status: LobbyGameStatus
+        creatorNickname: String, nicknameToChallenge: String, status: LobbyGameStatus,
     ): Boolean
 
     fun findByCreatorNicknameAndTypeAndStatus(
-        creatorNickname: String, type: GameType, status: LobbyGameStatus
+        creatorNickname: String, type: GameType, status: LobbyGameStatus,
     ): List<LobbyGame>
 }

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.listener
 
 import com.playchess2earn.chess.security.UserPrincipal
 import com.playchess2earn.chess.service.GameService
+import com.playchess2earn.chess.service.LobbyService
 import com.playchess2earn.chess.service.NotificationService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
@@ -16,6 +17,7 @@ import java.util.regex.Pattern
 @Component
 class WebSocketEventListener(
     private val gameService: GameService,
+    private val lobbyService: LobbyService,
     private val notificationService: NotificationService,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
@@ -37,8 +39,9 @@ class WebSocketEventListener(
 
                 val urlParts = destination.split("/")
                 val gameId = urlParts.last()
+                val lobbyGameDto = lobbyService.getGame(gameId)
 
-                gameService.sendGameState(gameService.getGameDto(gameId))
+                gameService.sendGameState(lobbyGameDto)
             }
 
             if (areUrlsEqual(destination, TOPIC_NOTIFICATIONS_PATTERN)) {

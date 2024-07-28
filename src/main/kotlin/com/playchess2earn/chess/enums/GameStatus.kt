@@ -5,6 +5,7 @@ enum class GameStatus(
     private val action: GameAction?,
     private val interaction: GameInteraction?,
 ) {
+    WAITING_FOR_OPPONENT(false, null, null),
     START(true, null, null),
     PROGRESS(true, null, null),
     FINISH(false, null, null),

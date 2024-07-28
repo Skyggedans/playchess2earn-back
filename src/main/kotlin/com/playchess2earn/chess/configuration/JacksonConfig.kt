@@ -15,9 +15,6 @@ class JacksonMapper {
     @Primary
     fun mapper(): ObjectMapper = ObjectMapper().apply {
         setSerializationInclusion(JsonInclude.Include.NON_NULL)
-//        activateDefaultTyping(polymorphicTypeValidator, ObjectMapper.DefaultTyping.NON_FINAL)
-//        activateDefaultTyping(LaissezFaireSubTypeValidator.instance, ObjectMapper.DefaultTyping.NON_FINAL)
-//        setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY)
 
         registerModule(
             KotlinModule.Builder()

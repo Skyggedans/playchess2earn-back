@@ -38,7 +38,7 @@ class LobbyController(
             variant = variant,
             bet = bet,
             recordable = recordable,
-            owner = owner
+            nickname = owner
         )
 
         return lobbyService.getGames(authenticatedUser, pageable!!, filter)

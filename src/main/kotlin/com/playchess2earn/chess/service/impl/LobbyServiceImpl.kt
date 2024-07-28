@@ -39,62 +39,60 @@ class LobbyServiceImpl(
     private val userService: UserService,
 ) : LobbyService {
     override fun getGames(user: User, pageable: Pageable, filter: LobbyFilterDto): LobbyResponseDto {
-        val filter = if (filter.owner == "@me") {
-            filter.copy(
-                owner = user.nickname
-            )
-        } else {
-            filter
-        }
+        val requestedFilter = if (filter.nickname == "@me") filter.copy(
+            nickname = user.nickname
+        ) else filter
 
-        val cachedFilters: Set<Map.Entry<Any, Any>> =
-            redisTemplate.opsForHash<Any, Any>().entries(CACHE_FILTER_NAME).entries
-        var topicFilterName: String? = null
-        var match = false
+        val cachedFilters = redisTemplate
+            .opsForHash<String, Map<String, Any>>()
+            .entries(CACHE_FILTER_NAME)
+            .entries
 
-        for ((key, value) in cachedFilters) {
-            val existingFilter = objectMapper.convertValue(value, LobbyFilterDto::class.java)
-            val resultingFilter = createCommonFieldsFilter(existingFilter, filter)
+        val filterTopic = cachedFilters
+            .find { (_, filterEntry) ->
+                val existingFilter = objectMapper.convertValue(filterEntry, LobbyFilterDto::class.java)
+                val resultingFilter = combineFilters(existingFilter, requestedFilter)
 
-            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, key)
-
-            if (filter == resultingFilter) {
-                match = true
-
-                break
+                requestedFilter == resultingFilter
             }
-        }
+            ?.let {
+                String.format(TOPIC_LOBBY_FILTER_ID, it.key)
+            }
+            ?: run {
+                val filterId = UUID.randomUUID()
 
-        if (!match) {
-            val filterId = UUID.randomUUID()
+                redisTemplate
+                    .opsForHash<String, LobbyFilterDto>()
+                    .put(CACHE_FILTER_NAME, filterId.toString(), requestedFilter)
 
-            topicFilterName = String.format(TOPIC_LOBBY_FILTER_ID, filterId)
-            redisTemplate.opsForHash<Any, Any>().put(CACHE_FILTER_NAME, filterId.toString(), filter)
-            redisTemplate.expire(CACHE_FILTER_NAME, Duration.ofMinutes(10))
-        }
+                redisTemplate.expire(CACHE_FILTER_NAME, Duration.ofMinutes(10))
+                String.format(TOPIC_LOBBY_FILTER_ID, filterId)
+            }
 
-        val pageDto = lobbyRepository.filter(pageable, filter).map { lobby: LobbyGame ->
-            val lobbyGameDto = lobbyMapper.mapToDto(lobby)
-            val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
+        return lobbyRepository
+            .filter(pageable, requestedFilter)
+            .map {
+                val lobbyGameDto = lobbyMapper.mapToDto(it)
+                val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
 
-            lobbyGameDto.copy(
-                position = lobbyRepository.findFilterPosition(lobbyFilterDto)
-            )
-        }
-
-        return LobbyResponseDto(
-            topicFilterName = topicFilterName!!,
-            page = pageDto
-        )
+                lobbyGameDto.copy(
+                    position = lobbyRepository.findFilterPosition(lobbyFilterDto, lobbyGameDto.id!!)
+                )
+            }
+            .let {
+                LobbyResponseDto(
+                    topicFilterName = filterTopic,
+                    page = it
+                )
+            }
     }
 
-    override fun getGame(id: String): LobbyGameDto {
-        val lobby = lobbyRepository.findById(id).orElseThrow {
+    override fun getGame(id: String): LobbyGameDto =
+        lobbyRepository.findById(id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game not found")
+        }.let {
+            lobbyMapper.mapToDto(it)
         }
-
-        return lobbyMapper.mapToDto(lobby)
-    }
 
     override fun createGame(user: User, createDto: LobbyGameCreateDto): LobbyGameDto {
         val lobbyGame = LobbyGame(
@@ -124,7 +122,6 @@ class LobbyServiceImpl(
             }
         }
 
-
         return lobbyRepository.save(lobbyGame).let {
             lobbyMapper.mapToDto(it)
         }.also {
@@ -152,11 +149,11 @@ class LobbyServiceImpl(
 
     override fun acceptGame(user: User, id: String): LobbyGameDto {
         val lobby = lobbyRepository.findById(id).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby not found")
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game not found")
         }
 
         if (lobby.status != LobbyGameStatus.WAIT) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby is accepted")
+            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Lobby game is accepted")
         }
 
         if (lobby.creatorNickname == user.nickname) {
@@ -290,17 +287,18 @@ class LobbyServiceImpl(
     private fun updatePositionFromFilterAndSend(lobbyGameDto: LobbyGameDto) {
         val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
 
-        redisTemplate.opsForHash<Any, Any>().entries(CACHE_FILTER_NAME).forEach { (filterId: Any?, dto: Any?) ->
-            val filterDto = objectMapper.convertValue(dto, LobbyFilterDto::class.java)
-            val resultFilter = createCommonFieldsFilter(filterDto, lobbyFilterDto)
+        val cachedFilters = redisTemplate
+            .opsForHash<String, Map<String, Any>>()
+            .entries(CACHE_FILTER_NAME)
+            .entries
+
+        for ((filterId, filterEntry) in cachedFilters) {
+            val filterDto = objectMapper.convertValue(filterEntry, LobbyFilterDto::class.java)
+            val resultFilter = combineFilters(filterDto, lobbyFilterDto)
 
             if (filterDto == resultFilter) {
                 lobbyGameDto.copy(
-                    position = lobbyRepository.findFilterPosition(
-                        resultFilter.copy(
-                            id = lobbyGameDto.id
-                        )
-                    )
+                    position = lobbyRepository.findFilterPosition(resultFilter, lobbyGameDto.id!!)
                 ).also {
                     socket.convertAndSend(String.format(TOPIC_LOBBY_FILTER_ID, filterId), lobbyMapper.mapToStompDto(it))
                 }
@@ -308,7 +306,7 @@ class LobbyServiceImpl(
         }
     }
 
-    private fun createCommonFieldsFilter(firstFilter: LobbyFilterDto, secondFilter: LobbyFilterDto): LobbyFilterDto {
+    private fun combineFilters(firstFilter: LobbyFilterDto, secondFilter: LobbyFilterDto): LobbyFilterDto {
         try {
             val firstFilterJson = objectMapper.writeValueAsString(firstFilter)
             val secondFilterJson = objectMapper.writeValueAsString(secondFilter)

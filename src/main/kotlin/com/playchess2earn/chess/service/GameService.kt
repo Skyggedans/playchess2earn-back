@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.service
 
+import com.playchess2earn.chess.dto.LobbyGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
 import com.playchess2earn.chess.dto.stomp.StompGameMoveDto
@@ -28,6 +29,7 @@ interface GameService {
     fun saveGameAndMemoGameDto(game: Game): StompGameDto
     fun sendGameState(gameDto: StompGameShortDto)
     fun sendGameState(gameDto: StompGameDto)
+    fun sendGameState(lobbyGameDto: LobbyGameDto)
     fun sendRunningGames(userId: Long)
     fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>)
     fun updateUsersRunningGamesCache(userId: Long, game: Game): List<StompGameDto>

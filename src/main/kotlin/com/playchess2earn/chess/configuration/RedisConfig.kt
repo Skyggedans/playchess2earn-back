@@ -30,7 +30,6 @@ class RedisConfig {
             .disableCachingNullValues()
             .serializeKeysWith(SerializationPair.fromSerializer(StringRedisSerializer()))
             .serializeValuesWith(SerializationPair.fromSerializer(serializer))
-//            .serializeValuesWith(SerializationPair.fromSerializer(GenericJackson2JsonRedisSerializer()))
 
         return RedisCacheManager
             .builder(redisConnectionFactory)

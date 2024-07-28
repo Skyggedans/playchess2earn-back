@@ -75,6 +75,5 @@ cors:
     https://playchess2earn.com,
     http://api.playchess2earn.com,
     http://playchess2earn.com,
-    http://localhost:8080,
-    http://localhost:8081,
+    https://pc2e.local:8090,
     http://localhost:8090

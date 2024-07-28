@@ -8,9 +8,6 @@ import java.math.BigDecimal
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class LobbyFilterDto(
-    @JsonProperty("id")
-    val id: String? = null,
-
     @JsonProperty("bet")
     val bet: BigDecimal? = null,
 
@@ -29,6 +26,18 @@ data class LobbyFilterDto(
     @JsonProperty("recordable")
     val recordable: Boolean? = null,
 
-    @JsonProperty("owner")
-    val owner: String? = null,
-)
+    @JsonProperty("nickname")
+    val nickname: String? = null,
+
+    ) {
+
+    private constructor() : this(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+    )
+}
