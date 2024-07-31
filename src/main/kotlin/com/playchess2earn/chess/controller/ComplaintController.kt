@@ -21,7 +21,9 @@ class ComplaintController(
     @PostMapping
     fun createComplaint(
         authentication: Authentication, @RequestBody createDto: ComplaintCreateDto
-    ) = complaintService.create(authentication, createDto)
+    ) {
+        complaintService.create(authentication, createDto)
+    }
 
     @PutMapping
     fun updateComplaint(
@@ -31,5 +33,7 @@ class ComplaintController(
     @DeleteMapping("/{complaintId}")
     fun deleteComplaint(
         authentication: Authentication, @PathVariable complaintId: Long
-    ) = complaintService.delete(authentication, complaintId)
+    ) {
+        complaintService.delete(authentication, complaintId)
+    }
 }

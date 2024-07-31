@@ -28,7 +28,9 @@ class AuthController(
     }
 
     @PostMapping("/signup")
-    fun signup(@RequestBody createDto: @Valid UserCreateDto) = userService.create(createDto)
+    fun signup(@RequestBody createDto: @Valid UserCreateDto) {
+        userService.create(createDto)
+    }
 
     @GetMapping("/token")
     fun getToken(

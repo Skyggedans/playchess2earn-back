@@ -1,13 +1,13 @@
 package com.playchess2earn.chess.security.jwt
 
 import com.playchess2earn.chess.exception.ApiException
+import com.playchess2earn.chess.props.JwtProperties
 import com.playchess2earn.chess.repository.UserRepository
 import com.playchess2earn.chess.security.UserPrincipal
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Keys
 import jakarta.servlet.http.HttpServletRequest
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.Authentication
@@ -17,16 +17,14 @@ import javax.crypto.SecretKey
 
 @Component
 class JwtProvider(
-    @Value("\${jwt.secret-key}") private val secretKey: String,
-    @Value("\${jwt.access-token-expire-in-hours}") private val accessTokenExpireInHours: Long,
-    @Value("\${jwt.refresh-token-expire-in-hours}") private val refreshTokenExpireInHours: Long,
+    private val jwtProps: JwtProperties,
     private val userRepository: UserRepository,
 ) {
-    val key: SecretKey = Keys.hmacShaKeyFor(secretKey.toByteArray())
+    val key: SecretKey = Keys.hmacShaKeyFor(jwtProps.secretKey.toByteArray())
 
     fun createAccessToken(authentication: Authentication): String {
         val now = Date()
-        val validity = Date(now.time + accessTokenExpireInHours * 60 * 60 * 1000)
+        val validity = Date(now.time + jwtProps.accessTokenExpireInHours * 60 * 60 * 1000)
         val user = authentication.principal as UserPrincipal
 
         return Jwts
@@ -41,7 +39,7 @@ class JwtProvider(
 
     fun createRefreshToken(): String {
         val now = Date()
-        val validity = Date(now.time + refreshTokenExpireInHours * 60 * 60 * 1000)
+        val validity = Date(now.time + jwtProps.refreshTokenExpireInHours * 60 * 60 * 1000)
 
         return Jwts
             .builder()

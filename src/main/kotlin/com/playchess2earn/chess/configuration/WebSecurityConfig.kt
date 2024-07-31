@@ -1,12 +1,12 @@
 package com.playchess2earn.chess.configuration
 
 import com.playchess2earn.chess.enums.UserRole
+import com.playchess2earn.chess.props.CorsProperties
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationEntryPoint
 import com.playchess2earn.chess.security.jwt.JwtAuthenticationFilter
 import com.playchess2earn.chess.security.oauth2.CustomOAuth2UserService
 import com.playchess2earn.chess.security.oauth2.GoogleOAuthResolver
 import com.playchess2earn.chess.security.oauth2.OAuth2AuthenticationSuccessHandler
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
@@ -30,12 +30,11 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 
-
 @Configuration
 @EnableWebSecurity
 @EnableWebSocketSecurity
 class WebSecurityConfig(
-    @Value("\${cors.subdomains}") private val subdomains: List<String>,
+    private val corsProps: CorsProperties,
     private val customOAuth2UserService: CustomOAuth2UserService,
     private val authSuccessHandler: OAuth2AuthenticationSuccessHandler,
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
@@ -113,7 +112,7 @@ class WebSecurityConfig(
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
         val corsConfiguration = CorsConfiguration().apply {
-            allowedOrigins = subdomains
+            allowedOrigins = corsProps.subdomains
             allowedMethods = listOf("*")
             allowedHeaders = listOf("*")
             allowCredentials = true

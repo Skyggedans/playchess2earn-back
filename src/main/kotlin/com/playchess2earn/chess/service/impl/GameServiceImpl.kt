@@ -54,7 +54,7 @@ class GameServiceImpl(
     private val xSync: XSync<Long>,
 ) : GameService {
     override fun checkGameTimers(gameId: String) {
-        getGameTimersFromCache(gameId)?.let { gameTimers: GameTimers ->
+        getGameTimersFromCache(gameId)?.let { gameTimers ->
             val currentTime = System.currentTimeMillis()
             val expired = gameTimers.expiration <= currentTime
 
@@ -135,9 +135,10 @@ class GameServiceImpl(
         return gameMapper.mapToStompDto(game)
     }
 
-    @Cacheable(value = [CACHE_GAME_TIMERS], key = "#gameId")
-    override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
-        GameTimers(side, expiration)
+    @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
+    override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers {
+        return GameTimers(side, expiration)
+    }
 
     @Cacheable(value = [CACHE_RUNNING_GAMES], key = "#userId")
     override fun getRunningGames(userId: Long): List<StompGameDto> {
@@ -151,8 +152,8 @@ class GameServiceImpl(
             )
         )
 
-        return games.map { game: Game ->
-            gameMapper.mapToStompDto(game)
+        return games.map {
+            gameMapper.mapToStompDto(it)
         }
     }
 
@@ -207,6 +208,7 @@ class GameServiceImpl(
         val toSquare = gameMoveDto.toSquare
         val lichessFromSquare = LichessGame.getSquareFromKey(fromSquare).asInt
         val lichessToSquare = LichessGame.getSquareFromKey(toSquare).asInt
+
         val piece = lichessGame.getPieceAt(lichessFromSquare)
             .orElseThrow {
                 GameException(
@@ -216,6 +218,7 @@ class GameServiceImpl(
                     "No piece at specified square"
                 )
             }
+
         val currentMoveSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
         val promotion = gameMoveDto.promotion
 
@@ -235,45 +238,53 @@ class GameServiceImpl(
         val sans = lichessGame.sans.joinToString(" ")
         val currentTime = System.currentTimeMillis()
 
-        val gameMove = GameMove(
-            fromSquare = fromSquare,
-            toSquare = toSquare,
-            piece = piece,
-            side = currentMoveSide,
-            time = currentTime,
-            whitePlayerTime = game.whitePlayerTime,
-            blackPlayerTime = game.blackPlayerTime,
-            san = san,
-            uci = uci,
-            number = lichessGame.fullMoveNumber
-        )
-
-        val updatedGame = game.copy(
-            currentSide = nextMoveSide,
-            fen = lichessGame.fen,
-            sans = sans,
-            halfMoves = lichessGame.ply,
-            fullMoves = lichessGame.fullMoveNumber,
-            lastMove = gameMove,
-            moves = game.moves + listOf(gameMove)
-        ).let {
-            updatePlayerTimes(it, currentMoveSide, currentTime)
-        }.let {
-            if (it.status in listOf(
-                    GameStatus.OFFER_DRAW,
-                    GameStatus.OFFER_REVERT_MOVE,
-                    GameStatus.REVERT_MOVE
+        val updatedGame = updatePlayerTimes(game, currentMoveSide, currentTime)
+            .let {
+                val lastMove = GameMove(
+                    fromSquare = fromSquare,
+                    toSquare = toSquare,
+                    piece = piece,
+                    side = currentMoveSide,
+                    time = currentTime,
+                    whitePlayerTime = it.whitePlayerTime,
+                    blackPlayerTime = it.blackPlayerTime,
+                    san = san,
+                    uci = uci,
+                    number = lichessGame.fullMoveNumber
                 )
-            ) it.copy(status = GameStatus.PROGRESS)
-            else it
-        }.let {
-            if (currentMoveSide == GameSide.BLACK && it.status == GameStatus.START) it.copy(status = GameStatus.PROGRESS)
-            else it
-        }.let {
-            if (lichessGame.isAutoDraw || lichessGame.isInsufficientMaterial) declareDraw(it)
-            else if (lichessGame.isCheckMate) declareCheckmate(it, currentMoveSide)
-            else it
-        }
+
+                it.copy(
+                    currentSide = nextMoveSide,
+                    fen = lichessGame.fen,
+                    sans = sans,
+                    halfMoves = lichessGame.ply,
+                    fullMoves = lichessGame.fullMoveNumber,
+                    lastMove = lastMove,
+                    moves = game.moves + listOf(lastMove)
+                )
+            }.let {
+                if (it.status in listOf(
+                        GameStatus.OFFER_DRAW,
+                        GameStatus.OFFER_REVERT_MOVE,
+                        GameStatus.REVERT_MOVE
+                    )
+                )
+                    it.copy(status = GameStatus.PROGRESS)
+                else
+                    it
+            }.let {
+                if (currentMoveSide == GameSide.BLACK && it.status == GameStatus.START)
+                    it.copy(status = GameStatus.PROGRESS)
+                else
+                    it
+            }.let {
+                if (lichessGame.isAutoDraw || lichessGame.isInsufficientMaterial)
+                    declareDraw(it)
+                else if (lichessGame.isCheckMate)
+                    declareCheckmate(it, currentMoveSide)
+                else
+                    it
+            }
 
         if (updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED && updatedGame.status == GameStatus.PROGRESS) {
             updateGameTimersCache(updatedGame, nextMoveSide)
@@ -317,11 +328,13 @@ class GameServiceImpl(
     override fun saveGameAndMemoGameDto(game: Game): StompGameDto =
         gameMapper.mapToStompDto(gameRepository.save(game))
 
-    override fun sendGameState(gameDto: StompGameShortDto) =
+    override fun sendGameState(gameDto: StompGameShortDto) {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+    }
 
-    override fun sendGameState(gameDto: StompGameDto) =
+    override fun sendGameState(gameDto: StompGameDto) {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+    }
 
     override fun sendGameState(lobbyGameDto: LobbyGameDto) {
         val gameDto = if (lobbyGameDto.status == LobbyGameStatus.WAIT)
@@ -338,8 +351,9 @@ class GameServiceImpl(
         socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames)
     }
 
-    override fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) =
+    override fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) {
         socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames)
+    }
 
     @CachePut(value = [CACHE_RUNNING_GAMES], key = "#userId")
     override fun updateUsersRunningGamesCache(userId: Long, game: Game): List<StompGameDto> =
@@ -416,11 +430,13 @@ class GameServiceImpl(
             }
         }
 
-    private fun evictLichessGameFromCache(gameId: String) =
+    private fun evictLichessGameFromCache(gameId: String) {
         cacheManager.getCache(CACHE_LICHESS_GAMES)!!.evict(gameId)
+    }
 
-    private fun evictGameTimersFromCache(gameId: String) =
+    private fun evictGameTimersFromCache(gameId: String) {
         cacheManager.getCache(CACHE_GAME_TIMERS)!!.evict(gameId)
+    }
 
     private fun getEphemeralGameState(lobbyGameDto: LobbyGameDto): StompGameDto = StompGameDto(
         blackPlayerScore = 0,
@@ -437,17 +453,10 @@ class GameServiceImpl(
         whitePlayerTime = lobbyGameDto.time,
     )
 
-    private fun getLichessGame(gameId: String): LichessGame {
-        val json = cacheManager.getCache(CACHE_LICHESS_GAMES)!!.get(
-            gameId, String::class.java
-        )
-
-        return json?.let {
-            val entry = gson.fromJson(it, LichessCacheEntry::class.java)
-
-            LichessGame.create(entry.variant, entry.sans)
-        } ?: getDefaultLichessGame(gameId)
-    }
+    private fun getLichessGame(gameId: String): LichessGame =
+        cacheManager.getCache(CACHE_LICHESS_GAMES)!!.get(gameId, LichessCacheEntry::class.java)
+            ?.let { LichessGame.create(it.variant, it.sans) }
+            ?: getDefaultLichessGame(gameId)
 
     private fun getDefaultLichessGame(gameId: String): LichessGame {
         val game = self.getGame(gameId)
@@ -683,16 +692,13 @@ class GameServiceImpl(
             sans = lichessGame.sans
         )
 
-        val json = gson.toJson(entry)
+        cacheManager.getCache(CACHE_LICHESS_GAMES)!!.put(game.id!!, entry)
 
-        cacheManager.getCache(CACHE_LICHESS_GAMES)!!.put(game.id!!, json)
-
-        val ttl = if (game.timeLimit == GameTimeLimit.LIMITED) {
+        val ttl = if (game.timeLimit == GameTimeLimit.LIMITED)
             (max(game.whitePlayerTime.toDouble(), game.blackPlayerTime.toDouble()) / 1000 +
                     Duration.ofSeconds(300).toSeconds()).toLong()
-        } else {
+        else
             Duration.ofDays(1).toSeconds()
-        }
 
         redisTemplate.expire(CACHE_LICHESS_GAMES + "::" + game.id, ttl, TimeUnit.SECONDS)
     }
@@ -709,7 +715,12 @@ class GameServiceImpl(
 
     private fun updateGameTimersCache(game: Game, side: GameSide) {
         val currentTime = System.currentTimeMillis()
-        val timeLeft = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
+
+        val timeLeft = if (side == GameSide.WHITE)
+            game.whitePlayerTime
+        else
+            game.blackPlayerTime
+
         val timeExpiration = currentTime + timeLeft
 
         self.getGameTimers(game.id!!, side, timeExpiration)
@@ -721,31 +732,25 @@ class GameServiceImpl(
         )
     }
 
-    private fun updatePlayerTimes(game: Game, side: GameSide, currentTime: Long): Game {
-        val moves = game.moves
-        val gameTime = game.lobby.timeLimit
-
-        if (gameTime == GameTimeLimit.LIMITED && game.status.isInProgress && moves.size >= 2) {
-            val lastMove = game.lastMove
-            val timeSpentOnMove = currentTime - lastMove!!.time
+    private fun updatePlayerTimes(game: Game, side: GameSide, currentTime: Long): Game =
+        if (game.lobby.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size >= 2) {
+            val timeSpentOnMove = currentTime - game.lastMove!!.time
 
             if (side == GameSide.WHITE) {
                 val timeLeft = game.whitePlayerTime - timeSpentOnMove + game.lobby.timeIncrement
 
-                return game.copy(
+                game.copy(
                     whitePlayerTime = timeLeft.toInt()
                 )
             } else {
                 val timeLeft = game.blackPlayerTime - timeSpentOnMove + game.lobby.timeIncrement
 
-                return game.copy(
+                game.copy(
                     blackPlayerTime = timeLeft.toInt()
                 )
             }
-        }
-
-        return game
-    }
+        } else
+            game
 
     private fun validateMove(game: Game, lichessGame: LichessGame, from: Int, to: Int) {
         val hasValidMove = lichessGame.isMoveLegal(from, to)

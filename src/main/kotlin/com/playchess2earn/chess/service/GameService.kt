@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.service
 
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.playchess2earn.chess.dto.LobbyGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
@@ -12,7 +14,10 @@ import com.playchess2earn.chess.enums.GameSide
 import org.springframework.security.core.Authentication
 
 data class GameTimers(
+    @JsonProperty("side")
     val side: GameSide,
+
+    @JsonProperty("expiration")
     val expiration: Long,
 )
 

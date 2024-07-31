@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.configuration
 
+import com.playchess2earn.chess.props.CorsProperties
 import com.playchess2earn.chess.security.WebsocketHandshakeHandler
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.messaging.simp.config.MessageBrokerRegistry
@@ -14,7 +14,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @Configuration
 @EnableWebSocketMessageBroker
 class WebSocketConfig(
-    @Value("\${cors.subdomains}") private val subdomains: List<String>,
+    private val corsProps: CorsProperties,
     private val websocketHandshakeHandler: WebsocketHandshakeHandler,
 ) : WebSocketMessageBrokerConfigurer {
     override fun configureMessageBroker(config: MessageBrokerRegistry) {
@@ -30,7 +30,7 @@ class WebSocketConfig(
     override fun registerStompEndpoints(registry: StompEndpointRegistry) {
         registry
             .addEndpoint("/ws")
-            .setAllowedOrigins(*subdomains.toTypedArray<String>())
+            .setAllowedOrigins(*corsProps.subdomains.toTypedArray<String>())
             .setHandshakeHandler(websocketHandshakeHandler)
             .withSockJS()
     }

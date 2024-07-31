@@ -44,7 +44,7 @@ class LobbyServiceImpl(
         ) else filter
 
         val cachedFilters = redisTemplate
-            .opsForHash<String, Map<String, Any>>()
+            .opsForHash<String, LobbyFilterDto>()
             .entries(CACHE_FILTER_NAME)
             .entries
 
@@ -89,7 +89,7 @@ class LobbyServiceImpl(
 
     override fun getGame(id: String): LobbyGameDto =
         lobbyRepository.findById(id).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game not found")
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game $id not found")
         }.let {
             lobbyMapper.mapToDto(it)
         }
@@ -149,7 +149,7 @@ class LobbyServiceImpl(
 
     override fun acceptGame(user: User, id: String): LobbyGameDto {
         val lobby = lobbyRepository.findById(id).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game not found")
+            ApiException(HttpStatus.NOT_FOUND.value(), "Lobby game $id not found")
         }
 
         if (lobby.status != LobbyGameStatus.WAIT) {
@@ -288,7 +288,7 @@ class LobbyServiceImpl(
         val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
 
         val cachedFilters = redisTemplate
-            .opsForHash<String, Map<String, Any>>()
+            .opsForHash<String, LobbyFilterDto>()
             .entries(CACHE_FILTER_NAME)
             .entries
 

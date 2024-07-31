@@ -2,9 +2,9 @@ package com.playchess2earn.chess.service.impl
 
 import com.playchess2earn.chess.dto.EmailDto
 import com.playchess2earn.chess.exception.ApiException
+import com.playchess2earn.chess.props.MailProperties
 import com.playchess2earn.chess.service.EmailService
 import jakarta.mail.MessagingException
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.http.HttpStatus
 import org.springframework.mail.javamail.JavaMailSender
@@ -16,9 +16,9 @@ import org.thymeleaf.context.Context
 
 @Service
 class MailGunEmailServiceImpl(
-    private val javaMailSender: JavaMailSender, private val htmlTemplateEngine: TemplateEngine,
-    @Value("\${spring.mail.username}") private val sender: String,
-    @Value("\${spring.mail.domain}") private val domain: String,
+    private val mailProps: MailProperties,
+    private val javaMailSender: JavaMailSender,
+    private val htmlTemplateEngine: TemplateEngine,
 ) : EmailService {
     @Async
     override fun sendHtml(email: EmailDto) {
@@ -28,13 +28,13 @@ class MailGunEmailServiceImpl(
         try {
             val ctx = Context(LocaleContextHolder.getLocale()).apply {
                 setVariable("email", email.recipient)
-                setVariable("url", domain + email.url)
+                setVariable("url", mailProps.domain + email.url)
             }
 
             val htmlContent = htmlTemplateEngine.process(email.templateName, ctx)
 
             mimeMessageHelper = MimeMessageHelper(mimeMessage, true).apply {
-                setFrom(sender)
+                setFrom(mailProps.username)
                 setTo(email.recipient)
                 setText(htmlContent, true)
                 setSubject(email.subject)

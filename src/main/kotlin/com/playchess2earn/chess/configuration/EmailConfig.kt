@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.configuration
 
-import org.springframework.beans.factory.annotation.Value
+import com.playchess2earn.chess.props.MailProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Primary
@@ -14,10 +14,7 @@ import org.thymeleaf.templateresolver.ITemplateResolver
 
 @Configuration
 class EmailConfig(
-    @Value("\${spring.mail.host}") private val mailHost: String,
-    @Value("\${spring.mail.port}") private val mailPort: Int,
-    @Value("\${spring.mail.username}") private val mailUsername: String,
-    @Value("\${spring.mail.password}") private val mailPassword: String,
+    private val mailProps: MailProperties,
 ) {
     @Bean
     @Primary
@@ -36,10 +33,10 @@ class EmailConfig(
 
     @Bean
     fun javaMailSender(): JavaMailSender = JavaMailSenderImpl().apply {
-        host = mailHost
-        port = mailPort
-        username = mailUsername
-        password = mailPassword
+        host = mailProps.host
+        port = mailProps.port
+        username = mailProps.username
+        password = mailProps.password
         javaMailProperties = mapOf(
             "mail.transport.protocol" to "smtp",
             "mail.smtp.auth" to "true",

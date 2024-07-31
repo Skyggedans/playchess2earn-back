@@ -33,22 +33,28 @@ class GameController(
         authentication: Authentication,
         @DestinationVariable("gameId") gameId: String,
         @Payload gameMoveDto: StompGameMoveDto,
-    ) = gameService.move(authentication, gameId, gameMoveDto)
+    ) {
+        gameService.move(authentication, gameId, gameMoveDto)
+    }
 
     @MessageMapping("/game/interaction/{gameId}")
     fun interaction(
         authentication: Authentication,
         @DestinationVariable("gameId") gameId: String,
         @Payload interactionDto: StompGameInteractionDto,
-    ) = gameService.processInteraction(authentication, gameId, interactionDto)
+    ) {
+        gameService.processInteraction(authentication, gameId, interactionDto)
+    }
 
     @MessageExceptionHandler
-    fun gameException(gameException: GameException) = socket.convertAndSend(
-        gameException.destination,
-        GameExceptionDto(
-            gameException.code,
-            gameException.message,
-            gameException.game
+    fun gameException(gameException: GameException) {
+        socket.convertAndSend(
+            gameException.destination,
+            GameExceptionDto(
+                gameException.code,
+                gameException.message,
+                gameException.game
+            )
         )
-    )
+    }
 }

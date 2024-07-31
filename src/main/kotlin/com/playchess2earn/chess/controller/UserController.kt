@@ -26,18 +26,26 @@ class UserController(
         userService.update(authentication, updateDto)
 
     @DeleteMapping("/@me")
-    fun delete(authentication: Authentication) = userService.delete(authentication)
+    fun delete(authentication: Authentication) {
+        userService.delete(authentication)
+    }
 
     @GetMapping("/confirm")
-    fun confirmEmail(@RequestParam token: String) = userService.confirm(token)
+    fun confirmEmail(@RequestParam token: String) {
+        userService.confirm(token)
+    }
 
     @GetMapping("/password/reset")
-    fun resetPassword(@RequestParam email: String) = userService.resetPassword(email)
+    fun resetPassword(@RequestParam email: String) {
+        userService.resetPassword(email)
+    }
 
     @PostMapping("/password/change")
     fun changePassword(
         @RequestParam token: String, @RequestBody changePasswordDto: @Valid UserChangePasswordDto,
-    ) = userService.changePassword(token, changePasswordDto)
+    ) {
+        userService.changePassword(token, changePasswordDto)
+    }
 
     @GetMapping("/{nickname}/avatar")
     fun getAvatar(@PathVariable nickname: String): UserAvatarDto = userService.getAvatar(nickname)
@@ -53,5 +61,7 @@ class UserController(
     ): UserAvatarDto = userService.uploadAvatar(authentication, file)
 
     @DeleteMapping("/@me/avatar")
-    fun deleteAvatar(authentication: Authentication) = userService.deleteAvatar(authentication)
+    fun deleteAvatar(authentication: Authentication) {
+        userService.deleteAvatar(authentication)
+    }
 }

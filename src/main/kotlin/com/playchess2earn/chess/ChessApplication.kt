@@ -1,6 +1,8 @@
 package com.playchess2earn.chess
 
+import com.playchess2earn.chess.props.CorsProperties
 import com.playchess2earn.chess.props.JwtProperties
+import com.playchess2earn.chess.props.MailProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -12,9 +14,14 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @SpringBootApplication
 @EnableScheduling
 @EnableAsync
-@EnableConfigurationProperties(JwtProperties::class)
+@EnableConfigurationProperties(
+    CorsProperties::class,
+    JwtProperties::class,
+    MailProperties::class,
+)
+//@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication
 
 fun main(args: Array<String>) {
-	runApplication<ChessApplication>(*args)
+    runApplication<ChessApplication>(*args)
 }
