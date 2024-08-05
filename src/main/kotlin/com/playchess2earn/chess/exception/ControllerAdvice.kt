@@ -34,11 +34,11 @@ class ControllerAdvise : ResponseEntityExceptionHandler() {
     @ExceptionHandler(ApiException::class)
     fun handleRestException(exception: ApiException): ResponseEntity<Any> {
         val apiExceptionDto = ApiExceptionDto(
-            exception.code, exception.message!!
+            exception.statusCode.value(), exception.message
         )
 
         return ResponseEntity
-            .status(HttpStatus.valueOf(exception.code))
+            .status(exception.statusCode)
             .contentType(MediaType.APPLICATION_JSON)
             .body(apiExceptionDto)
     }

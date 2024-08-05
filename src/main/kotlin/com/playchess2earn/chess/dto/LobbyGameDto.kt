@@ -10,7 +10,7 @@ import java.util.*
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class LobbyGameDto(
     @JsonProperty("id")
-    val id: String? = null,
+    val id: String,
 
     @JsonProperty("creator")
     val creator: UserDto,

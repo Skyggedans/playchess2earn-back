@@ -36,27 +36,27 @@ class UserServiceImpl(
     private val emailService: EmailService,
     private val fileService: FileService,
     private val jwtProvider: JwtProvider,
-    @Lazy private val self: UserService,
+    @Lazy private val self: UserService
 ) : UserService {
     override fun loadUserByEmail(email: String): User {
-        return userRepository.findByEmail(email) ?: throw ApiException(
-            HttpStatus.NOT_FOUND.value(), "User not found"
-        )
+        return userRepository
+            .findByEmail(email)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
     }
 
     @Cacheable(value = ["users_cache"], key = "#email")
     override fun getByEmail(email: String): UserDto =
         userMapper.mapToDto(
-            userRepository.findByEmail(email) ?: throw ApiException(
-                HttpStatus.NOT_FOUND.value(), "User not found"
-            )
+            userRepository
+                .findByEmail(email)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
         )
 
     override fun getUser(nickname: String): UserDto =
         userMapper.mapToDto(
-            userRepository.findByNickname(nickname) ?: throw ApiException(
-                HttpStatus.NOT_FOUND.value(), "User not found"
-            )
+            userRepository
+                .findByNickname(nickname)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
         )
 
     override fun getCurrentUser(authentication: Authentication): UserDto {
@@ -83,14 +83,19 @@ class UserServiceImpl(
             nickname = oAuth2UserInfo.name!!,
             provider = AuthProvider.GOOGLE,
             roles = listOf(UserRole.USER)
-        ).let {
-            if (attributes.containsKey("picture")) it.copy(
-                avatarUrl = attributes["picture"] as? String
-            )
-            else it
-        }.let {
-            userRepository.save(it)
-        }
+        )
+            .let {
+                if (attributes.containsKey("picture")) {
+                    it.copy(
+                        avatarUrl = attributes["picture"] as? String
+                    )
+                } else {
+                    it
+                }
+            }
+            .let {
+                userRepository.save(it)
+            }
     }
 
     override fun updateOauth2User(user: User, oAuth2UserInfo: OAuth2UserInfo): User =
@@ -104,9 +109,10 @@ class UserServiceImpl(
             provider = AuthProvider.LOCAL,
             roles = listOf(UserRole.USER),
             enabled = true // TODO: remove before commit
-        ).let {
-            userRepository.save(it)
-        }
+        )
+            .let {
+                userRepository.save(it)
+            }
 
         val token = tokenRepository.save(Token(user))
 
@@ -115,25 +121,29 @@ class UserServiceImpl(
             subject = "Confirm your account on PlayChess2earn",
             url = "/emailconfirm/" + token.token,
             templateName = "registration"
-        ).also {
-            emailService.sendHtml(it)
-        }
+        )
+            .also {
+                emailService.sendHtml(it)
+            }
     }
 
     override fun update(authentication: Authentication, updateDto: UserUpdateDto): UserDto {
         val authenticatedUser = getAuthenticatedUser(authentication)
 
-        return authenticatedUser.copy(
-            nickname = updateDto.nickname!!,
-            country = updateDto.country,
-            bio = updateDto.bio,
-            firstName = updateDto.firstName,
-            lastName = updateDto.lastName
-        ).let {
-            userRepository.save(it)
-        }.let {
-            userMapper.mapToDto(it)
-        }
+        return authenticatedUser
+            .copy(
+                nickname = updateDto.nickname!!,
+                country = updateDto.country,
+                bio = updateDto.bio,
+                firstName = updateDto.firstName,
+                lastName = updateDto.lastName
+            )
+            .let {
+                userRepository.save(it)
+            }
+            .let {
+                userMapper.mapToDto(it)
+            }
     }
 
     override fun delete(authentication: Authentication) {
@@ -150,11 +160,11 @@ class UserServiceImpl(
 
     override fun confirm(token: String) {
         val existsToken = tokenRepository.findByToken(token).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Token not found")
+            ApiException(HttpStatus.NOT_FOUND, "Token not found")
         }
 
         val user = userRepository.findById(existsToken.userId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "User not found")
+            ApiException(HttpStatus.NOT_FOUND, "User not found")
         }
 
         userRepository.save(
@@ -167,8 +177,9 @@ class UserServiceImpl(
     }
 
     override fun resetPassword(email: String) {
-        val user = userRepository.findByEmail(email)
-            ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "User not found")
+        val user = userRepository
+            .findByEmail(email)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
         val token = tokenRepository.save(Token(user))
 
@@ -177,22 +188,23 @@ class UserServiceImpl(
             subject = "Change password your account on PlayChess2earn",
             url = "/user/password/change?token=" + token.token,
             templateName = "reset-password"
-        ).also {
-            emailService.sendHtml(it)
-        }
+        )
+            .also {
+                emailService.sendHtml(it)
+            }
     }
 
     override fun changePassword(token: String, changePasswordDto: UserChangePasswordDto) {
         val token = tokenRepository.findByToken(token).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Token not found")
+            ApiException(HttpStatus.NOT_FOUND, "Token not found")
         }
 
         if (!Date(System.currentTimeMillis() - 3600 * 1000).before(token.createdAt)) {
-            throw ApiException(HttpStatus.NOT_FOUND.value(), "Token expired")
+            throw ApiException(HttpStatus.NOT_FOUND, "Token expired")
         }
 
         val user = userRepository.findById(token.userId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "User not found")
+            ApiException(HttpStatus.NOT_FOUND, "User not found")
         }
 
         userRepository.save(
@@ -205,13 +217,15 @@ class UserServiceImpl(
     }
 
     override fun getAvatar(nickname: String): UserAvatarDto =
-        userMapper.mapToDto(
-            userRepository.findByNickname(nickname) ?: throw ApiException(
-                HttpStatus.NOT_FOUND.value(), "User not found"
+        userMapper
+            .mapToDto(
+                userRepository.findByNickname(nickname) ?: throw ApiException(
+                    HttpStatus.NOT_FOUND, "User not found"
+                )
             )
-        ).let {
-            UserAvatarDto(it.avatarUrl)
-        }
+            .let {
+                UserAvatarDto(it.avatarUrl)
+            }
 
     override fun getCurrentAvatar(authentication: Authentication): UserAvatarDto =
         UserAvatarDto(getAuthenticatedUser(authentication).avatarUrl)
@@ -225,9 +239,11 @@ class UserServiceImpl(
             }
         }
 
-        val fileUrl = fileService.uploadFile(file).let { fileName ->
-            fileService.getFileUrl(fileName)
-        }
+        val fileUrl = fileService
+            .uploadFile(file)
+            .let { fileName ->
+                fileService.getFileUrl(fileName)
+            }
 
         userRepository.save(
             user.copy(
@@ -258,7 +274,7 @@ class UserServiceImpl(
 
     override fun getAuthenticatedUser(authentication: Authentication): User {
         if (!authentication.isAuthenticated) {
-            throw ApiException(HttpStatus.FORBIDDEN.value(), "User must be authenticated")
+            throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
         }
 
         return when (val principal = authentication.principal) {
@@ -273,7 +289,7 @@ class UserServiceImpl(
 
             is UserPrincipal -> principal.user
 
-            else -> throw ApiException(HttpStatus.FORBIDDEN.value(), "Invalid principal")
+            else -> throw ApiException(HttpStatus.FORBIDDEN, "Invalid principal")
         }
     }
 
@@ -282,7 +298,7 @@ class UserServiceImpl(
         val oldRefreshToken = tokenDto.refreshToken
 
         if (!jwtProvider.validateToken(oldRefreshToken)) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "Invalid refresh token")
+            throw ApiException(HttpStatus.BAD_REQUEST, "Invalid refresh token")
         }
 
         val authentication = jwtProvider.getAuthenticationExpiredToken(oldAccessToken)

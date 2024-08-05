@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.configuration
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator
@@ -15,16 +16,18 @@ class JacksonMapper {
     @Bean
     @Primary
     fun mapper(): ObjectMapper = jacksonObjectMapper()
+        .setSerializationInclusion(JsonInclude.Include.NON_NULL)
 
     @Bean("redisMapper")
     fun redisMapper(): ObjectMapper = jacksonObjectMapper()
+        .setSerializationInclusion(JsonInclude.Include.NON_NULL)
         .activateDefaultTyping(
             BasicPolymorphicTypeValidator
                 .builder()
                 .allowIfSubType(Any::class.java)
                 .build(),
             ObjectMapper.DefaultTyping.NON_FINAL,
-            JsonTypeInfo.As.PROPERTY,
+            JsonTypeInfo.As.PROPERTY
         )
         .setDefaultTyping(
             StdTypeResolverBuilder()

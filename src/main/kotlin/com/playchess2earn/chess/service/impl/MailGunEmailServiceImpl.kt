@@ -42,7 +42,7 @@ class MailGunEmailServiceImpl(
 
             javaMailSender.send(mimeMessageHelper.mimeMessage)
         } catch (e: MessagingException) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), e.message ?: "Error sending email")
+            throw ApiException(HttpStatus.BAD_REQUEST, e.message ?: "Error sending email")
         }
     }
 }

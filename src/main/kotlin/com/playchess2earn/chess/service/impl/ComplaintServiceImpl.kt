@@ -34,9 +34,7 @@ class ComplaintServiceImpl(
 
     override fun getComplaint(complaintId: Long): ComplaintDto {
         return complaintMapper.mapToDto(complaintRepository.findById(complaintId).orElseThrow {
-            ApiException(
-                HttpStatus.NOT_FOUND.value(), "Complaint not found"
-            )
+            ApiException(HttpStatus.NOT_FOUND, "Complaint not found")
         })
     }
 
@@ -60,25 +58,34 @@ class ComplaintServiceImpl(
         complaintRepository.save(complaint)
     }
 
-    override fun update(authentication: Authentication, updateDto: ComplaintUpdateDto): ComplaintDto {
-        val complaint = complaintRepository.findById(updateDto.complaintId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND.value(), "Complaint not found")
-        }.let {
-            complaintRepository.save(it.copy(status = updateDto.status))
-        }
+    override fun update(
+        authentication: Authentication,
+        updateDto: ComplaintUpdateDto,
+    ): ComplaintDto {
+        val complaint = complaintRepository
+            .findById(updateDto.complaintId)
+            .orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Complaint not found")
+            }
+            .let {
+                complaintRepository.save(it.copy(status = updateDto.status))
+            }
 
         return complaintMapper.mapToDto(complaint)
     }
 
     override fun delete(authentication: Authentication, complaintId: Long) {
-        val complaint = complaintRepository.findById(complaintId).orElseThrow {
-            ApiException(
-                HttpStatus.NOT_FOUND.value(), "Complaint not found"
-            )
-        }
+        val complaint = complaintRepository
+            .findById(complaintId)
+            .orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Complaint not found")
+            }
 
         if (complaint.status != ComplaintStatus.PENDING) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "The complaint is reviewed or already reviewed")
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "The complaint is reviewed or already reviewed"
+            )
         }
 
         val gameDto = gameService.getGameDto(complaint.gameId)
@@ -87,7 +94,7 @@ class ComplaintServiceImpl(
         hasAccess(user.nickname, gameDto)
 
         if (complaint.createdBy != user.nickname) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "No access to delete complaint")
+            throw ApiException(HttpStatus.BAD_REQUEST, "No access to delete complaint")
         }
 
         complaintRepository.save(
@@ -99,11 +106,14 @@ class ComplaintServiceImpl(
 
     private fun hasAccess(nickname: String, gameDto: StompGameDto) {
         if (gameDto.whitePlayerNickname != nickname && gameDto.blackPlayerNickname != nickname) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "User does not have access")
+            throw ApiException(HttpStatus.BAD_REQUEST, "User does not have access")
         }
     }
 
     private fun getOpponentNickname(user: User, gameDto: StompGameDto): String =
-        if (gameDto.whitePlayerNickname == user.nickname) gameDto.blackPlayerNickname!!
-        else gameDto.whitePlayerNickname!!
+        if (gameDto.whitePlayerNickname == user.nickname) {
+            gameDto.blackPlayerNickname!!
+        } else {
+            gameDto.whitePlayerNickname!!
+        }
 }

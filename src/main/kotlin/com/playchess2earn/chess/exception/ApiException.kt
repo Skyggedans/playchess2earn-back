@@ -1,3 +1,6 @@
 package com.playchess2earn.chess.exception
 
-class ApiException(val code: Int, message: String) : RuntimeException(message)
+import org.springframework.http.HttpStatusCode
+import org.springframework.web.server.ResponseStatusException
+
+class ApiException(code: HttpStatusCode, message: String?) : ResponseStatusException(code, message)

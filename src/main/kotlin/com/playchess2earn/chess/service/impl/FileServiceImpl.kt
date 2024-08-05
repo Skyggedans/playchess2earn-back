@@ -21,7 +21,7 @@ class FileServiceImpl(
     @SneakyThrows
     override fun uploadFile(file: MultipartFile): String {
         if (file.originalFilename == null) {
-            throw ApiException(HttpStatus.BAD_REQUEST.value(), "No file name")
+            throw ApiException(HttpStatus.BAD_REQUEST, "No file name")
         }
 
         val blobId = BlobId.of(bucketName, UUID.randomUUID().toString())

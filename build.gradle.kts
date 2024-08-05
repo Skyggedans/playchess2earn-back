@@ -51,6 +51,7 @@ extra["springCloudGcpVersion"] = "4.9.4"
 extra["springCloudVersion"] = "2022.0.5"
 
 dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-cache")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-mail")
@@ -61,11 +62,14 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.springframework.boot:spring-boot-configuration-processor")
     implementation("org.springframework.security:spring-security-messaging")
+    implementation("javax.cache:cache-api:1.1.1")
     implementation("com.antkorwin:xsync:1.3")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
     implementation("io.jsonwebtoken:jjwt:0.12.3")
+    implementation("org.ehcache:ehcache:3.10.8")
+    implementation("org.hibernate:hibernate-jcache:6.5.2.Final")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("org.lichess:scalachess_3:16.0.6")
     implementation("org.lichess:scalalib-core_3:11.1.5")

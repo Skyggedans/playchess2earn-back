@@ -26,8 +26,8 @@ class CustomOAuth2UserService(
             else -> {
                 if (user.provider == AuthProvider.LOCAL) {
                     throw ApiException(
-                        HttpStatus.CONFLICT.value(),
-                        "User already registered with local provider",
+                        HttpStatus.CONFLICT,
+                        "User already registered with local provider"
                     )
                 }
 

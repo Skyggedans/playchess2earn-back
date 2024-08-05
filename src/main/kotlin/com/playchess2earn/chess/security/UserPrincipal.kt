@@ -20,8 +20,8 @@ class UserPrincipalImpl(
 
 class UserPrincipal(
     val user: User,
-    val attrs: Map<String, Any> = emptyMap(),
-) : UserDetails, OAuth2User {
+    val attrs: Map<String, Any> = emptyMap()
+)  : UserDetails, OAuth2User {
     val id = user.id
 
     override fun getAttributes(): Map<String, Any> = attrs

@@ -29,8 +29,9 @@ class NotificationServiceImpl(
 ) : NotificationService {
     override fun getById(authentication: Authentication, id: Long): StompNotificationDto {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "Notification not found")
+        val notification = notificationRepository
+            .findByIdAndToUserId(id, user.id!!)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         return notificationMapper.mapToStompDto(notification)
     }
@@ -42,15 +43,17 @@ class NotificationServiceImpl(
     }
 
     override fun getAllUnread(userId: Long): List<StompNotificationDto> =
-        notificationRepository.findAllByToUserIdAndRead(userId, false)
+        notificationRepository
+            .findAllByToUserIdAndRead(userId, false)
             .map { notification: Notification ->
                 notificationMapper.mapToStompDto(notification)
             }
 
     override fun delete(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "Notification not found")
+        val notification = notificationRepository
+            .findByIdAndToUserId(id, user.id!!)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         notificationRepository.delete(notification)
     }
@@ -64,7 +67,7 @@ class NotificationServiceImpl(
     override fun accept(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
         val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "Notification not found")
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         when (notification.type) {
             NotificationType.INVITE_TO_GAME -> {
@@ -82,8 +85,9 @@ class NotificationServiceImpl(
 
     override fun decline(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND.value(), "Notification not found")
+        val notification = notificationRepository
+            .findByIdAndToUserId(id, user.id!!)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         when (notification.type) {
             NotificationType.GAME_ACCEPTED, NotificationType.INVITE_TO_GAME -> {

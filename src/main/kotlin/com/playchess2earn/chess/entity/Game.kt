@@ -4,10 +4,13 @@ import com.playchess2earn.chess.enums.GameSide
 import com.playchess2earn.chess.enums.GameStatus
 import com.playchess2earn.chess.enums.GameTimeLimit
 import jakarta.persistence.*
+import org.hibernate.annotations.CacheConcurrencyStrategy
 import java.util.*
 
 @Entity
 @Table(name = "games")
+@Cacheable
+@org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class Game(
     @Id
     var id: String? = null,
@@ -103,7 +106,7 @@ fun Game.copy(
     timesPlayed: Int = this.timesPlayed,
     rematchOffered: Boolean? = this.rematchOffered,
     createdAt: Date? = this.createdAt,
-    updatedAt: Date? = this.updatedAt,
+    updatedAt: Date? = this.updatedAt
 ): Game = Game(
     id = id,
     moves = moves,

@@ -22,41 +22,43 @@ abstract class GameMapper {
 
     @AfterMapping
     fun calculateRemainingTimes(game: Game, @MappingTarget dto: StompGameDto): StompGameDto {
-        return dto.copy(
-            whitePlayerTime = game.whitePlayerTime,
-            blackPlayerTime = game.blackPlayerTime
-        ).let {
-            if (game.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size > 1) {
-                val currentTime = System.currentTimeMillis()
+        return dto
+            .copy(
+                whitePlayerTime = game.whitePlayerTime,
+                blackPlayerTime = game.blackPlayerTime
+            )
+            .let {
+                if (game.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size > 1) {
+                    val currentTime = System.currentTimeMillis()
 
-                game.lastMove?.let { lastMove ->
-                    val difference = (currentTime - lastMove.time.toInt()).toInt()
+                    game.lastMove?.let { lastMove ->
+                        val difference = (currentTime - lastMove.time.toInt()).toInt()
 
-                    when (game.currentSide) {
-                        GameSide.WHITE ->
-                            if (game.whitePlayerTime > difference) {
-                                it.copy(
-                                    whitePlayerTime = game.whitePlayerTime - difference
-                                )
-                            } else {
-                                it
-                            }
+                        when (game.currentSide) {
+                            GameSide.WHITE ->
+                                if (game.whitePlayerTime > difference) {
+                                    it.copy(
+                                        whitePlayerTime = game.whitePlayerTime - difference
+                                    )
+                                } else {
+                                    it
+                                }
 
-                        GameSide.BLACK ->
-                            if (game.blackPlayerTime > difference) {
-                                it.copy(
-                                    blackPlayerTime = game.blackPlayerTime - difference
-                                )
-                            } else {
-                                it
-                            }
+                            GameSide.BLACK ->
+                                if (game.blackPlayerTime > difference) {
+                                    it.copy(
+                                        blackPlayerTime = game.blackPlayerTime - difference
+                                    )
+                                } else {
+                                    it
+                                }
 
-                        else -> it
-                    }
-                } ?: it
-            } else {
-                it
+                            else -> it
+                        }
+                    } ?: it
+                } else {
+                    it
+                }
             }
-        }
     }
 }

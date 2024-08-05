@@ -15,13 +15,15 @@ class JwtAuthenticationFilter(
     override fun doFilterInternal(
         request: HttpServletRequest, response: HttpServletResponse, filterChain: FilterChain,
     ) {
-        jwtProvider.resolveToken(request)?.let {
-            if (StringUtils.hasText(it) && jwtProvider.validateToken(it)) {
-                val authentication = jwtProvider.getAuthentication(it)
+        jwtProvider
+            .resolveToken(request)
+            ?.let {
+                if (StringUtils.hasText(it) && jwtProvider.validateToken(it)) {
+                    val authentication = jwtProvider.getAuthentication(it)
 
-                SecurityContextHolder.getContext().authentication = authentication
+                    SecurityContextHolder.getContext().authentication = authentication
+                }
             }
-        }
 
         filterChain.doFilter(request, response)
     }

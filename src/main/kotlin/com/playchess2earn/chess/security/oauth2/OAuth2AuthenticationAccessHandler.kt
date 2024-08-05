@@ -34,15 +34,14 @@ class OAuth2AuthenticationSuccessHandler(
     override fun determineTargetUrl(
         request: HttpServletRequest,
         response: HttpServletResponse,
-        authentication: Authentication,
+        authentication: Authentication
     ): String {
         val accessToken = jwtProvider.createAccessToken(authentication)
         val refreshToken = jwtProvider.createRefreshToken()
 
-        val state = jwtProps.getRedirectUri(request.getParameter("state")) ?: throw ApiException(
-            HttpStatus.NOT_FOUND.value(),
-            "Device not found"
-        )
+        val state = jwtProps
+            .getRedirectUri(request.getParameter("state"))
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
 
         return UriComponentsBuilder.fromUriString(state.endpoint)
             .queryParam("accessToken", accessToken)
@@ -51,7 +50,10 @@ class OAuth2AuthenticationSuccessHandler(
             .toUriString()
     }
 
-    protected fun clearAuthenticationAttributes(request: HttpServletRequest, response: HttpServletResponse) {
+    protected fun clearAuthenticationAttributes(
+        request: HttpServletRequest,
+        response: HttpServletResponse
+    ) {
         super.clearAuthenticationAttributes(request)
     }
 }
