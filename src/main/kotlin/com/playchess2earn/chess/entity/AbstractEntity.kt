@@ -8,6 +8,7 @@ import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
 import java.util.*
 
+
 @MappedSuperclass
 abstract class AbstractEntity(
     @UpdateTimestamp @Temporal(TemporalType.TIMESTAMP) @Column var updatedAt: Date? = null,

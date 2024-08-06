@@ -3,15 +3,25 @@ package com.playchess2earn.chess.entity
 import com.playchess2earn.chess.enums.GameSide
 import jakarta.persistence.*
 import org.hibernate.annotations.CacheConcurrencyStrategy
+import org.springframework.cache.annotation.Cacheable
+import java.io.Serializable
+
 
 @Entity
 @Table(name = "moves")
+@IdClass(MoveId::class)
 @Cacheable
 @org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class GameMove(
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    val id: Long? = null,
+    val gameId: String = "",
+
+    @Id
+    val number: Int,
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId("gameId")
+    val game: Game,
 
     @Column
     val fromSquare: String,
@@ -39,11 +49,14 @@ class GameMove(
     val isDrop: Boolean? = null,
 
     @Column
-    val number: Int,
-
-    @Column
     val whitePlayerTime: Int,
 
     @Column
     val blackPlayerTime: Int,
 ) : AbstractEntity()
+
+@Embeddable
+private data class MoveId(
+    val gameId: String,
+    val number: Int
+) : Serializable

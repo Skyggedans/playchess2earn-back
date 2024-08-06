@@ -3,14 +3,9 @@ package com.playchess2earn.chess.controller
 import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
 import com.playchess2earn.chess.dto.stomp.StompGameMoveDto
-import com.playchess2earn.chess.exception.GameException
-import com.playchess2earn.chess.exception.GameExceptionDto
 import com.playchess2earn.chess.service.GameService
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.messaging.handler.annotation.DestinationVariable
-import org.springframework.messaging.handler.annotation.MessageExceptionHandler
-import org.springframework.messaging.handler.annotation.MessageMapping
-import org.springframework.messaging.handler.annotation.Payload
+import org.springframework.messaging.handler.annotation.*
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -26,7 +21,8 @@ class GameController(
 ) {
 
     @GetMapping("/{gameId}")
-    fun getGame(@PathVariable gameId: String?): StompGameDto? = gameId?.let { gameService.getGameDto(it) }
+    fun getGame(@PathVariable gameId: String?): StompGameDto? =
+        gameId?.let { gameService.getGame(it) }
 
     @MessageMapping("/game/move/{gameId}")
     fun move(
@@ -44,17 +40,5 @@ class GameController(
         @Payload interactionDto: StompGameInteractionDto,
     ) {
         gameService.processInteraction(authentication, gameId, interactionDto)
-    }
-
-    @MessageExceptionHandler
-    fun gameException(gameException: GameException) {
-        socket.convertAndSend(
-            gameException.destination,
-            GameExceptionDto(
-                gameException.code,
-                gameException.message,
-                gameException.game
-            )
-        )
     }
 }

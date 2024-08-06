@@ -18,7 +18,7 @@ import org.thymeleaf.context.Context
 class MailGunEmailServiceImpl(
     private val mailProps: MailProperties,
     private val javaMailSender: JavaMailSender,
-    private val htmlTemplateEngine: TemplateEngine,
+    private val htmlTemplateEngine: TemplateEngine
 ) : EmailService {
     @Async
     override fun sendHtml(email: EmailDto) {

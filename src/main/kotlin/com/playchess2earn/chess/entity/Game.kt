@@ -5,7 +5,9 @@ import com.playchess2earn.chess.enums.GameStatus
 import com.playchess2earn.chess.enums.GameTimeLimit
 import jakarta.persistence.*
 import org.hibernate.annotations.CacheConcurrencyStrategy
+import org.springframework.cache.annotation.Cacheable
 import java.util.*
+
 
 @Entity
 @Table(name = "games")
@@ -13,17 +15,12 @@ import java.util.*
 @org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class Game(
     @Id
-    var id: String? = null,
+    val id: String = "",
 
-    @Column
-    val whitePlayerNickname: String? = null,
-
-    @Column
-    val blackPlayerNickname: String? = null,
-
-    @Column
-    @OneToMany(cascade = [CascadeType.MERGE], fetch = FetchType.EAGER)
-    val moves: List<GameMove>,
+    @OneToOne(fetch = FetchType.EAGER, cascade = [CascadeType.ALL])
+    @JoinColumn(name = "id")
+    @MapsId
+    val lobby: LobbyGame,
 
     @Column
     val fen: String? = null,
@@ -36,6 +33,20 @@ class Game(
 
     @Column
     val fullMoves: Int = 0,
+
+    @OneToMany(
+        mappedBy = "game",
+        cascade = [CascadeType.ALL, CascadeType.DETACH],
+        fetch = FetchType.EAGER,
+        orphanRemoval = true
+    )
+    val moves: List<GameMove>,
+
+    @Column
+    val whitePlayerNickname: String? = null,
+
+    @Column
+    val blackPlayerNickname: String? = null,
 
     @Column
     val whitePlayerTime: Int = 0,
@@ -68,28 +79,31 @@ class Game(
     @Enumerated(EnumType.STRING)
     val winnerSide: GameSide? = null,
 
-    @OneToOne(fetch = FetchType.EAGER)
-    @MapsId
-    val lobby: LobbyGame,
-
-    @OneToOne(cascade = [CascadeType.MERGE], fetch = FetchType.EAGER, optional = true)
-    @JoinColumn(name = "last_move_id", referencedColumnName = "id", nullable = true)
+    @OneToOne(
+        cascade = [CascadeType.ALL],
+        fetch = FetchType.EAGER,
+        optional = true,
+        orphanRemoval = true
+    )
+    @JoinColumns(
+        JoinColumn(name = "last_move_game_id", referencedColumnName = "game_id"),
+        JoinColumn(name = "last_move_number", referencedColumnName = "number")
+    )
     val lastMove: GameMove? = null,
 
     @Column
     val timesPlayed: Int = 0,
 
     @Column
-    val rematchOffered: Boolean? = null,
+    val rematchOffered: Boolean? = null
 ) : AbstractEntity()
 
 fun Game.copy(
-    id: String? = this.id,
-    moves: List<GameMove> = this.moves,
     fen: String? = this.fen,
     sans: String? = this.sans,
     halfMoves: Int = this.halfMoves,
     fullMoves: Int = this.fullMoves,
+    moves: List<GameMove> = this.moves,
     whitePlayerNickname: String? = this.whitePlayerNickname,
     whitePlayerTime: Int = this.whitePlayerTime,
     whitePlayerScore: Int = this.whitePlayerScore,
@@ -108,7 +122,7 @@ fun Game.copy(
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt
 ): Game = Game(
-    id = id,
+    id = this.id,
     moves = moves,
     fen = fen,
     sans = sans,

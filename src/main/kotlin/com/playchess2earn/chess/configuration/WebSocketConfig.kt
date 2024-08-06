@@ -15,7 +15,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @EnableWebSocketMessageBroker
 class WebSocketConfig(
     private val corsProps: CorsProperties,
-    private val websocketHandshakeHandler: WebsocketHandshakeHandler,
+    private val websocketHandshakeHandler: WebsocketHandshakeHandler
 ) : WebSocketMessageBrokerConfigurer {
     override fun configureMessageBroker(config: MessageBrokerRegistry) {
         with(config) {

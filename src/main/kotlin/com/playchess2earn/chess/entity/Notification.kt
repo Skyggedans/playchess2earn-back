@@ -3,6 +3,7 @@ package com.playchess2earn.chess.entity
 import com.playchess2earn.chess.enums.NotificationType
 import jakarta.persistence.*
 
+
 @Entity
 @Table(name = "notifications")
 class Notification(

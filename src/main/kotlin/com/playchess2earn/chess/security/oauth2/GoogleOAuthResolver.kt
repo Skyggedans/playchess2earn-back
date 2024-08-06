@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component
 @Component
 class GoogleOAuthResolver(
     private val jwtProps: JwtProps,
-    private val clientRegistrationRepository: ClientRegistrationRepository,
+    private val clientRegistrationRepository: ClientRegistrationRepository
 ) : OAuth2AuthorizationRequestResolver {
     override fun resolve(request: HttpServletRequest): OAuth2AuthorizationRequest? {
         return DefaultOAuth2AuthorizationRequestResolver(

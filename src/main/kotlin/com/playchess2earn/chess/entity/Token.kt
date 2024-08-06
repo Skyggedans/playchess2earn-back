@@ -3,6 +3,7 @@ package com.playchess2earn.chess.entity
 import jakarta.persistence.*
 import java.util.*
 
+
 @Entity
 @Table(name = "tokens")
 class Token(
@@ -24,7 +25,10 @@ class Token(
 }
 
 fun Token.copy(
-    id: Long? = this.id,
     token: String = this.token,
     userId: Long = this.userId
-): Token = Token(id = id, token = token, userId = userId)
+): Token = Token(
+    id = this.id,
+    token = token,
+    userId = userId
+)

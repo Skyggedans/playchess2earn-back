@@ -3,7 +3,7 @@ package com.playchess2earn.chess.enums
 enum class GameStatus(
     val isInProgress: Boolean,
     private val action: GameAction?,
-    private val interaction: GameInteraction?,
+    private val interaction: GameInteraction?
 ) {
     WAITING_FOR_OPPONENT(false, null, null),
     START(true, null, null),

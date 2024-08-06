@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*
 class AuthController(
     private val authenticationManager: AuthenticationManager,
     private val userService: UserService,
-    private val jwtProvider: JwtProvider,
+    private val jwtProvider: JwtProvider
 ) {
     @PostMapping("/login")
     fun login(@RequestBody login: LoginDto): TokenDto {

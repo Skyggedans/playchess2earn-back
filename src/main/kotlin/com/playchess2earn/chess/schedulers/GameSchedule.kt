@@ -18,7 +18,7 @@ class GameSchedule(
         redisTemplate
             .keys("$CACHE_GAME_TIMERS*")
             .parallelStream()
-            .forEach { key: String ->
+            .forEach { key ->
                 executorService.submit {
                     val gameId = key.split("::".toRegex(), 2).last()
 

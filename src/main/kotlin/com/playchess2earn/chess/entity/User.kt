@@ -5,6 +5,7 @@ import com.playchess2earn.chess.enums.UserRole
 import jakarta.persistence.*
 import java.util.*
 
+
 @Entity
 @Table(name = "users")
 class User(
@@ -62,7 +63,6 @@ class User(
 ) : AbstractEntity()
 
 fun User.copy(
-    id: Long? = this.id,
     email: String = this.email,
     nickname: String = this.nickname,
     password: String? = this.password,
@@ -81,7 +81,7 @@ fun User.copy(
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): User = User(
-    id = id,
+    id = this.id,
     email = email,
     nickname = nickname,
     password = password,

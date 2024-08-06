@@ -1,6 +1,13 @@
 package com.playchess2earn.chess.exception
 
-import com.playchess2earn.chess.dto.stomp.StompGameDto
+import com.playchess2earn.chess.enums.StompErrorCode
 
-class GameException(val destination: String, val code: Int, val game: StompGameDto, message: String) :
-    RuntimeException(message)
+class GameException(val gameId: String, code: StompErrorCode, message: String) :
+    StompException(code, message) {
+    override val destination
+        get() = String.format(TOPIC_GAME_ID_ERRORS, gameId)
+
+    companion object {
+        private const val TOPIC_GAME_ID_ERRORS = "/topic/game/%s/errors"
+    }
+}

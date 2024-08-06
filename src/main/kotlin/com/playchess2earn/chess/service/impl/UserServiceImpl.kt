@@ -35,8 +35,7 @@ class UserServiceImpl(
     private val userMapper: UserMapper,
     private val emailService: EmailService,
     private val fileService: FileService,
-    private val jwtProvider: JwtProvider,
-    @Lazy private val self: UserService
+    private val jwtProvider: JwtProvider
 ) : UserService {
     override fun loadUserByEmail(email: String): User {
         return userRepository

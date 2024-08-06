@@ -18,7 +18,7 @@ import org.springframework.stereotype.Controller
 class ChatController(
     private val socket: SimpMessagingTemplate,
     private val gameService: GameService,
-    private val userService: UserService,
+    private val userService: UserService
 ) {
     @MessageMapping("/message/event")
     @SendTo("/topic/event")
@@ -40,7 +40,7 @@ class ChatController(
         authentication: Authentication, @DestinationVariable("gameId") gameId: String, @Payload message: ChatMessage,
     ) {
         val user = userService.getAuthenticatedUser(authentication)
-        val gameDto = gameService.getGameDto(gameId)
+        val gameDto = gameService.getGame(gameId)
 
         if (gameDto.whitePlayerNickname != user.nickname && gameDto.blackPlayerNickname != user.nickname) {
             throw MessageException(HttpStatus.BAD_REQUEST.value(), "No access to chat")

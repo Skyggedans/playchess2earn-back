@@ -18,7 +18,7 @@ import javax.crypto.SecretKey
 @Component
 class JwtProvider(
     private val jwtProps: JwtProperties,
-    private val userRepository: UserRepository,
+    private val userRepository: UserRepository
 ) {
     val key: SecretKey = Keys.hmacShaKeyFor(jwtProps.secretKey.toByteArray())
 

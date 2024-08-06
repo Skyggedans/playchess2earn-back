@@ -15,7 +15,8 @@ import java.math.BigDecimal
 @RestController
 @RequestMapping("/lobby")
 class LobbyController(
-    private val userService: UserService, private val lobbyService: LobbyService
+    private val userService: UserService,
+    private val lobbyService: LobbyService
 ) {
     @GetMapping
     fun getGames(

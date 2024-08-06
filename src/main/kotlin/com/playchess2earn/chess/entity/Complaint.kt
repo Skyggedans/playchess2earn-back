@@ -4,6 +4,7 @@ import com.playchess2earn.chess.enums.ComplaintStatus
 import jakarta.persistence.*
 import java.util.*
 
+
 @Entity
 @Table(name = "complaints")
 class Complaint(
@@ -32,7 +33,6 @@ class Complaint(
 ) : AbstractEntity()
 
 fun Complaint.copy(
-    id: Long? = this.id,
     gameId: String = this.gameId,
     nickname: String = this.nickname,
     reason: String = this.reason,
@@ -42,7 +42,7 @@ fun Complaint.copy(
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Complaint = Complaint(
-    id = id,
+    id = this.id,
     gameId = gameId,
     nickname = nickname,
     reason = reason,

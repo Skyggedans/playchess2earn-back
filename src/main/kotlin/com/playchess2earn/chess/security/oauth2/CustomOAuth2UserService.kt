@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service
 @Service
 class CustomOAuth2UserService(
     private val userService: UserService,
-    private val userRepository: UserRepository,
+    private val userRepository: UserRepository
 ) : DefaultOAuth2UserService() {
     override fun loadUser(userRequest: OAuth2UserRequest): OAuth2User {
         val provider = userRequest.clientRegistration.registrationId

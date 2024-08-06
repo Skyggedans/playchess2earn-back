@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service
 
 @Service
 class UserDetailsServiceImpl(
-    private val userService: UserService,
+    private val userService: UserService
 ) : UserDetailsService {
     override fun loadUserByUsername(email: String): UserDetails {
         val user = userService.loadUserByEmail(email)

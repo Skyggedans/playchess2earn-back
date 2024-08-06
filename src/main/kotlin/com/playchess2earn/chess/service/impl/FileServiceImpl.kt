@@ -16,7 +16,7 @@ import java.util.*
 @Service
 class FileServiceImpl(
     @Value("\${gcp.bucket.name}") private val bucketName: String,
-    private val storage: Storage,
+    private val storage: Storage
 ) : FileService {
     @SneakyThrows
     override fun uploadFile(file: MultipartFile): String {

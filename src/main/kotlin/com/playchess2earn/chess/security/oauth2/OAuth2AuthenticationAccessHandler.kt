@@ -14,7 +14,7 @@ import org.springframework.web.util.UriComponentsBuilder
 @Component
 class OAuth2AuthenticationSuccessHandler(
     private val jwtProps: JwtProps,
-    private val jwtProvider: JwtProvider,
+    private val jwtProvider: JwtProvider
 ) : SimpleUrlAuthenticationSuccessHandler() {
     override fun onAuthenticationSuccess(
         request: HttpServletRequest,

@@ -14,10 +14,7 @@ import com.playchess2earn.chess.mapper.GameMapper
 import com.playchess2earn.chess.mapper.LobbyMapper
 import com.playchess2earn.chess.mapper.lichess.LichessMapper
 import com.playchess2earn.chess.repository.GameRepository
-import com.playchess2earn.chess.service.GameService
-import com.playchess2earn.chess.service.GameTimers
-import com.playchess2earn.chess.service.MoneyService
-import com.playchess2earn.chess.service.UserService
+import com.playchess2earn.chess.service.*
 import com.playchess2earn.scalachesswrapper.LichessGame
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.CachePut
@@ -41,10 +38,11 @@ class GameServiceImpl(
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
     private val redisTemplate: RedisTemplate<String, Any>,
-    @Lazy private val self: GameService,
     private val socket: SimpMessagingTemplate,
     private val userService: UserService,
-    private val xSync: XSync<Long>
+    private val xSync: XSync<Long>,
+    @Lazy private val lobbyService: LobbyService,
+    @Lazy private val self: GameService
 ) : GameService {
     data class LichessCacheEntry(
         val variant: String,
@@ -58,33 +56,31 @@ class GameServiceImpl(
 
             if (expired) {
                 val winner = timers.side.negate()
-                val game = self.getGame(gameId)
 
-                val updatedGame = game
-                    .copy(
-                        currentSide = null,
-                        winnerSide = winner,
-                        status = GameStatus.TIMEOUT
-                    )
-                    .let {
-                        if (timers.side == GameSide.WHITE) {
-                            it.copy(
-                                whitePlayerTime = 0
-                            )
-                        } else {
-                            it.copy(
-                                blackPlayerTime = 0
-                            )
-                        }
+                val game = loadGame(gameId).copy(
+                    currentSide = null,
+                    winnerSide = winner,
+                    status = GameStatus.TIMEOUT
+                ).let {
+                    if (timers.side == GameSide.WHITE) {
+                        it.copy(
+                            whitePlayerTime = 0
+                        )
+                    } else {
+                        it.copy(
+                            blackPlayerTime = 0
+                        )
                     }
+                }.let {
+                    incrementScoreForWinner(it, winner)
+                }
 
-                incrementScoreForWinner(updatedGame, winner)
-                clearGameCaches(updatedGame.id!!)
+                clearGameCaches(game.id)
 
-                val gameDto = self.saveGameAndMemoGameDto(updatedGame)
+                val gameDto = self.saveGame(game)
 
                 sendGameState(gameMapper.mapToStompShortDto(gameDto))
-                updateRunningGamesCachesAndSend(updatedGame)
+                updateRunningGamesCachesAndSend(game)
             }
         }
     }
@@ -115,48 +111,36 @@ class GameServiceImpl(
             fullMoves = lichessGame.fullMoveNumber
         )
 
-        val gameDto = self.saveGameAndMemoGameDto(game)
+        val gameDto = self.saveGame(game)
 
         updateLichessGamesCache(game, lichessGame)
         sendGameState(gameDto)
         updateRunningGamesCachesAndSend(game)
     }
 
-    override fun getGame(gameId: String): Game = gameRepository
-        .findById(gameId)
-        .orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Game not found")
-        }
-
     @Cacheable(value = [CACHE_GAMES], key = "#gameId")
-    override fun getGameDto(gameId: String): StompGameDto {
-        val game = self.getGame(gameId)
-
-        return gameMapper.mapToStompDto(game)
+    override fun getGame(gameId: String): StompGameDto = loadGame(gameId).let {
+        gameMapper.mapToStompDto(it)
     }
 
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
-    override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers {
-        return GameTimers(side, expiration)
-    }
+    override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
+        GameTimers(side, expiration)
 
     @Cacheable(value = [CACHE_RUNNING_GAMES], key = "#userId")
-    override fun getRunningGames(userId: Long): List<StompGameDto> {
-        val games = gameRepository
-            .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-                userId, userId, listOf(
-                    GameStatus.START,
-                    GameStatus.PROGRESS,
-                    GameStatus.OFFER_DRAW,
-                    GameStatus.OFFER_REVERT_MOVE,
-                    GameStatus.REVERT_MOVE
-                )
+    override fun getRunningGames(userId: Long): List<StompGameDto> = gameRepository
+        .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
+            userId, userId, listOf(
+                GameStatus.START,
+                GameStatus.PROGRESS,
+                GameStatus.OFFER_DRAW,
+                GameStatus.OFFER_REVERT_MOVE,
+                GameStatus.REVERT_MOVE
             )
-
-        return games.map {
+        )
+        .map {
             gameMapper.mapToStompDto(it)
         }
-    }
 
     override fun processInteraction(
         authentication: Authentication,
@@ -164,7 +148,7 @@ class GameServiceImpl(
         interaction: StompGameInteractionDto
     ) {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
-        val game = self.getGame(gameId)
+        val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
 
@@ -176,7 +160,7 @@ class GameServiceImpl(
             GameInteraction.REMATCH -> rematch(interaction, authenticatedUser, game)
         }
 
-        val gameDto = self.saveGameAndMemoGameDto(updatedGame)
+        val gameDto = self.saveGame(updatedGame)
 
         if (interaction.interaction == GameInteraction.REMATCH) {
             sendGameState(gameDto)
@@ -193,7 +177,7 @@ class GameServiceImpl(
         gameMoveDto: StompGameMoveDto
     ) {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
-        val game = getGame(gameId)
+        val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
 
@@ -204,9 +188,8 @@ class GameServiceImpl(
             )
         ) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.GAME_NOT_STARTED,
                 "Game not in progress"
             )
         }
@@ -219,9 +202,8 @@ class GameServiceImpl(
 
         val piece = lichessGame.getPieceAt(lichessFromSquare).orElseThrow {
             GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.NO_PIECE_AT_SQUARE,
                 "No piece at specified square"
             )
         }
@@ -244,8 +226,6 @@ class GameServiceImpl(
             lichessGame.move(lichessFromSquare, lichessToSquare)
         }
 
-        updateLichessGamesCache(game, lichessGame)
-
         val san = lichessGame.lastMoveSan.orElse(null)
         val uci = lichessGame.lastMoveUci.orElse(null)
         val nextMoveSide = currentMoveSide.negate()
@@ -255,6 +235,7 @@ class GameServiceImpl(
         val updatedGame = updatePlayerTimes(game, currentMoveSide, currentTime)
             .let {
                 val lastMove = GameMove(
+                    game = it,
                     fromSquare = fromSquare,
                     toSquare = toSquare,
                     piece = piece,
@@ -264,7 +245,7 @@ class GameServiceImpl(
                     blackPlayerTime = it.blackPlayerTime,
                     san = san,
                     uci = uci,
-                    number = lichessGame.fullMoveNumber
+                    number = it.moves.size + 1
                 )
 
                 it.copy(
@@ -274,7 +255,7 @@ class GameServiceImpl(
                     halfMoves = lichessGame.ply,
                     fullMoves = lichessGame.fullMoveNumber,
                     lastMove = lastMove,
-                    moves = game.moves + listOf(lastMove)
+                    moves = it.moves + listOf(lastMove)
                 )
             }
             .let {
@@ -316,7 +297,9 @@ class GameServiceImpl(
             updateGameTimersCache(updatedGame, nextMoveSide)
         }
 
-        val gameDto = self.saveGameAndMemoGameDto(updatedGame)
+        updateLichessGamesCache(updatedGame, lichessGame)
+
+        val gameDto = self.saveGame(updatedGame)
 
         sendGameState(gameMapper.mapToStompShortDto(gameDto))
         updateRunningGamesCachesAndSend(updatedGame)
@@ -338,7 +321,7 @@ class GameServiceImpl(
                     halfMoves = lichessGame.ply,
                     fullMoves = lichessGame.fullMoveNumber,
                     lastMove = null,
-                    moves = emptyList(),
+                    moves = mutableListOf(),
                     offerNickname = null,
                     rematchOffered = null,
                     status = GameStatus.START,
@@ -352,8 +335,9 @@ class GameServiceImpl(
         }
 
     @CachePut(value = [CACHE_GAMES], key = "#game.id")
-    override fun saveGameAndMemoGameDto(game: Game): StompGameDto =
-        gameMapper.mapToStompDto(gameRepository.save(game))
+    override fun saveGame(game: Game): StompGameDto = gameRepository.save(game).let {
+        gameMapper.mapToStompDto(it)
+    }
 
     override fun sendGameState(gameDto: StompGameShortDto) {
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
@@ -363,20 +347,28 @@ class GameServiceImpl(
         socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
     }
 
-    override fun sendGameState(lobbyGameDto: LobbyGameDto) {
-        val gameDto = if (lobbyGameDto.status == LobbyGameStatus.WAIT) {
-            getEphemeralGameState(lobbyGameDto)
-        } else {
-            self.getGameDto(lobbyGameDto.id)
-        }
+    override fun sendGameState(gameId: String) {
+        try {
+            val gameDto = getGame(gameId)
 
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+            socket.convertAndSend(String.format(TOPIC_GAME_ID, gameId), gameDto)
+        } catch (e: GameException) {
+            try {
+                val lobbyGameDto = lobbyService.getGame(gameId)
+
+                getEphemeralGameState(lobbyGameDto).let {
+                    socket.convertAndSend(String.format(TOPIC_GAME_ID, it.id), it)
+                }
+            } catch (_: ApiException) {
+                throw e
+            }
+        }
     }
 
     override fun sendRunningGames(userId: Long) {
-        val runningGames = self.getRunningGames(userId)
-
-        socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames)
+        self.getRunningGames(userId).also {
+            socket.convertAndSend(String.format(TOPIC_RUNNING, userId), it)
+        }
     }
 
     override fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) {
@@ -402,15 +394,14 @@ class GameServiceImpl(
     private fun cancelGame(user: User, game: Game): Game {
         if (game.status !in listOf(GameStatus.START, GameStatus.REVERT_MOVE)) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.UNABLE_TO_CANCEL_GAME,
                 "Cannot cancel a game in progress"
             )
         }
 
         moneyService.takeCommission(user)
-        clearGameCaches(game.id!!)
+        clearGameCaches(game.id)
 
         return game.copy(
             status = GameStatus.CANCEL
@@ -420,9 +411,8 @@ class GameServiceImpl(
     private fun checkAccess(user: User, game: Game) {
         if (game.whitePlayerNickname != user.nickname && game.blackPlayerNickname != user.nickname) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.FORBIDDEN.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.USER_NOT_IN_GAME,
                 "User is not in the game"
             )
         }
@@ -441,7 +431,7 @@ class GameServiceImpl(
         )
         .also {
             incrementScoreForWinner(it, side)
-            clearGameCaches(it.id!!)
+            clearGameCaches(it.id)
         }
 
     private fun declareDraw(game: Game): Game = game
@@ -451,7 +441,7 @@ class GameServiceImpl(
             winnerSide = null
         )
         .also {
-            clearGameCaches(it.id!!)
+            clearGameCaches(it.id)
         }
 
     private fun draw(interaction: StompGameInteractionDto, user: User, game: Game): Game =
@@ -493,12 +483,11 @@ class GameServiceImpl(
             ?.let { LichessGame.create(it.variant, it.sans) }
             ?: getDefaultLichessGame(gameId)
 
-    private fun getDefaultLichessGame(gameId: String): LichessGame {
-        val game = self.getGame(gameId)
-        val variant = lichessMapper.mapToLichessVariant(game.lobby.variant)
-        val sans = game.sans?.split(" ".toRegex()) ?: emptyList()
+    private fun getDefaultLichessGame(gameId: String): LichessGame = loadGame(gameId).let {
+        val variant = lichessMapper.mapToLichessVariant(it.lobby.variant)
+        val sans = it.sans?.split(" ".toRegex()) ?: emptyList()
 
-        return LichessGame.create(variant, sans)
+        LichessGame.create(variant, sans)
     }
 
     private fun getGameTimersFromCache(gameId: String): GameTimers? =
@@ -510,9 +499,8 @@ class GameServiceImpl(
     private fun giveUp(user: User, game: Game): Game {
         if (game.status != GameStatus.PROGRESS) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.GAME_NOT_STARTED,
                 "Game not in progress"
             )
         }
@@ -527,7 +515,7 @@ class GameServiceImpl(
             )
             .also {
                 incrementScoreForWinner(it, winner)
-                clearGameCaches(it.id!!)
+                clearGameCaches(it.id)
             }
     }
 
@@ -542,24 +530,32 @@ class GameServiceImpl(
             )
         }
 
+    private fun loadGame(gameId: String): Game = gameRepository
+        .findById(gameId)
+        .orElseThrow {
+            GameException(
+                gameId,
+                StompErrorCode.GAME_NOT_FOUND,
+                "Game not found"
+            )
+        }
+
     private fun processOffer(
         interaction: StompGameInteractionDto, user: User, game: Game, gameStatus: GameStatus,
     ): Game = when (interaction.action) {
         GameAction.OFFER -> {
             if (!game.status.isInProgress) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.GAME_NOT_STARTED,
                     "Game not in progress"
                 )
             }
 
             if (game.offerNickname != null) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.OFFER_ALREADY_SENT,
                     "Offer has been sent"
                 )
             }
@@ -573,19 +569,17 @@ class GameServiceImpl(
         GameAction.CONFIRM -> {
             if (game.status != gameStatus) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
                     "Unable to confirm the offer"
                 )
             }
 
             if (game.offerNickname == user.nickname) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
-                    "Please wait for your opponent to consider your offer"
+                    game.id,
+                    StompErrorCode.OFFER_SENT_TO_SELF,
+                    "Offer has been sent to self"
                 )
             }
 
@@ -599,9 +593,8 @@ class GameServiceImpl(
         GameAction.CANCEL -> {
             if (game.offerNickname == null) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.UNABLE_TO_CANCEL_GAME,
                     "Game can't be canceled"
                 )
             }
@@ -622,9 +615,8 @@ class GameServiceImpl(
         GameAction.OFFER -> {
             if (game.offerNickname != null) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.OFFER_ALREADY_SENT,
                     "Offer has been sent"
                 )
             }
@@ -638,19 +630,17 @@ class GameServiceImpl(
         GameAction.CONFIRM -> {
             if (game.rematchOffered == false) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
                     "Unable to confirm the offer"
                 )
             }
 
             if (game.offerNickname == user.nickname) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
-                    "Please wait for your opponent to consider your offer"
+                    game.id,
+                    StompErrorCode.OFFER_SENT_TO_SELF,
+                    "Offer has been sent to self"
                 )
             }
 
@@ -663,9 +653,8 @@ class GameServiceImpl(
         GameAction.CANCEL -> {
             if (game.offerNickname == null) {
                 throw GameException(
-                    String.format(TOPIC_GAME_ERROR_ID, game.id),
-                    HttpStatus.BAD_REQUEST.value(),
-                    gameMapper.mapToStompDto(game),
+                    game.id,
+                    StompErrorCode.UNABLE_TO_CANCEL_GAME,
                     "Game can't be canceled"
                 )
             }
@@ -684,14 +673,13 @@ class GameServiceImpl(
 
                 if (moves.isEmpty()) {
                     throw GameException(
-                        String.format(TOPIC_GAME_ERROR_ID, processedGame.id),
-                        HttpStatus.BAD_REQUEST.value(),
-                        gameMapper.mapToStompDto(processedGame),
+                        processedGame.id,
+                        StompErrorCode.UNABLE_TO_REVERT_MOVE,
                         "Unable to revert move"
                     )
                 }
 
-                val lichessGame = getLichessGame(processedGame.id!!)
+                val lichessGame = getLichessGame(processedGame.id)
 
                 lichessGame.undoMove()
                 updateLichessGamesCache(processedGame, lichessGame)
@@ -708,6 +696,7 @@ class GameServiceImpl(
                         halfMoves = lichessGame.ply,
                         fullMoves = lichessGame.fullMoveNumber,
                         lastMove = gameMove,
+                        moves = movesNoLast,
                         status = GameStatus.REVERT_MOVE,
                         whitePlayerTime = gameMove.whitePlayerTime
                     )
@@ -715,7 +704,7 @@ class GameServiceImpl(
                         if (it.timeLimit == GameTimeLimit.LIMITED && movesNoLast.size >= 2) {
                             updateGameTimersCache(it, currentSide)
                         } else {
-                            evictGameTimersFromCache(it.id!!)
+                            evictGameTimersFromCache(it.id)
                         }
                     }
             } else {
@@ -728,7 +717,7 @@ class GameServiceImpl(
             variant = lichessMapper.mapToLichessVariant(game.lobby.variant), sans = lichessGame.sans
         )
 
-        cacheManager.getCache(CACHE_LICHESS_GAMES)!!.put(game.id!!, entry)
+        cacheManager.getCache(CACHE_LICHESS_GAMES)!!.put(game.id, entry)
 
         val ttl = if (game.timeLimit == GameTimeLimit.LIMITED) {
             (max(
@@ -757,7 +746,7 @@ class GameServiceImpl(
         val timeLeft = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
         val timeExpiration = currentTime + timeLeft
 
-        self.getGameTimers(game.id!!, side, timeExpiration)
+        self.getGameTimers(game.id, side, timeExpiration)
 
         redisTemplate.expire(
             CACHE_GAME_TIMERS + "::" + game.id,
@@ -792,9 +781,8 @@ class GameServiceImpl(
 
         if (!hasValidMove) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.MOVE_NOT_VALID,
                 "Move is illegal"
             )
         }
@@ -811,9 +799,8 @@ class GameServiceImpl(
 
         if (!hasValidMove) {
             throw GameException(
-                String.format(TOPIC_GAME_ERROR_ID, game.id),
-                HttpStatus.BAD_REQUEST.value(),
-                gameMapper.mapToStompDto(game),
+                game.id,
+                StompErrorCode.MOVE_NOT_VALID,
                 "Move is illegal"
             )
         }
@@ -825,7 +812,6 @@ class GameServiceImpl(
         private const val CACHE_LICHESS_GAMES = "lichess_cache"
         private const val CACHE_RUNNING_GAMES = "running_games_cache"
         private const val TOPIC_GAME_ID = "/topic/game/%s"
-        private const val TOPIC_GAME_ERROR_ID = "/topic/game/error/%s"
         private const val TOPIC_RUNNING = "/topic/running/%s"
     }
 }

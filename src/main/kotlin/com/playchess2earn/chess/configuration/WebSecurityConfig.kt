@@ -39,7 +39,7 @@ class WebSecurityConfig(
     private val authSuccessHandler: OAuth2AuthenticationSuccessHandler,
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
     private val entryPoint: JwtAuthenticationEntryPoint,
-    private val resolver: GoogleOAuthResolver,
+    private val resolver: GoogleOAuthResolver
 ) {
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
@@ -96,7 +96,10 @@ class WebSecurityConfig(
             .simpDestMatchers("/app/connect").permitAll()
             .simpDestMatchers("/app/message/chat/game/{gameId}/spectators").permitAll()
             .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
-            .simpTypeMatchers(SimpMessageType.SUBSCRIBE, SimpMessageType.MESSAGE).hasAuthority("USER")
+            .simpTypeMatchers(
+                SimpMessageType.SUBSCRIBE,
+                SimpMessageType.MESSAGE
+            ).hasAuthority("USER")
             .simpTypeMatchers(
                 SimpMessageType.CONNECT,
                 SimpMessageType.UNSUBSCRIBE,

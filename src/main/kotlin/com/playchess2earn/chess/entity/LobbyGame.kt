@@ -1,19 +1,22 @@
 package com.playchess2earn.chess.entity
 
 import com.playchess2earn.chess.enums.*
-import com.playchess2earn.chess.listener.LobbyListener
 import jakarta.persistence.*
+import org.hibernate.annotations.IdGeneratorType
+import org.hibernate.engine.spi.SharedSessionContractImplementor
+import org.hibernate.generator.BeforeExecutionGenerator
+import org.hibernate.generator.EventType
 import java.math.BigDecimal
+import java.security.SecureRandom
 import java.util.*
 
+
 @Entity
-@Table(name = "lobbies")
-@EntityListeners(
-    LobbyListener::class
-)
+@Table(name = "lobby")
 class LobbyGame(
     @Id
-    var id: String? = null,
+    @GameId
+    val id: String = "",
 
     @Column
     val bet: BigDecimal,
@@ -77,7 +80,6 @@ class LobbyGame(
 ) : AbstractEntity()
 
 fun LobbyGame.copy(
-    id: String? = this.id,
     bet: BigDecimal = this.bet,
     time: Int = this.time,
     timeIncrement: Int = this.timeIncrement,
@@ -99,7 +101,7 @@ fun LobbyGame.copy(
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): LobbyGame = LobbyGame(
-    id = id,
+    id = this.id,
     bet = bet,
     time = time,
     timeIncrement = timeIncrement,
@@ -122,4 +124,39 @@ fun LobbyGame.copy(
     this.createdAt = createdAt
     this.updatedAt = updatedAt
 }
+
+class GameIdGenerator : BeforeExecutionGenerator {
+    private val secureRandom = SecureRandom()
+
+    override fun generate(
+        session: SharedSessionContractImplementor?,
+        owner: Any?,
+        currentValue: Any?,
+        eventType: EventType?
+    ): Any = generateRandomId(8)
+
+    override fun getEventTypes(): EnumSet<EventType> {
+        return EnumSet.of(EventType.INSERT)
+    }
+
+    private fun generateRandomId(length: Int): String {
+        val stringBuilder = StringBuilder(length)
+
+        for (i in 0 until length) {
+            stringBuilder.append(ALLOWED_CHARACTERS[secureRandom.nextInt(ALLOWED_CHARACTERS.length)])
+        }
+
+        return stringBuilder.toString()
+    }
+
+    companion object {
+        private const val ALLOWED_CHARACTERS =
+            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    }
+}
+
+@Target(AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.RUNTIME)
+@IdGeneratorType(GameIdGenerator::class)
+private annotation class GameId
 

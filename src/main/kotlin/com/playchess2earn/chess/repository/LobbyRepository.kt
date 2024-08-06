@@ -14,7 +14,7 @@ interface LobbyRepository : CrudRepository<LobbyGame, String> {
     @Query(
         value = """
             SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos 
-            FROM lobbies l WHERE l.status = :status) AS ranked WHERE ranked.id = :lobbyId
+            FROM lobby l WHERE l.status = :status) AS ranked WHERE ranked.id = :lobbyId
         """, nativeQuery = true
     )
     fun findPosition(@Param("lobbyId") lobbyId: String, @Param("status") status: String): Int?
@@ -22,7 +22,7 @@ interface LobbyRepository : CrudRepository<LobbyGame, String> {
     @Query(
         value = """
             SELECT pos
-            FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobbies l
+            FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobby l
             WHERE (:#{#filter.status == null} = true OR l.status = :#{#filter.status?.name()})
                 AND (:#{#filter.variant == null} = true OR l.variant = :#{#filter.variant?.name()})
                 AND (:#{#filter.time == null} = true OR l.time = :#{#filter.time})

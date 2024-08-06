@@ -14,7 +14,7 @@ import org.thymeleaf.templateresolver.ITemplateResolver
 
 @Configuration
 class EmailConfig(
-    private val mailProps: MailProperties,
+    private val mailProps: MailProperties
 ) {
     @Bean
     @Primary

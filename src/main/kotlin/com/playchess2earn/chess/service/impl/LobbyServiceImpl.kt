@@ -32,11 +32,11 @@ class LobbyServiceImpl(
     private val moneyService: MoneyService,
     private val socket: SimpMessagingTemplate,
     private val gameService: GameService,
-    @Lazy private val notificationService: NotificationService,
     private val objectMapper: ObjectMapper,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val userMapper: UserMapper,
     private val userService: UserService,
+    @Lazy private val notificationService: NotificationService
 ) : LobbyService {
     override fun getGames(
         user: User,
@@ -179,7 +179,7 @@ class LobbyServiceImpl(
             throw ApiException(HttpStatus.BAD_REQUEST, "Unable to accept game")
         }
 
-        moneyService.reserve(user, lobby.id!!, lobby.bet)
+        moneyService.reserve(user, lobby.id, lobby.bet)
 
         return chooseFreeSide(user, lobby)
             .copy(
@@ -215,7 +215,7 @@ class LobbyServiceImpl(
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
         }
 
-        moneyService.reserve(user, lobby.id!!, priorityDto.commission)
+        moneyService.reserve(user, lobby.id, priorityDto.commission)
 
         return lobby
             .copy(
@@ -271,7 +271,7 @@ class LobbyServiceImpl(
                 throw ApiException(HttpStatus.BAD_REQUEST, "Lobby cannot be canceled")
             }
 
-            moneyService.cancelReserve(lobby.id!!)
+            moneyService.cancelReserve(lobby.id)
 
             lobby
                 .copy(

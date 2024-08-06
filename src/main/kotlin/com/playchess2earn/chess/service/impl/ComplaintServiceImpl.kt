@@ -23,7 +23,7 @@ class ComplaintServiceImpl(
     private val complaintRepository: ComplaintRepository,
     private val complaintMapper: ComplaintMapper,
     private val gameService: GameService,
-    private val userService: UserService,
+    private val userService: UserService
 ) : ComplaintService {
     override fun getAll(gameId: String): List<ComplaintDto> =
         complaintRepository.findAllByGameIdAndActiveTrue(gameId).map { complaint: Complaint ->
@@ -39,7 +39,7 @@ class ComplaintServiceImpl(
     }
 
     override fun create(authentication: Authentication, createDto: ComplaintCreateDto) {
-        val gameDto = gameService.getGameDto(createDto.gameId)
+        val gameDto = gameService.getGame(createDto.gameId)
         val user = userService.getAuthenticatedUser(authentication)
         val nicknameOpponent = getOpponentNickname(user, gameDto)
 
@@ -88,7 +88,7 @@ class ComplaintServiceImpl(
             )
         }
 
-        val gameDto = gameService.getGameDto(complaint.gameId)
+        val gameDto = gameService.getGame(complaint.gameId)
         val user = userService.getAuthenticatedUser(authentication)
 
         hasAccess(user.nickname, gameDto)
