@@ -1,6 +1,5 @@
 package com.playchess2earn.chess.service.impl
 
-import com.antkorwin.xsync.XSync
 import com.playchess2earn.chess.dto.LobbyGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
@@ -35,12 +34,13 @@ class GameServiceImpl(
     private val gameMapper: GameMapper,
     private val gameRepository: GameRepository,
     private val lichessMapper: LichessMapper,
+    private val liveKitService: LiveKitService,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
     private val redisTemplate: RedisTemplate<String, Any>,
+    private val runningGamesService: RunningGamesService,
     private val socket: SimpMessagingTemplate,
     private val userService: UserService,
-    private val xSync: XSync<Long>,
     @Lazy private val lobbyService: LobbyService,
     @Lazy private val self: GameService
 ) : GameService {
@@ -75,12 +75,12 @@ class GameServiceImpl(
                     incrementScoreForWinner(it, winner)
                 }
 
-                clearGameCaches(game.id)
+                cleanUp(game.id)
 
                 val gameDto = self.saveGame(game)
 
                 sendGameState(gameMapper.mapToStompShortDto(gameDto))
-                updateRunningGamesCachesAndSend(game)
+                runningGamesService.updateCachesAndSend(game)
             }
         }
     }
@@ -115,7 +115,12 @@ class GameServiceImpl(
 
         updateLichessGamesCache(game, lichessGame)
         sendGameState(gameDto)
-        updateRunningGamesCachesAndSend(game)
+
+        runningGamesService.updateCachesAndSend(game)
+
+        if (game.lobby.recordable) {
+//            liveKitService.createRoomForGame(game)
+        }
     }
 
     @Cacheable(value = [CACHE_GAMES], key = "#gameId")
@@ -126,21 +131,6 @@ class GameServiceImpl(
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
     override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
         GameTimers(side, expiration)
-
-    @Cacheable(value = [CACHE_RUNNING_GAMES], key = "#userId")
-    override fun getRunningGames(userId: Long): List<StompGameDto> = gameRepository
-        .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-            userId, userId, listOf(
-                GameStatus.START,
-                GameStatus.PROGRESS,
-                GameStatus.OFFER_DRAW,
-                GameStatus.OFFER_REVERT_MOVE,
-                GameStatus.REVERT_MOVE
-            )
-        )
-        .map {
-            gameMapper.mapToStompDto(it)
-        }
 
     override fun processInteraction(
         authentication: Authentication,
@@ -168,7 +158,7 @@ class GameServiceImpl(
             sendGameState(gameMapper.mapToStompShortDto(gameDto))
         }
 
-        updateRunningGamesCachesAndSend(game)
+        runningGamesService.updateCachesAndSend(game)
     }
 
     override fun move(
@@ -188,9 +178,9 @@ class GameServiceImpl(
             )
         ) {
             throw GameException(
-                game.id,
                 StompErrorCode.GAME_NOT_STARTED,
-                "Game not in progress"
+                "Game not in progress",
+                game.id
             )
         }
 
@@ -202,9 +192,9 @@ class GameServiceImpl(
 
         val piece = lichessGame.getPieceAt(lichessFromSquare).orElseThrow {
             GameException(
-                game.id,
                 StompErrorCode.NO_PIECE_AT_SQUARE,
-                "No piece at specified square"
+                "No piece at specified square",
+                game.id
             )
         }
 
@@ -302,7 +292,7 @@ class GameServiceImpl(
         val gameDto = self.saveGame(updatedGame)
 
         sendGameState(gameMapper.mapToStompShortDto(gameDto))
-        updateRunningGamesCachesAndSend(updatedGame)
+        runningGamesService.updateCachesAndSend(updatedGame)
     }
 
     override fun rematch(interaction: StompGameInteractionDto, user: User, game: Game): Game =
@@ -365,43 +355,17 @@ class GameServiceImpl(
         }
     }
 
-    override fun sendRunningGames(userId: Long) {
-        self.getRunningGames(userId).also {
-            socket.convertAndSend(String.format(TOPIC_RUNNING, userId), it)
-        }
-    }
-
-    override fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) {
-        socket.convertAndSend(String.format(TOPIC_RUNNING, userId), runningGames)
-    }
-
-    @CachePut(value = [CACHE_RUNNING_GAMES], key = "#userId")
-    override fun updateUsersRunningGamesCache(userId: Long, game: Game): List<StompGameDto> =
-        xSync.evaluate(userId) {
-            getRunningGames(userId)
-                .filterNot {
-                    it.id == game.id
-                }
-                .let {
-                    if (game.status.isInProgress || game.status == GameStatus.OFFER_REMATCH) {
-                        listOf(gameMapper.mapToStompDto(game)) + it
-                    } else {
-                        it
-                    }
-                }
-        }
-
     private fun cancelGame(user: User, game: Game): Game {
         if (game.status !in listOf(GameStatus.START, GameStatus.REVERT_MOVE)) {
             throw GameException(
-                game.id,
                 StompErrorCode.UNABLE_TO_CANCEL_GAME,
-                "Cannot cancel a game in progress"
+                "Cannot cancel a game in progress",
+                game.id
             )
         }
 
         moneyService.takeCommission(user)
-        clearGameCaches(game.id)
+        cleanUp(game.id)
 
         return game.copy(
             status = GameStatus.CANCEL
@@ -411,14 +375,16 @@ class GameServiceImpl(
     private fun checkAccess(user: User, game: Game) {
         if (game.whitePlayerNickname != user.nickname && game.blackPlayerNickname != user.nickname) {
             throw GameException(
-                game.id,
                 StompErrorCode.USER_NOT_IN_GAME,
-                "User is not in the game"
+                "User is not in the game",
+                game.id
             )
         }
     }
 
-    private fun clearGameCaches(gameId: String) {
+    private fun cleanUp(gameId: String) {
+        liveKitService.deleteGameRoom(gameId)
+
         evictLichessGameFromCache(gameId)
         evictGameTimersFromCache(gameId)
     }
@@ -431,7 +397,7 @@ class GameServiceImpl(
         )
         .also {
             incrementScoreForWinner(it, side)
-            clearGameCaches(it.id)
+            cleanUp(it.id)
         }
 
     private fun declareDraw(game: Game): Game = game
@@ -441,7 +407,7 @@ class GameServiceImpl(
             winnerSide = null
         )
         .also {
-            clearGameCaches(it.id)
+            cleanUp(it.id)
         }
 
     private fun draw(interaction: StompGameInteractionDto, user: User, game: Game): Game =
@@ -499,9 +465,9 @@ class GameServiceImpl(
     private fun giveUp(user: User, game: Game): Game {
         if (game.status != GameStatus.PROGRESS) {
             throw GameException(
-                game.id,
                 StompErrorCode.GAME_NOT_STARTED,
-                "Game not in progress"
+                "Game not in progress",
+                game.id
             )
         }
 
@@ -515,7 +481,7 @@ class GameServiceImpl(
             )
             .also {
                 incrementScoreForWinner(it, winner)
-                clearGameCaches(it.id)
+                cleanUp(it.id)
             }
     }
 
@@ -534,9 +500,9 @@ class GameServiceImpl(
         .findById(gameId)
         .orElseThrow {
             GameException(
-                gameId,
                 StompErrorCode.GAME_NOT_FOUND,
-                "Game not found"
+                "Game not found",
+                gameId
             )
         }
 
@@ -546,17 +512,17 @@ class GameServiceImpl(
         GameAction.OFFER -> {
             if (!game.status.isInProgress) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.GAME_NOT_STARTED,
-                    "Game not in progress"
+                    "Game not in progress",
+                    game.id
                 )
             }
 
             if (game.offerNickname != null) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.OFFER_ALREADY_SENT,
-                    "Offer has been sent"
+                    "Offer has been sent",
+                    game.id
                 )
             }
 
@@ -569,17 +535,17 @@ class GameServiceImpl(
         GameAction.CONFIRM -> {
             if (game.status != gameStatus) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
-                    "Unable to confirm the offer"
+                    "Unable to confirm the offer",
+                    game.id
                 )
             }
 
             if (game.offerNickname == user.nickname) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.OFFER_SENT_TO_SELF,
-                    "Offer has been sent to self"
+                    "Offer has been sent to self",
+                    game.id
                 )
             }
 
@@ -593,9 +559,9 @@ class GameServiceImpl(
         GameAction.CANCEL -> {
             if (game.offerNickname == null) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.UNABLE_TO_CANCEL_GAME,
-                    "Game can't be canceled"
+                    "Game can't be canceled",
+                    game.id
                 )
             }
 
@@ -615,9 +581,9 @@ class GameServiceImpl(
         GameAction.OFFER -> {
             if (game.offerNickname != null) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.OFFER_ALREADY_SENT,
-                    "Offer has been sent"
+                    "Offer has been sent",
+                    game.id
                 )
             }
 
@@ -630,17 +596,17 @@ class GameServiceImpl(
         GameAction.CONFIRM -> {
             if (game.rematchOffered == false) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
-                    "Unable to confirm the offer"
+                    "Unable to confirm the offer",
+                    game.id
                 )
             }
 
             if (game.offerNickname == user.nickname) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.OFFER_SENT_TO_SELF,
-                    "Offer has been sent to self"
+                    "Offer has been sent to self",
+                    game.id
                 )
             }
 
@@ -653,9 +619,9 @@ class GameServiceImpl(
         GameAction.CANCEL -> {
             if (game.offerNickname == null) {
                 throw GameException(
-                    game.id,
                     StompErrorCode.UNABLE_TO_CANCEL_GAME,
-                    "Game can't be canceled"
+                    "Game can't be canceled",
+                    game.id
                 )
             }
 
@@ -673,9 +639,9 @@ class GameServiceImpl(
 
                 if (moves.isEmpty()) {
                     throw GameException(
-                        processedGame.id,
                         StompErrorCode.UNABLE_TO_REVERT_MOVE,
-                        "Unable to revert move"
+                        "Unable to revert move",
+                        processedGame.id
                     )
                 }
 
@@ -731,16 +697,6 @@ class GameServiceImpl(
         redisTemplate.expire(CACHE_LICHESS_GAMES + "::" + game.id, ttl, TimeUnit.SECONDS)
     }
 
-    private fun updateRunningGamesCachesAndSend(game: Game) {
-        val whitePlayerId = game.lobby.whitePlayer!!.id!!
-        val blackPlayerId = game.lobby.blackPlayer!!.id!!
-        val whitePlayerRunningGames = self.updateUsersRunningGamesCache(whitePlayerId, game)
-        val blackPlayerRunningGames = self.updateUsersRunningGamesCache(blackPlayerId, game)
-
-        sendRunningGames(whitePlayerId, whitePlayerRunningGames)
-        sendRunningGames(blackPlayerId, blackPlayerRunningGames)
-    }
-
     private fun updateGameTimersCache(game: Game, side: GameSide) {
         val currentTime = System.currentTimeMillis()
         val timeLeft = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
@@ -781,9 +737,9 @@ class GameServiceImpl(
 
         if (!hasValidMove) {
             throw GameException(
-                game.id,
                 StompErrorCode.MOVE_NOT_VALID,
-                "Move is illegal"
+                "Move is illegal",
+                game.id
             )
         }
     }
@@ -799,9 +755,9 @@ class GameServiceImpl(
 
         if (!hasValidMove) {
             throw GameException(
-                game.id,
                 StompErrorCode.MOVE_NOT_VALID,
-                "Move is illegal"
+                "Move is illegal",
+                game.id
             )
         }
     }
@@ -810,9 +766,7 @@ class GameServiceImpl(
         private const val CACHE_GAME_TIMERS = "timers_cache"
         private const val CACHE_GAMES = "games_cache"
         private const val CACHE_LICHESS_GAMES = "lichess_cache"
-        private const val CACHE_RUNNING_GAMES = "running_games_cache"
         private const val TOPIC_GAME_ID = "/topic/game/%s"
-        private const val TOPIC_RUNNING = "/topic/running/%s"
     }
 }
 

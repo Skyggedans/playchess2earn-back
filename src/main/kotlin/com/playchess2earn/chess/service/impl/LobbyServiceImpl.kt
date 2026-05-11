@@ -120,7 +120,7 @@ class LobbyServiceImpl(
             type = createDto.type,
             ratingRangeMin = createDto.ratingRangeMin,
             ratingRangeMax = createDto.ratingRangeMax,
-            variant = createDto.variant,
+            variant = createDto.variant
         ).let {
             chooseSide(user, it)
         }

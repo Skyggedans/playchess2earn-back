@@ -19,7 +19,7 @@ class WebSocketConfig(
 ) : WebSocketMessageBrokerConfigurer {
     override fun configureMessageBroker(config: MessageBrokerRegistry) {
         with(config) {
-            enableSimpleBroker("/topic")
+            enableSimpleBroker("/topic", "/user")
                 .setTaskScheduler(heartBeatScheduler())
                 .setHeartbeatValue(longArrayOf(15000, 15000))
             setApplicationDestinationPrefixes("/app")

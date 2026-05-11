@@ -79,3 +79,14 @@ cors:
     http://playchess2earn.com,
     https://pc2e.local:8090,
     http://localhost:8090
+
+livekit:
+#  url: http://pc2e.local:7880
+  url: https://192.168.1.126.openvidu-local.dev:7443
+  key: devkey
+  secret: secret
+#  properties:
+#    livekit:
+#      iceServers:
+#        - urls:
+#            - stun: stun.l.google.com:19302

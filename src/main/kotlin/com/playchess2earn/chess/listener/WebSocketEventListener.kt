@@ -5,6 +5,7 @@ import com.playchess2earn.chess.exception.GameException
 import com.playchess2earn.chess.security.UserPrincipal
 import com.playchess2earn.chess.service.GameService
 import com.playchess2earn.chess.service.NotificationService
+import com.playchess2earn.chess.service.RunningGamesService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
@@ -19,7 +20,8 @@ import java.util.regex.Pattern
 class WebSocketEventListener(
     private val controllerAdvise: ControllerAdvise,
     private val notificationService: NotificationService,
-    private val gameService: GameService
+    private val gameService: GameService,
+    private val runningGamesService: RunningGamesService
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -28,8 +30,9 @@ class WebSocketEventListener(
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
         val destination = stompAccessor.destination
+        val urlParts = destination?.split("/")
 
-        if (event.user != null && destination != null) {
+        if (event.user != null && urlParts != null) {
             if (areUrlsEqual(destination, TOPIC_GAME_ID_PATTERN)) {
                 log.info(
                     "Subscribe to game, session: {}, destination: {}, email: {}",
@@ -38,7 +41,6 @@ class WebSocketEventListener(
                     event.user!!.name
                 )
 
-                val urlParts = destination.split("/")
                 val gameId = urlParts.last()
 
                 try {
@@ -50,7 +52,7 @@ class WebSocketEventListener(
                 }
             }
 
-            if (areUrlsEqual(destination, TOPIC_NOTIFICATIONS_PATTERN)) {
+            if (areUrlsEqual(destination, USER_NOTIFICATIONS_PATTERN)) {
                 log.info(
                     "Subscribe to notifications, session: {}, destination: {}, email: {}",
                     sessionId,
@@ -58,8 +60,7 @@ class WebSocketEventListener(
                     event.user!!.name
                 )
 
-                val urlParts = destination.split("/")
-                val userId = urlParts.last().toLong()
+                val userId = urlParts[2].toLong()
                 val user = event.user
 
                 if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
@@ -71,7 +72,7 @@ class WebSocketEventListener(
                 }
             }
 
-            if (areUrlsEqual(destination, TOPIC_RUNNING_PATTERN)) {
+            if (areUrlsEqual(destination, USER_RUNNING_PATTERN)) {
                 log.info(
                     "Subscribe to running games, session: {}, destination: {}, email: {}",
                     sessionId,
@@ -79,15 +80,14 @@ class WebSocketEventListener(
                     event.user!!.name
                 )
 
-                val urlParts = destination.split("/")
-                val userId = urlParts.last().toLong()
+                val userId = urlParts[2].toLong()
                 val user = event.user
 
                 if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
                     val userPrincipal = user.principal as UserPrincipal
 
                     if (userId == userPrincipal.id) {
-                        gameService.sendRunningGames(userPrincipal.id)
+                        runningGamesService.sendRunningGames(userPrincipal.id)
                     }
                 }
             }
@@ -136,8 +136,8 @@ class WebSocketEventListener(
     }
 
     companion object {
-        private const val TOPIC_GAME_ID_PATTERN = "/topic/game/[^/]+$"
-        private const val TOPIC_NOTIFICATIONS_PATTERN = "/topic/notifications/[^/]+$"
-        private const val TOPIC_RUNNING_PATTERN = "/topic/running/[^/]+$"
+        private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
+        private const val USER_NOTIFICATIONS_PATTERN = "^/user/\\d+/notifications$"
+        private const val USER_RUNNING_PATTERN = "^/user/\\d+/running$"
     }
 }

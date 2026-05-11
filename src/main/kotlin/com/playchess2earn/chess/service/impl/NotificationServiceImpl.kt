@@ -45,7 +45,7 @@ class NotificationServiceImpl(
     override fun getAllUnread(userId: Long): List<StompNotificationDto> =
         notificationRepository
             .findAllByToUserIdAndRead(userId, false)
-            .map { notification: Notification ->
+            .map { notification ->
                 notificationMapper.mapToStompDto(notification)
             }
 
@@ -90,10 +90,11 @@ class NotificationServiceImpl(
             ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         when (notification.type) {
-            NotificationType.GAME_ACCEPTED, NotificationType.INVITE_TO_GAME -> {
+            NotificationType.GAME_ACCEPTED,
+            NotificationType.INVITE_TO_GAME -> {
                 val game = notification.lobbyGame
 
-                lobbyService.cancelGame(user, game!!.id!!)
+                lobbyService.cancelGame(user, game!!.id)
             }
         }
 
@@ -103,7 +104,7 @@ class NotificationServiceImpl(
     override fun sendAllUnread(userId: Long) {
         val notifications = getAllUnread(userId)
 
-        socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, userId), notifications)
+        socket.convertAndSendToUser(userId.toString(), USER_NOTIFICATIONS, notifications)
     }
 
     override fun sendGameAccepted(byUser: User, game: LobbyGame) {
@@ -118,7 +119,7 @@ class NotificationServiceImpl(
 
         val notifications = listOf(notificationMapper.mapToStompDto(notification))
 
-        socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, game.creator.id), notifications)
+        socket.convertAndSendToUser(game.creator.id.toString(), USER_NOTIFICATIONS, notifications)
     }
 
     override fun sendInviteToGame(toUser: User, game: LobbyGame) {
@@ -133,10 +134,10 @@ class NotificationServiceImpl(
 
         val notifications = listOf(notificationMapper.mapToStompDto(notification))
 
-        socket.convertAndSend(String.format(TOPIC_NOTIFICATIONS, toUser.id), notifications)
+        socket.convertAndSendToUser(toUser.id.toString(), USER_NOTIFICATIONS, notifications)
     }
 
     companion object {
-        private const val TOPIC_NOTIFICATIONS = "/topic/notifications/%s"
+        private const val USER_NOTIFICATIONS = "/notifications"
     }
 }

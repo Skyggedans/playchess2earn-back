@@ -2,6 +2,7 @@ package com.playchess2earn.chess
 
 import com.playchess2earn.chess.props.CorsProperties
 import com.playchess2earn.chess.props.JwtProperties
+import com.playchess2earn.chess.props.LiveKitProperties
 import com.playchess2earn.chess.props.MailProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -17,7 +18,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableConfigurationProperties(
     CorsProperties::class,
     JwtProperties::class,
-    MailProperties::class,
+    LiveKitProperties::class,
+    MailProperties::class
 )
 //@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication

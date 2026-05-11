@@ -2,7 +2,7 @@ package com.playchess2earn.chess.exception
 
 import com.playchess2earn.chess.enums.StompErrorCode
 
-class GameException(val gameId: String, code: StompErrorCode, message: String) :
+class GameException(code: StompErrorCode, message: String, val gameId: String) :
     StompException(code, message) {
     override val destination
         get() = String.format(TOPIC_GAME_ID_ERRORS, gameId)

@@ -6,18 +6,6 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.oauth2.core.user.OAuth2User
 
-class UserPrincipalImpl(
-    user: User,
-    val attrs: Map<String, Any> = emptyMap(),
-) : User(
-    id = user.id,
-    email = user.email,
-    nickname = user.nickname,
-    password = user.password,
-    provider = user.provider,
-    roles = user.roles
-)
-
 class UserPrincipal(
     val user: User,
     val attrs: Map<String, Any> = emptyMap()

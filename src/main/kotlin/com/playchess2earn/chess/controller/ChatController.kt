@@ -2,7 +2,8 @@ package com.playchess2earn.chess.controller
 
 import com.playchess2earn.chess.dto.ChatMessage
 import com.playchess2earn.chess.dto.EventMessageDto
-import com.playchess2earn.chess.exception.MessageException
+import com.playchess2earn.chess.enums.StompErrorCode
+import com.playchess2earn.chess.exception.ChatException
 import com.playchess2earn.chess.service.GameService
 import com.playchess2earn.chess.service.UserService
 import org.springframework.http.HttpStatus
@@ -28,35 +29,48 @@ class ChatController(
     fun messagePrivateChat(
         authentication: Authentication,
         @DestinationVariable("username") username: String,
-        @Payload message: ChatMessage,
+        @Payload message: ChatMessage
     ) {
-        val message = message.copy(username = authentication.name)
+        val message = message.copy(
+            username = authentication.name
+        )
 
         socket.convertAndSend(String.format("/topic/message/chat/private/%s", username), message)
     }
 
-    @MessageMapping("/message/chat/game/{gameId}/players")
+    @MessageMapping("/game/{gameId}/chat")
     fun lobbyChatPlayers(
-        authentication: Authentication, @DestinationVariable("gameId") gameId: String, @Payload message: ChatMessage,
+        authentication: Authentication,
+        @DestinationVariable("gameId") gameId: String,
+        @Payload message: ChatMessage
     ) {
         val user = userService.getAuthenticatedUser(authentication)
         val gameDto = gameService.getGame(gameId)
 
         if (gameDto.whitePlayerNickname != user.nickname && gameDto.blackPlayerNickname != user.nickname) {
-            throw MessageException(HttpStatus.BAD_REQUEST.value(), "No access to chat")
+            throw ChatException(StompErrorCode.USER_NOT_IN_GAME, "No access to chat", gameId)
         }
 
-        val message = message.copy(username = authentication.name)
+        val message = message.copy(
+            username = authentication.name
+        )
 
         socket.convertAndSend(String.format("/topic/message/chat/game/%s/players", gameId), message)
     }
 
     @MessageMapping("/message/chat/game/{gameId}/spectators")
     fun lobbyChatSpectators(
-        authentication: Authentication, @DestinationVariable("gameId") gameId: String, @Payload message: ChatMessage,
+        authentication: Authentication,
+        @DestinationVariable("gameId") gameId: String,
+        @Payload message: ChatMessage
     ) {
-        val message = message.copy(username = authentication.name)
+        val message = message.copy(
+            username = authentication.name
+        )
 
-        socket.convertAndSend(String.format("/topic/message/chat/game/%s/spectators", gameId), message)
+        socket.convertAndSend(
+            String.format("/topic/message/chat/game/%s/spectators", gameId),
+            message
+        )
     }
 }

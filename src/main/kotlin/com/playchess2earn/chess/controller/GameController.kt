@@ -19,12 +19,11 @@ class GameController(
     @Autowired private val socket: SimpMessagingTemplate,
     @Autowired private val gameService: GameService,
 ) {
-
     @GetMapping("/{gameId}")
     fun getGame(@PathVariable gameId: String?): StompGameDto? =
         gameId?.let { gameService.getGame(it) }
 
-    @MessageMapping("/game/move/{gameId}")
+    @MessageMapping("/game/{gameId}/move")
     fun move(
         authentication: Authentication,
         @DestinationVariable("gameId") gameId: String,
@@ -33,7 +32,7 @@ class GameController(
         gameService.move(authentication, gameId, gameMoveDto)
     }
 
-    @MessageMapping("/game/interaction/{gameId}")
+    @MessageMapping("/game/{gameId}/interaction")
     fun interaction(
         authentication: Authentication,
         @DestinationVariable("gameId") gameId: String,

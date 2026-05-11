@@ -25,7 +25,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
@@ -50,19 +50,20 @@ class WebSecurityConfig(
             sessionManagement {
                 sessionCreationPolicy = SessionCreationPolicy.STATELESS
             }
-            authorizeRequests {
+            authorizeHttpRequests {
                 authorize("/", permitAll)
                 authorize("/auth/*", permitAll)
                 authorize("/game/{gameId}", permitAll)
+                authorize("/game/{gameId}/recording/token", permitAll)
                 authorize("/lobby", permitAll)
                 authorize("/user/{nickname}", permitAll)
                 authorize("/user/@me", permitAll)
                 authorize("/user/avatar/{nickname}", permitAll)
                 authorize("/user/password/reset", permitAll)
                 authorize("/user/confirm", permitAll)
-                authorize(AntPathRequestMatcher("/user/password/change", HttpMethod.POST.name()), permitAll)
-                authorize(AntPathRequestMatcher("/user", HttpMethod.POST.name()), permitAll)
-                authorize(AntPathRequestMatcher("/complaint", HttpMethod.PUT.name()), hasAuthority(UserRole.ADMIN.name))
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user/password/change"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/complaint"), hasAuthority(UserRole.ADMIN.name))
                 authorize("/ws/**", permitAll)
                 authorize(anyRequest, authenticated)
             }
@@ -87,8 +88,9 @@ class WebSecurityConfig(
 
     @Bean
     fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> {
-        return messages.simpDestMatchers("/topic/game/{gameId}").permitAll()
-            .simpDestMatchers("/topic/game/move/{gameId}").permitAll()
+        return messages
+            .simpDestMatchers("/topic/game/{gameId}").permitAll()
+            .simpDestMatchers("/topic/game/{gameId}/move").permitAll()
             .simpDestMatchers("/topic/message/chat/game/{gameId}/spectators").permitAll()
             .simpDestMatchers("/topic/lobby").permitAll()
             .simpDestMatchers("/topic/notification").permitAll()

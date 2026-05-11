@@ -2,15 +2,15 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.springframework.boot") version "3.3.0"
-    id("io.spring.dependency-management") version "1.1.6"
-    kotlin("jvm") version "2.0.0"
-    kotlin("kapt") version "2.0.0"
-    kotlin("plugin.spring") version "2.0.0"
-    kotlin("plugin.jpa") version "2.0.0"
-    kotlin("plugin.lombok") version "2.0.0"
-    kotlin("plugin.allopen") version "2.0.0"
-    id("io.freefair.lombok") version "8.6"
+    id("org.springframework.boot") version "3.5.13"
+    id("io.spring.dependency-management") version "1.1.7"
+    kotlin("jvm") version "2.3.21"
+    kotlin("kapt") version "2.3.21"
+    kotlin("plugin.spring") version "2.3.21"
+    kotlin("plugin.jpa") version "2.3.21"
+    kotlin("plugin.lombok") version "2.3.21"
+    kotlin("plugin.allopen") version "2.3.21"
+    id("io.freefair.lombok") version "9.5.0"
 }
 
 group = "com.playchess2earn"
@@ -47,8 +47,8 @@ springBoot {
     mainClass.set("com.playchess2earn.chess.ChessApplicationKt")
 }
 
-extra["springCloudGcpVersion"] = "4.9.4"
-extra["springCloudVersion"] = "2022.0.5"
+extra["springCloudGcpVersion"] = "7.4.6"
+extra["springCloudVersion"] = "2025.0.0"
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -68,18 +68,19 @@ dependencies {
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
     implementation("io.jsonwebtoken:jjwt:0.12.3")
+    implementation("io.livekit:livekit-server:0.8.0")
     implementation("org.ehcache:ehcache:3.10.8")
     implementation("org.hibernate:hibernate-jcache:6.5.2.Final")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.lichess:scalachess_3:16.0.6")
-    implementation("org.lichess:scalalib-core_3:11.1.5")
+    implementation("com.github.lichess-org.scalachess:scalachess_3:17.15.5")
+    implementation("org.lichess:scalalib-core_3:11.10.5")
     implementation("org.mapstruct:mapstruct:1.5.5.Final")
     implementation("org.mapstruct.extensions.spring:mapstruct-spring-annotations:1.1.1")
-    implementation("org.scala-lang:scala3-library_3:3.3.3")
-    implementation("org.typelevel:cats-core_3:2.10.0")
-    implementation("org.typelevel:alleycats-core_3:2.10.0")
-    implementation("org.typelevel:cats-parse_3:1.0.0")
-    implementation("org.typelevel:kittens_3:3.3.0")
+    implementation("org.scala-lang:scala3-library_3:3.8.3")
+    implementation("org.typelevel:cats-core_3:2.13.0")
+    implementation("org.typelevel:alleycats-core_3:2.13.0")
+    implementation("org.typelevel:cats-parse_3:1.1.0")
+    implementation("org.typelevel:kittens_3:3.5.0")
     compileOnly("org.projectlombok:lombok")
     runtimeOnly("org.postgresql:postgresql")
     annotationProcessor("org.projectlombok:lombok:1.18.30")
