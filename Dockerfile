@@ -2,7 +2,7 @@ FROM twistedbytes/centos9-stream as builder
 
 ENV SBT_VERSION 1.9.9
 ENV JAVA_VERSION 21.0.2
-ENV GRADLE_VERSION 8.7
+ENV GRADLE_VERSION 9.5.0
 
 # Bintray preparation
 RUN rm -f /etc/yum.repos.d/bintray-rpm.repo
@@ -47,10 +47,11 @@ RUN gradle bootJar
 
 FROM eclipse-temurin:21-jre-alpine
 
+WORKDIR /app
 COPY --from=builder /app/build/libs/*.jar /app/pc2e.jar
 COPY ./credentials.json /app/credentials.json
 
 # Running server
-EXPOSE 9001
+EXPOSE 8080
 CMD ["java", "-jar", "/app/pc2e.jar"]
 

@@ -4,25 +4,17 @@ import com.playchess2earn.chess.enums.ChatMessageType
 import jakarta.persistence.*
 import org.hibernate.annotations.CacheConcurrencyStrategy
 import org.springframework.cache.annotation.Cacheable
-import java.io.Serializable
 import java.util.*
 
 
-@Embeddable
-private data class ChatMessageId(
-    val toUserId: Long,
-    val createdAt: Date?
-) : Serializable
-
 @Entity
 @Table(name = "chat_messages")
-@IdClass(ChatMessageId::class)
 @Cacheable
 @org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class ChatMessage(
     @Id
-    @Column(name = "to_user_id")
-    val toUserId: Long,
+    @GeneratedValue(strategy = GenerationType.UUID)
+    val id: UUID? = null,
 
     @Column
     @Enumerated(EnumType.STRING)

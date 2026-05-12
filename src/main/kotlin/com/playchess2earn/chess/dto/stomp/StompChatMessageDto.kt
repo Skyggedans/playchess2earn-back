@@ -9,7 +9,7 @@ import java.util.*
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class StompChatMessageDto(
     @JsonProperty("id")
-    val id: Long,
+    val id: UUID,
 
     @JsonProperty("t")
     val type: ChatMessageType,
