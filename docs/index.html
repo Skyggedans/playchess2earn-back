@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>PlayChess2Earn — Crypto Wallet Module</title>
+    <meta name="description" content="Документация крипто-модуля PlayChess2Earn">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
+    <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/docsify@4/lib/themes/vue.css">
+    <style>
+        :root {
+            --theme-color: #2b8a3e;
+            --link-color: #2b8a3e;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+                "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        }
+
+        .markdown-section {
+            max-width: 1100px;
+        }
+
+        .markdown-section pre {
+            padding: 1.2em 1em;
+            border-radius: 6px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+
+        .markdown-section code {
+            border-radius: 3px;
+            padding: 2px 5px;
+        }
+
+        .markdown-section table {
+            display: table;
+            width: 100%;
+        }
+
+        .markdown-section h1,
+        .markdown-section h2,
+        .markdown-section h3 {
+            margin-top: 1.8rem;
+        }
+
+        .markdown-section h1 {
+            border-bottom: 2px solid #e0e0e0;
+            padding-bottom: 0.4em;
+        }
+
+        .markdown-section h2 {
+            border-bottom: 1px solid #f0f0f0;
+            padding-bottom: 0.3em;
+        }
+
+        .sidebar {
+            background-color: #f8f9fa;
+        }
+
+        .sidebar-toggle {
+            background-color: transparent;
+        }
+
+        /* Custom blockquote */
+        .markdown-section blockquote {
+            border-left: 4px solid var(--theme-color);
+            background-color: #f1f8f4;
+            padding: 0.8em 1em;
+            margin: 1em 0;
+        }
+
+        /* Status badge in headings */
+        .markdown-section h3 {
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+        }
+    </style>
+</head>
+<body>
+<div id="app">Загрузка документации...</div>
+
+<script>
+    window.$docsify = {
+        name: 'Crypto Wallet Module',
+        loadSidebar: true,
+        subMaxLevel: 3,
+        homepage: 'CRYPTO_MODULE.md',
+        auto2top: true,
+        maxLevel: 4,
+        relativePath: false,
+        notFoundPage: false,
+        search: {
+            maxAge: 86400000,
+            paths: 'auto',
+            placeholder: 'Поиск по документации...',
+            noData: 'Ничего не найдено',
+            depth: 6,
+        },
+        copyCode: {
+            buttonText: 'Скопировать',
+            errorText: 'Ошибка',
+            successText: 'Скопировано',
+        },
+        pagination: {
+            previousText: 'Назад',
+            nextText: 'Вперёд',
+            crossChapter: true,
+            crossChapterText: true,
+        },
+        themeable: {
+            readyTransition: true,
+            responsiveTables: true,
+        },
+    };
+</script>
+
+<!-- Docsify core -->
+<script src="//cdn.jsdelivr.net/npm/docsify@4"></script>
+
+<!-- Plugins -->
+<script src="//cdn.jsdelivr.net/npm/docsify/lib/plugins/search.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/docsify-copy-code"></script>
+<script src="//cdn.jsdelivr.net/npm/docsify-pagination/dist/docsify-pagination.min.js"></script>
+
+<!-- Syntax highlighting for our stack -->
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-bash.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-kotlin.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-java.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-yaml.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-sql.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-typescript.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-json.min.js"></script>
+<script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-groovy.min.js"></script>
+</body>
+</html>
