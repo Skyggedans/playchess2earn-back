@@ -1,12 +1,27 @@
 # version: '3.8'
 
 services:
+  traefik:
+    image: traefik:v3
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+    ports:
+      - "80:80"
+      - "8888:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+
   postgres:
     image: postgres:latest
     environment:
       - POSTGRES_DB=chess
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_USER=${POSTGRES_USER:?missing}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?missing}
     command: [ "postgres", "-c", "max_connections=200" ]
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U postgres -d chess" ]
@@ -33,16 +48,81 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8080:8080"
+    # Mount a credentials file only when GCP features need it.
+    volumes:
+       - ./credentials.json:/app/credentials.json:ro
     environment:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/chess
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=postgres
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:?missing}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?missing}
       - SPRING_DATA_REDIS_HOST=redis
       - SPRING_DATA_REDIS_PORT=6379
-      - JWT_SECRET_KEY=playchess2earn_default_dev_secret_key_256bit!!
+      - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID:?missing}
+      - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET:?missing}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?missing}
+      - SPRING_MAIL_DOMAIN=${SPRING_MAIL_DOMAIN:-https://pc2e.local:8090}
+      - SPRING_MAIL_HOST=${SPRING_MAIL_HOST:-}
+      - SPRING_MAIL_PORT=${SPRING_MAIL_PORT:-587}
+      - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:-}
+      - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:-}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-playchess2earn}
+      - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:-playchess2earn}
+      - GCP_CREDENTIALS_LOCATION=${GCP_CREDENTIALS_LOCATION:-}
+      - LIVEKIT_URL=${LIVEKIT_URL:-}
+      - LIVEKIT_KEY=${LIVEKIT_KEY:-}
+      - LIVEKIT_SECRET=${LIVEKIT_SECRET:-}
+      - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://pc2e.local:8090}
+      - URLS_SERVER=${URLS_SERVER:-http://api.pc2e.localhost}
+      - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://pc2e.local:8090/auth.html}
+      - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://api.pc2e.localhost,https://pc2e.local:8090,http://api.pc2e.localhost,http://localhost:8090}
+      - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-DEBUG}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pc2e.rule=Host(`api.pc2e.localhost`)"
+      - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
     restart: always
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_LISTEN_PORT: 8021
+      PGADMIN_DEFAULT_PASSWORD: password
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGPASS_FILE: /pgadmin4/.pgpass
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pgadmin.rule=Host(`pgadmin.pc2e.localhost`)"
+      - "traefik.http.services.pgadmin.loadbalancer.server.port=8021"
+    volumes:
+      - ./pgadmin/preferences.json:/pgadmin4/preferences.json
+      - ./pgadmin/servers.json:/pgadmin4/servers.json
+      - ./pgadmin/.pgpass:/pgadmin4/.pgpass
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    restart: always
+    environment:
+      PORT: 8022
+      REDIS_HOSTS: local:redis:6379
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.redis-commander.rule=Host(`redis.pc2e.localhost`)"
+      - "traefik.http.services.redis-commander.loadbalancer.server.port=8022"
+    depends_on:
+      redis:
+        condition: service_started
+
+volumes:
+  pgadmin_data:

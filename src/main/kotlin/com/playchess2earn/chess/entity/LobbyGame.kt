@@ -2,10 +2,6 @@ package com.playchess2earn.chess.entity
 
 import com.playchess2earn.chess.enums.*
 import jakarta.persistence.*
-import org.hibernate.annotations.IdGeneratorType
-import org.hibernate.engine.spi.SharedSessionContractImplementor
-import org.hibernate.generator.BeforeExecutionGenerator
-import org.hibernate.generator.EventType
 import java.math.BigDecimal
 import java.security.SecureRandom
 import java.util.*
@@ -15,8 +11,7 @@ import java.util.*
 @Table(name = "lobby")
 class LobbyGame(
     @Id
-    @GameId
-    val id: String = "",
+    val id: String = GameIdGenerator.generateId(),
 
     @Column
     val bet: BigDecimal,
@@ -125,38 +120,14 @@ fun LobbyGame.copy(
     this.updatedAt = updatedAt
 }
 
-class GameIdGenerator : BeforeExecutionGenerator {
-    private val secureRandom = SecureRandom()
+object GameIdGenerator {
+    private const val ALLOWED_CHARACTERS =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-    override fun generate(
-        session: SharedSessionContractImplementor?,
-        owner: Any?,
-        currentValue: Any?,
-        eventType: EventType?
-    ): Any = generateRandomId(8)
+    fun generateId(length: Int = 8): String {
+        val rng = SecureRandom()
 
-    override fun getEventTypes(): EnumSet<EventType> {
-        return EnumSet.of(EventType.INSERT)
-    }
-
-    private fun generateRandomId(length: Int): String {
-        val stringBuilder = StringBuilder(length)
-
-        for (i in 0 until length) {
-            stringBuilder.append(ALLOWED_CHARACTERS[secureRandom.nextInt(ALLOWED_CHARACTERS.length)])
-        }
-
-        return stringBuilder.toString()
-    }
-
-    companion object {
-        private const val ALLOWED_CHARACTERS =
-            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        return (0 until length).map { ALLOWED_CHARACTERS[rng.nextInt(ALLOWED_CHARACTERS.length)] }.joinToString("")
     }
 }
-
-@Target(AnnotationTarget.FIELD)
-@Retention(AnnotationRetention.RUNTIME)
-@IdGeneratorType(GameIdGenerator::class)
-private annotation class GameId
 

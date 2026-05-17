@@ -49,7 +49,6 @@ FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
 COPY --from=builder /app/build/libs/*.jar /app/pc2e.jar
-COPY ./credentials.json /app/credentials.json
 
 # Running server
 EXPOSE 8080

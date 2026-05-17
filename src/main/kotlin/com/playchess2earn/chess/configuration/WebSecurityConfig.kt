@@ -65,6 +65,8 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/complaint"), hasAuthority(UserRole.ADMIN.name))
                 authorize("/ws/**", permitAll)
+                authorize("/oauth2/authorization/**", permitAll)
+                authorize("/login/oauth2/code/**", permitAll)
                 authorize(anyRequest, authenticated)
             }
             oauth2Login {

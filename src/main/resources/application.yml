@@ -3,12 +3,12 @@ spring:
     type: redis
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
   datasource:
-    url: jdbc:postgresql://localhost:5432/chess
-    username: postgres
-    password: postgres
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/chess}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
   jpa:
     hibernate:
       ddl-auto: update
@@ -18,11 +18,11 @@ spring:
           use_second_level_cache: true
           region.factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
   mail:
-    domain: your_domain
-    host: your_mailgun_server
-    port: 587
-    username: your_username
-    password: your_password
+    domain: ${SPRING_MAIL_DOMAIN:https://playchess2earn.com}
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
     properties:
       mail:
         smtp:
@@ -34,33 +34,36 @@ spring:
       client:
         registration:
           google:
-            clientId: your_google_client_id
-            clientSecret: your_google_client_secret
+            client-id: ${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID:}
+            client-secret: ${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET:}
             scope:
               - email
               - profile
 
   cloud:
     gcp:
-      project-id: playchess2earn
+      project-id: ${GCP_PROJECT_ID:playchess2earn}
       credentials:
-#        location: classpath:credentials.json
-        location: file:./credentials.json
+        location: ${GCP_CREDENTIALS_LOCATION:}
 
 gcp:
   bucket:
-    name: playchess2earn
+    name: ${GCP_BUCKET_NAME:playchess2earn}
 
 jwt:
-  secret-key: your_secret_key
+  secret-key: ${JWT_SECRET_KEY}
   access-token-expire-in-hours: 24
   refresh-token-expire-in-hours: 168
   redirect-uris:
     desktop:
       endpoint: http://localhost:38321/auth
     web:
-      endpoint: https://playchess2earn.com/auth.html
+      endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
       is-default: true
+
+logging:
+  level:
+    org.springframework.web.filter.CommonsRequestLoggingFilter: ${REQUEST_LOG_LEVEL:INFO}
 
 scheduler:
   cron:
@@ -68,25 +71,13 @@ scheduler:
       timeIsOver: 0 * * * * * # every minute
 
 urls:
-  web-client: http://playchess2earn.com
-  server: http://api.playchess2earn.com
+  web-client: ${URLS_WEB_CLIENT:https://playchess2earn.com}
+  server: ${URLS_SERVER:https://api.playchess2earn.com}
 
 cors:
-  subdomains: >
-    https://api.playchess2earn.com,
-    https://playchess2earn.com,
-    http://api.playchess2earn.com,
-    http://playchess2earn.com,
-    https://pc2e.local:8090,
-    http://localhost:8090
+  subdomains: ${CORS_SUBDOMAINS:https://api.playchess2earn.com,https://playchess2earn.com,http://api.playchess2earn.com,http://playchess2earn.com}
 
 livekit:
-#  url: http://pc2e.local:7880
-  url: https://192.168.1.126.openvidu-local.dev:7443
-  key: devkey
-  secret: secret
-#  properties:
-#    livekit:
-#      iceServers:
-#        - urls:
-#            - stun: stun.l.google.com:19302
+  url: ${LIVEKIT_URL:}
+  key: ${LIVEKIT_KEY:}
+  secret: ${LIVEKIT_SECRET:}

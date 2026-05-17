@@ -35,6 +35,10 @@ out/
 
 ### VS Code ###
 .vscode/
+.env
+credentials.json
+src/main/resources/credentials.json
+src/main/kotlin/credentials.json
 
 ### Kotlin ###
 .kotlin

@@ -17,7 +17,7 @@ class Game(
     @Id
     val id: String = "",
 
-    @OneToOne(fetch = FetchType.EAGER, cascade = [CascadeType.ALL])
+    @OneToOne(fetch = FetchType.EAGER, cascade = [CascadeType.MERGE, CascadeType.REMOVE, CascadeType.REFRESH, CascadeType.DETACH])
     @JoinColumn(name = "id")
     @MapsId
     val lobby: LobbyGame,
@@ -120,7 +120,7 @@ fun Game.copy(
     timesPlayed: Int = this.timesPlayed,
     rematchOffered: Boolean? = this.rematchOffered,
     createdAt: Date? = this.createdAt,
-    updatedAt: Date? = this.updatedAt
+    updatedAt: Date? = this.updatedAt,
 ): Game = Game(
     id = this.id,
     moves = moves,
