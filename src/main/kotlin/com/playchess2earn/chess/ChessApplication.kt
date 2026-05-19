@@ -1,15 +1,16 @@
 package com.playchess2earn.chess
 
-import com.playchess2earn.chess.props.CorsProperties
-import com.playchess2earn.chess.props.JwtProperties
-import com.playchess2earn.chess.props.LiveKitProperties
-import com.playchess2earn.chess.props.MailProperties
+import com.playchess2earn.chess.shared.web.CorsProperties
+import com.playchess2earn.chess.shared.security.JwtProperties
+import com.playchess2earn.chess.livekit.LiveKitProperties
+import com.playchess2earn.chess.email.MailProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
 import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
+
 
 @EnableMethodSecurity
 @SpringBootApplication

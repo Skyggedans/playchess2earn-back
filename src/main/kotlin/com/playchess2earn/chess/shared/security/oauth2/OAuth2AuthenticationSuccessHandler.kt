@@ -1,0 +1,53 @@
+package com.playchess2earn.chess.shared.security.oauth2
+
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.security.DeviceAuthProperties
+import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.HttpStatus
+import org.springframework.security.core.Authentication
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler
+import org.springframework.stereotype.Component
+import org.springframework.web.util.UriComponentsBuilder
+
+
+@Component
+class OAuth2AuthenticationSuccessHandler(
+    private val deviceAuthProps: DeviceAuthProperties,
+    private val jwtProvider: JwtProvider
+) : SimpleUrlAuthenticationSuccessHandler() {
+    override fun onAuthenticationSuccess(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        authentication: Authentication,
+    ) {
+        val targetUrl = determineTargetUrl(request, response, authentication)
+
+        if (response.isCommitted) {
+            return
+        }
+
+        clearAuthenticationAttributes(request)
+        redirectStrategy.sendRedirect(request, response, targetUrl)
+    }
+
+    override fun determineTargetUrl(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        authentication: Authentication
+    ): String {
+        val accessToken = jwtProvider.createAccessToken(authentication)
+        val refreshToken = jwtProvider.createRefreshToken()
+
+        val state = deviceAuthProps
+            .getRedirectUri(request.getParameter("state"))
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+
+        return UriComponentsBuilder.fromUriString(state.endpoint)
+            .queryParam("accessToken", accessToken)
+            .queryParam("refreshToken", refreshToken)
+            .build()
+            .toUriString()
+    }
+}

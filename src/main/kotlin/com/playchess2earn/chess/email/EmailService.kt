@@ -1,0 +1,46 @@
+package com.playchess2earn.chess.email
+
+import com.playchess2earn.chess.shared.exception.ApiException
+import jakarta.mail.MessagingException
+import org.springframework.context.i18n.LocaleContextHolder
+import org.springframework.http.HttpStatus
+import org.springframework.mail.javamail.JavaMailSender
+import org.springframework.mail.javamail.MimeMessageHelper
+import org.springframework.scheduling.annotation.Async
+import org.springframework.stereotype.Service
+import org.thymeleaf.TemplateEngine
+import org.thymeleaf.context.Context
+
+
+@Service
+class EmailService(
+    private val mailProps: MailProperties,
+    private val javaMailSender: JavaMailSender,
+    private val htmlTemplateEngine: TemplateEngine
+)  {
+    @Async
+    fun sendHtml(email: EmailDto) {
+        val mimeMessage = javaMailSender.createMimeMessage()
+        val mimeMessageHelper: MimeMessageHelper
+
+        try {
+            val ctx = Context(LocaleContextHolder.getLocale()).apply {
+                setVariable("email", email.recipient)
+                setVariable("url", mailProps.domain + email.url)
+            }
+
+            val htmlContent = htmlTemplateEngine.process(email.templateName, ctx)
+
+            mimeMessageHelper = MimeMessageHelper(mimeMessage, true).apply {
+                setFrom(mailProps.username!!)
+                setTo(email.recipient)
+                setText(htmlContent, true)
+                setSubject(email.subject)
+            }
+
+            javaMailSender.send(mimeMessageHelper.mimeMessage)
+        } catch (e: MessagingException) {
+            throw ApiException(HttpStatus.BAD_REQUEST, e.message ?: "Error sending email")
+        }
+    }
+}

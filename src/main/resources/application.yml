@@ -20,6 +20,14 @@ spring:
         cache:
           use_second_level_cache: true
           region.factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
+  modulith:
+    events:
+      republish-outstanding-events-on-restart: true
+      completion-mode: DELETE
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
   mail:
     domain: ${SPRING_MAIL_DOMAIN:playchess2earn.com}
     host: ${SPRING_MAIL_HOST:}
@@ -42,7 +50,6 @@ spring:
             scope:
               - email
               - profile
-
   cloud:
     gcp:
       project-id: ${GCP_PROJECT_ID:playchess2earn}
@@ -57,6 +64,8 @@ jwt:
   secret-key: ${JWT_SECRET_KEY}
   access-token-expire-in-hours: 24
   refresh-token-expire-in-hours: 168
+
+device-auth:
   redirect-uris:
     desktop:
       endpoint: http://localhost:38321/auth

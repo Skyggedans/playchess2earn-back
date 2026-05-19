@@ -1,0 +1,53 @@
+package com.playchess2earn.chess.user.dto
+
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.annotation.JsonTypeName
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.user.UserRole
+
+
+@JsonTypeName("UserDto")
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class UserDto(
+    @param:JsonProperty("id")
+    val id: Long? = null,
+
+    @param:JsonProperty("email")
+    val email: String,
+
+    @param:JsonProperty("nickname")
+    val nickname: String,
+
+    @param:JsonProperty("roles")
+    val roles: List<UserRole>,
+
+    @param:JsonProperty("country")
+    val country: String? = null,
+
+    @param:JsonProperty("bio")
+    val bio: String? = null,
+
+    @param:JsonProperty("firstName")
+    val firstName: String? = null,
+
+    @param:JsonProperty("lastName")
+    val lastName: String? = null,
+
+    @param:JsonProperty("fide")
+    val fide: String? = null,
+
+    @param:JsonProperty("uscf")
+    val uscf: String? = null,
+
+    @param:JsonProperty("ecf")
+    val ecf: String? = null,
+
+    @param:JsonProperty("enabled")
+    val enabled: Boolean = false,
+
+    @param:JsonProperty("avatarUrl")
+    val avatarUrl: String? = null,
+
+    @param:JsonProperty("rating")
+    val rating: Int = 1500,
+)

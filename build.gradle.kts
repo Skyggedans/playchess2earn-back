@@ -47,8 +47,9 @@ springBoot {
     mainClass.set("com.playchess2earn.chess.ChessApplicationKt")
 }
 
-extra["springCloudGcpVersion"] = "7.4.6"
-extra["springCloudVersion"] = "2025.0.0"
+extra["springCloudGcpVersion"] = "7.4.6"   // 8.x requires Spring Boot 4.0
+extra["springCloudVersion"] = "2025.0.0"   // 2025.1.x requires Spring Boot 4.0
+extra["springModulithVersion"] = "1.4.11"
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -62,6 +63,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.springframework.boot:spring-boot-configuration-processor")
     implementation("org.springframework.security:spring-security-messaging")
+    implementation("org.springframework.modulith:spring-modulith-starter-core")
+    implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
+    implementation("org.flywaydb:flyway-core")
     implementation("javax.cache:cache-api:1.1.1")
     implementation("com.antkorwin:xsync:1.3")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
@@ -83,10 +87,13 @@ dependencies {
     implementation("org.typelevel:kittens_3:3.5.0")
     compileOnly("org.projectlombok:lombok")
     runtimeOnly("org.postgresql:postgresql")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
     annotationProcessor("org.projectlombok:lombok:1.18.30")
     annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
     annotationProcessor("org.mapstruct:mapstruct-processor:1.5.5.Final")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.modulith:spring-modulith-starter-test")
+    testImplementation("org.springframework.modulith:spring-modulith-docs")
     kapt("org.mapstruct:mapstruct-processor:1.5.3.Final")
 }
 
@@ -94,6 +101,7 @@ dependencyManagement {
     imports {
         mavenBom("com.google.cloud:spring-cloud-gcp-dependencies:${property("springCloudGcpVersion")}")
         mavenBom("org.springframework.cloud:spring-cloud-dependencies:${property("springCloudVersion")}")
+        mavenBom("org.springframework.modulith:spring-modulith-bom:${property("springModulithVersion")}")
     }
 }
 
