@@ -17,6 +17,7 @@ import com.playchess2earn.chess.service.UserService
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
 class ComplaintServiceImpl(
@@ -38,6 +39,7 @@ class ComplaintServiceImpl(
         })
     }
 
+    @Transactional
     override fun create(authentication: Authentication, createDto: ComplaintCreateDto) {
         val gameDto = gameService.getGame(createDto.gameId)
         val user = userService.getAuthenticatedUser(authentication)
@@ -58,6 +60,7 @@ class ComplaintServiceImpl(
         complaintRepository.save(complaint)
     }
 
+    @Transactional
     override fun update(
         authentication: Authentication,
         updateDto: ComplaintUpdateDto,
@@ -74,6 +77,7 @@ class ComplaintServiceImpl(
         return complaintMapper.mapToDto(complaint)
     }
 
+    @Transactional
     override fun delete(authentication: Authentication, complaintId: Long) {
         val complaint = complaintRepository
             .findById(complaintId)

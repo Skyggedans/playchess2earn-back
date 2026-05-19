@@ -2,9 +2,9 @@ package com.playchess2earn.chess.repository
 
 import com.playchess2earn.chess.entity.Game
 import com.playchess2earn.chess.enums.GameStatus
-import org.springframework.data.repository.CrudRepository
+import org.springframework.data.jpa.repository.JpaRepository
 
-interface GameRepository : CrudRepository<Game, String> {
+interface GameRepository : JpaRepository<Game, String> {
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
 
     fun findAllByLobbyCreatorIdAndStatusInOrderByUpdatedAtDesc(

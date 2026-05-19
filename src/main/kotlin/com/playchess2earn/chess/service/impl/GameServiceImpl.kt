@@ -7,6 +7,8 @@ import com.playchess2earn.chess.dto.stomp.StompGameMoveDto
 import com.playchess2earn.chess.dto.stomp.StompGameShortDto
 import com.playchess2earn.chess.entity.*
 import com.playchess2earn.chess.enums.*
+import com.playchess2earn.chess.event.DeleteLiveKitRoomEvent
+import com.playchess2earn.chess.event.StompSendEvent
 import com.playchess2earn.chess.exception.ApiException
 import com.playchess2earn.chess.exception.GameException
 import com.playchess2earn.chess.mapper.GameMapper
@@ -15,15 +17,18 @@ import com.playchess2earn.chess.mapper.lichess.LichessMapper
 import com.playchess2earn.chess.repository.GameRepository
 import com.playchess2earn.chess.service.*
 import com.playchess2earn.scalachesswrapper.LichessGame
+import jakarta.persistence.EntityManager
+import jakarta.persistence.PersistenceContext
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -31,24 +36,25 @@ import kotlin.math.max
 @Service
 class GameServiceImpl(
     private val cacheManager: CacheManager,
+    @PersistenceContext private val entityManager: EntityManager,
     private val gameMapper: GameMapper,
     private val gameRepository: GameRepository,
     private val lichessMapper: LichessMapper,
-    private val liveKitService: LiveKitService,
+    private val eventPublisher: ApplicationEventPublisher,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val runningGamesService: RunningGamesService,
-    private val socket: SimpMessagingTemplate,
     private val userService: UserService,
-    @Lazy private val lobbyService: LobbyService,
-    @Lazy private val self: GameService
+    @param:Lazy private val lobbyService: LobbyService,
+    @param:Lazy private val self: GameService
 ) : GameService {
     data class LichessCacheEntry(
         val variant: String,
         val sans: List<String>
     )
 
+    @Transactional
     override fun checkGameTimers(gameId: String) {
         getGameTimersFromCache(gameId)?.let { timers ->
             val currentTime = System.currentTimeMillis()
@@ -132,6 +138,7 @@ class GameServiceImpl(
     override fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
         GameTimers(side, expiration)
 
+    @Transactional
     override fun processInteraction(
         authentication: Authentication,
         gameId: String,
@@ -161,6 +168,7 @@ class GameServiceImpl(
         runningGamesService.updateCachesAndSend(game)
     }
 
+    @Transactional
     override fun move(
         authentication: Authentication,
         gameId: String,
@@ -325,29 +333,39 @@ class GameServiceImpl(
         }
 
     @CachePut(value = [CACHE_GAMES], key = "#game.id")
-    override fun saveGame(game: Game): StompGameDto = gameRepository.save(game).let {
-        gameMapper.mapToStompDto(it)
+    @Transactional
+    override fun saveGame(game: Game): StompGameDto {
+        val saved = if (game.createdAt == null) {
+            entityManager.persist(game)
+            game
+        } else {
+            entityManager.merge(game)
+        }
+
+        entityManager.flush()
+
+        return gameMapper.mapToStompDto(saved)
     }
 
     override fun sendGameState(gameDto: StompGameShortDto) {
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+        eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
     override fun sendGameState(gameDto: StompGameDto) {
-        socket.convertAndSend(String.format(TOPIC_GAME_ID, gameDto.id), gameDto)
+        eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
     override fun sendGameState(gameId: String) {
         try {
-            val gameDto = getGame(gameId)
+            val gameDto = self.getGame(gameId)
 
-            socket.convertAndSend(String.format(TOPIC_GAME_ID, gameId), gameDto)
+            eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameId), gameDto))
         } catch (e: GameException) {
             try {
                 val lobbyGameDto = lobbyService.getGame(gameId)
 
                 getEphemeralGameState(lobbyGameDto).let {
-                    socket.convertAndSend(String.format(TOPIC_GAME_ID, it.id), it)
+                    eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, it.id), it))
                 }
             } catch (_: ApiException) {
                 throw e
@@ -383,7 +401,7 @@ class GameServiceImpl(
     }
 
     private fun cleanUp(gameId: String) {
-        liveKitService.deleteGameRoom(gameId)
+        eventPublisher.publishEvent(DeleteLiveKitRoomEvent(gameId))
 
         evictLichessGameFromCache(gameId)
         evictGameTimersFromCache(gameId)

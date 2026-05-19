@@ -1,4 +1,4 @@
-package com.playchess2earn.chess.schedulers
+package com.playchess2earn.chess.scheduler
 
 import com.playchess2earn.chess.service.GameService
 import org.springframework.beans.factory.annotation.Qualifier
@@ -10,10 +10,10 @@ import org.springframework.stereotype.Component
 @Component
 class GameSchedule(
     private val gameService: GameService,
-    @Qualifier("asyncExecutor") private val executorService: ThreadPoolTaskExecutor,
+    @param:Qualifier("asyncExecutor") private val executorService: ThreadPoolTaskExecutor,
     private val redisTemplate: RedisTemplate<String, Any>
 ) {
-    @Scheduled(fixedRate = 200)
+    @Scheduled(fixedRate = 1000)
     fun gameTimersChecker() {
         redisTemplate
             .keys("$CACHE_GAME_TIMERS*")

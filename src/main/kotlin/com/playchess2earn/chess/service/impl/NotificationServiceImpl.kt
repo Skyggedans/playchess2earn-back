@@ -8,24 +8,26 @@ import com.playchess2earn.chess.enums.NotificationType
 import com.playchess2earn.chess.exception.ApiException
 import com.playchess2earn.chess.mapper.NotificationMapper
 import com.playchess2earn.chess.repository.NotificationRepository
+import com.playchess2earn.chess.event.StompSendToUserEvent
 import com.playchess2earn.chess.service.GameService
 import com.playchess2earn.chess.service.LobbyService
 import com.playchess2earn.chess.service.NotificationService
 import com.playchess2earn.chess.service.UserService
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 
 @Service
 class NotificationServiceImpl(
-    @Autowired private val gameService: GameService,
-    @Autowired private val lobbyService: LobbyService,
-    @Autowired private val notificationMapper: NotificationMapper,
-    @Autowired private val notificationRepository: NotificationRepository,
-    @Autowired private val socket: SimpMessagingTemplate,
-    @Autowired private val userService: UserService,
+    private val gameService: GameService,
+    private val lobbyService: LobbyService,
+    private val notificationMapper: NotificationMapper,
+    private val notificationRepository: NotificationRepository,
+    private val eventPublisher: ApplicationEventPublisher,
+    private val userService: UserService,
 ) : NotificationService {
     override fun getById(authentication: Authentication, id: Long): StompNotificationDto {
         val user = userService.getAuthenticatedUser(authentication)
@@ -49,6 +51,7 @@ class NotificationServiceImpl(
                 notificationMapper.mapToStompDto(notification)
             }
 
+    @Transactional
     override fun delete(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
         val notification = notificationRepository
@@ -58,12 +61,14 @@ class NotificationServiceImpl(
         notificationRepository.delete(notification)
     }
 
+    @Transactional
     override fun deleteAll(authentication: Authentication) {
         val user = userService.getAuthenticatedUser(authentication)
 
         notificationRepository.deleteByToUserId(user.id!!)
     }
 
+    @Transactional
     override fun accept(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
         val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
@@ -83,6 +88,7 @@ class NotificationServiceImpl(
         notificationRepository.delete(notification)
     }
 
+    @Transactional
     override fun decline(authentication: Authentication, id: Long) {
         val user = userService.getAuthenticatedUser(authentication)
         val notification = notificationRepository
@@ -104,11 +110,12 @@ class NotificationServiceImpl(
     override fun sendAllUnread(userId: Long) {
         val notifications = getAllUnread(userId)
 
-        socket.convertAndSendToUser(userId.toString(), USER_NOTIFICATIONS, notifications)
+        eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_NOTIFICATIONS, notifications))
     }
 
+    @Transactional
     override fun sendGameAccepted(byUser: User, game: LobbyGame) {
-        val notification = notificationRepository.save(
+        val notification = notificationRepository.saveAndFlush(
             Notification(
                 type = NotificationType.GAME_ACCEPTED,
                 fromUser = byUser,
@@ -119,11 +126,12 @@ class NotificationServiceImpl(
 
         val notifications = listOf(notificationMapper.mapToStompDto(notification))
 
-        socket.convertAndSendToUser(game.creator.id.toString(), USER_NOTIFICATIONS, notifications)
+        eventPublisher.publishEvent(StompSendToUserEvent(game.creator.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
+    @Transactional
     override fun sendInviteToGame(toUser: User, game: LobbyGame) {
-        val notification = notificationRepository.save(
+        val notification = notificationRepository.saveAndFlush(
             Notification(
                 type = NotificationType.INVITE_TO_GAME,
                 fromUser = game.creator,
@@ -134,7 +142,7 @@ class NotificationServiceImpl(
 
         val notifications = listOf(notificationMapper.mapToStompDto(notification))
 
-        socket.convertAndSendToUser(toUser.id.toString(), USER_NOTIFICATIONS, notifications)
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     companion object {

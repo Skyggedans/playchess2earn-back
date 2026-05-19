@@ -4,9 +4,9 @@ import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.dto.stomp.StompGameInteractionDto
 import com.playchess2earn.chess.dto.stomp.StompGameMoveDto
 import com.playchess2earn.chess.service.GameService
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.messaging.handler.annotation.*
-import org.springframework.messaging.simp.SimpMessagingTemplate
+import org.springframework.messaging.handler.annotation.DestinationVariable
+import org.springframework.messaging.handler.annotation.MessageMapping
+import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -16,8 +16,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("/game")
 class GameController(
-    @Autowired private val socket: SimpMessagingTemplate,
-    @Autowired private val gameService: GameService,
+    private val gameService: GameService,
 ) {
     @GetMapping("/{gameId}")
     fun getGame(@PathVariable gameId: String?): StompGameDto? =

@@ -6,11 +6,11 @@ import com.playchess2earn.chess.enums.GameType
 import com.playchess2earn.chess.enums.LobbyGameStatus
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
-import org.springframework.data.repository.CrudRepository
 import org.springframework.data.repository.query.Param
 
-interface LobbyRepository : CrudRepository<LobbyGame, String> {
+interface LobbyRepository : JpaRepository<LobbyGame, String> {
     @Query(
         value = """
             SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos 

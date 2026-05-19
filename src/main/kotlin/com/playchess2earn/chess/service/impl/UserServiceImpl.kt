@@ -6,6 +6,7 @@ import com.playchess2earn.chess.entity.User
 import com.playchess2earn.chess.entity.copy
 import com.playchess2earn.chess.enums.AuthProvider
 import com.playchess2earn.chess.enums.UserRole
+import com.playchess2earn.chess.event.SendEmailEvent
 import com.playchess2earn.chess.exception.ApiException
 import com.playchess2earn.chess.mapper.UserMapper
 import com.playchess2earn.chess.repository.TokenRepository
@@ -13,17 +14,17 @@ import com.playchess2earn.chess.repository.UserRepository
 import com.playchess2earn.chess.security.UserPrincipal
 import com.playchess2earn.chess.security.jwt.JwtProvider
 import com.playchess2earn.chess.security.oauth2.OAuth2UserInfo
-import com.playchess2earn.chess.service.EmailService
 import com.playchess2earn.chess.service.FileService
 import com.playchess2earn.chess.service.UserService
 import com.playchess2earn.chess.util.FileUtil
 import org.springframework.cache.annotation.Cacheable
-import org.springframework.context.annotation.Lazy
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import java.util.*
 
@@ -33,7 +34,7 @@ class UserServiceImpl(
     private val tokenRepository: TokenRepository,
     private val passwordEncoder: PasswordEncoder,
     private val userMapper: UserMapper,
-    private val emailService: EmailService,
+    private val eventPublisher: ApplicationEventPublisher,
     private val fileService: FileService,
     private val jwtProvider: JwtProvider
 ) : UserService {
@@ -74,6 +75,7 @@ class UserServiceImpl(
         return userDto.copy(roles = user.roles)
     }
 
+    @Transactional
     override fun createOauth2User(oAuth2UserInfo: OAuth2UserInfo): User {
         val attributes = oAuth2UserInfo.attributes
 
@@ -97,9 +99,11 @@ class UserServiceImpl(
             }
     }
 
+    @Transactional
     override fun updateOauth2User(user: User, oAuth2UserInfo: OAuth2UserInfo): User =
         userRepository.save(user)
 
+    @Transactional
     override fun create(createDto: UserCreateDto) {
         val user = User(
             email = createDto.email,
@@ -122,10 +126,11 @@ class UserServiceImpl(
             templateName = "registration"
         )
             .also {
-                emailService.sendHtml(it)
+                eventPublisher.publishEvent(SendEmailEvent(it))
             }
     }
 
+    @Transactional
     override fun update(authentication: Authentication, updateDto: UserUpdateDto): UserDto {
         val authenticatedUser = getAuthenticatedUser(authentication)
 
@@ -145,6 +150,7 @@ class UserServiceImpl(
             }
     }
 
+    @Transactional
     override fun delete(authentication: Authentication) {
         val authenticatedUser = getAuthenticatedUser(authentication)
 
@@ -157,6 +163,7 @@ class UserServiceImpl(
         SecurityContextHolder.getContext().authentication.isAuthenticated = false
     }
 
+    @Transactional
     override fun confirm(token: String) {
         val existsToken = tokenRepository.findByToken(token).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Token not found")
@@ -175,6 +182,7 @@ class UserServiceImpl(
         tokenRepository.deleteById(existsToken.id!!)
     }
 
+    @Transactional
     override fun resetPassword(email: String) {
         val user = userRepository
             .findByEmail(email)
@@ -189,10 +197,11 @@ class UserServiceImpl(
             templateName = "reset-password"
         )
             .also {
-                emailService.sendHtml(it)
+                eventPublisher.publishEvent(SendEmailEvent(it))
             }
     }
 
+    @Transactional
     override fun changePassword(token: String, changePasswordDto: UserChangePasswordDto) {
         val token = tokenRepository.findByToken(token).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Token not found")
@@ -231,12 +240,7 @@ class UserServiceImpl(
 
     override fun uploadAvatar(authentication: Authentication, file: MultipartFile): UserAvatarDto {
         val user = getAuthenticatedUser(authentication)
-
-        user.avatarUrl?.let { url ->
-            FileUtil.fileNameFromUrl(url)?.let { fileName ->
-                fileService.deleteFile(fileName)
-            }
-        }
+        val oldFileName = user.avatarUrl?.let { FileUtil.fileNameFromUrl(it) }
 
         val fileUrl = fileService
             .uploadFile(file)
@@ -250,25 +254,22 @@ class UserServiceImpl(
             )
         )
 
+        oldFileName?.let { fileService.deleteFile(it) }
+
         return UserAvatarDto(fileUrl)
     }
 
     override fun deleteAvatar(authentication: Authentication) {
         val user = getAuthenticatedUser(authentication)
-
-        if (user.avatarUrl != null) {
-            val fileName = FileUtil.fileNameFromUrl(user.avatarUrl!!)
-
-            if (fileName != null) {
-                fileService.deleteFile(fileName)
-            }
-        }
+        val fileName = user.avatarUrl?.let { FileUtil.fileNameFromUrl(it) }
 
         userRepository.save(
             user.copy(
                 avatarUrl = null
             )
         )
+
+        fileName?.let { fileService.deleteFile(it) }
     }
 
     override fun getAuthenticatedUser(authentication: Authentication): User {

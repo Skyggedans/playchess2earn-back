@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: optional:file:./.env[.properties]
   cache:
     type: redis
   data:
@@ -10,6 +12,7 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:postgres}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
     properties:
@@ -18,7 +21,7 @@ spring:
           use_second_level_cache: true
           region.factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
   mail:
-    domain: ${SPRING_MAIL_DOMAIN:https://playchess2earn.com}
+    domain: ${SPRING_MAIL_DOMAIN:playchess2earn.com}
     host: ${SPRING_MAIL_HOST:}
     port: ${SPRING_MAIL_PORT:587}
     username: ${SPRING_MAIL_USERNAME:}

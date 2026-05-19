@@ -9,6 +9,7 @@ import com.playchess2earn.chess.service.RunningGamesService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
+import org.springframework.scheduling.annotation.Async
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.stereotype.Component
 import org.springframework.web.socket.messaging.SessionConnectedEvent
@@ -26,7 +27,8 @@ class WebSocketEventListener(
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
     @EventListener
-    fun handleWebSocketConnectListener(event: SessionSubscribeEvent): String? {
+    @Async
+    fun handleWebSocketConnectListener(event: SessionSubscribeEvent) {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
         val destination = stompAccessor.destination
@@ -92,8 +94,6 @@ class WebSocketEventListener(
                 }
             }
         }
-
-        return sessionId
     }
 
     @EventListener

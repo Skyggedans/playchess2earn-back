@@ -10,17 +10,19 @@ import com.playchess2earn.chess.entity.copy
 import com.playchess2earn.chess.enums.GameSideSelection
 import com.playchess2earn.chess.enums.GameType
 import com.playchess2earn.chess.enums.LobbyGameStatus
+import com.playchess2earn.chess.event.StompSendEvent
 import com.playchess2earn.chess.exception.ApiException
 import com.playchess2earn.chess.mapper.LobbyMapper
 import com.playchess2earn.chess.mapper.UserMapper
 import com.playchess2earn.chess.repository.LobbyRepository
 import com.playchess2earn.chess.service.*
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.data.domain.Pageable
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.util.*
 import java.util.function.Consumer
@@ -30,13 +32,13 @@ class LobbyServiceImpl(
     private val lobbyRepository: LobbyRepository,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
-    private val socket: SimpMessagingTemplate,
+    private val eventPublisher: ApplicationEventPublisher,
     private val gameService: GameService,
     private val objectMapper: ObjectMapper,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val userMapper: UserMapper,
     private val userService: UserService,
-    @Lazy private val notificationService: NotificationService
+    @param:Lazy private val notificationService: NotificationService
 ) : LobbyService {
     override fun getGames(
         user: User,
@@ -106,6 +108,7 @@ class LobbyServiceImpl(
                 lobbyMapper.mapToDto(it)
             }
 
+    @Transactional
     override fun createGame(user: User, createDto: LobbyGameCreateDto): LobbyGameDto {
         val lobbyGame = LobbyGame(
             bet = createDto.bet,
@@ -135,7 +138,7 @@ class LobbyServiceImpl(
         }
 
         return lobbyRepository
-            .save(lobbyGame)
+            .saveAndFlush(lobbyGame)
             .let {
                 lobbyMapper.mapToDto(it)
             }
@@ -148,9 +151,11 @@ class LobbyServiceImpl(
             }
             .also {
                 if (it.type == GameType.CHALLENGE) {
-                    socket.convertAndSend(
-                        String.format(TOPIC_LOBBY_CHALLENGE_TO, it.nicknameToChallenge),
-                        lobbyMapper.mapToStompDto(it)
+                    eventPublisher.publishEvent(
+                        StompSendEvent(
+                            String.format(TOPIC_LOBBY_CHALLENGE_TO, it.nicknameToChallenge),
+                            lobbyMapper.mapToStompDto(it)
+                        )
                     )
 
                     val userToChallenge = userService.getUser(it.nicknameToChallenge!!)
@@ -162,10 +167,11 @@ class LobbyServiceImpl(
                 }
 
                 updatePositionFromFilterAndSend(it)
-                socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
             }
     }
 
+    @Transactional
     override fun acceptGame(user: User, id: String): LobbyGameDto {
         val lobby = lobbyRepository.findById(id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Lobby game $id not found")
@@ -187,7 +193,7 @@ class LobbyServiceImpl(
                 acceptedNickname = user.nickname
             )
             .let {
-                lobbyRepository.save(it)
+                lobbyRepository.saveAndFlush(it)
             }
             .let {
                 notificationService.sendGameAccepted(user, it)
@@ -195,10 +201,11 @@ class LobbyServiceImpl(
                 lobbyMapper.mapToDto(it)
             }
             .also {
-                socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
             }
     }
 
+    @Transactional
     override fun setGameCommission(user: User, priorityDto: LobbyCommissionDto): LobbyGameDto {
         val lobby = lobbyRepository.findById(priorityDto.id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
@@ -222,7 +229,7 @@ class LobbyServiceImpl(
                 commission = lobby.commission.add(priorityDto.commission)
             )
             .let {
-                lobbyMapper.mapToDto(lobbyRepository.save(it))
+                lobbyMapper.mapToDto(lobbyRepository.saveAndFlush(it))
             }
             .let {
                 it.copy(
@@ -234,6 +241,7 @@ class LobbyServiceImpl(
             }
     }
 
+    @Transactional
     override fun cancelGame(user: User, id: String) {
         val lobby = lobbyRepository.findById(id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
@@ -254,13 +262,14 @@ class LobbyServiceImpl(
                 status = LobbyGameStatus.CANCELED
             )
             .let {
-                lobbyRepository.save(it)
+                lobbyRepository.saveAndFlush(it)
             }
             .also {
-                socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
             }
     }
 
+    @Transactional
     override fun cancelAllChallenges(user: User) {
         val lobbyGames = lobbyRepository.findByCreatorNicknameAndTypeAndStatus(
             user.nickname, GameType.CHALLENGE, LobbyGameStatus.WAIT
@@ -278,10 +287,10 @@ class LobbyServiceImpl(
                     status = LobbyGameStatus.CANCELED
                 )
                 .let {
-                    lobbyRepository.save(it)
+                    lobbyRepository.saveAndFlush(it)
                 }
                 .also {
-                    socket.convertAndSend(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it))
+                    eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
                 }
         })
     }
@@ -340,9 +349,11 @@ class LobbyServiceImpl(
                             lobbyGameDto.id
                         )
                     ).also {
-                        socket.convertAndSend(
-                            String.format(TOPIC_LOBBY_FILTER_ID, filterId),
-                            lobbyMapper.mapToStompDto(it)
+                        eventPublisher.publishEvent(
+                            StompSendEvent(
+                                String.format(TOPIC_LOBBY_FILTER_ID, filterId),
+                                lobbyMapper.mapToStompDto(it)
+                            )
                         )
                     }
             }

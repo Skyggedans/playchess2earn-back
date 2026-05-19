@@ -5,21 +5,22 @@ import com.playchess2earn.chess.dto.stomp.StompGameDto
 import com.playchess2earn.chess.entity.Game
 import com.playchess2earn.chess.enums.GameStatus
 import com.playchess2earn.chess.mapper.GameMapper
+import com.playchess2earn.chess.event.StompSendToUserEvent
 import com.playchess2earn.chess.repository.GameRepository
 import com.playchess2earn.chess.service.RunningGamesService
 import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Service
 
 @Service
 class RunningGamesServiceImpl(
     private val gameMapper: GameMapper,
     private val gameRepository: GameRepository,
-    private val socket: SimpMessagingTemplate,
+    private val eventPublisher: ApplicationEventPublisher,
     private val xSync: XSync<Long>,
-    @Lazy private val self: RunningGamesService
+    @param:Lazy private val self: RunningGamesService
 ) : RunningGamesService {
     @Cacheable(value = [CACHE_RUNNING_GAMES], key = "#userId")
     override fun getRunningGames(userId: Long): List<StompGameDto> = gameRepository
@@ -38,12 +39,12 @@ class RunningGamesServiceImpl(
 
     override fun sendRunningGames(userId: Long) {
         self.getRunningGames(userId).also {
-            socket.convertAndSendToUser(userId.toString(), USER_RUNNING, it)
+            eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_RUNNING, it))
         }
     }
 
     override fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) {
-        socket.convertAndSendToUser(userId.toString(), USER_RUNNING, runningGames)
+        eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_RUNNING, runningGames))
     }
 
     @CachePut(value = [CACHE_RUNNING_GAMES], key = "#userId")

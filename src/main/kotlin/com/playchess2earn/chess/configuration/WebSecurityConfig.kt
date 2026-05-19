@@ -81,7 +81,7 @@ class WebSecurityConfig(
             cors { }
             csrf { disable() }
             formLogin { disable() }
-            exceptionHandling { entryPoint }
+            exceptionHandling { authenticationEntryPoint = entryPoint }
             addFilterBefore<UsernamePasswordAuthenticationFilter>(jwtAuthenticationFilter)
         }
 
