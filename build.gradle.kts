@@ -45,6 +45,9 @@ kapt {
 
 springBoot {
     mainClass.set("com.playchess2earn.chess.ChessApplicationKt")
+    // Emits META-INF/build-info.properties so Spring's BuildProperties bean
+    // is available at runtime (used by HomeController).
+    buildInfo()
 }
 
 extra["springCloudGcpVersion"] = "7.4.6"   // 8.x requires Spring Boot 4.0
