@@ -24,6 +24,12 @@ spring:
     events:
       republish-outstanding-events-on-restart: true
       completion-mode: DELETE
+      jdbc:
+        # Let Modulith create `event_publication` on its own if it isn't there
+        # yet. Safe with Flyway: Modulith's DDL is CREATE TABLE IF NOT EXISTS,
+        # so if Flyway already created the table (V1), this is a no-op.
+        schema-initialization:
+          enabled: true
   flyway:
     enabled: true
     baseline-on-migrate: true
