@@ -1,0 +1,74 @@
+# Dev-only additions on top of docker-compose.yml.
+# Auto-loaded by `docker compose up` locally. NOT used in production
+# (which runs with `-f docker-compose.yml` to skip this file).
+services:
+  # Expose datastore ports to host so the IDE / CLI tools can connect.
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  # Wire the app into Traefik's local *.pc2e.localhost routing.
+  pc2e:
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pc2e.rule=Host(`api.pc2e.localhost`)"
+      - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
+
+  traefik:
+    image: traefik:v3
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"
+    ports:
+      - "80:80"
+      - "8888:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: always
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_LISTEN_PORT: 8021
+      PGADMIN_DEFAULT_PASSWORD: password
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGPASS_FILE: /pgadmin4/.pgpass
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pgadmin.rule=Host(`pgadmin.pc2e.localhost`)"
+      - "traefik.http.services.pgadmin.loadbalancer.server.port=8021"
+    volumes:
+      - ./pgadmin/preferences.json:/pgadmin4/preferences.json
+      - ./pgadmin/servers.json:/pgadmin4/servers.json
+      - ./pgadmin/.pgpass:/pgadmin4/.pgpass
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    restart: always
+    environment:
+      PORT: 8022
+      REDIS_HOSTS: local:redis:6379
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.redis-commander.rule=Host(`redis.pc2e.localhost`)"
+      - "traefik.http.services.redis-commander.loadbalancer.server.port=8022"
+    depends_on:
+      redis:
+        condition: service_started
+
+volumes:
+  pgadmin_data:
