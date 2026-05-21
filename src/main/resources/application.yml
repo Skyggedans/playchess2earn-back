@@ -79,6 +79,13 @@ device-auth:
       endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
       is-default: true
 
+server:
+  # Trust X-Forwarded-Proto/Host/Port from the upstream TLS terminator so that
+  # baseUrl reconstruction (used by Spring Security OAuth2 to build the
+  # redirect_uri) reflects the original https://… the browser used, not the
+  # plain http://… the reverse proxy forwards to us.
+  forward-headers-strategy: framework
+
 logging:
   level:
     org.springframework.web.filter.CommonsRequestLoggingFilter: ${REQUEST_LOG_LEVEL:INFO}
