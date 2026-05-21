@@ -5,6 +5,7 @@ import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.user.UserRepository
 import io.jsonwebtoken.ExpiredJwtException
+import io.jsonwebtoken.JwtException
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Keys
 import jakarta.servlet.http.HttpServletRequest
@@ -50,14 +51,20 @@ class JwtProvider(
             .compact()
     }
 
-    fun validateToken(accessToken: String): Boolean = !Jwts
-        .parser()
-        .verifyWith(key)
-        .build()
-        .parseSignedClaims(accessToken)
-        .payload
-        .expiration
-        .before(Date())
+    fun validateToken(accessToken: String): Boolean = try {
+        !Jwts
+            .parser()
+            .verifyWith(key)
+            .build()
+            .parseSignedClaims(accessToken)
+            .payload
+            .expiration
+            .before(Date())
+    } catch (_: JwtException) {
+        // Malformed / expired / bad signature — treat as "not a valid token";
+        // the filter then leaves the request anonymous instead of 500-ing the thread.
+        false
+    }
 
     fun getAuthenticationExpiredToken(accessToken: String): Authentication {
         val email = try {
