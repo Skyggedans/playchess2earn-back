@@ -48,19 +48,21 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8080:8080"
-    # Bypass Docker's embedded resolver (127.0.0.11) which intermittently
-    # returns NODATA / times out for AAAA queries. This was breaking the
-    # Spring OAuth2 token exchange (UnknownHostException on googleapis.com).
+    # Hetzner-internal DNS resolvers. 8.8.8.8 / 1.1.1.1 are unreachable
+    # from this datacenter (UDP/53 to public resolvers times out); the
+    # Hetzner ones go via the internal network and answer reliably with
+    # both A and AAAA records.
     dns:
-      - 1.1.1.1
-      - 8.8.8.8
+      - 213.133.98.98
+      - 213.133.99.99
+      - 213.133.100.100
     # Mount a credentials file only when GCP features need it.
     volumes:
        - ./credentials.json:/app/credentials.json:ro
     environment:
-      # If the container has no working IPv6 egress, force the JVM to use A
-      # records only. Cheap belt-and-suspenders on top of the DNS override.
-      - JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true -Djava.net.preferIPv4Addresses=true
+      # Short DNS TTL and no negative-cache so the JVM doesn't pin a transient
+      # UnknownHostException — useful when the upstream resolver is flaky.
+      - JAVA_TOOL_OPTIONS=-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=0
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/chess
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:?missing}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?missing}
