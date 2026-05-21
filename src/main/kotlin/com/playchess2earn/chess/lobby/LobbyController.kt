@@ -5,6 +5,7 @@ import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.data.domain.Pageable
+import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.bind.annotation.*
@@ -29,7 +30,11 @@ class LobbyController(
         @RequestParam owner: String?
     ): LobbyResponseDto {
         val authentication = SecurityContextHolder.getContext().authentication
-        val authenticatedUser = userService.getAuthenticatedUser(authentication)
+        // Endpoint is open to anonymous callers (security config: permitAll);
+        // only resolve a real user when the request is actually authenticated.
+        val authenticatedUser = authentication
+            ?.takeIf { it !is AnonymousAuthenticationToken }
+            ?.let { userService.getAuthenticatedUser(it) }
 
         val filter = LobbyFilterDto(
             status = status,

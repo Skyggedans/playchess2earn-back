@@ -47,11 +47,11 @@ class LobbyService(
     }
 
     fun getGames(
-        user: User,
+        user: User?,
         pageable: Pageable,
         filter: LobbyFilterDto,
     ): LobbyResponseDto {
-        val requestedFilter = if (filter.nickname == "@me") {
+        val requestedFilter = if (filter.nickname == "@me" && user != null) {
             filter.copy(
                 nickname = user.nickname
             )
