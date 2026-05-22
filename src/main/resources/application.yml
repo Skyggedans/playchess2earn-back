@@ -78,6 +78,10 @@ device-auth:
     web:
       endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
       is-default: true
+  allowed-origins:
+    - "http://localhost"
+    - "http://pc2e.local"
+    - "https://playchess2earn.com"
 
 server:
   # Trust X-Forwarded-Proto/Host/Port from the upstream TLS terminator so that

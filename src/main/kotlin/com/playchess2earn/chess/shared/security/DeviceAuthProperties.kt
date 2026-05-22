@@ -1,17 +1,26 @@
 package com.playchess2earn.chess.shared.security
 
 import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.context.annotation.Configuration
+import java.net.URI
 
 
-@Configuration
 @ConfigurationProperties("device-auth")
-class DeviceAuthProperties {
-    lateinit var redirectUris: Map<String, RedirectUri>
-
+data class DeviceAuthProperties(
+    val redirectUris: Map<String, RedirectUri> = emptyMap(),
+    val allowedOrigins: List<String> = emptyList(),
+) {
     fun getRedirectUri(key: String): RedirectUri? =
         redirectUris[key]
-            ?: redirectUris.values.firstOrNull { uri -> uri.isDefault }
+            ?: redirectUris.values.firstOrNull { it.isDefault }
+
+    fun isAllowedRedirectUri(url: String): Boolean {
+        val parsed = runCatching { URI(url) }.getOrNull() ?: return false
+
+        return allowedOrigins.any { origin ->
+            val allowed = runCatching { URI(origin) }.getOrNull() ?: return@any false
+            parsed.scheme == allowed.scheme && parsed.host == allowed.host
+        }
+    }
 
     data class RedirectUri(
         val endpoint: String,

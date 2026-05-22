@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest
 import org.springframework.stereotype.Component
+import java.util.Base64
 
 
 @Component
@@ -17,52 +18,54 @@ class GoogleOAuthResolver(
     private val deviceAuthProps: DeviceAuthProperties,
     private val clientRegistrationRepository: ClientRegistrationRepository
 ) : OAuth2AuthorizationRequestResolver {
-    override fun resolve(request: HttpServletRequest): OAuth2AuthorizationRequest? {
-        return DefaultOAuth2AuthorizationRequestResolver(
-            clientRegistrationRepository,
-            OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI
+    override fun resolve(request: HttpServletRequest): OAuth2AuthorizationRequest? =
+        resolveWithCustomState(
+            DefaultOAuth2AuthorizationRequestResolver(
+                clientRegistrationRepository,
+                OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI
+            ).resolve(request),
+            request
         )
-            .resolve(request)
-            ?.let {
-                val authRequest = OAuth2AuthorizationRequest.from(it)
-
-                request
-                    .getParameter("device")
-                    ?.let { device ->
-                        deviceAuthProps
-                            .getRedirectUri(device)
-                            ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
-
-                        authRequest.state(device)
-                    }
-
-                authRequest.build()
-            }
-    }
 
     override fun resolve(
         request: HttpServletRequest,
         clientRegistrationId: String,
-    ): OAuth2AuthorizationRequest? {
-        return DefaultOAuth2AuthorizationRequestResolver(
-            clientRegistrationRepository,
-            OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI
+    ): OAuth2AuthorizationRequest? =
+        resolveWithCustomState(
+            DefaultOAuth2AuthorizationRequestResolver(
+                clientRegistrationRepository,
+                OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI
+            ).resolve(request, clientRegistrationId),
+            request
         )
-            .resolve(request, clientRegistrationId)
-            ?.let {
-                val authRequest = OAuth2AuthorizationRequest.from(it)
 
-                request
-                    .getParameter("device")
-                    ?.let { device ->
-                        deviceAuthProps
-                            .getRedirectUri(device)
-                            ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+    private fun resolveWithCustomState(
+        base: OAuth2AuthorizationRequest?,
+        request: HttpServletRequest,
+    ): OAuth2AuthorizationRequest? {
+        base ?: return null
 
-                        authRequest.state(device)
-                    }
+        val authRequest = OAuth2AuthorizationRequest.from(base)
+        val redirectUri = request.getParameter("redirect_uri")
+        val device = request.getParameter("device")
 
-                authRequest.build()
+        when {
+            redirectUri != null -> {
+                if (!deviceAuthProps.isAllowedRedirectUri(redirectUri))
+                    throw ApiException(HttpStatus.BAD_REQUEST, "redirect_uri not allowed")
+                authRequest.state(DYNAMIC_PREFIX + Base64.getUrlEncoder().encodeToString(redirectUri.toByteArray()))
             }
+            device != null -> {
+                deviceAuthProps.getRedirectUri(device)
+                    ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+                authRequest.state(device)
+            }
+        }
+
+        return authRequest.build()
+    }
+
+    companion object {
+        const val DYNAMIC_PREFIX = "dynamic:"
     }
 }

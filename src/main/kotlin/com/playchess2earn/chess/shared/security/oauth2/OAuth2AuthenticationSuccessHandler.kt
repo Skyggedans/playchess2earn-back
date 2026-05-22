@@ -10,6 +10,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
+import java.util.Base64
 
 
 @Component
@@ -39,12 +40,21 @@ class OAuth2AuthenticationSuccessHandler(
     ): String {
         val accessToken = jwtProvider.createAccessToken(authentication)
         val refreshToken = jwtProvider.createRefreshToken()
+        val state = request.getParameter("state") ?: ""
 
-        val state = deviceAuthProps
-            .getRedirectUri(request.getParameter("state"))
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+        val endpoint = if (state.startsWith(GoogleOAuthResolver.DYNAMIC_PREFIX)) {
+            val decoded = String(Base64.getUrlDecoder().decode(state.removePrefix(GoogleOAuthResolver.DYNAMIC_PREFIX)))
 
-        return UriComponentsBuilder.fromUriString(state.endpoint)
+            if (!deviceAuthProps.isAllowedRedirectUri(decoded))
+                throw ApiException(HttpStatus.BAD_REQUEST, "redirect_uri not allowed")
+
+            decoded
+        } else {
+            deviceAuthProps.getRedirectUri(state)?.endpoint
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+        }
+
+        return UriComponentsBuilder.fromUriString(endpoint)
             .queryParam("accessToken", accessToken)
             .queryParam("refreshToken", refreshToken)
             .build()
