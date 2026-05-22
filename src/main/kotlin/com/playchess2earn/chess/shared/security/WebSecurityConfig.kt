@@ -93,9 +93,8 @@ class WebSecurityConfig(
     @Bean
     fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> {
         return messages
-            .simpDestMatchers("/topic/game/{gameId}").permitAll()
-            .simpDestMatchers("/topic/game/{gameId}/move").permitAll()
-            .simpDestMatchers("/topic/message/chat/game/{gameId}/spectators").permitAll()
+            .simpDestMatchers("/topic/game/**").permitAll()
+            .simpDestMatchers("/topic/message/chat/game/*/spectators").permitAll()
             .simpDestMatchers("/topic/lobby").permitAll()
             .simpDestMatchers("/topic/notification").permitAll()
             .simpDestMatchers("/topic/event").permitAll()
