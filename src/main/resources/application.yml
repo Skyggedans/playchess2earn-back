@@ -80,7 +80,7 @@ device-auth:
       is-default: true
   allowed-origins:
     - "http://localhost"
-    - "http://pc2e.local"
+    - "https://pc2e.local"
     - "https://playchess2earn.com"
 
 server:
