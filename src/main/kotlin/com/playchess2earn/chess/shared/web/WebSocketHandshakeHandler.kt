@@ -16,11 +16,13 @@ class WebSocketHandshakeHandler(
     override fun determineUser(
         request: ServerHttpRequest, wsHandler: WebSocketHandler, attributes: Map<String, Any>
     ): Principal? {
-        if (!request.uri.query.startsWith(TOKEN_QUERY)) {
+        val query = request.uri.query ?: ""
+
+        if (!query.startsWith(TOKEN_QUERY)) {
             return SecurityContextHolder.getContext().authentication
         }
 
-        val token = request.uri.query.substring(TOKEN_QUERY.length)
+        val token = query.substring(TOKEN_QUERY.length)
 
         if (token.isEmpty()) {
             return SecurityContextHolder.getContext().authentication
