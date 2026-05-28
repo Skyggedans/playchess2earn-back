@@ -31,4 +31,8 @@ data class StompGameMoveDto(
 
     @param:JsonProperty("n")
     val number: Int,
+
+    /** Offset from recording start in ms. Null for non-recordable games. */
+    @param:JsonProperty("vo")
+    val videoOffsetMs: Long? = null,
 )

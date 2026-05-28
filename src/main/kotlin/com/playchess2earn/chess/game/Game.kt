@@ -40,7 +40,7 @@ class Game(
         fetch = FetchType.EAGER,
         orphanRemoval = true
     )
-    val moves: List<GameMove>,
+    val allMoves: List<GameMove>,
 
     @Column
     val whitePlayerNickname: String? = null,
@@ -79,31 +79,27 @@ class Game(
     @Enumerated(EnumType.STRING)
     val winnerSide: GameSide? = null,
 
-    @OneToOne(
-        cascade = [CascadeType.ALL],
-        fetch = FetchType.EAGER,
-        optional = true,
-        orphanRemoval = true
-    )
-    @JoinColumns(
-        JoinColumn(name = "last_move_game_id", referencedColumnName = "game_id"),
-        JoinColumn(name = "last_move_number", referencedColumnName = "number")
-    )
-    val lastMove: GameMove? = null,
-
     @Column
-    val timesPlayed: Int = 0,
+    val rematchOffered: Boolean? = null,
 
-    @Column
-    val rematchOffered: Boolean? = null
-) : AbstractEntity()
+    @Column(nullable = false)
+    val currentRoundNumber: Int = 1,
+) : AbstractEntity() {
+    @get:Transient
+    val moves: List<GameMove>
+        get() = allMoves.filter { it.roundNumber == currentRoundNumber }
+
+    @get:Transient
+    val lastMove: GameMove?
+        get() = moves.maxByOrNull { it.number }
+}
 
 fun Game.copy(
     fen: String? = this.fen,
     sans: String? = this.sans,
     halfMoves: Int = this.halfMoves,
     fullMoves: Int = this.fullMoves,
-    moves: List<GameMove> = this.moves,
+    allMoves: List<GameMove> = this.allMoves,
     whitePlayerNickname: String? = this.whitePlayerNickname,
     whitePlayerTime: Int = this.whitePlayerTime,
     whitePlayerScore: Int = this.whitePlayerScore,
@@ -116,14 +112,13 @@ fun Game.copy(
     currentSide: GameSide? = this.currentSide,
     winnerSide: GameSide? = this.winnerSide,
     lobby: LobbyGame = this.lobby,
-    lastMove: GameMove? = this.lastMove,
-    timesPlayed: Int = this.timesPlayed,
     rematchOffered: Boolean? = this.rematchOffered,
+    currentRoundNumber: Int = this.currentRoundNumber,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Game = Game(
     id = this.id,
-    moves = moves,
+    allMoves = allMoves,
     fen = fen,
     sans = sans,
     halfMoves = halfMoves,
@@ -140,9 +135,8 @@ fun Game.copy(
     currentSide = currentSide,
     winnerSide = winnerSide,
     lobby = lobby,
-    lastMove = lastMove,
-    timesPlayed = timesPlayed,
-    rematchOffered = rematchOffered
+    rematchOffered = rematchOffered,
+    currentRoundNumber = currentRoundNumber,
 ).apply {
     this.createdAt = createdAt
     this.updatedAt = updatedAt

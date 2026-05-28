@@ -5,7 +5,13 @@ import com.playchess2earn.chess.email.EmailDto
 
 data class SendEmailEvent(val email: EmailDto)
 
+data class CreateLiveKitRoomEvent(val gameId: String)
+
 data class DeleteLiveKitRoomEvent(val gameId: String)
+
+data class StartRecordingEvent(val gameId: String, val roundNumber: Int)
+
+data class StopRecordingEvent(val gameId: String, val roundNumber: Int)
 
 data class StompSendEvent(val destination: String, val payload: Any)
 

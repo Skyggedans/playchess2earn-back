@@ -55,7 +55,7 @@ services:
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID:?missing}
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET:?missing}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?missing}
-      - SPRING_MAIL_DOMAIN=${SPRING_MAIL_DOMAIN:-https://pc2e.local:8090}
+      - SPRING_MAIL_DOMAIN=${SPRING_MAIL_DOMAIN:-https://dev.playchess2earn.com:8090}
       - SPRING_MAIL_HOST=${SPRING_MAIL_HOST:-}
       - SPRING_MAIL_PORT=${SPRING_MAIL_PORT:-587}
       - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:-}
@@ -66,10 +66,10 @@ services:
       - LIVEKIT_URL=${LIVEKIT_URL:-}
       - LIVEKIT_KEY=${LIVEKIT_KEY:-}
       - LIVEKIT_SECRET=${LIVEKIT_SECRET:-}
-      - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://pc2e.local:8090}
+      - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://dev.playchess2earn.com:8090}
       - URLS_SERVER=${URLS_SERVER:-http://api.pc2e.localhost}
-      - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://pc2e.local:8090/auth.html}
-      - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://api.pc2e.localhost,https://pc2e.local:8090,http://api.pc2e.localhost,http://localhost:8090}
+      - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com:8090/auth.html}
+      - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://api.pc2e.localhost,https://dev.playchess2earn.com:8090,http://api.pc2e.localhost,http://localhost:8090}
       - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-DEBUG}
     depends_on:
       postgres:

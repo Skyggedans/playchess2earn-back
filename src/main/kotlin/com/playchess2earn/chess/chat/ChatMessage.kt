@@ -41,7 +41,8 @@ class ChatMessage(
     @ManyToOne(cascade = [CascadeType.MERGE], fetch = FetchType.LAZY, optional = true)
     @JoinColumns(
         JoinColumn(name = "game_move_game_id", referencedColumnName = "game_id"),
-        JoinColumn(name = "game_move_number", referencedColumnName = "number")
+        JoinColumn(name = "game_move_number", referencedColumnName = "number"),
+        JoinColumn(name = "game_move_round_number", referencedColumnName = "round_number")
     )
     val gameMove: GameMove? = null,
 

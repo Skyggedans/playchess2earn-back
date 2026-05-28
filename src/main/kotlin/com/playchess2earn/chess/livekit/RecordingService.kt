@@ -1,0 +1,217 @@
+package com.playchess2earn.chess.livekit
+
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.shared.storage.S3Properties
+import livekit.LivekitEgress
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
+import java.time.Duration
+import java.time.Instant
+
+
+@Service
+class RecordingService(
+    private val liveKitService: LiveKitService,
+    private val repo: GameRecordingRepository,
+    private val gameRepository: GameRepository,
+    private val roundRepository: GameRoundRepository,
+    private val s3Props: S3Properties,
+    private val s3Presigner: S3Presigner,
+    transactionManager: PlatformTransactionManager,
+) {
+    companion object {
+        private val PRESIGN_TTL: Duration = Duration.ofHours(1)
+        private val OPEN_STATES = listOf(
+            RecordingStatus.REQUESTING,
+            RecordingStatus.STARTING,
+            RecordingStatus.RECORDING,
+            RecordingStatus.FINALIZING,
+        )
+    }
+
+    private val log = LoggerFactory.getLogger(RecordingService::class.java)
+    // Start/stop are invoked from AFTER_COMMIT listeners. Their state changes
+    // must not join the already completed game transaction.
+    private val transactions = TransactionTemplate(transactionManager).apply {
+        propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+    }
+
+    /**
+     * Commit the correlation row before contacting LiveKit. A webhook arriving
+     * while startRoomCompositeEgress is in flight can therefore update it.
+     */
+    fun start(gameId: String, roundNumber: Int) {
+        val id = recordingId(gameId, roundNumber)
+        val created = transactions.execute {
+            val existing = repo.findById(id).orElse(null)
+            if (existing == null) {
+                repo.save(
+                    GameRecording(
+                        id = id,
+                        gameId = gameId,
+                        roundNumber = roundNumber,
+                        status = RecordingStatus.REQUESTING,
+                    )
+                )
+                true
+            } else if (existing.status == RecordingStatus.FAILED && existing.egressId == null) {
+                existing.status = RecordingStatus.REQUESTING
+                existing.error = null
+                repo.save(existing)
+                true
+            } else {
+                false
+            }
+        } ?: false
+
+        if (!created) {
+            log.warn("Recording already exists for game {} round {}; skipping start", gameId, roundNumber)
+            return
+        }
+
+        try {
+            val info = liveKitService.startRecording(gameId, roundNumber)
+            transactions.execute {
+                val recording = repo.findById(id).orElseThrow()
+                recording.egressId = info.egressId
+                if (recording.status == RecordingStatus.REQUESTING) {
+                    recording.status = RecordingStatus.STARTING
+                }
+                repo.save(recording)
+                if (info.startedAt > 0 && recording.recordingStartedAt == null) {
+                    applyStarted(recording, Instant.ofEpochSecond(0, info.startedAt))
+                }
+            }
+        } catch (e: Exception) {
+            transactions.execute {
+                repo.findById(id).orElse(null)?.let {
+                    it.status = RecordingStatus.FAILED
+                    it.error = (e.message ?: "Unable to start egress").take(1024)
+                    repo.save(it)
+                }
+            }
+            throw e
+        }
+    }
+
+    fun stop(gameId: String, roundNumber: Int) {
+        val recording = repo.findByGameIdAndRoundNumber(gameId, roundNumber) ?: return
+        if (recording.status == RecordingStatus.COMPLETED || recording.status == RecordingStatus.FAILED) return
+
+        recording.egressId?.let(liveKitService::stopRecording)
+            ?: liveKitService.stopRecordingForGame(gameId)
+
+        transactions.execute {
+            repo.findById(recording.id).orElse(null)?.let {
+                if (it.status != RecordingStatus.COMPLETED && it.status != RecordingStatus.FAILED) {
+                    it.status = RecordingStatus.FINALIZING
+                    repo.save(it)
+                }
+            }
+        }
+    }
+
+    @Transactional
+    fun markStarted(info: LivekitEgress.EgressInfo) {
+        val recording = findForWebhook(info) ?: run {
+            log.warn("egress_started for unknown egressId {}", info.egressId)
+            return
+        }
+
+        recording.egressId = info.egressId
+        applyStarted(recording, Instant.ofEpochSecond(0, info.startedAt))
+    }
+
+    @Transactional
+    fun markEnded(info: LivekitEgress.EgressInfo) {
+        val recording = findForWebhook(info) ?: run {
+            log.warn("egress_ended for unknown egressId {}", info.egressId)
+            return
+        }
+
+        recording.egressId = info.egressId
+        if (recording.recordingStartedAt == null && info.startedAt > 0) {
+            applyStarted(recording, Instant.ofEpochSecond(0, info.startedAt))
+        }
+        recording.recordingEndedAt = Instant.ofEpochSecond(0, info.endedAt)
+
+        val success = info.status == LivekitEgress.EgressStatus.EGRESS_COMPLETE
+        if (success && info.fileResultsCount > 0) {
+            val file = info.getFileResults(0)
+            recording.s3Key = file.filename
+            recording.location = file.location
+            recording.durationMs = file.duration / 1_000_000
+            recording.fileSizeBytes = file.size
+        }
+
+        recording.status = if (success) RecordingStatus.COMPLETED else RecordingStatus.FAILED
+        if (!success && info.error.isNotBlank()) recording.error = info.error.take(1024)
+        repo.save(recording)
+    }
+
+    @Transactional(readOnly = true)
+    fun getRecordingForGame(gameId: String): RecordingDto? {
+        val game = gameRepository.findById(gameId).orElse(null) ?: return null
+        return getRecordingForRound(gameId, game.currentRoundNumber)
+    }
+
+    @Transactional(readOnly = true)
+    fun getRecordingForRound(gameId: String, roundNumber: Int): RecordingDto? =
+        repo.findByGameIdAndRoundNumber(gameId, roundNumber)?.let(::toDto)
+
+    private fun findForWebhook(info: LivekitEgress.EgressInfo): GameRecording? =
+        repo.findByEgressId(info.egressId)
+            ?: repo.findFirstByGameIdAndStatusInOrderByRoundNumberDesc(info.roomName, OPEN_STATES)
+
+    private fun applyStarted(recording: GameRecording, startedAt: Instant) {
+        recording.recordingStartedAt = startedAt
+        if (recording.status != RecordingStatus.FINALIZING && recording.status != RecordingStatus.COMPLETED) {
+            recording.status = RecordingStatus.RECORDING
+            recording.error = null
+        }
+        repo.save(recording)
+
+        roundRepository.findByGameIdAndNumber(recording.gameId, recording.roundNumber)?.let { round ->
+            round.recordingStartedAt = startedAt
+            roundRepository.save(round)
+        }
+
+        val game = gameRepository.findById(recording.gameId).orElse(null) ?: return
+        game.allMoves
+            .filter { it.roundNumber == recording.roundNumber && it.videoOffsetMs == null }
+            .forEach { it.videoOffsetMs = (it.time - startedAt.toEpochMilli()).coerceAtLeast(0L) }
+        gameRepository.save(game)
+    }
+
+    private fun toDto(recording: GameRecording): RecordingDto =
+        RecordingDto(
+            roundNumber = recording.roundNumber,
+            status = recording.status,
+            mp4Url = if (recording.status == RecordingStatus.COMPLETED) {
+                recording.s3Key?.let(::presignGet)
+            } else null,
+            durationMs = recording.durationMs,
+            startedAt = recording.recordingStartedAt?.toEpochMilli(),
+            endedAt = recording.recordingEndedAt?.toEpochMilli(),
+            error = recording.error,
+        )
+
+    private fun presignGet(key: String): String {
+        val request = GetObjectRequest.builder().bucket(s3Props.bucket).key(key).build()
+        val presign = GetObjectPresignRequest.builder()
+            .signatureDuration(PRESIGN_TTL)
+            .getObjectRequest(request)
+            .build()
+        return s3Presigner.presignGetObject(presign).url().toString()
+    }
+
+    private fun recordingId(gameId: String, roundNumber: Int): String = "$gameId:$roundNumber"
+}

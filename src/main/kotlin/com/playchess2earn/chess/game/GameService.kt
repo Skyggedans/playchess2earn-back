@@ -6,6 +6,7 @@ import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
+import com.playchess2earn.chess.game.dto.GameRoundDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.lobby.LobbyRepository
@@ -13,7 +14,10 @@ import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
+import com.playchess2earn.chess.shared.event.StartRecordingEvent
+import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
 import com.playchess2earn.chess.shared.event.NotificationInviteAcceptedEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
@@ -36,6 +40,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -54,7 +59,9 @@ class GameService(
     private val cacheManager: CacheManager,
     @PersistenceContext private val entityManager: EntityManager,
     private val gameMapper: GameMapper,
+    private val gameMoveMapper: GameMoveMapper,
     private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
     private val lichessMapper: LichessMapper,
     private val eventPublisher: ApplicationEventPublisher,
     private val lobbyMapper: LobbyMapper,
@@ -117,7 +124,7 @@ class GameService(
                     incrementScoreForWinner(it, winner)
                 }
 
-                cleanUp(game.id)
+                cleanUp(game)
 
                 val gameDto = self.saveGame(game)
 
@@ -147,7 +154,7 @@ class GameService(
             status = GameStatus.START,
             lobby = lobby,
             currentSide = GameSide.WHITE,
-            moves = emptyList(),
+            allMoves = emptyList(),
             fen = lichessGame.fen,
             halfMoves = lichessGame.ply,
             fullMoves = lichessGame.fullMoveNumber
@@ -161,13 +168,27 @@ class GameService(
         runningGamesService.updateCachesAndSend(game)
 
         if (game.lobby.recordable) {
-//            liveKitService.createRoomForGame(game)
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(game.id))
+            eventPublisher.publishEvent(StartRecordingEvent(game.id, game.currentRoundNumber))
         }
     }
 
     @Cacheable(value = [CACHE_GAMES], key = "#gameId")
     fun getGame(gameId: String): StompGameDto = loadGame(gameId).let {
         gameMapper.mapToStompDto(it)
+    }
+
+    fun getRounds(gameId: String): List<GameRoundDto> {
+        val game = loadGame(gameId)
+        return gameRoundRepository.findAllByGameIdOrderByNumberAsc(gameId).map { mapRound(game, it) }
+    }
+
+    fun getRound(gameId: String, roundNumber: Int): GameRoundDto {
+        val game = loadGame(gameId)
+        val round = gameRoundRepository.findByGameIdAndNumber(gameId, roundNumber)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Round $roundNumber for game $gameId not found")
+
+        return mapRound(game, round)
     }
 
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
@@ -194,6 +215,14 @@ class GameService(
         }
 
         val gameDto = self.saveGame(updatedGame)
+
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM &&
+            updatedGame.lobby.recordable
+        ) {
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(updatedGame.id))
+            eventPublisher.publishEvent(StartRecordingEvent(updatedGame.id, updatedGame.currentRoundNumber))
+        }
 
         if (interaction.interaction == GameInteraction.REMATCH) {
             sendGameState(gameDto)
@@ -233,7 +262,6 @@ class GameService(
         val toSquare = gameMoveDto.toSquare
         val lichessFromSquare = LichessGame.getSquareFromKey(fromSquare).asInt
         val lichessToSquare = LichessGame.getSquareFromKey(toSquare).asInt
-
         val piece = lichessGame.getPieceAt(lichessFromSquare).orElseThrow {
             GameException(
                 StompErrorCode.NO_PIECE_AT_SQUARE,
@@ -279,7 +307,9 @@ class GameService(
                     blackPlayerTime = it.blackPlayerTime,
                     san = san,
                     uci = uci,
-                    number = it.moves.size + 1
+                    roundNumber = it.currentRoundNumber,
+                    number = it.moves.size + 1,
+                    videoOffsetMs = computeVideoOffsetMs(it, currentTime),
                 )
 
                 it.copy(
@@ -288,8 +318,7 @@ class GameService(
                     sans = sans,
                     halfMoves = lichessGame.ply,
                     fullMoves = lichessGame.fullMoveNumber,
-                    lastMove = lastMove,
-                    moves = it.moves + listOf(lastMove)
+                    allMoves = it.allMoves + listOf(lastMove)
                 )
             }
             .let {
@@ -354,12 +383,11 @@ class GameService(
                     fen = lichessGame.fen,
                     halfMoves = lichessGame.ply,
                     fullMoves = lichessGame.fullMoveNumber,
-                    lastMove = null,
-                    moves = mutableListOf(),
+                    sans = null,
                     offerNickname = null,
                     rematchOffered = null,
                     status = GameStatus.START,
-                    timesPlayed = processedGame.timesPlayed + 1,
+                    currentRoundNumber = processedGame.currentRoundNumber + 1,
                     whitePlayerTime = processedGame.lobby.time,
                     winnerSide = null
                 )
@@ -379,6 +407,7 @@ class GameService(
         }
 
         entityManager.flush()
+        syncCurrentRound(saved)
 
         return gameMapper.mapToStompDto(saved)
     }
@@ -419,7 +448,7 @@ class GameService(
         }
 
         moneyService.takeCommission(user)
-        cleanUp(game.id)
+        cleanUp(game)
 
         return game.copy(
             status = GameStatus.CANCEL
@@ -436,11 +465,14 @@ class GameService(
         }
     }
 
-    private fun cleanUp(gameId: String) {
-        eventPublisher.publishEvent(DeleteLiveKitRoomEvent(gameId))
+    private fun cleanUp(game: Game) {
+        // Stop first so the Egress finalizes the mp4 cleanly before the
+        // room goes away. Both events run AFTER_COMMIT, in publish order.
+        eventPublisher.publishEvent(StopRecordingEvent(game.id, game.currentRoundNumber))
+        eventPublisher.publishEvent(DeleteLiveKitRoomEvent(game.id))
 
-        evictLichessGameFromCache(gameId)
-        evictGameTimersFromCache(gameId)
+        evictLichessGameFromCache(game.id)
+        evictGameTimersFromCache(game.id)
     }
 
     private fun declareCheckmate(game: Game, side: GameSide): Game = game
@@ -451,7 +483,7 @@ class GameService(
         )
         .also {
             incrementScoreForWinner(it, side)
-            cleanUp(it.id)
+            cleanUp(it)
         }
 
     private fun declareDraw(game: Game): Game = game
@@ -461,7 +493,7 @@ class GameService(
             winnerSide = null
         )
         .also {
-            cleanUp(it.id)
+            cleanUp(it)
         }
 
     private fun draw(interaction: StompGameInteractionDto, user: User, game: Game): Game =
@@ -488,10 +520,10 @@ class GameService(
         halfMoves = 0,
         id = lobbyGameDto.id,
         lobby = lobbyMapper.mapToStompDto(lobbyGameDto),
+        currentRoundNumber = 0,
         moves = emptyList(),
         rematchOffered = false,
         status = GameStatus.WAITING_FOR_OPPONENT,
-        timesPlayed = 0,
         whitePlayerScore = 0,
         whitePlayerTime = lobbyGameDto.time
     )
@@ -535,7 +567,7 @@ class GameService(
             )
             .also {
                 incrementScoreForWinner(it, winner)
-                cleanUp(it.id)
+                cleanUp(it)
             }
     }
 
@@ -705,20 +737,22 @@ class GameService(
                 updateLichessGamesCache(processedGame, lichessGame)
 
                 val movesNoLast = moves.dropLast(1)
-                val gameMove = movesNoLast.last()
+                val gameMove = movesNoLast.lastOrNull()
                 val currentSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
 
                 processedGame
                     .copy(
-                        blackPlayerTime = gameMove.blackPlayerTime,
+                        blackPlayerTime = gameMove?.blackPlayerTime ?: processedGame.lobby.time,
                         currentSide = currentSide,
                         fen = lichessGame.fen,
                         halfMoves = lichessGame.ply,
                         fullMoves = lichessGame.fullMoveNumber,
-                        lastMove = gameMove,
-                        moves = movesNoLast,
+                        allMoves = processedGame.allMoves.filterNot {
+                            it.roundNumber == processedGame.currentRoundNumber &&
+                                it.number > (gameMove?.number ?: 0)
+                        },
                         status = GameStatus.REVERT_MOVE,
-                        whitePlayerTime = gameMove.whitePlayerTime
+                        whitePlayerTime = gameMove?.whitePlayerTime ?: processedGame.lobby.time
                     )
                     .also {
                         if (it.timeLimit == GameTimeLimit.LIMITED && movesNoLast.size >= 2) {
@@ -786,6 +820,49 @@ class GameService(
             game
         }
 
+    private fun computeVideoOffsetMs(game: Game, moveTimeMs: Long): Long? =
+        gameRoundRepository.findByGameIdAndNumber(game.id, game.currentRoundNumber)
+            ?.recordingStartedAt
+            ?.let { (moveTimeMs - it.toEpochMilli()).coerceAtLeast(0L) }
+
+    private fun syncCurrentRound(game: Game) {
+        val round = gameRoundRepository.findByGameIdAndNumber(game.id, game.currentRoundNumber)
+            ?: GameRound(
+                game = game,
+                number = game.currentRoundNumber,
+                status = game.status,
+            )
+
+        round.fen = game.fen
+        round.sans = game.sans
+        round.halfMoves = game.halfMoves
+        round.fullMoves = game.fullMoves
+        round.whitePlayerTime = game.whitePlayerTime
+        round.blackPlayerTime = game.blackPlayerTime
+        round.status = game.status
+        round.currentSide = game.currentSide
+        round.winnerSide = game.winnerSide
+
+        if (!game.status.isInProgress) {
+            round.endedAt = round.endedAt ?: Instant.now()
+        }
+
+        gameRoundRepository.save(round)
+    }
+
+    private fun mapRound(game: Game, round: GameRound): GameRoundDto =
+        GameRoundDto(
+            number = round.number,
+            status = round.status,
+            fen = round.fen,
+            winnerSide = round.winnerSide,
+            moves = game.allMoves
+                .filter { it.roundNumber == round.number }
+                .sortedBy { it.number }
+                .map(gameMoveMapper::mapToStompDto),
+            recordingStartedAt = round.recordingStartedAt?.toEpochMilli(),
+        )
+
     private fun validateMove(game: Game, lichessGame: LichessGame, from: Int, to: Int) {
         val hasValidMove = lichessGame.isMoveLegal(from, to)
 
@@ -823,4 +900,3 @@ class GameService(
         private const val TOPIC_GAME_ID = "/topic/game/%s"
     }
 }
-

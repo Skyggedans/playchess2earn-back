@@ -1,76 +1,242 @@
 package com.playchess2earn.chess.livekit
 
-import com.playchess2earn.chess.game.Game
+import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.shared.storage.S3Properties
 import io.livekit.server.*
+import livekit.LivekitEgress
 import livekit.LivekitModels.Room
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
+import retrofit2.Call
+import retrofit2.Response
+import java.io.IOException
 import java.security.SecureRandom
 
 
 @Service
 class LiveKitService(
     private val liveKitProps: LiveKitProperties,
-    private val roomServiceClient: RoomServiceClient
-)  {
+    private val s3Props: S3Properties,
+    private val roomServiceClient: RoomServiceClient,
+    private val egressServiceClient: EgressServiceClient,
+    private val gameRepository: GameRepository,
+) {
+    private val log = LoggerFactory.getLogger(LiveKitService::class.java)
     private val secureRandom = SecureRandom()
 
+    /**
+     * Mint a LiveKit access token for the given game.
+     *
+     *   - players (auth nickname matches white/black) get **publish + subscribe**;
+     *   - everyone else (authenticated viewers + anonymous spectators) get
+     *     **subscribe only**, with `hidden=true` so they don't appear in
+     *     participant lists and `canPublish=false` so they cannot inject
+     *     their own video into the recording.
+     *
+     * Rejects with 404 / 403 / 400 if the game doesn't exist, isn't
+     * recordable, or isn't in progress.
+     */
     fun createToken(authentication: Authentication?, gameId: String): String {
-//        if (!game.status.isInProgress) {
-//            throw LiveKitException(
-//                HttpStatus.BAD_REQUEST,
-//                "Recording can only be used for games that are started"
-//            )
-//        }
-//
-//        val isSpectator = game.whitePlayerNickname != authentication.name &&
-//                game.blackPlayerNickname != authentication.name
+        val game = gameRepository.findById(gameId).orElseThrow {
+            LiveKitException(HttpStatus.NOT_FOUND, "Game $gameId not found")
+        }
+
+        if (!game.lobby.recordable) {
+            throw LiveKitException(HttpStatus.FORBIDDEN, "Game $gameId is not recordable")
+        }
+
+        if (!game.status.isInProgress) {
+            throw LiveKitException(
+                HttpStatus.BAD_REQUEST,
+                "Game $gameId is not in progress (status=${game.status})"
+            )
+        }
+
+        val userPrincipal = authentication?.principal as? UserPrincipal
+        val nickname = userPrincipal?.user?.nickname
+        val isPlayer = nickname != null &&
+            (nickname == game.whitePlayerNickname || nickname == game.blackPlayerNickname)
+        val identity = nickname ?: generateRandomSpectatorId()
 
         return AccessToken(liveKitProps.key!!, liveKitProps.secret!!)
             .apply {
-                name = authentication?.name ?: generateRandomSpectatorId()
-                identity = name
+                name = identity
+                this.identity = identity
 
-                (authentication?.principal as? UserPrincipal)?.apply {
-                    metadata = attrs.toMap().toString()
+                userPrincipal?.let {
+                    metadata = it.attrs.toMap().toString()
                 }
 
-//                addGrants(RoomJoin(!isSpectator), RoomName(game.id))
-                addGrants(RoomJoin(true), CanPublish(true), RoomName(gameId))
+                addGrants(
+                    RoomJoin(true),
+                    RoomName(gameId),
+                    CanPublish(isPlayer),
+                    CanPublishData(isPlayer),
+                    CanSubscribe(true),
+                    Hidden(!isPlayer),
+                )
             }
             .toJwt()
     }
 
-    fun createRoomForGame(game: Game): Room =
-        roomServiceClient.createRoom(game.id)
-            .let { call ->
-                try {
-                    call.execute()
-                } catch (e: Exception) {
-                    throw LiveKitException(HttpStatus.INTERNAL_SERVER_ERROR, e.message)
-                }
-            }
-            .let { response ->
-                if (!response.isSuccessful) {
-                    throw LiveKitException(HttpStatus.INTERNAL_SERVER_ERROR, response.message())
-                }
+    /**
+     * Create (or fetch — LiveKit's createRoom is idempotent server-side) a room
+     * named after the game id. Configurable empty-timeout and max participants
+     * come from [LiveKitProperties].
+     */
+    fun createRoomForGame(gameId: String): Room {
+        log.info("Creating LiveKit room for game {}", gameId)
 
-                response.body() ?: throw LiveKitException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Got empty room response from LiveKit"
-                )
-            }
+        return executeWithRetry("createRoom($gameId)") {
+            roomServiceClient.createRoom(
+                gameId,
+                liveKitProps.emptyTimeoutSeconds,
+                liveKitProps.maxParticipants,
+            )
+        }
+    }
 
     fun deleteGameRoom(gameId: String) {
-        roomServiceClient.deleteRoom(gameId).let { call ->
+        log.info("Deleting LiveKit room for game {}", gameId)
+
+        try {
+            executeWithRetry("deleteRoom($gameId)") { roomServiceClient.deleteRoom(gameId) }
+        } catch (e: LiveKitException) {
+            // Room cleanup is best-effort — LiveKit will GC empty rooms by emptyTimeout anyway.
+            log.warn("Failed to delete LiveKit room for game {}: {}", gameId, e.message)
+        }
+    }
+
+    /**
+     * Start a Room Composite Egress that records the room (audio + video of
+     * all publishers) into an mp4 file uploaded to S3. The file path includes
+     * `{time}` so each restart of the same game produces a unique key.
+     *
+     * Returns the egress id; persist it if you need targeted [stopRecording]
+     * before the room ends. Otherwise [stopRecordingForGame] will look it up
+     * by room name.
+     */
+    fun startRecording(gameId: String, roundNumber: Int): LivekitEgress.EgressInfo {
+        log.info("Starting recording for game {} round {}", gameId, roundNumber)
+
+        val output = LivekitEgress.EncodedFileOutput.newBuilder()
+            .setFileType(LivekitEgress.EncodedFileType.MP4)
+            .setFilepath("recordings/$gameId/round-$roundNumber/{time}.mp4")
+            .setS3(buildS3Upload())
+            .build()
+
+        val info = executeWithRetry("startRoomCompositeEgress($gameId)") {
+            egressServiceClient.startRoomCompositeEgress(
+                roomName = gameId,
+                output = output,
+                layout = "grid",
+            )
+        }
+
+        log.info("Recording started for game {} round {}: egressId={}", gameId, roundNumber, info.egressId)
+
+        return info
+    }
+
+    fun stopRecording(egressId: String) {
+        executeWithRetry("stopEgress($egressId)") {
+            egressServiceClient.stopEgress(egressId)
+        }
+    }
+
+    /**
+     * Stop every active Room Composite Egress associated with this game.
+     * Idempotent — safe to call on games without recordings.
+     */
+    fun stopRecordingForGame(gameId: String) {
+        log.info("Stopping recording for game {}", gameId)
+
+        val active = try {
+            executeWithRetry("listEgress($gameId)") {
+                egressServiceClient.listEgress(roomName = gameId, active = true)
+            }
+        } catch (e: LiveKitException) {
+            log.warn("Failed to list egresses for game {}: {}", gameId, e.message)
+
+            return
+        }
+
+        if (active.isEmpty()) {
+            log.debug("No active egress for game {}", gameId)
+
+            return
+        }
+
+        active.forEach { egress ->
             try {
-                call.execute()
-            } catch (e: Exception) {
-                throw LiveKitException(HttpStatus.INTERNAL_SERVER_ERROR, e.message)
+                executeWithRetry("stopEgress(${egress.egressId})") {
+                    egressServiceClient.stopEgress(egress.egressId)
+                }
+
+                log.info("Stopped egress {} for game {}", egress.egressId, gameId)
+            } catch (e: LiveKitException) {
+                log.warn("Failed to stop egress {} for game {}: {}", egress.egressId, gameId, e.message)
             }
         }
+    }
+
+    private fun buildS3Upload(): LivekitEgress.S3Upload {
+        val builder = LivekitEgress.S3Upload.newBuilder()
+            .setBucket(s3Props.bucket)
+            .setRegion(s3Props.region)
+            .setForcePathStyle(s3Props.pathStyleAccess)
+
+        if (!s3Props.endpoint.isNullOrBlank()) builder.endpoint = s3Props.endpoint
+        if (!s3Props.accessKey.isNullOrBlank()) builder.accessKey = s3Props.accessKey
+        if (!s3Props.secretKey.isNullOrBlank()) builder.secret = s3Props.secretKey
+
+        return builder.build()
+    }
+
+    private fun <T> executeWithRetry(label: String, call: () -> Call<T>): T {
+        var attempt = 0
+        var lastError: Exception? = null
+
+        while (attempt <= liveKitProps.maxRetries) {
+            attempt++
+
+            try {
+                val response: Response<T> = call().execute()
+
+                if (response.isSuccessful) {
+                    return response.body() ?: throw LiveKitException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "LiveKit $label returned empty body"
+                    )
+                }
+
+                // Non-2xx: not a retriable condition unless 5xx.
+                val code = response.code()
+                val msg = "LiveKit $label returned HTTP $code: ${response.message()}"
+
+                if (code < 500 || attempt > liveKitProps.maxRetries) {
+                    throw LiveKitException(HttpStatus.BAD_GATEWAY, msg)
+                }
+
+                log.warn("{}; retry {}/{}", msg, attempt, liveKitProps.maxRetries)
+            } catch (e: IOException) {
+                lastError = e
+                log.warn("LiveKit $label network error (attempt {}/{}): {}", attempt, liveKitProps.maxRetries + 1, e.message)
+
+                if (attempt > liveKitProps.maxRetries) break
+            }
+
+            // Backoff: 200ms, 400ms, 800ms...
+            Thread.sleep(200L * (1L shl (attempt - 1)))
+        }
+
+        throw LiveKitException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "LiveKit $label unreachable after $attempt attempts: ${lastError?.message}"
+        )
     }
 
     private fun generateRandomSpectatorId(): String {

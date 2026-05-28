@@ -5,6 +5,7 @@ import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.email.MailProperties
+import com.playchess2earn.chess.shared.storage.S3Properties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -22,7 +23,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     DeviceAuthProperties::class,
     JwtProperties::class,
     LiveKitProperties::class,
-    MailProperties::class
+    MailProperties::class,
+    S3Properties::class
 )
 //@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication

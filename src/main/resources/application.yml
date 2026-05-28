@@ -80,7 +80,7 @@ device-auth:
       is-default: true
   allowed-origins:
     - "http://localhost"
-    - "https://pc2e.local"
+    - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
 server:
@@ -112,3 +112,18 @@ livekit:
   url: ${LIVEKIT_URL:}
   key: ${LIVEKIT_KEY:}
   secret: ${LIVEKIT_SECRET:}
+
+s3:
+  # Leave endpoint blank in prod to use AWS S3 default.
+  # Set to http://minio:9000 (or similar) for local MinIO.
+  endpoint: ${S3_ENDPOINT:}
+  # Browser-reachable endpoint for presigned URLs. Leave blank in prod.
+  public-endpoint: ${S3_PUBLIC_ENDPOINT:}
+  region: ${S3_REGION:us-east-1}
+  # Static credentials. Leave blank in prod to use the default AWS credential
+  # chain (IAM role, instance profile, env vars).
+  access-key: ${S3_ACCESS_KEY:}
+  secret-key: ${S3_SECRET_KEY:}
+  bucket: ${S3_BUCKET:pc2e-recordings}
+  # Required for MinIO; AWS works with both.
+  path-style-access: ${S3_PATH_STYLE_ACCESS:false}

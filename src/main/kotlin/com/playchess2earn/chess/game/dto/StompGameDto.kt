@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.game.GameSide
@@ -11,6 +12,7 @@ import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
 
 @JsonTypeName("StompGameDto")
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class StompGameDto(
     // Short DTO fields
     @param:JsonProperty("id")
@@ -46,8 +48,8 @@ data class StompGameDto(
     @param:JsonProperty("w")
     val winnerSide: GameSide? = null,
 
-    @param:JsonProperty("tp")
-    val timesPlayed: Int? = null,
+    @param:JsonProperty("rn")
+    val currentRoundNumber: Int? = null,
 
     @param:JsonProperty("ro")
     val rematchOffered: Boolean? = null,

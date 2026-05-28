@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
+import com.playchess2earn.chess.game.dto.GameRoundDto
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
@@ -21,6 +22,14 @@ class GameController(
     @GetMapping("/{gameId}")
     fun getGame(@PathVariable gameId: String?): StompGameDto? =
         gameId?.let { gameService.getGame(it) }
+
+    @GetMapping("/{gameId}/rounds")
+    fun getRounds(@PathVariable gameId: String): List<GameRoundDto> =
+        gameService.getRounds(gameId)
+
+    @GetMapping("/{gameId}/rounds/{roundNumber}")
+    fun getRound(@PathVariable gameId: String, @PathVariable roundNumber: Int): GameRoundDto =
+        gameService.getRound(gameId, roundNumber)
 
     @MessageMapping("/game/{gameId}/move")
     fun move(
