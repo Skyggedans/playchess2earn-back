@@ -122,6 +122,21 @@ tasks.withType<Test> {
     useJUnitPlatform()
 }
 
+tasks.register<Test>("generateModulithDocs") {
+    description = "Generates Spring Modulith AsciiDoc and PlantUML documentation."
+    group = "documentation"
+
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("com.playchess2earn.chess.ModularityTests.rendersModuleDocs")
+    }
+
+    outputs.dir(layout.buildDirectory.dir("spring-modulith-docs"))
+}
+
 tasks.bootRun {
     val envFile = file(".env")
     if (envFile.exists()) {
