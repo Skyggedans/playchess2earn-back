@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
 
 
 @JsonTypeName("StompGameShortDto")
@@ -50,4 +51,7 @@ data class StompGameShortDto(
 
     @param:JsonProperty("ro")
     val rematchOffered: Boolean? = null,
+
+    @param:JsonProperty("ev")
+    val evaluation: PositionEvaluationDto? = null,
 )

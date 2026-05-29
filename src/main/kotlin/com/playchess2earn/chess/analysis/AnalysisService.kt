@@ -1,0 +1,140 @@
+package com.playchess2earn.chess.analysis
+
+import com.playchess2earn.chess.game.GameMapper
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.game.copy
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
+import com.playchess2earn.chess.shared.event.StompSendEvent
+import org.slf4j.LoggerFactory
+import org.springframework.cache.CacheManager
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.context.annotation.Lazy
+import org.springframework.modulith.events.ApplicationModuleListener
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+
+@Service
+class AnalysisService(
+    private val cacheManager: CacheManager,
+    private val client: AnalysisEngineClient,
+    private val gameMapper: GameMapper,
+    private val gameRepository: GameRepository,
+    private val positionEvaluationRepository: PositionEvaluationRepository,
+    private val properties: AnalysisProperties,
+    private val roundRepository: GameRoundRepository,
+    private val eventPublisher: ApplicationEventPublisher,
+    @param:Lazy private val self: AnalysisService,
+) {
+    private val log = LoggerFactory.getLogger(AnalysisService::class.java)
+
+    @ApplicationModuleListener
+    fun onEvaluatePosition(event: EvaluatePositionEvent) {
+        if (!properties.enabled) {
+            return
+        }
+
+        try {
+            val response = client.analyze(
+                AnalyzePositionRequest(
+                    fen = event.fen,
+                    variant = mapVariant(event.variant),
+                    moveTimeMs = properties.moveTimeMs,
+                )
+            )
+
+            self.storeEvaluation(event, response)
+        } catch (e: Exception) {
+            log.warn(
+                "Failed to analyze game {} round {} move {}: {}",
+                event.gameId,
+                event.roundNumber,
+                event.moveNumber,
+                e.message,
+            )
+        }
+    }
+
+    @Transactional
+    fun storeEvaluation(event: EvaluatePositionEvent, response: AnalyzePositionResponse) {
+        val game = gameRepository.findById(event.gameId).orElse(null) ?: return
+        val engine = response.engine ?: DEFAULT_ENGINE_NAME
+
+        positionEvaluationRepository.save(
+            PositionEvaluation(
+                gameId = event.gameId,
+                roundNumber = event.roundNumber,
+                moveNumber = event.moveNumber,
+                fen = event.fen,
+                variant = event.variant,
+                engine = engine,
+                engineVersion = response.engineVersion,
+                depth = response.depth,
+                moveTimeMs = properties.moveTimeMs,
+                cp = response.cp,
+                mate = response.mate,
+                bestMove = response.bestMove,
+            )
+        )
+
+        if (event.moveNumber != null) {
+            game.allMoves
+                .firstOrNull { it.roundNumber == event.roundNumber && it.number == event.moveNumber }
+                ?.apply {
+                    evaluationCp = response.cp
+                    evaluationMate = response.mate
+                    evaluationDepth = response.depth
+                    evaluationBestMove = response.bestMove
+                    evaluationEngine = engine
+                }
+        }
+
+        roundRepository.findByGameIdAndNumber(event.gameId, event.roundNumber)?.let { round ->
+            round.evaluationCp = response.cp
+            round.evaluationMate = response.mate
+            round.evaluationDepth = response.depth
+            round.evaluationBestMove = response.bestMove
+            round.evaluationEngine = engine
+            roundRepository.save(round)
+        }
+
+        val saved = gameRepository.save(
+            game.copy(
+                evaluationCp = response.cp,
+                evaluationMate = response.mate,
+                evaluationDepth = response.depth,
+                evaluationBestMove = response.bestMove,
+                evaluationEngine = engine,
+            )
+        )
+
+        cacheManager.getCache(CACHE_GAMES)?.evict(event.gameId)
+        eventPublisher.publishEvent(
+            StompSendEvent(
+                String.format(TOPIC_GAME_ID, event.gameId),
+                gameMapper.mapToStompShortDto(gameMapper.mapToStompDto(saved)),
+            )
+        )
+    }
+
+    private fun mapVariant(variant: GameVariant): String =
+        when (variant) {
+            GameVariant.CLASSIC -> "chess"
+            GameVariant.CRAZY_HOUSE -> "crazyhouse"
+            GameVariant.CHESS_960 -> "chess960"
+            GameVariant.KING_OF_HILL -> "kingofthehill"
+            GameVariant.THREE_CHECK -> "3check"
+            GameVariant.ANTICHESS -> "antichess"
+            GameVariant.ATOMIC -> "atomic"
+            GameVariant.HORDE -> "horde"
+            GameVariant.RACING_KINGS -> "racingkings"
+        }
+
+    private companion object {
+        private const val CACHE_GAMES = "games_cache"
+        private const val DEFAULT_ENGINE_NAME = "fairy-stockfish"
+        private const val TOPIC_GAME_ID = "/topic/game/%s"
+    }
+}

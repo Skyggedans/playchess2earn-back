@@ -16,6 +16,7 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
+import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
@@ -128,7 +129,7 @@ class GameService(
 
                 val gameDto = self.saveGame(game)
 
-                sendGameState(gameMapper.mapToStompShortDto(gameDto))
+                publishGameState(gameMapper.mapToStompShortDto(gameDto))
                 runningGamesService.updateCachesAndSend(game)
             }
         }
@@ -163,7 +164,8 @@ class GameService(
         val gameDto = self.saveGame(game)
 
         updateLichessGamesCache(game, lichessGame)
-        sendGameState(gameDto)
+        publishGameState(gameDto)
+        publishEvaluationEvent(game, null)
 
         runningGamesService.updateCachesAndSend(game)
 
@@ -224,10 +226,16 @@ class GameService(
             eventPublisher.publishEvent(StartRecordingEvent(updatedGame.id, updatedGame.currentRoundNumber))
         }
 
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM
+        ) {
+            publishEvaluationEvent(updatedGame, null)
+        }
+
         if (interaction.interaction == GameInteraction.REMATCH) {
-            sendGameState(gameDto)
+            publishGameState(gameDto)
         } else {
-            sendGameState(gameMapper.mapToStompShortDto(gameDto))
+            publishGameState(gameMapper.mapToStompShortDto(gameDto))
         }
 
         runningGamesService.updateCachesAndSend(game)
@@ -364,7 +372,8 @@ class GameService(
 
         val gameDto = self.saveGame(updatedGame)
 
-        sendGameState(gameMapper.mapToStompShortDto(gameDto))
+        publishGameState(gameMapper.mapToStompShortDto(gameDto))
+        publishEvaluationEvent(updatedGame, updatedGame.lastMove?.number)
         runningGamesService.updateCachesAndSend(updatedGame)
     }
 
@@ -384,6 +393,11 @@ class GameService(
                     halfMoves = lichessGame.ply,
                     fullMoves = lichessGame.fullMoveNumber,
                     sans = null,
+                    evaluationCp = null,
+                    evaluationMate = null,
+                    evaluationDepth = null,
+                    evaluationBestMove = null,
+                    evaluationEngine = null,
                     offerNickname = null,
                     rematchOffered = null,
                     status = GameStatus.START,
@@ -412,15 +426,15 @@ class GameService(
         return gameMapper.mapToStompDto(saved)
     }
 
-    fun sendGameState(gameDto: StompGameShortDto) {
+    fun publishGameState(gameDto: StompGameShortDto) {
         eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
-    fun sendGameState(gameDto: StompGameDto) {
+    fun publishGameState(gameDto: StompGameDto) {
         eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
-    fun sendGameState(gameId: String) {
+    fun publishGameState(gameId: String) {
         try {
             val gameDto = self.getGame(gameId)
 
@@ -842,6 +856,11 @@ class GameService(
         round.status = game.status
         round.currentSide = game.currentSide
         round.winnerSide = game.winnerSide
+        round.evaluationCp = game.evaluationCp
+        round.evaluationMate = game.evaluationMate
+        round.evaluationDepth = game.evaluationDepth
+        round.evaluationBestMove = game.evaluationBestMove
+        round.evaluationEngine = game.evaluationEngine
 
         if (!game.status.isInProgress) {
             round.endedAt = round.endedAt ?: Instant.now()
@@ -861,7 +880,28 @@ class GameService(
                 .sortedBy { it.number }
                 .map(gameMoveMapper::mapToStompDto),
             recordingStartedAt = round.recordingStartedAt?.toEpochMilli(),
+            evaluation = com.playchess2earn.chess.shared.chess.positionEvaluationDto(
+                cp = round.evaluationCp,
+                mate = round.evaluationMate,
+                depth = round.evaluationDepth,
+                bestMove = round.evaluationBestMove,
+                engine = round.evaluationEngine,
+            ),
         )
+
+    private fun publishEvaluationEvent(game: Game, moveNumber: Int?) {
+        val fen = game.fen ?: return
+
+        eventPublisher.publishEvent(
+            EvaluatePositionEvent(
+                gameId = game.id,
+                roundNumber = game.currentRoundNumber,
+                moveNumber = moveNumber,
+                fen = fen,
+                variant = game.lobby.variant,
+            )
+        )
+    }
 
     private fun validateMove(game: Game, lichessGame: LichessGame, from: Int, to: Int) {
         val hasValidMove = lichessGame.isMoveLegal(from, to)

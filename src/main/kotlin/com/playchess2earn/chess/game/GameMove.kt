@@ -80,6 +80,21 @@ class GameMove(
      */
     @Column
     var videoOffsetMs: Long? = null,
+
+    @Column(name = "evaluation_cp")
+    var evaluationCp: Int? = null,
+
+    @Column(name = "evaluation_mate")
+    var evaluationMate: Int? = null,
+
+    @Column(name = "evaluation_depth")
+    var evaluationDepth: Int? = null,
+
+    @Column(name = "evaluation_best_move")
+    var evaluationBestMove: String? = null,
+
+    @Column(name = "evaluation_engine")
+    var evaluationEngine: String? = null,
 ) : AbstractEntity()
 
 @Embeddable

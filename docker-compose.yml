@@ -66,6 +66,10 @@ services:
       - LIVEKIT_URL=${LIVEKIT_URL:-}
       - LIVEKIT_KEY=${LIVEKIT_KEY:-}
       - LIVEKIT_SECRET=${LIVEKIT_SECRET:-}
+      - ANALYSIS_ENABLED=${ANALYSIS_ENABLED:-true}
+      - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine:8080}
+      - ANALYSIS_MOVE_TIME_MS=${ANALYSIS_MOVE_TIME_MS:-150}
+      - ANALYSIS_REQUEST_TIMEOUT_MS=${ANALYSIS_REQUEST_TIMEOUT_MS:-1500}
       - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://dev.playchess2earn.com:8090}
       - URLS_SERVER=${URLS_SERVER:-http://api.pc2e.localhost}
       - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com:8090/auth.html}
@@ -76,4 +80,25 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      analysis-engine:
+        condition: service_healthy
+    restart: always
+
+  analysis-engine:
+    container_name: analysis-engine
+    build:
+      context: ./analysis-engine
+      dockerfile: Dockerfile
+    environment:
+      - ENGINE_THREADS=${ANALYSIS_ENGINE_THREADS:-1}
+      - ENGINE_HASH_MB=${ANALYSIS_ENGINE_HASH_MB:-64}
+      - ENGINE_POOL_SIZE=${ANALYSIS_ENGINE_POOL_SIZE:-2}
+      - ENGINE_TIMEOUT_MS=${ANALYSIS_ENGINE_TIMEOUT_MS:-5000}
+      - ENGINE_DEFAULT_MOVETIME_MS=${ANALYSIS_MOVE_TIME_MS:-150}
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/health >/dev/null" ]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
     restart: always

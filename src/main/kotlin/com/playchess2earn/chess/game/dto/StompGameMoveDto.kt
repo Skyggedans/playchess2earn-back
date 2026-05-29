@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game.dto
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
 
 
 @JsonTypeName("StompGameMoveDto")
@@ -35,4 +36,7 @@ data class StompGameMoveDto(
     /** Offset from recording start in ms. Null for non-recordable games. */
     @param:JsonProperty("vo")
     val videoOffsetMs: Long? = null,
+
+    @param:JsonProperty("ev")
+    val evaluation: PositionEvaluationDto? = null,
 )

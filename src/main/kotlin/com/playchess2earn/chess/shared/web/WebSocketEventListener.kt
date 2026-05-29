@@ -46,7 +46,7 @@ class WebSocketEventListener(
                 val gameId = urlParts.last()
 
                 try {
-                    gameService.sendGameState(gameId)
+                    gameService.publishGameState(gameId)
                 } catch (e: GameException) {
                     log.info("Unable to get game state: $e.message")
 

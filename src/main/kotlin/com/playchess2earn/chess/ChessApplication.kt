@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.shared.web.CorsProperties
+import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
@@ -19,6 +20,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableScheduling
 @EnableAsync
 @EnableConfigurationProperties(
+    AnalysisProperties::class,
     CorsProperties::class,
     DeviceAuthProperties::class,
     JwtProperties::class,

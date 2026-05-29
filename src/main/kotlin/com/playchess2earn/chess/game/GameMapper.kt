@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.shared.chess.positionEvaluationDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -25,6 +26,13 @@ abstract class GameMapper {
     fun calculateRemainingTimes(game: Game, @MappingTarget dto: StompGameDto): StompGameDto {
         return dto
             .copy(
+                evaluation = positionEvaluationDto(
+                    cp = game.evaluationCp,
+                    mate = game.evaluationMate,
+                    depth = game.evaluationDepth,
+                    bestMove = game.evaluationBestMove,
+                    engine = game.evaluationEngine,
+                ),
                 whitePlayerTime = game.whitePlayerTime,
                 blackPlayerTime = game.blackPlayerTime
             )

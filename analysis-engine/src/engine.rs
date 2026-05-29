@@ -1,0 +1,243 @@
+use std::process::Stdio;
+
+use anyhow::{anyhow, Context, Result};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tracing::error;
+
+use crate::config::Config;
+use crate::models::{AnalyzePositionRequest, AnalyzePositionResponse};
+
+pub struct UciEngine {
+    config: Config,
+    child: Child,
+    stdin: ChildStdin,
+    lines: Lines<BufReader<ChildStdout>>,
+    engine_name: String,
+    engine_version: Option<String>,
+}
+
+impl UciEngine {
+    pub async fn start(config: Config) -> Result<Self> {
+        let mut child = Command::new(&config.engine_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .with_context(|| format!("failed to start engine {}", config.engine_path))?;
+
+        let stdin = child.stdin.take().context("engine stdin is unavailable")?;
+        let stdout = child
+            .stdout
+            .take()
+            .context("engine stdout is unavailable")?;
+
+        let mut engine = Self {
+            config,
+            child,
+            stdin,
+            lines: BufReader::new(stdout).lines(),
+            engine_name: "fairy-stockfish".to_string(),
+            engine_version: None,
+        };
+
+        engine.initialize().await?;
+
+        Ok(engine)
+    }
+
+    async fn initialize(&mut self) -> Result<()> {
+        self.send("uci").await?;
+
+        loop {
+            let line = self.readline().await?;
+            
+            if let Some(name) = line.strip_prefix("id name ") {
+                self.engine_name = name.trim().to_string();
+                self.engine_version = Some(self.engine_name.clone());
+            }
+            
+            if line == "uciok" {
+                break;
+            }
+        }
+
+        self.send(&format!(
+            "setoption name Threads value {}",
+            self.config.engine_threads
+        ))
+        .await?;
+
+        self.send(&format!(
+            "setoption name Hash value {}",
+            self.config.engine_hash_mb
+        ))
+        .await?;
+
+        self.send("isready").await?;
+        self.wait_for("readyok").await?;
+
+        Ok(())
+    }
+
+    pub async fn evaluate(
+        &mut self,
+        request: &AnalyzePositionRequest,
+        default_movetime_ms: u64,
+    ) -> Result<AnalyzePositionResponse> {
+        match self.evaluate_inner(request, default_movetime_ms).await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                error!("engine evaluation failed, restarting engine: {error:#}");
+                self.restart().await?;
+
+                Err(error)
+            }
+        }
+    }
+
+    async fn evaluate_inner(
+        &mut self,
+        request: &AnalyzePositionRequest,
+        default_movetime_ms: u64,
+    ) -> Result<AnalyzePositionResponse> {
+        let movetime_ms = request.move_time_ms.unwrap_or(default_movetime_ms);
+
+        self.send("ucinewgame").await?;
+
+        self.send(&format!(
+            "setoption name UCI_Variant value {}",
+            request.variant
+        ))
+        .await?;
+
+        self.send("isready").await?;
+        self.wait_for("readyok").await?;
+        self.send(&format!("position fen {}", request.fen)).await?;
+        self.send(&format!("go movetime {movetime_ms}")).await?;
+
+        let mut cp = None;
+        let mut mate = None;
+        let mut depth = None;
+
+        let best_move = loop {
+            let line = self.readline().await?;
+
+            if let Some(score) = parse_score(&line) {
+                depth = score.depth;
+                cp = score.cp;
+                mate = score.mate;
+            }
+
+            if let Some(rest) = line.strip_prefix("bestmove ") {
+                let move_token = rest.split_whitespace().next();
+                break move_token
+                    .filter(|value| *value != "(none)")
+                    .map(ToString::to_string);
+            }
+        };
+
+        Ok(AnalyzePositionResponse {
+            cp,
+            mate,
+            depth,
+            best_move,
+            engine: self.engine_name.clone(),
+            engine_version: self.engine_version.clone(),
+        })
+    }
+
+    pub async fn restart(&mut self) -> Result<()> {
+        let _ = self.child.kill().await;
+        let restarted = Self::start(self.config.clone()).await?;
+        *self = restarted;
+
+        Ok(())
+    }
+
+    async fn send(&mut self, command: &str) -> Result<()> {
+        self.stdin.write_all(command.as_bytes()).await?;
+        self.stdin.write_all(b"\n").await?;
+        self.stdin.flush().await?;
+
+        Ok(())
+    }
+
+    async fn readline(&mut self) -> Result<String> {
+        self.lines
+            .next_line()
+            .await?
+            .ok_or_else(|| anyhow!("engine process closed stdout"))
+    }
+
+    async fn wait_for(&mut self, expected: &str) -> Result<()> {
+        loop {
+            if self.readline().await? == expected {
+                return Ok(());
+            }
+        }
+    }
+}
+
+struct ParsedScore {
+    depth: Option<i32>,
+    cp: Option<i32>,
+    mate: Option<i32>,
+}
+
+fn parse_score(line: &str) -> Option<ParsedScore> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    let depth = token_after(&tokens, "depth").and_then(|value| value.parse().ok());
+    let score_index = tokens.iter().position(|token| *token == "score")?;
+    let score_type = *tokens.get(score_index + 1)?;
+    let score_value = tokens.get(score_index + 2)?.parse::<i32>().ok()?;
+
+    match score_type {
+        "cp" => Some(ParsedScore {
+            depth,
+            cp: Some(score_value),
+            mate: None,
+        }),
+        "mate" => Some(ParsedScore {
+            depth,
+            cp: None,
+            mate: Some(score_value),
+        }),
+        _ => None,
+    }
+}
+
+fn token_after<'a>(tokens: &'a [&str], needle: &str) -> Option<&'a str> {
+    let index = tokens.iter().position(|token| *token == needle)?;
+
+    tokens.get(index + 1).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_score;
+
+    #[test]
+    fn parses_cp_score_with_depth() {
+        let score = parse_score("info depth 14 seldepth 21 score cp 37 nodes 123").unwrap();
+
+        assert_eq!(score.depth, Some(14));
+        assert_eq!(score.cp, Some(37));
+        assert_eq!(score.mate, None);
+    }
+
+    #[test]
+    fn parses_mate_score_with_depth() {
+        let score = parse_score("info depth 8 score mate -2 pv e2e4").unwrap();
+
+        assert_eq!(score.depth, Some(8));
+        assert_eq!(score.cp, None);
+        assert_eq!(score.mate, Some(-2));
+    }
+
+    #[test]
+    fn ignores_lines_without_score() {
+        assert!(parse_score("info string ready").is_none());
+    }
+}

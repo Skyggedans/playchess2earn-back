@@ -79,6 +79,21 @@ class Game(
     @Enumerated(EnumType.STRING)
     val winnerSide: GameSide? = null,
 
+    @Column(name = "evaluation_cp")
+    val evaluationCp: Int? = null,
+
+    @Column(name = "evaluation_mate")
+    val evaluationMate: Int? = null,
+
+    @Column(name = "evaluation_depth")
+    val evaluationDepth: Int? = null,
+
+    @Column(name = "evaluation_best_move")
+    val evaluationBestMove: String? = null,
+
+    @Column(name = "evaluation_engine")
+    val evaluationEngine: String? = null,
+
     @Column
     val rematchOffered: Boolean? = null,
 
@@ -111,6 +126,11 @@ fun Game.copy(
     offerNickname: String? = this.offerNickname,
     currentSide: GameSide? = this.currentSide,
     winnerSide: GameSide? = this.winnerSide,
+    evaluationCp: Int? = this.evaluationCp,
+    evaluationMate: Int? = this.evaluationMate,
+    evaluationDepth: Int? = this.evaluationDepth,
+    evaluationBestMove: String? = this.evaluationBestMove,
+    evaluationEngine: String? = this.evaluationEngine,
     lobby: LobbyGame = this.lobby,
     rematchOffered: Boolean? = this.rematchOffered,
     currentRoundNumber: Int = this.currentRoundNumber,
@@ -134,6 +154,11 @@ fun Game.copy(
     offerNickname = offerNickname,
     currentSide = currentSide,
     winnerSide = winnerSide,
+    evaluationCp = evaluationCp,
+    evaluationMate = evaluationMate,
+    evaluationDepth = evaluationDepth,
+    evaluationBestMove = evaluationBestMove,
+    evaluationEngine = evaluationEngine,
     lobby = lobby,
     rematchOffered = rematchOffered,
     currentRoundNumber = currentRoundNumber,

@@ -43,3 +43,6 @@ src/main/kotlin/credentials.json
 
 ### Kotlin ###
 .kotlin
+
+### Rust ###
+target/

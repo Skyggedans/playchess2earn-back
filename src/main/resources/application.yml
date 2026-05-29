@@ -113,6 +113,12 @@ livekit:
   key: ${LIVEKIT_KEY:}
   secret: ${LIVEKIT_SECRET:}
 
+analysis:
+  enabled: ${ANALYSIS_ENABLED:false}
+  engine-url: ${ANALYSIS_ENGINE_URL:http://analysis-engine:8080}
+  move-time-ms: ${ANALYSIS_MOVE_TIME_MS:150}
+  request-timeout-ms: ${ANALYSIS_REQUEST_TIMEOUT_MS:1500}
+
 s3:
   # Leave endpoint blank in prod to use AWS S3 default.
   # Set to http://minio:9000 (or similar) for local MinIO.

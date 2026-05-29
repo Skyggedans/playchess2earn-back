@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.event
 
 import com.playchess2earn.chess.email.EmailDto
+import com.playchess2earn.chess.shared.chess.GameVariant
 
 
 data class SendEmailEvent(val email: EmailDto)
@@ -12,6 +13,14 @@ data class DeleteLiveKitRoomEvent(val gameId: String)
 data class StartRecordingEvent(val gameId: String, val roundNumber: Int)
 
 data class StopRecordingEvent(val gameId: String, val roundNumber: Int)
+
+data class EvaluatePositionEvent(
+    val gameId: String,
+    val roundNumber: Int,
+    val moveNumber: Int?,
+    val fen: String,
+    val variant: GameVariant,
+)
 
 data class StompSendEvent(val destination: String, val payload: Any)
 
