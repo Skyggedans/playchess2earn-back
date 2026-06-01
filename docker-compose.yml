@@ -104,16 +104,35 @@ services:
     restart: always
 
   # LiveKit SFU — signaling on 7880, TCP-RTC fallback on 7881,
-  # UDP media in 50000-50019. Browser connects to ws://localhost:7880.
+  # UDP media in 50000-50019. Config is injected from .env via LIVEKIT_CONFIG.
   livekit:
     image: livekit/livekit-server:latest
-    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+
+        rtc:
+          tcp_port: 7881
+          port_range_start: ${LIVEKIT_RTC_PORT_RANGE_START:-50000}
+          port_range_end: ${LIVEKIT_RTC_PORT_RANGE_END:-50019}
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-false}
+
+        keys:
+          "${LIVEKIT_KEY:-devkey}": "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
+
+        redis:
+          address: ${LIVEKIT_REDIS_ADDRESS:-redis:6379}
+
+        webhook:
+          api_key: "${LIVEKIT_KEY:-devkey}"
+          urls:
+            - ${LIVEKIT_WEBHOOK_URL:-http://pc2e:8080/webhooks/livekit}
+
+        log_level: ${LIVEKIT_LOG_LEVEL:-info}
     ports:
       - "7880:7880"
       - "7881:7881"
       - "50000-50019:50000-50019/udp"
-    volumes:
-      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
     depends_on:
       redis:
         condition: service_started
@@ -127,9 +146,24 @@ services:
       - SYS_ADMIN
     shm_size: 2g
     environment:
-      EGRESS_CONFIG_FILE: /etc/egress.yaml
-    volumes:
-      - ./livekit/egress.yaml:/etc/egress.yaml:ro
+      EGRESS_CONFIG_BODY: |
+        api_key: "${LIVEKIT_KEY:-devkey}"
+        api_secret: "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
+        ws_url: ${LIVEKIT_EGRESS_WS_URL:-ws://livekit:7880}
+
+        redis:
+          address: ${LIVEKIT_REDIS_ADDRESS:-redis:6379}
+
+        s3:
+          endpoint: "${S3_ENDPOINT-http://minio:9000}"
+          region: ${S3_REGION:-us-east-1}
+          access_key: "${S3_ACCESS_KEY:-minioadmin}"
+          secret: "${S3_SECRET_KEY:-minioadmin}"
+          bucket: ${S3_BUCKET:-pc2e-recordings}
+          force_path_style: ${S3_PATH_STYLE_ACCESS:-true}
+
+        insecure_outbound: ${EGRESS_INSECURE_OUTBOUND:-true}
+        log_level: ${EGRESS_LOG_LEVEL:-info}
     depends_on:
       livekit:
         condition: service_started
