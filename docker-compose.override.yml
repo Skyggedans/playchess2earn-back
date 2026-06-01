@@ -40,6 +40,30 @@ services:
     ports:
       - "8081:8080"
 
+  livekit:
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50019
+          use_external_ip: false
+
+        keys:
+          "devkey": "devsecret-pc2e-local-only-do-not-use-in-prod"
+
+        redis:
+          address: redis:6379
+
+        webhook:
+          api_key: "devkey"
+          urls:
+            - http://pc2e:8080/webhooks/livekit
+
+        log_level: info
+
   traefik:
     image: traefik:v3
     command:

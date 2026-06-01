@@ -104,9 +104,11 @@ services:
     restart: always
 
   # LiveKit SFU — signaling on 7880, TCP-RTC fallback on 7881,
-  # UDP media in 50000-50019. Config is injected from .env via LIVEKIT_CONFIG.
+  # UDP media in 50000-50019 by default. Increase LIVEKIT_RTC_PORT_RANGE_END
+  # in production when higher concurrency is needed. Config is injected from
+  # .env via LIVEKIT_CONFIG.
   livekit:
-    image: livekit/livekit-server:latest
+    image: livekit/livekit-server:${LIVEKIT_SERVER_VERSION:-latest}
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
@@ -115,7 +117,7 @@ services:
           tcp_port: 7881
           port_range_start: ${LIVEKIT_RTC_PORT_RANGE_START:-50000}
           port_range_end: ${LIVEKIT_RTC_PORT_RANGE_END:-50019}
-          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-false}
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
 
         keys:
           "${LIVEKIT_KEY:-devkey}": "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
@@ -132,7 +134,7 @@ services:
     ports:
       - "7880:7880"
       - "7881:7881"
-      - "50000-50019:50000-50019/udp"
+      - "${LIVEKIT_RTC_PORT_RANGE_START:-50000}-${LIVEKIT_RTC_PORT_RANGE_END:-50019}:${LIVEKIT_RTC_PORT_RANGE_START:-50000}-${LIVEKIT_RTC_PORT_RANGE_END:-50019}/udp"
     depends_on:
       redis:
         condition: service_started
@@ -141,7 +143,7 @@ services:
   # Headless Chromium recorder. Reads composite layout from LiveKit, renders to
   # mp4, uploads to S3 (MinIO locally). Needs SYS_ADMIN for Chrome sandbox.
   egress:
-    image: livekit/egress:latest
+    image: livekit/egress:${LIVEKIT_EGRESS_VERSION:-latest}
     cap_add:
       - SYS_ADMIN
     shm_size: 2g
