@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.livekit
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.storage.S3Properties
@@ -23,6 +24,7 @@ class LiveKitService(
     private val roomServiceClient: RoomServiceClient,
     private val egressServiceClient: EgressServiceClient,
     private val gameRepository: GameRepository,
+    private val objectMapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(LiveKitService::class.java)
     private val secureRandom = SecureRandom()
@@ -59,16 +61,29 @@ class LiveKitService(
         val nickname = userPrincipal?.user?.nickname
         val isPlayer = nickname != null &&
             (nickname == game.whitePlayerNickname || nickname == game.blackPlayerNickname)
-        val identity = nickname ?: generateRandomSpectatorId()
+
+        val identity = if (isPlayer) {
+            "player-${userPrincipal.id}-${generateRandomIdSuffix()}"
+        } else {
+            generateRandomSpectatorId()
+        }
 
         return AccessToken(liveKitProps.key!!, liveKitProps.secret!!)
             .apply {
-                name = identity
+                name = nickname ?: "Spectator"
                 this.identity = identity
 
-                userPrincipal?.let {
-                    metadata = it.attrs.toMap().toString()
-                }
+                metadata = buildParticipantMetadata(
+                    gameId = gameId,
+                    userPrincipal = userPrincipal,
+                    nickname = nickname,
+                    side = when (nickname) {
+                        game.whitePlayerNickname -> "white"
+                        game.blackPlayerNickname -> "black"
+                        else -> null
+                    },
+                    isPlayer = isPlayer,
+                )
 
                 addGrants(
                     RoomJoin(true),
@@ -240,7 +255,11 @@ class LiveKitService(
     }
 
     private fun generateRandomSpectatorId(): String {
-        val stringBuilder = StringBuilder(16).append("spectator-")
+        return "spectator-${generateRandomIdSuffix()}"
+    }
+
+    private fun generateRandomIdSuffix(): String {
+        val stringBuilder = StringBuilder(8)
 
         for (i in 0 until 6) {
             stringBuilder.append(ALLOWED_CHARACTERS[secureRandom.nextInt(ALLOWED_CHARACTERS.length)])
@@ -248,6 +267,22 @@ class LiveKitService(
 
         return stringBuilder.toString()
     }
+
+    private fun buildParticipantMetadata(
+        gameId: String,
+        userPrincipal: UserPrincipal?,
+        nickname: String?,
+        side: String?,
+        isPlayer: Boolean,
+    ): String = objectMapper.writeValueAsString(
+        mapOf(
+            "gameId" to gameId,
+            "role" to if (isPlayer) "player" else "spectator",
+            "userId" to userPrincipal?.id,
+            "nickname" to nickname,
+            "side" to side,
+        ).filterValues { it != null }
+    )
 
     companion object {
         private const val ALLOWED_CHARACTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
