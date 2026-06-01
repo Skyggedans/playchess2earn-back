@@ -45,8 +45,8 @@ BEGIN
         IF to_regclass('public.chat_messages') IS NOT NULL THEN
             ALTER TABLE chat_messages
                 ADD CONSTRAINT fk_chat_messages_game_move_round
-                FOREIGN KEY (game_move_game_id, game_move_number, game_move_round_number)
-                REFERENCES moves(game_id, number, round_number);
+                FOREIGN KEY (game_move_game_id, game_move_round_number, game_move_number)
+                REFERENCES moves(game_id, round_number, number);
         END IF;
     END IF;
 END $$;

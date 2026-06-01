@@ -46,6 +46,25 @@ BEGIN
         ALTER TABLE moves ADD COLUMN IF NOT EXISTS round_number INTEGER NOT NULL DEFAULT 1;
         ALTER TABLE moves ADD COLUMN IF NOT EXISTS video_offset_ms BIGINT;
 
+        IF to_regclass('public.chat_messages') IS NOT NULL THEN
+            ALTER TABLE chat_messages
+                ADD COLUMN IF NOT EXISTS game_move_round_number INTEGER;
+
+            UPDATE chat_messages
+            SET game_move_round_number = 1
+            WHERE game_move_game_id IS NOT NULL
+              AND game_move_number IS NOT NULL
+              AND game_move_round_number IS NULL;
+
+            FOR constraint_name IN
+                SELECT conname FROM pg_constraint
+                WHERE conrelid = 'chat_messages'::regclass
+                  AND confrelid = 'moves'::regclass
+            LOOP
+                EXECUTE format('ALTER TABLE chat_messages DROP CONSTRAINT %I', constraint_name);
+            END LOOP;
+        END IF;
+
         -- last_move is now derived from the active round's moves.
         IF to_regclass('public.games') IS NOT NULL THEN
             FOR constraint_name IN
@@ -68,6 +87,14 @@ BEGIN
         ALTER TABLE moves DROP CONSTRAINT IF EXISTS fk_moves_round;
         ALTER TABLE moves ADD CONSTRAINT fk_moves_round
             FOREIGN KEY (game_id, round_number) REFERENCES game_rounds(game_id, number);
+
+        IF to_regclass('public.chat_messages') IS NOT NULL THEN
+            ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS fk_chat_messages_game_move_round;
+            ALTER TABLE chat_messages
+                ADD CONSTRAINT fk_chat_messages_game_move_round
+                FOREIGN KEY (game_move_game_id, game_move_round_number, game_move_number)
+                REFERENCES moves(game_id, round_number, number);
+        END IF;
     END IF;
 END $$;
 
