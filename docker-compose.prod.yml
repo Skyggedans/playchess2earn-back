@@ -1,0 +1,42 @@
+# Production overlay — host networking for the LiveKit SFU.
+#
+# Docker's bridge networking (both userland-proxy on and off) cannot reliably
+# carry LiveKit's WebRTC media: ICE connects but media stalls (track-not-bound
+# with the proxy, DTLS timeouts without it). Host networking removes Docker NAT
+# entirely so the SFU binds straight to the host and sees real client addresses.
+#
+# Deploy with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# This file is NOT auto-loaded; dev (docker-compose.override.yml) is unaffected.
+services:
+  # Host-network LiveKit loses bridge DNS, so it reaches Redis via the
+  # host-published port below instead of the `redis` service name.
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  livekit:
+    network_mode: host
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+
+        rtc:
+          tcp_port: 7881
+          port_range_start: ${LIVEKIT_RTC_PORT_RANGE_START:-50000}
+          port_range_end: ${LIVEKIT_RTC_PORT_RANGE_END:-50019}
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+
+        keys:
+          "${LIVEKIT_KEY:-devkey}": "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
+
+        redis:
+          address: 127.0.0.1:6379
+
+        webhook:
+          api_key: "${LIVEKIT_KEY:-devkey}"
+          urls:
+            - ${LIVEKIT_WEBHOOK_URL:-http://api.playchess2earn.com/webhooks/livekit}
+
+        log_level: ${LIVEKIT_LOG_LEVEL:-info}

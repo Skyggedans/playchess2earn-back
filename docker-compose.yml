@@ -1,9 +1,11 @@
-# Base compose — sufficient for production. Locally, docker-compose.override.yml
-# is auto-loaded on top of this and adds Traefik + dev tools.
+# Base compose. Locally, docker-compose.override.yml is auto-loaded on top of
+# this and adds Traefik + dev tools. In production, docker-compose.prod.yml is
+# layered on top to put the LiveKit SFU on host networking (WebRTC media can't
+# traverse Docker's bridge NAT reliably).
 #
 # Usage:
 #   Dev:  docker compose up -d
-#   Prod: docker compose -f docker-compose.yml up -d
+#   Prod: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 services:
   postgres:
     image: postgres:latest
