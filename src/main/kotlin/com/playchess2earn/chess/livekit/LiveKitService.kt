@@ -62,8 +62,12 @@ class LiveKitService(
         val isPlayer = nickname != null &&
             (nickname == game.whitePlayerNickname || nickname == game.blackPlayerNickname)
 
+        // Stable identity per user so LiveKit cleanly replaces a stale session on
+        // reconnect/reload instead of leaving a ghost participant behind. userId is
+        // already unique across the two players (white != black), so no suffix is
+        // needed — a random suffix would defeat LiveKit's duplicate-identity replace.
         val identity = if (isPlayer) {
-            "player-${userPrincipal.id}-${generateRandomIdSuffix()}"
+            "player-${userPrincipal.id}"
         } else {
             generateRandomSpectatorId()
         }
