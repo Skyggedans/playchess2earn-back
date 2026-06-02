@@ -26,7 +26,11 @@ services:
           tcp_port: 7881
           port_range_start: ${LIVEKIT_RTC_PORT_RANGE_START:-50000}
           port_range_end: ${LIVEKIT_RTC_PORT_RANGE_END:-50019}
-          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+          # STUN-based external IP detection times out on this host, and under
+          # host networking that makes RTC config validation fail (the server
+          # never starts). Advertise the public IP explicitly instead.
+          use_external_ip: false
+          node_ip: 135.181.227.97
 
         keys:
           "${LIVEKIT_KEY:-devkey}": "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
