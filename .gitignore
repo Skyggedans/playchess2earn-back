@@ -46,3 +46,6 @@ src/main/kotlin/credentials.json
 
 ### Rust ###
 target/
+
+# Local AI pre-commit review artifacts
+.local_ai/
