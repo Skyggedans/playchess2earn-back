@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.props.CorsProperties
+import com.playchess2earn.chess.props.CryptoProperties
 import com.playchess2earn.chess.props.JwtProperties
 import com.playchess2earn.chess.props.MailProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
@@ -16,6 +17,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableAsync
 @EnableConfigurationProperties(
     CorsProperties::class,
+    CryptoProperties::class,
     JwtProperties::class,
     MailProperties::class,
 )

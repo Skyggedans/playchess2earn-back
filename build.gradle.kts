@@ -80,6 +80,11 @@ dependencies {
     implementation("org.typelevel:alleycats-core_3:2.10.0")
     implementation("org.typelevel:cats-parse_3:1.0.0")
     implementation("org.typelevel:kittens_3:3.3.0")
+
+    // --- Crypto / Blockchain ---
+    implementation("org.web3j:core:4.12.0")
+    implementation("org.web3j:contracts:4.12.0")
+
     compileOnly("org.projectlombok:lombok")
     runtimeOnly("org.postgresql:postgresql")
     annotationProcessor("org.projectlombok:lombok:1.18.30")

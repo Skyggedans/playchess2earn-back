@@ -79,3 +79,46 @@ cors:
     http://playchess2earn.com,
     https://pc2e.local:8090,
     http://localhost:8090
+
+crypto:
+  # BIP39 mnemonic phrase (12 or 24 words). NEVER commit a real value.
+  # In production load from secret manager (AWS KMS, HashiCorp Vault, GCP Secret Manager).
+  master-mnemonic: ${CRYPTO_MASTER_MNEMONIC:test test test test test test test test test test test junk}
+  mnemonic-passphrase: ${CRYPTO_MNEMONIC_PASSPHRASE:}
+
+  networks:
+    eth:
+      enabled: true
+      rpc-url: ${ETH_RPC_URL:https://eth-mainnet.g.alchemy.com/v2/your-key}
+      chain-id: 1
+      confirmations-required: 12
+      hot-wallet-address: ${ETH_HOT_WALLET:0x0000000000000000000000000000000000000000}
+      poll-interval-seconds: 30
+      sweep-threshold-usd: 10
+      tokens:
+        usdt:
+          contract-address: "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+          decimals: 6
+        usdc:
+          contract-address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+          decimals: 6
+
+    trx:
+      enabled: true
+      api-url: https://api.trongrid.io
+      api-key: ${TRON_API_KEY:}
+      confirmations-required: 20
+      hot-wallet-address: ${TRX_HOT_WALLET:T0000000000000000000000000000000000}
+      poll-interval-seconds: 15
+      sweep-threshold-usd: 10
+      tokens:
+        usdt:
+          contract-address: "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+          decimals: 6
+        usdc:
+          contract-address: "TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8"
+          decimals: 6
+
+  withdrawal:
+    auto-approve-threshold-usd: 0   # 0 = require manual approval for everything
+    daily-limit-usd: 10000
