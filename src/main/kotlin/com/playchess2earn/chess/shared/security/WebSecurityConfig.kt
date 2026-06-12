@@ -98,11 +98,16 @@ class WebSecurityConfig(
     @Bean
     fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> {
         return messages
+            // Public topics use trailing wildcards so they also cover the
+            // frontend client's companion error queue (<topic>/errors) — an
+            // anonymous SUBSCRIBE to a non-permitted destination gets an
+            // ERROR frame that closes the whole STOMP connection.
             .simpDestMatchers("/topic/game/**").permitAll()
-            .simpDestMatchers("/topic/message/chat/game/*/spectators").permitAll()
-            .simpDestMatchers("/topic/lobby").permitAll()
-            .simpDestMatchers("/topic/notification").permitAll()
-            .simpDestMatchers("/topic/event").permitAll()
+            .simpDestMatchers("/topic/games/live/**").permitAll()
+            .simpDestMatchers("/topic/message/chat/game/*/spectators/**").permitAll()
+            .simpDestMatchers("/topic/lobby/**").permitAll()
+            .simpDestMatchers("/topic/notification/**").permitAll()
+            .simpDestMatchers("/topic/event/**").permitAll()
             .simpDestMatchers("/user/queue/errors").permitAll()
             .simpDestMatchers("/app/connect").permitAll()
             .simpDestMatchers("/app/message/chat/game/{gameId}/spectators").permitAll()
