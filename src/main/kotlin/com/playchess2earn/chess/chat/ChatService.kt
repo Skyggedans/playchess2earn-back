@@ -1,0 +1,122 @@
+package com.playchess2earn.chess.chat
+
+import com.playchess2earn.chess.chat.dto.StompChatMessageDto
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.web.StompErrorCode
+import com.playchess2earn.chess.user.UserService
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
+import org.springframework.security.core.Authentication
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
+
+
+@Service
+class ChatService(
+    private val chatRepository: ChatRepository,
+    private val chatMapper: ChatMapper,
+    private val gameRepository: GameRepository,
+    private val userService: UserService,
+    private val eventPublisher: ApplicationEventPublisher,
+) {
+    /** Persist an in-game message from a player and broadcast it to the players' topic. */
+    @Transactional
+    fun sendGameMessage(
+        authentication: Authentication,
+        gameId: String,
+        content: String,
+        replyToId: String? = null
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+        val game = gameRepository.findById(gameId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "Game $gameId not found")
+        }
+
+        if (game.whitePlayerNickname != user.nickname && game.blackPlayerNickname != user.nickname) {
+            throw ChatException(StompErrorCode.USER_NOT_IN_GAME, "No access to chat", gameId)
+        }
+
+        val saved = chatRepository.saveAndFlush(
+            ChatMessage(
+                type = ChatMessageType.IN_GAME,
+                content = content,
+                game = game,
+                fromUser = user,
+                replyTo = resolveReplyTo(replyToId, gameId),
+            )
+        )
+
+        eventPublisher.publishEvent(
+            StompSendEvent(gameChatTopic(gameId), listOf(chatMapper.mapToStompDto(saved)))
+        )
+    }
+
+    /** Persist a spectator message and broadcast it to the spectators' topic. */
+    @Transactional
+    fun sendSpectatorMessage(
+        authentication: Authentication,
+        gameId: String,
+        content: String,
+        replyToId: String? = null
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+        val game = gameRepository.findById(gameId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "Game $gameId not found")
+        }
+
+        val saved = chatRepository.saveAndFlush(
+            ChatMessage(
+                type = ChatMessageType.SPECTATOR,
+                content = content,
+                game = game,
+                fromUser = user,
+                replyTo = resolveReplyTo(replyToId, gameId),
+            )
+        )
+
+        eventPublisher.publishEvent(
+            StompSendEvent(spectatorChatTopic(gameId), listOf(chatMapper.mapToStompDto(saved)))
+        )
+    }
+
+    /** Load the quoted message, ignoring it unless it belongs to the same game. */
+    private fun resolveReplyTo(replyToId: String?, gameId: String): ChatMessage? {
+        if (replyToId == null) return null
+
+        return chatRepository
+            .findById(UUID.fromString(replyToId))
+            .orElse(null)
+            ?.takeIf { it.game?.id == gameId }
+    }
+
+    /**
+     * The chat history for [gameId], fetched over REST as the reliable initial
+     * snapshot on (re)load — live messages then arrive over STOMP. The players'
+     * and spectators' rooms are kept separate by message type.
+     */
+    @Transactional(readOnly = true)
+    fun getGameHistory(gameId: String): List<StompChatMessageDto> =
+        getHistory(gameId, ChatMessageType.IN_GAME)
+
+    @Transactional(readOnly = true)
+    fun getSpectatorHistory(gameId: String): List<StompChatMessageDto> =
+        getHistory(gameId, ChatMessageType.SPECTATOR)
+
+    private fun getHistory(gameId: String, type: ChatMessageType): List<StompChatMessageDto> =
+        chatRepository
+            .findAllByGameIdAndTypeOrderByCreatedAtAsc(gameId, type)
+            .map { chatMapper.mapToStompDto(it) }
+
+    private fun gameChatTopic(gameId: String) = String.format(TOPIC_GAME_ID_CHAT, gameId)
+
+    private fun spectatorChatTopic(gameId: String) =
+        String.format(TOPIC_GAME_ID_CHAT_SPECTATORS, gameId)
+
+    companion object {
+        private const val TOPIC_GAME_ID_CHAT = "/topic/game/%s/chat"
+        private const val TOPIC_GAME_ID_CHAT_SPECTATORS = "/topic/game/%s/chat/spectators"
+    }
+}

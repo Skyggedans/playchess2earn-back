@@ -60,6 +60,8 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}/recording", permitAll)
                 authorize("/game/{gameId}/rounds/{roundNumber}/recording", permitAll)
                 authorize("/game/{gameId}/recording/token", permitAll)
+                authorize("/chat/game/{gameId}", permitAll)
+                authorize("/chat/game/{gameId}/spectators", permitAll)
                 authorize("/webhooks/livekit", permitAll)
                 authorize("/lobby", permitAll)
                 authorize("/lobby/{id}", permitAll)
@@ -102,15 +104,16 @@ class WebSecurityConfig(
             // frontend client's companion error queue (<topic>/errors) — an
             // anonymous SUBSCRIBE to a non-permitted destination gets an
             // ERROR frame that closes the whole STOMP connection.
+            // The in-game chat rooms (players and spectators) live under
+            // /topic/game/** so they are covered here; sending to /app/game/**
+            // falls through to the USER-authority rule below.
             .simpDestMatchers("/topic/game/**").permitAll()
             .simpDestMatchers("/topic/games/live/**").permitAll()
-            .simpDestMatchers("/topic/message/chat/game/*/spectators/**").permitAll()
             .simpDestMatchers("/topic/lobby/**").permitAll()
             .simpDestMatchers("/topic/notification/**").permitAll()
             .simpDestMatchers("/topic/event/**").permitAll()
             .simpDestMatchers("/user/queue/errors").permitAll()
             .simpDestMatchers("/app/connect").permitAll()
-            .simpDestMatchers("/app/message/chat/game/{gameId}/spectators").permitAll()
             .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
             .simpTypeMatchers(
                 SimpMessageType.SUBSCRIBE,

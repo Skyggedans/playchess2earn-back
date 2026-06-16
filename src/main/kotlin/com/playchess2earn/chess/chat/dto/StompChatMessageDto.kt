@@ -33,7 +33,10 @@ data class StompChatMessageDto(
     val fromUser: StompUserDto? = null,
 
     @param:JsonProperty("tu")
-    val toUser: StompUserDto,
+    val toUser: StompUserDto? = null,
+
+    @param:JsonProperty("q")
+    val quote: ChatQuoteDto? = null,
 
     @param:JsonProperty("r")
     val read: Boolean,

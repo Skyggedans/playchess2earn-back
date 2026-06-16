@@ -11,4 +11,7 @@ data class ChatMessageDto(
 
     @param:JsonProperty("message")
     val message: String? = null,
+
+    @param:JsonProperty("replyToId")
+    val replyToId: String? = null,
 )
