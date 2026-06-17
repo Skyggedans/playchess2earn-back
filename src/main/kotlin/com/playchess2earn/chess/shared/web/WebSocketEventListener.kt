@@ -5,6 +5,7 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.socket.messaging.SessionConnectedEvent
 import org.springframework.web.socket.messaging.SessionDisconnectEvent
 import org.springframework.web.socket.messaging.SessionSubscribeEvent
+import org.springframework.web.socket.messaging.SessionUnsubscribeEvent
 import java.util.regex.Pattern
 
 
@@ -22,7 +24,8 @@ class WebSocketEventListener(
     private val controllerAdvice: ControllerAdvice,
     private val notificationService: NotificationService,
     private val gameService: GameService,
-    private val runningGamesService: RunningGamesService
+    private val runningGamesService: RunningGamesService,
+    private val spectatorPresenceService: SpectatorPresenceService
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -51,6 +54,29 @@ class WebSocketEventListener(
                     log.info("Unable to get game state: $e.message")
 
                     controllerAdvice.handleMessageException(e, stompAccessor, event.message)
+                }
+            }
+
+            if (areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
+                log.info(
+                    "Subscribe to spectators, session: {}, destination: {}, email: {}",
+                    sessionId,
+                    destination,
+                    event.user!!.name
+                )
+
+                val user = event.user
+
+                if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
+                    // /topic/game/{gameId}/spectators -> gameId is the segment before the leaf
+                    val gameId = urlParts[urlParts.size - 2]
+
+                    spectatorPresenceService.join(
+                        gameId = gameId,
+                        sessionId = sessionId,
+                        subscriptionId = stompAccessor.subscriptionId,
+                        principal = user.principal as UserPrincipal,
+                    )
                 }
             }
 
@@ -113,9 +139,21 @@ class WebSocketEventListener(
     }
 
     @EventListener
+    fun handleWebSocketUnsubscribeListener(event: SessionUnsubscribeEvent) {
+        val stompAccessor = StompHeaderAccessor.wrap(event.message)
+
+        spectatorPresenceService.leaveSubscription(
+            sessionId = stompAccessor.sessionId,
+            subscriptionId = stompAccessor.subscriptionId,
+        )
+    }
+
+    @EventListener
     fun handleWebSocketDisconnectListener(event: SessionDisconnectEvent): String? {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
+
+        spectatorPresenceService.leaveSession(sessionId)
 
         if (event.user != null) {
             log.info(
@@ -137,6 +175,7 @@ class WebSocketEventListener(
 
     companion object {
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
+        private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
         private const val USER_NOTIFICATIONS_PATTERN = "^/user/\\d+/notifications$"
         private const val USER_RUNNING_PATTERN = "^/user/\\d+/running$"
     }

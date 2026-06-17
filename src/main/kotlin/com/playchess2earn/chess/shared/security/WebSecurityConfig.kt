@@ -62,6 +62,7 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}/recording/token", permitAll)
                 authorize("/chat/game/{gameId}", permitAll)
                 authorize("/chat/game/{gameId}/spectators", permitAll)
+                authorize("/spectators/game/{gameId}", permitAll)
                 authorize("/webhooks/livekit", permitAll)
                 authorize("/lobby", permitAll)
                 authorize("/lobby/{id}", permitAll)
