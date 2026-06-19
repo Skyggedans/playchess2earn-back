@@ -173,6 +173,7 @@ class LobbyService(
 
                 updatePositionFromFilterAndSend(it)
                 eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                eventPublisher.publishEvent(LobbyGameCreatedEvent(it.id))
             }
     }
 

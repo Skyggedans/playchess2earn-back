@@ -26,6 +26,8 @@ data class StompSendEvent(val destination: String, val payload: Any)
 
 data class StompSendToUserEvent(val user: String, val destination: String, val payload: Any)
 
+data class LobbyGameCreatedEvent(val lobbyGameId: String)
+
 data class LobbyGameInvitedEvent(val invitedUserId: Long, val lobbyGameId: String)
 
 data class LobbyGameAcceptedEvent(val acceptedByUserId: Long, val lobbyGameId: String)

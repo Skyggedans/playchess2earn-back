@@ -2,12 +2,14 @@ package com.playchess2earn.chess.chat
 
 import com.playchess2earn.chess.chat.dto.StompChatMessageDto
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.shared.event.LobbyGameCreatedEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.UserService
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
+import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -44,6 +46,7 @@ class ChatService(
                 type = ChatMessageType.IN_GAME,
                 content = content,
                 game = game,
+                lobbyGameId = gameId,
                 fromUser = user,
                 replyTo = resolveReplyTo(replyToId, gameId),
             )
@@ -52,6 +55,42 @@ class ChatService(
         eventPublisher.publishEvent(
             StompSendEvent(gameChatTopic(gameId), listOf(chatMapper.mapToStompDto(saved)))
         )
+    }
+
+    /**
+     * Post a SYSTEM message into a game's chat. Unlike player/spectator messages
+     * this does not require a started [Game] — during the waiting phase only the
+     * lobby exists — so it attaches to the game when present and always keys on
+     * the stable lobby/game id. The localized text is rendered by the client from
+     * [code] + [params]; content carries the server fallback. Broadcast to both
+     * the players' and spectators' rooms so everyone sees it.
+     */
+    @Transactional
+    fun sendSystemMessage(gameId: String, code: ChatSystemCode, params: Map<String, String> = emptyMap()) {
+        val game = gameRepository.findById(gameId).orElse(null)
+
+        val saved = chatRepository.saveAndFlush(
+            ChatMessage(
+                type = ChatMessageType.SYSTEM,
+                content = code.render(params),
+                systemCode = code.code,
+                params = params,
+                game = game,
+                lobbyGameId = gameId,
+                fromUser = null,
+            )
+        )
+
+        val payload = listOf(chatMapper.mapToStompDto(saved))
+
+        eventPublisher.publishEvent(StompSendEvent(gameChatTopic(gameId), payload))
+        eventPublisher.publishEvent(StompSendEvent(spectatorChatTopic(gameId), payload))
+    }
+
+    /** Greet the table with a system note as soon as it opens for an opponent. */
+    @ApplicationModuleListener
+    fun onLobbyGameCreated(event: LobbyGameCreatedEvent) {
+        sendSystemMessage(event.lobbyGameId, ChatSystemCode.WAITING_FOR_OPPONENT)
     }
 
     /** Persist a spectator message and broadcast it to the spectators' topic. */
@@ -72,6 +111,7 @@ class ChatService(
                 type = ChatMessageType.SPECTATOR,
                 content = content,
                 game = game,
+                lobbyGameId = gameId,
                 fromUser = user,
                 replyTo = resolveReplyTo(replyToId, gameId),
             )
@@ -105,9 +145,14 @@ class ChatService(
     fun getSpectatorHistory(gameId: String): List<StompChatMessageDto> =
         getHistory(gameId, ChatMessageType.SPECTATOR)
 
+    // SYSTEM messages are shown in every room, so include them alongside the
+    // room's own type.
     private fun getHistory(gameId: String, type: ChatMessageType): List<StompChatMessageDto> =
         chatRepository
-            .findAllByGameIdAndTypeOrderByCreatedAtAsc(gameId, type)
+            .findAllByLobbyGameIdAndTypeInOrderByCreatedAtAsc(
+                gameId,
+                listOf(type, ChatMessageType.SYSTEM)
+            )
             .map { chatMapper.mapToStompDto(it) }
 
     private fun gameChatTopic(gameId: String) = String.format(TOPIC_GAME_ID_CHAT, gameId)

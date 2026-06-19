@@ -6,6 +6,8 @@ import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.*
 import org.hibernate.annotations.CacheConcurrencyStrategy
+import org.hibernate.annotations.JdbcTypeCode
+import org.hibernate.type.SqlTypes
 import org.springframework.cache.annotation.Cacheable
 import java.util.*
 
@@ -26,9 +28,28 @@ class ChatMessage(
     @Column
     val content: String? = null,
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    // Nullable: SYSTEM messages can be posted while a table is still waiting for
+    // an opponent, before the Game row exists. The stable room key is
+    // [lobbyGameId] (Game shares the LobbyGame primary key via @MapsId).
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
     @JoinColumn(name = "game_id", referencedColumnName = "id")
     val game: Game? = null,
+
+    // The chat room id — the lobby/game id, identical across the whole
+    // lifecycle. Always set, even when game is null (waiting phase). All history
+    // and broadcasts key on this rather than the game association.
+    @Column(name = "lobby_game_id", nullable = false)
+    val lobbyGameId: String = "",
+
+    // SYSTEM messages: the stable code (the client's i18n key) and its
+    // parameters; content carries the server-rendered fallback. Null/empty for
+    // ordinary player/spectator messages.
+    @Column(name = "system_code")
+    val systemCode: String? = null,
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "params", columnDefinition = "jsonb")
+    val params: Map<String, String> = emptyMap(),
 
     @ManyToOne(cascade = [CascadeType.MERGE], fetch = FetchType.LAZY, optional = true)
     @JoinColumn(name = "from_user_id", referencedColumnName = "id", nullable = true)

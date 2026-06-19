@@ -38,6 +38,13 @@ data class StompChatMessageDto(
     @param:JsonProperty("q")
     val quote: ChatQuoteDto? = null,
 
+    @param:JsonProperty("sc")
+    val systemCode: String? = null,
+
+    @param:JsonProperty("sp")
+    @get:JsonInclude(JsonInclude.Include.NON_EMPTY)
+    val params: Map<String, String> = emptyMap(),
+
     @param:JsonProperty("r")
     val read: Boolean,
 )

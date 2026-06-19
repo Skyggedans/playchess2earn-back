@@ -5,8 +5,8 @@ import java.util.*
 
 
 interface ChatRepository : JpaRepository<ChatMessage, UUID> {
-    fun findAllByGameIdAndTypeOrderByCreatedAtAsc(
-        gameId: String,
-        type: ChatMessageType
+    fun findAllByLobbyGameIdAndTypeInOrderByCreatedAtAsc(
+        lobbyGameId: String,
+        types: Collection<ChatMessageType>
     ): List<ChatMessage>
 }
