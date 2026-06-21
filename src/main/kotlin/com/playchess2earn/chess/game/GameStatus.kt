@@ -13,7 +13,7 @@ enum class GameStatus(
     TIMEOUT(false, null, null),
     OFFER_DRAW(true, GameAction.OFFER, GameInteraction.DRAW),
     DRAW(false, GameAction.CONFIRM, GameInteraction.DRAW),
-    GIVE_UP(false, null, GameInteraction.GIVE_UP),
+    RESIGN(false, null, GameInteraction.RESIGN),
     OFFER_REVERT_MOVE(true, GameAction.OFFER, GameInteraction.REVERT_MOVE),
     REVERT_MOVE(true, GameAction.CONFIRM, GameInteraction.REVERT_MOVE),
     OFFER_REMATCH(false, GameAction.OFFER, GameInteraction.REMATCH),

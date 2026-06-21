@@ -210,7 +210,7 @@ class GameService(
 
         val updatedGame = when (interaction.interaction) {
             GameInteraction.DRAW -> draw(interaction, authenticatedUser, game)
-            GameInteraction.GIVE_UP -> giveUp(authenticatedUser, game)
+            GameInteraction.RESIGN -> resign(authenticatedUser, game)
             GameInteraction.REVERT_MOVE -> revertMove(interaction, authenticatedUser, game)
             GameInteraction.CANCEL_GAME -> cancelGame(authenticatedUser, game)
             GameInteraction.REMATCH -> rematch(interaction, authenticatedUser, game)
@@ -562,7 +562,7 @@ class GameService(
     private fun getSideByNickname(game: Game, user: User): GameSide =
         if (game.whitePlayerNickname == user.nickname) GameSide.WHITE else GameSide.BLACK
 
-    private fun giveUp(user: User, game: Game): Game {
+    private fun resign(user: User, game: Game): Game {
         if (game.status != GameStatus.PROGRESS) {
             throw GameException(
                 StompErrorCode.GAME_NOT_STARTED,
@@ -576,7 +576,7 @@ class GameService(
 
         return game
             .copy(
-                status = GameStatus.GIVE_UP,
+                status = GameStatus.RESIGN,
                 winnerSide = winner
             )
             .also {
