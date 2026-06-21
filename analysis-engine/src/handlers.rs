@@ -3,7 +3,9 @@ use std::sync::Arc;
 use actix_web::{web, HttpResponse, Responder};
 use tracing::error;
 
-use crate::models::{AnalyzePositionRequest, ErrorResponse, HealthResponse};
+use crate::models::{
+    AnalyzeGameRequest, AnalyzePositionRequest, ErrorResponse, HealthResponse,
+};
 use crate::pool::EnginePool;
 
 pub struct AppState {
@@ -25,6 +27,22 @@ pub async fn evaluate(
         Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => {
             error!("analysis failed: {error:#}");
+            HttpResponse::InternalServerError().json(ErrorResponse {
+                error: "analysis_failed",
+                message: error.to_string(),
+            })
+        }
+    }
+}
+
+pub async fn analyze_game(
+    state: web::Data<AppState>,
+    request: web::Json<AnalyzeGameRequest>,
+) -> impl Responder {
+    match state.pool.analyze_game(request.into_inner()).await {
+        Ok(response) => HttpResponse::Ok().json(response),
+        Err(error) => {
+            error!("game analysis failed: {error:#}");
             HttpResponse::InternalServerError().json(ErrorResponse {
                 error: "analysis_failed",
                 message: error.to_string(),

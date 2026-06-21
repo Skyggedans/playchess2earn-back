@@ -22,6 +22,11 @@ data class EvaluatePositionEvent(
     val variant: GameVariant,
 )
 
+data class AnalyzeGameEvent(
+    val gameId: String,
+    val roundNumber: Int,
+)
+
 data class StompSendEvent(val destination: String, val payload: Any)
 
 data class StompSendToUserEvent(val user: String, val destination: String, val payload: Any)

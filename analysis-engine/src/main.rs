@@ -8,12 +8,13 @@ use tracing::info;
 
 mod config;
 mod engine;
+mod game_analysis;
 mod handlers;
 mod models;
 mod pool;
 
 use config::Config;
-use handlers::{evaluate, health, AppState};
+use handlers::{analyze_game, evaluate, health, AppState};
 use pool::EnginePool;
 
 #[actix_web::main]
@@ -36,10 +37,11 @@ async fn main() -> io::Result<()> {
     HttpServer::new(move || {
         App::new()
             .app_data(state.clone())
-            .app_data(web::JsonConfig::default().limit(16 * 1024))
+            .app_data(web::JsonConfig::default().limit(512 * 1024))
             .wrap(Logger::default())
             .route("/health", web::get().to(health))
             .route("/v1/evaluate", web::post().to(evaluate))
+            .route("/v1/analyze-game", web::post().to(analyze_game))
     })
     .workers(workers)
     .bind(("0.0.0.0", port))?

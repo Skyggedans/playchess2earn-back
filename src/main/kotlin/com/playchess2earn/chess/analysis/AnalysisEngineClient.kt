@@ -23,18 +23,63 @@ data class AnalyzePositionResponse(
     val engineVersion: String? = null,
 )
 
+data class AnalyzeGameRequest(
+    val variant: String,
+    val moveTimeMs: Int? = null,
+    /** Position FEN *after* each ply, in order (excludes the start position). */
+    val fens: List<String>,
+    val sans: List<String> = emptyList(),
+    val ucis: List<String> = emptyList(),
+)
+
+data class GameMoveAnalysis(
+    val ply: Int,
+    val side: String,
+    val san: String? = null,
+    val uci: String? = null,
+    val cp: Int? = null,
+    val mate: Int? = null,
+    val bestMove: String? = null,
+    val cpLoss: Int = 0,
+    val judgment: String? = null,
+)
+
+data class PlayerAccuracy(
+    val accuracy: Double = 100.0,
+    val acpl: Int = 0,
+    val inaccuracies: Int = 0,
+    val mistakes: Int = 0,
+    val blunders: Int = 0,
+)
+
+data class AnalyzeGameResponse(
+    val engine: String? = null,
+    val engineVersion: String? = null,
+    val depth: Int? = null,
+    val moveTimeMs: Int = 0,
+    val moves: List<GameMoveAnalysis> = emptyList(),
+    val white: PlayerAccuracy = PlayerAccuracy(),
+    val black: PlayerAccuracy = PlayerAccuracy(),
+)
+
 @Component
 class AnalysisEngineClient(
     private val objectMapper: ObjectMapper,
     private val properties: AnalysisProperties,
 ) {
-    private val restClient: RestClient by lazy {
+    private val restClient: RestClient by lazy { buildClient(properties.requestTimeoutMs) }
+
+    /** Whole-game analysis can re-evaluate dozens of positions, so it gets a
+     * dedicated client with a far longer read timeout. */
+    private val gameRestClient: RestClient by lazy { buildClient(properties.gameRequestTimeoutMs) }
+
+    private fun buildClient(timeoutMs: Int): RestClient {
         val requestFactory = SimpleClientHttpRequestFactory().apply {
             setConnectTimeout(Duration.ofMillis(properties.requestTimeoutMs.toLong()))
-            setReadTimeout(Duration.ofMillis(properties.requestTimeoutMs.toLong()))
+            setReadTimeout(Duration.ofMillis(timeoutMs.toLong()))
         }
 
-        RestClient.builder()
+        return RestClient.builder()
             .baseUrl(properties.engineUrl ?: "")
             .requestFactory(requestFactory)
             .build()
@@ -52,6 +97,21 @@ class AnalysisEngineClient(
             .body(objectMapper.writeValueAsString(request))
             .retrieve()
             .body(AnalyzePositionResponse::class.java)
+            ?: throw IllegalStateException("Analysis engine returned empty response")
+    }
+
+    fun analyzeGame(request: AnalyzeGameRequest): AnalyzeGameResponse {
+        if (properties.engineUrl.isNullOrBlank()) {
+            throw IllegalStateException("Analysis engine URL is not configured")
+        }
+
+        return gameRestClient
+            .post()
+            .uri("/v1/analyze-game")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(objectMapper.writeValueAsString(request))
+            .retrieve()
+            .body(AnalyzeGameResponse::class.java)
             ?: throw IllegalStateException("Analysis engine returned empty response")
     }
 }

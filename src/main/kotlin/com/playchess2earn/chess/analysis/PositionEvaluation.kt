@@ -64,4 +64,11 @@ class PositionEvaluation(
     val bestMove: String? = null,
 ) : AbstractEntity()
 
-interface PositionEvaluationRepository : JpaRepository<PositionEvaluation, Long>
+interface PositionEvaluationRepository : JpaRepository<PositionEvaluation, Long> {
+    /** Stored positions for a round, after each ply, ordered by ply. Excludes
+     * the start position (saved with a null move number). */
+    fun findByGameIdAndRoundNumberAndMoveNumberIsNotNullOrderByMoveNumberAsc(
+        gameId: String,
+        roundNumber: Int,
+    ): List<PositionEvaluation>
+}

@@ -55,6 +55,7 @@ class WebSecurityConfig(
                 authorize("/", permitAll)
                 authorize("/auth/*", permitAll)
                 authorize("/game/{gameId}", permitAll)
+                authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/rounds", permitAll)
                 authorize("/game/{gameId}/rounds/{roundNumber}", permitAll)
                 authorize("/game/{gameId}/recording", permitAll)

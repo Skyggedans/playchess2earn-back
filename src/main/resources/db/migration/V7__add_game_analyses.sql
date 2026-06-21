@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS game_analyses (
+    game_id VARCHAR(255) PRIMARY KEY,
+    round_number INTEGER NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    engine VARCHAR(255),
+    depth INTEGER,
+    move_time_ms INTEGER,
+    moves_json TEXT,
+    white_accuracy DOUBLE PRECISION,
+    white_acpl INTEGER,
+    white_inaccuracies INTEGER,
+    white_mistakes INTEGER,
+    white_blunders INTEGER,
+    black_accuracy DOUBLE PRECISION,
+    black_acpl INTEGER,
+    black_inaccuracies INTEGER,
+    black_mistakes INTEGER,
+    black_blunders INTEGER,
+    created_at TIMESTAMP,
+    updated_at TIMESTAMP
+);
