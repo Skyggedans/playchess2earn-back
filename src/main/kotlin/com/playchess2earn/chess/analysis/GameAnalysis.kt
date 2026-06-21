@@ -6,11 +6,19 @@ import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
+import jakarta.persistence.IdClass
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
+import java.io.Serializable
 
 
 enum class GameAnalysisStatus { PENDING, READY, FAILED }
+
+/** Composite key — one analysis per (game, round). */
+data class GameAnalysisId(
+    val gameId: String = "",
+    val roundNumber: Int = 0,
+) : Serializable
 
 /**
  * The cached post-game analysis for one round. One row per (game, round); the
@@ -19,13 +27,15 @@ enum class GameAnalysisStatus { PENDING, READY, FAILED }
  */
 @Entity
 @Table(name = "game_analyses")
+@IdClass(GameAnalysisId::class)
 class GameAnalysis(
     @Id
     @Column(name = "game_id")
     val gameId: String,
 
-    @Column(name = "round_number", nullable = false)
-    var roundNumber: Int,
+    @Id
+    @Column(name = "round_number")
+    val roundNumber: Int,
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
@@ -74,4 +84,4 @@ class GameAnalysis(
     var blackBlunders: Int? = null,
 ) : AbstractEntity()
 
-interface GameAnalysisRepository : JpaRepository<GameAnalysis, String>
+interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId>

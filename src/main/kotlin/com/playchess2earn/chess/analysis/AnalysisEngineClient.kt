@@ -42,6 +42,9 @@ data class GameMoveAnalysis(
     val bestMove: String? = null,
     val cpLoss: Int = 0,
     val judgment: String? = null,
+    /** Position FEN after this ply — zipped in server-side (the engine doesn't
+     * echo it) so the client can render the board for any round. */
+    val fen: String? = null,
 )
 
 data class PlayerAccuracy(

@@ -28,28 +28,30 @@ class GameAnalysisService(
     private val log = LoggerFactory.getLogger(GameAnalysisService::class.java)
 
     /**
-     * Return the cached analysis for the game's current round, kicking off the
-     * deeper engine pass on first request. Polling is expected: callers see
-     * `PENDING` until the [onAnalyzeGame] listener stores a `READY` result.
+     * Return the cached analysis for a game round (defaults to the current
+     * round), kicking off the deeper engine pass on first request. Polling is
+     * expected: callers see `PENDING` until [onAnalyzeGame] stores a `READY`
+     * result.
      */
     @Transactional
-    fun getAnalysis(gameId: String): GameAnalysisDto {
+    fun getAnalysis(gameId: String, requestedRound: Int? = null): GameAnalysisDto {
         val game = gameRepository.findById(gameId).orElse(null)
             ?: return GameAnalysisDto(status = STATUS_FAILED)
 
-        val round = game.currentRoundNumber
-        val existing = gameAnalysisRepository.findById(gameId).orElse(null)
+        val round = requestedRound ?: game.currentRoundNumber
+        val existing = gameAnalysisRepository.findById(GameAnalysisId(gameId, round)).orElse(null)
 
-        if (existing != null && existing.roundNumber == round && existing.status == GameAnalysisStatus.READY) {
+        if (existing != null && existing.status == GameAnalysisStatus.READY) {
             return existing.toDto()
         }
 
-        if (existing != null && existing.roundNumber == round && existing.status == GameAnalysisStatus.PENDING) {
+        if (existing != null && existing.status == GameAnalysisStatus.PENDING) {
             return GameAnalysisDto(status = STATUS_PENDING)
         }
 
-        // The board is still live — nothing to analyze yet.
-        if (game.status.isInProgress) {
+        // The current round is still live — nothing to analyze yet. (Past rounds
+        // of a rematch series are already finished and can be analyzed.)
+        if (round == game.currentRoundNumber && game.status.isInProgress) {
             return GameAnalysisDto(status = STATUS_PENDING)
         }
 
@@ -57,13 +59,9 @@ class GameAnalysisService(
             return GameAnalysisDto(status = STATUS_FAILED)
         }
 
-        val pending = (existing ?: GameAnalysis(gameId = gameId, roundNumber = round, status = GameAnalysisStatus.PENDING))
-            .apply {
-                roundNumber = round
-                status = GameAnalysisStatus.PENDING
-            }
-
-        gameAnalysisRepository.save(pending)
+        gameAnalysisRepository.save(
+            GameAnalysis(gameId = gameId, roundNumber = round, status = GameAnalysisStatus.PENDING)
+        )
         eventPublisher.publishEvent(AnalyzeGameEvent(gameId, round))
 
         return GameAnalysisDto(status = STATUS_PENDING)
@@ -131,7 +129,7 @@ class GameAnalysisService(
                 )
             )
 
-            self.store(event, response)
+            self.store(event, response, fens)
         } catch (e: Exception) {
             log.warn("Failed to analyze game {} round {}: {}", event.gameId, event.roundNumber, e.message)
             self.markFailed(event)
@@ -139,17 +137,23 @@ class GameAnalysisService(
     }
 
     @Transactional
-    fun store(event: AnalyzeGameEvent, response: AnalyzeGameResponse) {
-        val analysis = gameAnalysisRepository.findById(event.gameId).orElse(null)
-            ?: GameAnalysis(gameId = event.gameId, roundNumber = event.roundNumber, status = GameAnalysisStatus.READY)
+    fun store(event: AnalyzeGameEvent, response: AnalyzeGameResponse, fens: List<String>) {
+        val analysis = gameAnalysisRepository
+            .findById(GameAnalysisId(event.gameId, event.roundNumber))
+            .orElse(GameAnalysis(gameId = event.gameId, roundNumber = event.roundNumber, status = GameAnalysisStatus.READY))
+
+        // The engine doesn't echo the FEN; zip the per-ply positions (same order
+        // as the analysed moves) back in so the client can render any round.
+        val movesWithFen = response.moves.mapIndexed { index, move ->
+            move.copy(fen = fens.getOrNull(index))
+        }
 
         analysis.apply {
-            roundNumber = event.roundNumber
             status = GameAnalysisStatus.READY
             engine = response.engine
             depth = response.depth
             moveTimeMs = response.moveTimeMs
-            movesJson = objectMapper.writeValueAsString(response.moves)
+            movesJson = objectMapper.writeValueAsString(movesWithFen)
             whiteAccuracy = response.white.accuracy
             whiteAcpl = response.white.acpl
             whiteInaccuracies = response.white.inaccuracies
@@ -167,7 +171,9 @@ class GameAnalysisService(
 
     @Transactional
     fun markFailed(event: AnalyzeGameEvent) {
-        val analysis = gameAnalysisRepository.findById(event.gameId).orElse(null) ?: return
+        val analysis = gameAnalysisRepository
+            .findById(GameAnalysisId(event.gameId, event.roundNumber))
+            .orElse(null) ?: return
 
         analysis.status = GameAnalysisStatus.FAILED
         gameAnalysisRepository.save(analysis)
