@@ -82,6 +82,13 @@ class GameAnalysis(
 
     @Column(name = "black_blunders")
     var blackBlunders: Int? = null,
+
+    @Column(name = "narrative_text", columnDefinition = "TEXT")
+    var narrativeText: String? = null,
+
+    /** Language the cached narrative was generated in; regenerate on mismatch. */
+    @Column(name = "narrative_lang")
+    var narrativeLang: String? = null,
 ) : AbstractEntity()
 
 interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId>

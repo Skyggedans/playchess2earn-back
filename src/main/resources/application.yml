@@ -120,6 +120,12 @@ analysis:
   move-time-ms: ${ANALYSIS_MOVE_TIME_MS:150}
   request-timeout-ms: ${ANALYSIS_REQUEST_TIMEOUT_MS:1500}
 
+gemini:
+  enabled: ${GEMINI_ENABLED:false}
+  api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-2.5-flash}
+  request-timeout-ms: ${GEMINI_REQUEST_TIMEOUT_MS:30000}
+
 s3:
   # Leave endpoint blank in prod to use AWS S3 default.
   # Set to http://minio:9000 (or similar) for local MinIO.

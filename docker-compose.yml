@@ -82,6 +82,9 @@ services:
       - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine:8080}
       - ANALYSIS_MOVE_TIME_MS=${ANALYSIS_MOVE_TIME_MS:-150}
       - ANALYSIS_REQUEST_TIMEOUT_MS=${ANALYSIS_REQUEST_TIMEOUT_MS:-1500}
+      - GEMINI_ENABLED=${GEMINI_ENABLED:-false}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://dev.playchess2earn.com}
       - URLS_SERVER=${URLS_SERVER:-https://api.dev.playchess2earn.com}
       - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com/auth.html}
