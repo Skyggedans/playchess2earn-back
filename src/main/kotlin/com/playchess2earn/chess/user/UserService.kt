@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
 import com.playchess2earn.chess.shared.util.FileUtil
 import com.playchess2earn.chess.user.dto.*
+import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
@@ -35,6 +36,17 @@ class UserService(
         return userRepository
             .findByEmail(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+    }
+
+    /** Applies a (signed) ELO change to a user's rating. */
+    @CacheEvict(value = ["users_cache"], allEntries = true)
+    @Transactional
+    fun applyRatingDelta(user: User, delta: Int): User {
+        if (delta == 0) {
+            return user
+        }
+
+        return userRepository.save(user.copy(rating = user.rating + delta))
     }
 
     @Cacheable(value = ["users_cache"], key = "#email")

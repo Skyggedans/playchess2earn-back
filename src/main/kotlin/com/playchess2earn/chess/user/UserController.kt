@@ -15,7 +15,7 @@ import org.springframework.web.multipart.MultipartFile
 class UserController(
     private val userService: UserService
 ) {
-    @PutMapping("/{nickname}")
+    @GetMapping("/{nickname}")
     fun getUser(@PathVariable nickname: String): UserDto = userService.getUser(nickname)
 
     @GetMapping("/@me")

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.user.UserRole
+import java.util.Date
 
 
 @JsonTypeName("UserDto")
@@ -50,4 +51,7 @@ data class UserDto(
 
     @param:JsonProperty("rating")
     val rating: Int = 1500,
+
+    @param:JsonProperty("createdAt")
+    val createdAt: Date? = null,
 )

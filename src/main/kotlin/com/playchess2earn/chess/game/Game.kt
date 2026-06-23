@@ -99,6 +99,12 @@ class Game(
 
     @Column(nullable = false)
     val currentRoundNumber: Int = 1,
+
+    @Column(name = "white_rating_delta")
+    val whiteRatingDelta: Int? = null,
+
+    @Column(name = "black_rating_delta")
+    val blackRatingDelta: Int? = null,
 ) : AbstractEntity() {
     @get:Transient
     val moves: List<GameMove>
@@ -134,6 +140,8 @@ fun Game.copy(
     lobby: LobbyGame = this.lobby,
     rematchOffered: Boolean? = this.rematchOffered,
     currentRoundNumber: Int = this.currentRoundNumber,
+    whiteRatingDelta: Int? = this.whiteRatingDelta,
+    blackRatingDelta: Int? = this.blackRatingDelta,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Game = Game(
@@ -162,6 +170,8 @@ fun Game.copy(
     lobby = lobby,
     rematchOffered = rematchOffered,
     currentRoundNumber = currentRoundNumber,
+    whiteRatingDelta = whiteRatingDelta,
+    blackRatingDelta = blackRatingDelta,
 ).apply {
     this.createdAt = createdAt
     this.updatedAt = updatedAt

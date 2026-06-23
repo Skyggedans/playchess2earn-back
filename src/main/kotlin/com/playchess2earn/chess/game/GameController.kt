@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
@@ -19,6 +20,10 @@ import org.springframework.web.bind.annotation.RestController
 class GameController(
     private val gameService: GameService,
 ) {
+    @GetMapping("/history/{userId}")
+    fun getUserHistory(@PathVariable userId: Long): List<GameHistoryDto> =
+        gameService.getUserHistory(userId)
+
     @GetMapping("/{gameId}")
     fun getGame(@PathVariable gameId: String?): StompGameDto? =
         gameId?.let { gameService.getGame(it) }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonTypeName
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
+import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.game.dto.GameRoundDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -40,6 +41,7 @@ import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -123,6 +125,8 @@ class GameService(
                     }
                 }.let {
                     incrementScoreForWinner(it, winner)
+                }.let {
+                    settleRating(it)
                 }
 
                 cleanUp(game)
@@ -191,6 +195,54 @@ class GameService(
             ?: throw ApiException(HttpStatus.NOT_FOUND, "Round $roundNumber for game $gameId not found")
 
         return mapRound(game, round)
+    }
+
+    /** Finished games for [userId], expressed relative to that user. */
+    fun getUserHistory(userId: Long): List<GameHistoryDto> {
+        val statuses = listOf(
+            GameStatus.FINISH,
+            GameStatus.TIMEOUT,
+            GameStatus.DRAW,
+            GameStatus.RESIGN,
+        )
+
+        return gameRepository.findUserHistory(userId, statuses).map { game ->
+            val lobby = game.lobby
+            val isWhite = lobby.whitePlayer?.id == userId
+            val opponent = if (isWhite) lobby.blackPlayer else lobby.whitePlayer
+            val mySide = if (isWhite) GameSide.WHITE else GameSide.BLACK
+            val result = when {
+                game.winnerSide == null -> GameHistoryResult.DRAW
+                game.winnerSide == mySide -> GameHistoryResult.WIN
+                else -> GameHistoryResult.LOSS
+            }
+
+            val stake = lobby.bet
+            val money = when (result) {
+                GameHistoryResult.WIN -> stake
+                GameHistoryResult.LOSS -> stake.negate()
+                GameHistoryResult.DRAW -> BigDecimal.ZERO
+            }
+
+            GameHistoryDto(
+                id = game.id,
+                variant = lobby.variant,
+                timeBase = lobby.time,
+                timeIncrement = lobby.timeIncrement,
+                opponentNickname = opponent?.nickname,
+                opponentRating = opponent?.rating,
+                white = isWhite,
+                result = result,
+                ratingDelta = if (isWhite) {
+                    game.whiteRatingDelta ?: 0
+                } else {
+                    game.blackRatingDelta ?: 0
+                },
+                stake = stake,
+                money = money,
+                playedAt = (game.updatedAt ?: game.createdAt)?.time ?: 0L,
+            )
+        }
     }
 
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
@@ -499,6 +551,7 @@ class GameService(
             incrementScoreForWinner(it, side)
             cleanUp(it)
         }
+        .let { settleRating(it) }
 
     private fun declareDraw(game: Game): Game = game
         .copy(
@@ -509,6 +562,7 @@ class GameService(
         .also {
             cleanUp(it)
         }
+        .let { settleRating(it) }
 
     private fun draw(interaction: StompGameInteractionDto, user: User, game: Game): Game =
         processOffer(interaction, user, game, GameStatus.OFFER_DRAW).let {
@@ -583,6 +637,7 @@ class GameService(
                 incrementScoreForWinner(it, winner)
                 cleanUp(it)
             }
+            .let { settleRating(it) }
     }
 
     private fun incrementScoreForWinner(game: Game, winnerSide: GameSide): Game =
@@ -595,6 +650,39 @@ class GameService(
                 blackPlayerScore = game.blackPlayerScore + 1
             )
         }
+
+    /**
+     * Settles the ELO rating change for a finished rated round: updates both
+     * players' ratings and accumulates the per-game deltas. Casual games
+     * (no stake) and games missing a player are left untouched.
+     */
+    private fun settleRating(game: Game): Game {
+        val lobby = game.lobby
+        val white = lobby.whitePlayer
+        val black = lobby.blackPlayer
+
+        if (lobby.bet <= BigDecimal.ZERO || white?.id == null || black?.id == null) {
+            return game
+        }
+
+        val scoreWhite = when (game.winnerSide) {
+            GameSide.WHITE -> 1.0
+            GameSide.BLACK -> 0.0
+            null -> 0.5
+        }
+
+        val expectedWhite = 1.0 / (1.0 + Math.pow(10.0, (black.rating - white.rating) / 400.0))
+        val deltaWhite = Math.round(ELO_K * (scoreWhite - expectedWhite)).toInt()
+        val deltaBlack = -deltaWhite
+
+        userService.applyRatingDelta(white, deltaWhite)
+        userService.applyRatingDelta(black, deltaBlack)
+
+        return game.copy(
+            whiteRatingDelta = (game.whiteRatingDelta ?: 0) + deltaWhite,
+            blackRatingDelta = (game.blackRatingDelta ?: 0) + deltaBlack,
+        )
+    }
 
     private fun loadGame(gameId: String): Game = gameRepository
         .findById(gameId)
@@ -938,5 +1026,6 @@ class GameService(
         private const val CACHE_GAMES = "games_cache"
         private const val CACHE_LICHESS_GAMES = "lichess_cache"
         private const val TOPIC_GAME_ID = "/topic/game/%s"
+        private const val ELO_K = 32.0
     }
 }
