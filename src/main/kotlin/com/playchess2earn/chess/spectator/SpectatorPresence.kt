@@ -1,10 +1,16 @@
 package com.playchess2earn.chess.spectator
 
+import com.fasterxml.jackson.annotation.JsonTypeName
+
 /**
  * One authenticated viewer currently subscribed to a game's spectators topic.
  * [isPlayer] viewers are tracked for lifecycle bookkeeping but excluded from
  * the broadcast list — the two players are already shown as the opponents.
+ *
+ * Serialized into Redis (see SpectatorPresenceService); the logical type name
+ * keeps the stored JSON compact and stable across the polymorphic redisMapper.
  */
+@JsonTypeName("SpectatorPresence")
 data class SpectatorPresence(
     val userId: Long,
     val nickname: String,
