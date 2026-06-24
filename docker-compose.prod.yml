@@ -120,6 +120,6 @@ services:
         webhook:
           api_key: "${LIVEKIT_KEY:-devkey}"
           urls:
-            - ${LIVEKIT_WEBHOOK_URL:-http://api.playchess2earn.com/webhooks/livekit}
+            - ${LIVEKIT_WEBHOOK_URL:-https://api.playchess2earn.com/webhooks/livekit}
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
