@@ -84,6 +84,33 @@ class AsyncConfig : AsyncConfigurer {
     }
 
     /**
+     * Dedicated pool for the STOMP SUBSCRIBE side-effects (push initial game
+     * state / spectator list / unread notifications / running games on join).
+     * These fire once per subscription, so a connection burst (e.g. many
+     * spectators) would otherwise flood the shared [asyncExecutor] and get
+     * rejected (RejectedExecutionException), starving realtime work. Sized for
+     * bursts with a deep queue; the work itself is a short query + a broadcast.
+     */
+    @Bean(name = ["subscribeExecutor"])
+    fun subscribeExecutor(
+        @Value("\${websocket.subscribe-executor.core-pool-size:8}") corePool: Int,
+        @Value("\${websocket.subscribe-executor.max-pool-size:16}") maxPool: Int,
+        @Value("\${websocket.subscribe-executor.queue-capacity:1000}") queue: Int,
+    ): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+
+        with(executor) {
+            corePoolSize = corePool
+            maxPoolSize = maxPool
+            queueCapacity = queue
+            setThreadNamePrefix("ws-subscribe-")
+            initialize()
+        }
+
+        return executor
+    }
+
+    /**
      * Keep [asyncExecutor] as the default for @Async / @ApplicationModuleListener;
      * without this, adding more TaskExecutor beans makes Spring fall back to an
      * unbounded SimpleAsyncTaskExecutor for unqualified @Async.
