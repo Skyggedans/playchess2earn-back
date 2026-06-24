@@ -11,6 +11,12 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/chess}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
     password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    hikari:
+      # The default pool of 10 is the write-path ceiling under concurrent games
+      # (load test: 100 games -> 10 active / ~65 pending). Raised + configurable.
+      # Keep nodes * maximum-pool-size <= postgres max_connections (default 100).
+      maximum-pool-size: ${HIKARI_MAX_POOL_SIZE:50}
+      minimum-idle: ${HIKARI_MIN_IDLE:10}
   jpa:
     open-in-view: false
     hibernate:
@@ -105,6 +111,23 @@ scheduler:
   cron:
     game:
       timeIsOver: 0 * * * * * # every minute
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # /actuator/prometheus for scraping; health for LB/k8s probes. Keep the
+        # surface small — expose more only when needed.
+        include: ${MANAGEMENT_ENDPOINTS:health,info,prometheus}
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      # So multi-instance series are distinguishable in Prometheus/Grafana.
+      application: pc2e
+      instance: ${HOSTNAME:local}
 
 urls:
   web-client: ${URLS_WEB_CLIENT:https://dev.playchess2earn.com}

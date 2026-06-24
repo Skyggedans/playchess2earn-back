@@ -30,7 +30,7 @@ class WebSocketEventListener(
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
     @EventListener
-    @Async
+    @Async("subscribeExecutor")
     fun handleWebSocketConnectListener(event: SessionSubscribeEvent) {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
