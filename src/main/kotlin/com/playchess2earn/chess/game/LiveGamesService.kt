@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.springframework.data.domain.PageRequest
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.scheduling.annotation.Scheduled
@@ -27,6 +28,11 @@ class LiveGamesService(
 ) {
     @Transactional(readOnly = true)
     @Scheduled(fixedRateString = "\${live-games.publish-rate-ms:5000}")
+    // Run once per tick across the cluster, not once per node. lockAtLeastFor ~ one
+    // publish interval so a second node's offset tick in the same window is skipped
+    // (one broadcast per interval cluster-wide); lockAtMostFor frees the lock if a
+    // node dies mid-publish. Values assume the ~5s default rate.
+    @SchedulerLock(name = "publishLiveGames", lockAtLeastFor = "PT4S", lockAtMostFor = "PT15S")
     fun publishLiveGames() {
         val games = gameRepository
             .findTopRunning(RUNNING_STATUSES, PageRequest.of(0, TOP_GAMES_LIMIT))
