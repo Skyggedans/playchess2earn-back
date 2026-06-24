@@ -63,7 +63,7 @@ export default function () {
 
   const wsW = new WebSocket(WS_URL + '?token=' + wToken);
   const wsB = new WebSocket(WS_URL + '?token=' + bToken);
-  let wReady = false, bReady = false, ply = 0, done = false;
+  let wReady = false, bReady = false, started = false, ply = 0, awaiting = false, lastSend = 0, done = false;
 
   function finish() {
     if (done) return;
@@ -72,7 +72,10 @@ export default function () {
     try { wsB.close(); } catch (e) {}
   }
 
-  function step() {
+  // Confirmation-driven: send the next ply only after the broadcast confirming the
+  // previous move arrives. Keeps white/black alternation correct under latency
+  // (a fixed timer desyncs the moment a move takes longer than the interval).
+  function sendPly() {
     if (ply >= MOVES.length) { finish(); return; }
     const mv = MOVES[ply];
     const sock = (ply % 2 === 0) ? wsW : wsB;
@@ -81,24 +84,42 @@ export default function () {
       JSON.stringify({ f: mv[0], t: mv[1], u: '', tm: 0, n: ply + 1 })));
     movesSent.add(1);
     ply++;
-    setTimeout(step, MOVE_INTERVAL_MS);
+    awaiting = true;
+    lastSend = Date.now();
   }
 
-  function maybeStart() { if (wReady && bReady) setTimeout(step, 300); }
+  function maybeStart() {
+    if (wReady && bReady && !started) {
+      started = true;
+      // Settle so the SUBSCRIBE-triggered initial state broadcasts arrive before
+      // we start; they must not be mistaken for a move confirmation (awaiting is
+      // still false until the first sendPly).
+      setTimeout(sendPly, 700);
+    }
+  }
 
-  function wire(sock, onReady) {
+  function onGameState() {
+    // A game-state broadcast after our move => advance. The 700ms settle before
+    // the first ply already excludes the SUBSCRIBE-triggered initial broadcasts,
+    // so don't time-debounce here (move confirmations can arrive in <100ms).
+    if (awaiting) { awaiting = false; setTimeout(sendPly, 20); }
+  }
+
+  function wire(sock, onReady, driveProgress) {
     sock.onopen = () => sock.send(frame('CONNECT', { 'accept-version': '1.2', 'heart-beat': '0,0', host: '/' }));
     sock.onmessage = (e) => {
       const d = e.data;
       if (d.indexOf('CONNECTED') === 0) onReady();
+      else if (d.indexOf('MESSAGE') === 0) { if (driveProgress) onGameState(); }
       else if (d.indexOf('ERROR') === 0) { stompErrors.add(1); if (__ENV.DEBUG) console.log('ERR ' + d.substring(0, 400)); }
     };
     sock.onerror = () => {};
   }
 
-  wire(wsW, () => { wsW.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId })); wReady = true; maybeStart(); });
-  wire(wsB, () => { wsB.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId })); bReady = true; maybeStart(); });
+  // Drive progression off the white socket only (one trigger per broadcast).
+  wire(wsW, () => { wsW.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId })); wReady = true; maybeStart(); }, true);
+  wire(wsB, () => { wsB.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId })); bReady = true; maybeStart(); }, false);
 
-  // Safety: end the iteration even if something stalls.
-  setTimeout(finish, 60000);
+  // Safety: end the iteration even if a move stalls (no confirmation).
+  setTimeout(finish, 90000);
 }
