@@ -265,12 +265,47 @@ class GameService(
     fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
         GameTimers(side, expiration)
 
-    @Transactional
+    /**
+     * Same split as [move]: the DB-critical work runs in [persistInteraction]
+     * (short transaction), then the broadcasts and the Redisson-locked running-
+     * games refresh run after commit, so no DB connection is held across them.
+     */
     fun processInteraction(
         authentication: Authentication,
         gameId: String,
         interaction: StompGameInteractionDto
     ) {
+        val outcome = self.persistInteraction(authentication, gameId, interaction)
+
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM &&
+            outcome.updatedGame.lobby.recordable
+        ) {
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id))
+            eventPublisher.publishEvent(StartRecordingEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
+        }
+
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM
+        ) {
+            publishEvaluationEvent(outcome.updatedGame, null)
+        }
+
+        if (interaction.interaction == GameInteraction.REMATCH) {
+            publishGameState(outcome.gameDto)
+        } else {
+            publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+        }
+
+        runningGamesService.updateCachesAndSend(outcome.game)
+    }
+
+    @Transactional
+    fun persistInteraction(
+        authentication: Authentication,
+        gameId: String,
+        interaction: StompGameInteractionDto
+    ): InteractionOutcome {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
@@ -286,28 +321,19 @@ class GameService(
 
         val gameDto = self.saveGame(updatedGame)
 
-        if (interaction.interaction == GameInteraction.REMATCH &&
-            interaction.action == GameAction.CONFIRM &&
-            updatedGame.lobby.recordable
-        ) {
-            eventPublisher.publishEvent(CreateLiveKitRoomEvent(updatedGame.id))
-            eventPublisher.publishEvent(StartRecordingEvent(updatedGame.id, updatedGame.currentRoundNumber))
-        }
-
-        if (interaction.interaction == GameInteraction.REMATCH &&
-            interaction.action == GameAction.CONFIRM
-        ) {
-            publishEvaluationEvent(updatedGame, null)
-        }
-
-        if (interaction.interaction == GameInteraction.REMATCH) {
-            publishGameState(gameDto)
-        } else {
-            publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        }
-
-        runningGamesService.updateCachesAndSend(game)
+        return InteractionOutcome(game, updatedGame, gameDto)
     }
+
+    /**
+     * What [persistInteraction]'s transaction produces for the post-commit work.
+     * [game] is the pre-interaction entity (running-games refresh keys off it,
+     * preserving the original behaviour); [updatedGame] is the saved new state.
+     */
+    data class InteractionOutcome(
+        val game: Game,
+        val updatedGame: Game,
+        val gameDto: StompGameDto,
+    )
 
     /**
      * Orchestrates a move: the DB-critical work runs in [persistMove] (a short
