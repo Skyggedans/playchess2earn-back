@@ -309,12 +309,41 @@ class GameService(
         runningGamesService.updateCachesAndSend(game)
     }
 
-    @Transactional
+    /**
+     * Orchestrates a move: the DB-critical work runs in [persistMove] (a short
+     * transaction), then the Redis cache updates, the distributed-lock running-
+     * games refresh and the broadcasts run OUTSIDE any transaction — so a DB
+     * connection is not held across Redis round-trips, the Redisson lock or the
+     * fan-out (that long connection-hold was the write-path bottleneck under load).
+     * Safe because game.lobby / players / moves are all EAGER, so the entity
+     * stays fully usable after the transaction closes.
+     */
     fun move(
         authentication: Authentication,
         gameId: String,
         gameMoveDto: StompGameMoveDto
     ) {
+        val outcome = self.persistMove(authentication, gameId, gameMoveDto)
+
+        if (outcome.updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
+            outcome.updatedGame.status == GameStatus.PROGRESS
+        ) {
+            updateGameTimersCache(outcome.updatedGame, outcome.nextMoveSide)
+        }
+
+        updateLichessGamesCache(outcome.updatedGame, outcome.lichessGame)
+
+        publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+        publishEvaluationEvent(outcome.updatedGame, outcome.updatedGame.lastMove?.number)
+        runningGamesService.updateCachesAndSend(outcome.updatedGame)
+    }
+
+    @Transactional
+    fun persistMove(
+        authentication: Authentication,
+        gameId: String,
+        gameMoveDto: StompGameMoveDto
+    ): MoveOutcome {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
@@ -430,20 +459,18 @@ class GameService(
                 }
             }
 
-        if (updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
-            updatedGame.status == GameStatus.PROGRESS
-        ) {
-            updateGameTimersCache(updatedGame, nextMoveSide)
-        }
-
-        updateLichessGamesCache(updatedGame, lichessGame)
-
         val gameDto = self.saveGame(updatedGame)
 
-        publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        publishEvaluationEvent(updatedGame, updatedGame.lastMove?.number)
-        runningGamesService.updateCachesAndSend(updatedGame)
+        return MoveOutcome(updatedGame, gameDto, lichessGame, nextMoveSide)
     }
+
+    /** What [persistMove]'s transaction produces for the post-commit move work. */
+    data class MoveOutcome(
+        val updatedGame: Game,
+        val gameDto: StompGameDto,
+        val lichessGame: LichessGame,
+        val nextMoveSide: GameSide,
+    )
 
     fun rematch(interaction: StompGameInteractionDto, user: User, game: Game): Game =
         processRematchOffer(interaction, user, game).let { processedGame ->

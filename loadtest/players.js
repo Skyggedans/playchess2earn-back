@@ -63,11 +63,12 @@ export default function () {
 
   const wsW = new WebSocket(WS_URL + '?token=' + wToken);
   const wsB = new WebSocket(WS_URL + '?token=' + bToken);
-  let wReady = false, bReady = false, started = false, ply = 0, awaiting = false, lastSend = 0, done = false;
+  let wReady = false, bReady = false, started = false, ply = 0, awaiting = false, lastSend = 0, done = false, safety = 0;
 
   function finish() {
     if (done) return;
     done = true;
+    if (safety) clearTimeout(safety); // don't keep the VU alive to the safety deadline once we're done
     try { wsW.close(); } catch (e) {}
     try { wsB.close(); } catch (e) {}
   }
@@ -121,5 +122,5 @@ export default function () {
   wire(wsB, () => { wsB.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId })); bReady = true; maybeStart(); }, false);
 
   // Safety: end the iteration even if a move stalls (no confirmation).
-  setTimeout(finish, 90000);
+  safety = setTimeout(finish, 90000);
 }
