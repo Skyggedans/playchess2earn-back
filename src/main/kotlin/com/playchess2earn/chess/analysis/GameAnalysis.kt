@@ -91,4 +91,6 @@ class GameAnalysis(
     var narrativeLang: String? = null,
 ) : AbstractEntity()
 
-interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId>
+interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId> {
+    fun findByStatus(status: GameAnalysisStatus): List<GameAnalysis>
+}
