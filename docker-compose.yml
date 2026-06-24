@@ -110,7 +110,7 @@ services:
       - S3_BUCKET=${S3_BUCKET:-pc2e-recordings}
       - S3_PATH_STYLE_ACCESS=${S3_PATH_STYLE_ACCESS:-false}
       - ANALYSIS_ENABLED=${ANALYSIS_ENABLED:-true}
-      - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine:8080}
+      - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine-lb:8080}
       - ANALYSIS_MOVE_TIME_MS=${ANALYSIS_MOVE_TIME_MS:-150}
       - ANALYSIS_REQUEST_TIMEOUT_MS=${ANALYSIS_REQUEST_TIMEOUT_MS:-1500}
       - GEMINI_ENABLED=${GEMINI_ENABLED:-false}
@@ -130,12 +130,15 @@ services:
         # Only meaningful when STOMP_RELAY_ENABLED=true; the relay reconnects on
         # its own, so we don't block startup on a healthcheck here.
         condition: service_started
-      analysis-engine:
-        condition: service_healthy
+      analysis-engine-lb:
+        condition: service_started
     restart: always
 
+  # No container_name (it would pin a single name and block `--scale`). The engine
+  # is CPU-bound (ENGINE_POOL_SIZE workers/process), so scale it out and let the
+  # analysis-engine-lb fan requests across replicas:
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --scale analysis-engine=N
   analysis-engine:
-    container_name: analysis-engine
     build:
       context: ./analysis-engine
       dockerfile: Dockerfile
@@ -151,6 +154,19 @@ services:
       timeout: 3s
       retries: 6
       start_period: 5s
+    restart: always
+
+  # Internal east-west load balancer for the analysis-engine replicas (config in
+  # ./analysis-lb/nginx.conf). The app points ANALYSIS_ENGINE_URL here; nginx
+  # re-resolves the engine service name per request so load spreads across all
+  # running replicas (Docker DNS round-robin), which a keep-alive JVM client can't.
+  analysis-engine-lb:
+    image: nginx:stable-alpine
+    volumes:
+      - ./analysis-lb/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      analysis-engine:
+        condition: service_healthy
     restart: always
 
   # LiveKit SFU — signaling on 7880, TCP-RTC fallback on 7881,

@@ -36,7 +36,10 @@ services:
       livekit:
         condition: service_started
 
-  analysis-engine:
+  # Expose the engine to the host through its load balancer (not the engine
+  # service directly) so the engine has no fixed host port and stays scalable
+  # locally too: `docker compose up -d --scale analysis-engine=N`.
+  analysis-engine-lb:
     ports:
       - "8081:8080"
 
