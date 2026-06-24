@@ -34,6 +34,13 @@ services:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.web.address=:80"
+      # Trust X-Forwarded-* from the upstream TLS terminator (host nginx).
+      # Without this, Traefik distrusts incoming forwarded headers and rewrites
+      # X-Forwarded-Proto to `http` (the scheme of this :80 entrypoint), clobbering
+      # the `https` nginx set — so Spring's OAuth2 redirect_uri came out as http://.
+      # Scoped to loopback + private ranges (nginx reaches Traefik over the host /
+      # docker network); the published port is on 0.0.0.0, so don't use insecure=true.
+      - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       # --- Optional: let Traefik terminate TLS via Let's Encrypt ---
       # - "--entrypoints.websecure.address=:443"
       # - "--certificatesresolvers.le.acme.email=${TRAEFIK_ACME_EMAIL:-}"
