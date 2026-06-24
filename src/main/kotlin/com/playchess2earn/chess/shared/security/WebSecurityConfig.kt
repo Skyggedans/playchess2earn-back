@@ -53,6 +53,10 @@ class WebSecurityConfig(
             }
             authorizeHttpRequests {
                 authorize("/", permitAll)
+                // Actuator (health probes + Prometheus scrape). NB: keep /actuator
+                // off the public Traefik routes / firewall it — it's for internal
+                // probing and scraping, not external clients.
+                authorize("/actuator/**", permitAll)
                 authorize("/auth/*", permitAll)
                 authorize("/game/{gameId}", permitAll)
                 authorize("/game/{gameId}/analysis", permitAll)

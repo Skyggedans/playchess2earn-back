@@ -56,6 +56,9 @@ extra["springCloudVersion"] = "2025.0.0"   // 2025.1.x requires Spring Boot 4.0
 extra["springModulithVersion"] = "1.4.11"
 
 dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // Prometheus scrape endpoint (/actuator/prometheus) + Micrometer registry.
+    implementation("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-cache")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
