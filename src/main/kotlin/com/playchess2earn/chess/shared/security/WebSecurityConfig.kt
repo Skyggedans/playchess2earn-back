@@ -129,6 +129,11 @@ class WebSecurityConfig(
             // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
             // only when {userId} matches the subscriber's own id.
             .simpDestMatchers("/topic/user/{userId}/**").access(ownUserDestination())
+            // Private 1:1 chat is broadcast per recipient on this topic; without a
+            // rule any USER could subscribe to another user's and eavesdrop. Allow
+            // only the owner — match either email or nickname, since the recipient
+            // key convention isn't fixed (the topic is server-broadcast only).
+            .simpDestMatchers("/topic/message/chat/private/{username}").access(ownChatDestination())
             .simpTypeMatchers(
                 SimpMessageType.SUBSCRIBE,
                 SimpMessageType.MESSAGE
@@ -152,6 +157,20 @@ class WebSecurityConfig(
         AuthorizationManager { authentication, context ->
             val principal = authentication.get()?.principal as? UserPrincipal
             AuthorizationDecision(principal?.id?.toString() == context.variables["userId"])
+        }
+
+    /**
+     * Grants a private-chat topic only to its owner — the `{username}` path
+     * variable must match the subscriber's email or nickname. Anonymous /
+     * non-UserPrincipal principals are denied.
+     */
+    private fun ownChatDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
+        AuthorizationManager { authentication, context ->
+            val principal = authentication.get()?.principal as? UserPrincipal
+            val name = context.variables["username"]
+            val ok = principal != null && (name == principal.username || name == principal.user.nickname)
+            
+            AuthorizationDecision(ok)
         }
 
     @Bean
