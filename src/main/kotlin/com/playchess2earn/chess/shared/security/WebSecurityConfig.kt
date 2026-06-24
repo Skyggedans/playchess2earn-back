@@ -14,6 +14,7 @@ import org.springframework.messaging.Message
 import org.springframework.messaging.simp.SimpMessageType
 import org.springframework.messaging.support.ChannelInterceptor
 import org.springframework.security.authentication.AuthenticationManager
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.authorization.AuthorizationManager
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -22,6 +23,7 @@ import org.springframework.security.config.annotation.web.invoke
 import org.springframework.security.config.annotation.web.socket.EnableWebSocketSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.messaging.access.intercept.MessageAuthorizationContext
 import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
@@ -122,6 +124,11 @@ class WebSecurityConfig(
             .simpDestMatchers("/user/queue/errors").permitAll()
             .simpDestMatchers("/app/connect").permitAll()
             .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
+            // Per-user channels (running games, notifications) carry private data
+            // and are plain topics, so without this any authenticated user could
+            // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
+            // only when {userId} matches the subscriber's own id.
+            .simpDestMatchers("/topic/user/{userId}/**").access(ownUserDestination())
             .simpTypeMatchers(
                 SimpMessageType.SUBSCRIBE,
                 SimpMessageType.MESSAGE
@@ -134,6 +141,18 @@ class WebSecurityConfig(
             ).permitAll()
             .build()
     }
+
+    /**
+     * Grants access to a per-user topic destination only when the `{userId}` path
+     * variable equals the authenticated user's own id, so a user can't subscribe
+     * to (and eavesdrop on) another user's private channels. Anonymous /
+     * non-UserPrincipal principals are denied.
+     */
+    private fun ownUserDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
+        AuthorizationManager { authentication, context ->
+            val principal = authentication.get()?.principal as? UserPrincipal
+            AuthorizationDecision(principal?.id?.toString() == context.variables["userId"])
+        }
 
     @Bean
     fun csrfChannelInterceptor(): ChannelInterceptor = object : ChannelInterceptor {}
