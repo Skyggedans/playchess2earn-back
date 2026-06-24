@@ -20,6 +20,10 @@ spring:
         cache:
           use_second_level_cache: true
           region.factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
+        # Redisson (used for distributed locks) also ships a JCache CachingProvider,
+        # so two are on the classpath and Caching.getCachingProvider() can't pick one.
+        # Pin Hibernate's L2 JCache to Ehcache explicitly.
+        javax.cache.provider: org.ehcache.jsr107.EhcacheCachingProvider
   modulith:
     events:
       republish-outstanding-events-on-restart: true
@@ -108,6 +112,19 @@ urls:
 
 cors:
   subdomains: ${CORS_SUBDOMAINS:https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
+
+app:
+  # STOMP message broker. Default (enabled=false) uses Spring's in-memory
+  # SimpleBroker — single-node only. Set STOMP_RELAY_ENABLED=true to route
+  # fan-out through an external STOMP relay (ActiveMQ Artemis), which makes
+  # delivery node-agnostic and unlocks running >1 app instance behind a load
+  # balancer. Port 61616 is Artemis' multi-protocol acceptor (topic-prefixed).
+  stomp-relay:
+    enabled: ${STOMP_RELAY_ENABLED:false}
+    host: ${STOMP_RELAY_HOST:localhost}
+    port: ${STOMP_RELAY_PORT:61616}
+    user: ${STOMP_RELAY_USER:guest}
+    pass: ${STOMP_RELAY_PASS:guest}
 
 livekit:
   url: ${LIVEKIT_URL:}

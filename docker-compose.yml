@@ -28,6 +28,32 @@ services:
     image: redis:latest
     restart: always
 
+  # External STOMP broker. Lets the app run multiple instances behind a load
+  # balancer — message fan-out (game moves, /topic/user/... channels) goes
+  # through here instead of a single JVM's in-memory broker. The app only
+  # connects when STOMP_RELAY_ENABLED=true; otherwise this service is idle.
+  #
+  # ActiveMQ Artemis rather than RabbitMQ: RabbitMQ's STOMP adapter rejects
+  # topic names containing "/" (it expects dot-separated routing keys), and
+  # every destination here is slash-delimited (/topic/game/{id}/spectators,
+  # /topic/user/{id}/running, ...). Artemis routes those as-is — verified via
+  # the relay spike. The 61616 acceptor is the one with multicastPrefix=/topic/
+  # configured, so the relay connects there (not the bare 61613 STOMP acceptor).
+  # Web console: http://localhost:8161 (pin a version for prod).
+  artemis:
+    image: apache/activemq-artemis:latest-alpine
+    hostname: artemis
+    environment:
+      - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
+      - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+    healthcheck:
+      test: [ "CMD-SHELL", "nc -z localhost 61616 || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: always
+
   pc2e:
     container_name: pc2e
     build:
@@ -54,6 +80,11 @@ services:
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?missing}
       - SPRING_DATA_REDIS_HOST=redis
       - SPRING_DATA_REDIS_PORT=6379
+      - STOMP_RELAY_ENABLED=${STOMP_RELAY_ENABLED:-false}
+      - STOMP_RELAY_HOST=${STOMP_RELAY_HOST:-artemis}
+      - STOMP_RELAY_PORT=${STOMP_RELAY_PORT:-61616}
+      - STOMP_RELAY_USER=${STOMP_RELAY_USER:-guest}
+      - STOMP_RELAY_PASS=${STOMP_RELAY_PASS:-guest}
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID:?missing}
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET:?missing}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?missing}
@@ -94,6 +125,10 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_started
+      artemis:
+        # Only meaningful when STOMP_RELAY_ENABLED=true; the relay reconnects on
+        # its own, so we don't block startup on a healthcheck here.
         condition: service_started
       analysis-engine:
         condition: service_healthy

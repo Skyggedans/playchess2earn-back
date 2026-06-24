@@ -10,6 +10,68 @@
 #
 # This file is NOT auto-loaded; dev (docker-compose.override.yml) is unaffected.
 services:
+  # Production reverse proxy / load balancer in front of pc2e. Brought up now so
+  # the topology is already multi-instance-ready while only one pc2e replica runs.
+  #
+  # Scaling later is just:
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --scale pc2e=N
+  # Traefik (docker provider) auto-discovers every pc2e replica; the sticky cookie
+  # configured on pc2e below pins each client to one replica — required because a
+  # WebSocket/SockJS session lives on a single node (Artemis only makes message
+  # delivery node-agnostic, not the socket itself).
+  #
+  # TLS: terminated upstream (e.g. Cloudflare / external LB) — Traefik serves :80
+  # and the app trusts X-Forwarded-* (server.forward-headers-strategy=framework).
+  # To have Traefik terminate TLS itself instead, add a `websecure` (:443)
+  # entrypoint + a Let's Encrypt certresolver and switch the pc2e router below to
+  # entrypoints=websecure with tls.certresolver (see commented hints).
+  #
+  # CUTOVER: once deployed, point the upstream/DNS for ${API_DOMAIN} at this host's
+  # :80 (Traefik) rather than directly at pc2e:8080 — pc2e no longer publishes a
+  # host port (so replicas don't collide), it is reachable only through Traefik.
+  traefik:
+    image: traefik:v3
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      # --- Optional: let Traefik terminate TLS via Let's Encrypt ---
+      # - "--entrypoints.websecure.address=:443"
+      # - "--certificatesresolvers.le.acme.email=${TRAEFIK_ACME_EMAIL:-}"
+      # - "--certificatesresolvers.le.acme.storage=/acme/acme.json"
+      # - "--certificatesresolvers.le.acme.tlschallenge=true"
+      # - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      # - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+    ports:
+      - "80:80"
+      # - "443:443"   # enable with the TLS block above
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # - ./acme:/acme   # enable with the TLS block above
+    restart: always
+
+  pc2e:
+    # No host-published port in prod: Traefik routes to it over the Docker network,
+    # and dropping the fixed publish is what lets `--scale pc2e=N` work (N replicas
+    # can't all bind host :8080). `!reset` clears the "8080:8080" inherited from
+    # docker-compose.yml.
+    ports: !reset []
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`)"
+      - "traefik.http.routers.pc2e.entrypoints=web"
+      - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
+      # Session affinity for WebSocket/SockJS. SameSite=None;Secure so the cookie
+      # rides cross-origin SockJS XHR from the web client (different subdomain);
+      # this needs CORS allow-credentials + the client sending credentials when you
+      # actually run >1 replica — verify at cutover.
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.name=pc2e_affinity"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.httpOnly=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.secure=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.sameSite=none"
+      # - "traefik.http.routers.pc2e.entrypoints=websecure"   # with TLS block above
+      # - "traefik.http.routers.pc2e.tls.certresolver=le"     # with TLS block above
   # Host-network LiveKit loses bridge DNS, so it reaches Redis via the
   # host-published port below instead of the `redis` service name.
   redis:

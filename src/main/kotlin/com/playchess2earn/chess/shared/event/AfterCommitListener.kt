@@ -68,6 +68,13 @@ class AfterCommitListener(
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onStompSendToUser(event: StompSendToUserEvent) {
-        socket.convertAndSendToUser(event.user, event.destination, event.payload)
+        // User-targeted delivery via an explicit, self-owned topic rather than
+        // Spring user-destinations. The latter resolve by `Principal.getName()`
+        // (an email here) while we address by userId, and they rely on the
+        // in-memory user-registry — both break under a multi-node STOMP relay.
+        // A plain `/topic/user/{userId}/...` is ordinary pub/sub that the relay
+        // fans out across nodes for free. Authorization is enforced where the
+        // client subscribes (WebSocketEventListener checks userId == principal).
+        socket.convertAndSend("/topic/user/${event.user}${event.destination}", event.payload)
     }
 }

@@ -65,13 +65,19 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-websocket")
+    // TCP client used by Spring's STOMP broker relay to connect to RabbitMQ.
+    implementation("io.projectreactor.netty:reactor-netty")
     implementation("org.springframework.boot:spring-boot-configuration-processor")
     implementation("org.springframework.security:spring-security-messaging")
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
     implementation("org.flywaydb:flyway-core")
     implementation("javax.cache:cache-api:1.1.1")
-    implementation("com.antkorwin:xsync:1.3")
+    // Distributed locks (RLock) for cross-instance critical sections that used to
+    // rely on JVM-local locking. Core artifact only — we wire a RedissonClient by
+    // hand from the existing Redis properties and leave Spring's RedisConnectionFactory
+    // (caches, RedisTemplate) untouched, so this adds locks without changing cache behaviour.
+    implementation("org.redisson:redisson:3.35.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")

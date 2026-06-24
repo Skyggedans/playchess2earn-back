@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.game
 
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
@@ -13,21 +15,32 @@ class GameSchedule(
     @param:Qualifier("asyncExecutor") private val executorService: ThreadPoolTaskExecutor,
     private val redisTemplate: RedisTemplate<String, Any>
 ) {
-    @Scheduled(fixedRate = 1000)
-    fun gameTimersChecker() {
-        redisTemplate
-            .keys("$CACHE_GAME_TIMERS*")
-            .parallelStream()
-            .forEach { key ->
-                executorService.submit {
-                    val gameId = key.split("::".toRegex(), 2).last()
-
-                    gameService.checkGameTimers(gameId)
-                }
-            }
+    /**
+     * Index any timers that predate the KEYS->ZSET switch once the context is
+     * up, so games already running at deploy time still time out. Idempotent and
+     * safe to run on every node.
+     */
+    @EventListener(ApplicationReadyEvent::class)
+    fun backfillTimerDeadlinesOnStartup() {
+        gameService.backfillTimerDeadlines()
     }
 
-    companion object {
-        private const val CACHE_GAME_TIMERS = "timers_cache"
+    /**
+     * Find timers whose deadline has passed via a cheap ZRANGEBYSCORE on the
+     * deadline index (replaces a per-second `KEYS timers_cache*` scan that grew
+     * with the number of running games and blocked Redis). Per-game dedup across
+     * nodes is handled by the Redis claim inside [GameService.checkGameTimers].
+     */
+    @Scheduled(fixedRate = 1000)
+    fun gameTimersChecker() {
+        val now = System.currentTimeMillis().toDouble()
+
+        redisTemplate.opsForZSet()
+            .rangeByScore(GameService.TIMER_DEADLINES, Double.NEGATIVE_INFINITY, now)
+            ?.forEach { gameId ->
+                executorService.submit {
+                    gameService.checkGameTimers(gameId as String)
+                }
+            }
     }
 }
