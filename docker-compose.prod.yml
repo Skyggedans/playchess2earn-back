@@ -123,3 +123,67 @@ services:
             - ${LIVEKIT_WEBHOOK_URL:-https://api.playchess2earn.com/webhooks/livekit}
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
+
+  # --- Artemis HA (EG-101): replication pair + ZooKeeper quorum ---------------
+  # The single base `artemis` broker is a SPOF for all realtime fan-out. In prod
+  # replace it with an active/backup replication pair whose failover + split-brain
+  # protection is arbitrated by ZooKeeper, fronted by a TCP LB so the STOMP relay
+  # (which only knows one host:port) always reaches the active broker.
+  #
+  # NB: a single ZooKeeper is itself a SPOF — run a 3-node ensemble for real HA.
+  # On a single Docker host this protects against broker process crash/restart, not
+  # host failure; full value comes with multi-host (EG-106).
+  zookeeper:
+    image: zookeeper:3.9
+    hostname: zookeeper
+    environment:
+      ZOO_STANDALONE_ENABLED: "true"
+      ZOO_4LW_COMMANDS_WHITELIST: "ruok,stat,srvr,mntr"
+    restart: always
+
+  artemis-primary:
+    image: apache/activemq-artemis:latest-alpine
+    hostname: artemis-primary
+    environment:
+      - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
+      - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      # Artemis ships a JAAS login.config, which makes the ZooKeeper client attempt
+      # SASL and fail ("Authentication failed"); ZK here is unauthenticated, so turn
+      # the client's SASL off.
+      - JDK_JAVA_OPTIONS=-Dzookeeper.sasl.client=false
+    volumes:
+      # etc-override/* is copied over the generated config after `artemis create`.
+      - ./artemis/broker-primary.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+    # No data volume: this broker is a pub/sub relay with no durable messages, so
+    # the journal lives in the container layer (owned by the artemis user) and the
+    # backup re-syncs from the active peer on restart.
+    depends_on:
+      zookeeper:
+        condition: service_started
+    restart: always
+
+  artemis-backup:
+    image: apache/activemq-artemis:latest-alpine
+    hostname: artemis-backup
+    environment:
+      - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
+      - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      - JDK_JAVA_OPTIONS=-Dzookeeper.sasl.client=false
+    volumes:
+      - ./artemis/broker-backup.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+    depends_on:
+      zookeeper:
+        condition: service_started
+    restart: always
+
+  # The base `artemis` service becomes the TCP load balancer in prod, so the relay's
+  # STOMP_RELAY_HOST=artemis transparently points at whichever broker is active.
+  artemis:
+    image: nginx:stable-alpine
+    volumes:
+      - ./artemis/lb.nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      artemis-primary:
+        condition: service_started
+      artemis-backup:
+        condition: service_started
