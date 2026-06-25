@@ -36,7 +36,10 @@ services:
       livekit:
         condition: service_started
 
-  analysis-engine:
+  # Expose the engine to the host through its load balancer (not the engine
+  # service directly) so the engine has no fixed host port and stays scalable
+  # locally too: `docker compose up -d --scale analysis-engine=N`.
+  analysis-engine-lb:
     ports:
       - "8081:8080"
 
@@ -116,6 +119,38 @@ services:
       redis:
         condition: service_started
 
+  # Local observability stack — scrapes the app's /actuator/prometheus and renders
+  # the scaling dashboard. Dev-only; prod scraping is wired to external monitoring.
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.prometheus.rule=Host(`prometheus.pc2e.localhost`)"
+      - "traefik.http.services.prometheus.loadbalancer.server.port=9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_DISABLE_LOGIN_FORM=true
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.pc2e.localhost`)"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+    restart: unless-stopped
+
 volumes:
   pgadmin_data:
   minio_data:
+  grafana_data:

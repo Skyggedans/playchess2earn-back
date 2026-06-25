@@ -30,7 +30,7 @@ class WebSocketEventListener(
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
     @EventListener
-    @Async
+    @Async("subscribeExecutor")
     fun handleWebSocketConnectListener(event: SessionSubscribeEvent) {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
@@ -88,7 +88,8 @@ class WebSocketEventListener(
                     event.user!!.name
                 )
 
-                val userId = urlParts[2].toLong()
+                // /topic/user/{userId}/{channel} -> ["", "topic", "user", userId, channel]
+                val userId = urlParts[3].toLong()
                 val user = event.user
 
                 if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
@@ -108,7 +109,8 @@ class WebSocketEventListener(
                     event.user!!.name
                 )
 
-                val userId = urlParts[2].toLong()
+                // /topic/user/{userId}/{channel} -> ["", "topic", "user", userId, channel]
+                val userId = urlParts[3].toLong()
                 val user = event.user
 
                 if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
@@ -176,7 +178,7 @@ class WebSocketEventListener(
     companion object {
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
         private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
-        private const val USER_NOTIFICATIONS_PATTERN = "^/user/\\d+/notifications$"
-        private const val USER_RUNNING_PATTERN = "^/user/\\d+/running$"
+        private const val USER_NOTIFICATIONS_PATTERN = "^/topic/user/\\d+/notifications$"
+        private const val USER_RUNNING_PATTERN = "^/topic/user/\\d+/running$"
     }
 }

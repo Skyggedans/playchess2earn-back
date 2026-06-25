@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.shared.web.CorsProperties
+import com.playchess2earn.chess.shared.web.StompRelayProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
@@ -28,7 +29,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     JwtProperties::class,
     LiveKitProperties::class,
     MailProperties::class,
-    S3Properties::class
+    S3Properties::class,
+    StompRelayProperties::class
 )
 //@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication

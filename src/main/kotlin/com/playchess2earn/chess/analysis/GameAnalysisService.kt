@@ -7,11 +7,16 @@ import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.AnalyzeGameEvent
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
-import org.springframework.modulith.events.ApplicationModuleListener
+import org.springframework.context.event.EventListener
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 
 
 @Service
@@ -23,6 +28,7 @@ class GameAnalysisService(
     private val positionEvaluationRepository: PositionEvaluationRepository,
     private val properties: AnalysisProperties,
     private val eventPublisher: ApplicationEventPublisher,
+    @param:Qualifier("analysisExecutor") private val analysisExecutor: ThreadPoolTaskExecutor,
     @param:Lazy private val self: GameAnalysisService,
 ) {
     private val log = LoggerFactory.getLogger(GameAnalysisService::class.java)
@@ -67,74 +73,134 @@ class GameAnalysisService(
         return GameAnalysisDto(status = STATUS_PENDING)
     }
 
-    @ApplicationModuleListener
+    /**
+     * Kick off whole-game analysis after the requesting transaction commits, but
+     * hand the heavy work to the dedicated [analysisExecutor] so neither the
+     * request thread nor the shared async pool is held during the (potentially
+     * minutes-long) engine call. [runAnalysis] does its DB work in short, separate
+     * transactions so no DB connection is held across the HTTP call.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onAnalyzeGame(event: AnalyzeGameEvent) {
+        analysisExecutor.execute { self.runAnalysis(event) }
+    }
+
+    /**
+     * Re-queue analyses left PENDING by a crash/restart — the durability the
+     * @ApplicationModuleListener republish used to provide, now keyed off our own
+     * PENDING rows. Safe to run on every instance: re-running an analysis just
+     * overwrites the same (game, round) row.
+     */
+    @EventListener(ApplicationReadyEvent::class)
+    fun recoverPendingAnalyses() {
+        if (!properties.enabled) {
+            return
+        }
+
+        val pending = gameAnalysisRepository.findByStatus(GameAnalysisStatus.PENDING)
+
+        if (pending.isEmpty()) {
+            return
+        }
+
+        log.info("Re-queuing {} pending game analysis result(s) after restart", pending.size)
+
+        pending.forEach { analysis ->
+            analysisExecutor.execute {
+                self.runAnalysis(AnalyzeGameEvent(analysis.gameId, analysis.roundNumber))
+            }
+        }
+    }
+
+    /** Runs on [analysisExecutor]; holds no DB connection during the engine call. */
+    fun runAnalysis(event: AnalyzeGameEvent) {
         if (!properties.enabled) {
             return
         }
 
         try {
-            val game = gameRepository.findById(event.gameId).orElse(null) ?: return
-            val evaluations = positionEvaluationRepository
-                .findByGameIdAndRoundNumberAndMoveNumberIsNotNullOrderByMoveNumberAsc(
-                    event.gameId,
-                    event.roundNumber,
-                )
-
-            val fenByMoveNumber = evaluations.associateBy({ it.moveNumber }, { it.fen })
-            val moves = game.allMoves
-                .filter { it.roundNumber == event.roundNumber }
-                .sortedBy { it.number }
-
-            // Classification infers each move's side from its position in the
-            // list, so the FENs must be a complete, in-order ply sequence. If
-            // any position wasn't stored (analysis lagging / disabled), bail out
-            // rather than mis-attribute moves.
-            val fens = ArrayList<String>(moves.size)
-            val sans = ArrayList<String>(moves.size)
-            val ucis = ArrayList<String>(moves.size)
-
-            for (move in moves) {
-                val fen = fenByMoveNumber[move.number]
-
-                if (fen == null) {
-                    log.warn(
-                        "Incomplete positions for game {} round {} (missing move {})",
-                        event.gameId,
-                        event.roundNumber,
-                        move.number,
-                    )
-                    self.markFailed(event)
-                    return
-                }
-
-                fens.add(fen)
-                sans.add(move.san ?: "")
-                ucis.add(move.uci)
-            }
-
-            if (fens.isEmpty()) {
-                log.warn("No moves to analyze for game {} round {}", event.gameId, event.roundNumber)
+            val inputs = self.loadInputs(event) ?: run {
                 self.markFailed(event)
                 return
             }
 
             val response = client.analyzeGame(
                 AnalyzeGameRequest(
-                    variant = mapVariant(game.lobby.variant),
+                    variant = inputs.variant,
                     moveTimeMs = properties.gameMoveTimeMs,
-                    fens = fens,
-                    sans = sans,
-                    ucis = ucis,
+                    fens = inputs.fens,
+                    sans = inputs.sans,
+                    ucis = inputs.ucis,
                 )
             )
 
-            self.store(event, response, fens)
+            self.store(event, response, inputs.fens)
         } catch (e: Exception) {
             log.warn("Failed to analyze game {} round {}: {}", event.gameId, event.roundNumber, e.message)
             self.markFailed(event)
         }
     }
+
+    /**
+     * Load and validate the engine inputs in a short read-only transaction so the
+     * DB connection is released before the long engine call. Returns null when the
+     * round can't be analysed (game gone, positions incomplete, or no moves); the
+     * caller marks it FAILED outside this transaction.
+     */
+    @Transactional(readOnly = true)
+    fun loadInputs(event: AnalyzeGameEvent): AnalysisInputs? {
+        val game = gameRepository.findById(event.gameId).orElse(null) ?: return null
+        val evaluations = positionEvaluationRepository
+            .findByGameIdAndRoundNumberAndMoveNumberIsNotNullOrderByMoveNumberAsc(
+                event.gameId,
+                event.roundNumber,
+            )
+
+        val fenByMoveNumber = evaluations.associateBy({ it.moveNumber }, { it.fen })
+        val moves = game.allMoves
+            .filter { it.roundNumber == event.roundNumber }
+            .sortedBy { it.number }
+
+        // Classification infers each move's side from its position in the list, so
+        // the FENs must be a complete, in-order ply sequence. If any position
+        // wasn't stored (analysis lagging / disabled), bail out rather than
+        // mis-attribute moves.
+        val fens = ArrayList<String>(moves.size)
+        val sans = ArrayList<String>(moves.size)
+        val ucis = ArrayList<String>(moves.size)
+
+        for (move in moves) {
+            val fen = fenByMoveNumber[move.number]
+
+            if (fen == null) {
+                log.warn(
+                    "Incomplete positions for game {} round {} (missing move {})",
+                    event.gameId,
+                    event.roundNumber,
+                    move.number,
+                )
+                return null
+            }
+
+            fens.add(fen)
+            sans.add(move.san ?: "")
+            ucis.add(move.uci)
+        }
+
+        if (fens.isEmpty()) {
+            log.warn("No moves to analyze for game {} round {}", event.gameId, event.roundNumber)
+            return null
+        }
+
+        return AnalysisInputs(mapVariant(game.lobby.variant), fens, sans, ucis)
+    }
+
+    data class AnalysisInputs(
+        val variant: String,
+        val fens: List<String>,
+        val sans: List<String>,
+        val ucis: List<String>,
+    )
 
     @Transactional
     fun store(event: AnalyzeGameEvent, response: AnalyzeGameResponse, fens: List<String>) {

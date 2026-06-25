@@ -1,0 +1,15 @@
+# Prod Prometheus scrape config (wired in via docker-compose.monitoring.yml).
+# Unlike the dev config's single static target, this uses DNS service discovery:
+# Docker's embedded DNS returns an A record per running pc2e replica, so every
+# node is scraped as its own target (distinguished by the `instance` label).
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: pc2e
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ['pc2e']
+        type: A
+        port: 8080

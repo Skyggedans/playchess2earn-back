@@ -6,8 +6,9 @@ import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.dto.StompSpectatorDto
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 
 /**
@@ -16,26 +17,27 @@ import java.util.concurrent.ConcurrentHashMap
  * the video room as `hidden` participants, so they never appear in LiveKit's
  * participant lists.
  *
- * Presence is held in memory keyed by `(sessionId, subscriptionId)` so that a
- * single tab leaving the game page (UNSUBSCRIBE) or a whole socket dropping
- * (DISCONNECT) both clean up correctly. Every change re-broadcasts the full
- * spectator list for the affected game; the REST [snapshot] gives reconnecting
- * clients the reliable initial state.
+ * Presence lives in Redis (not in JVM memory) so the spectator list is the same
+ * on every instance behind the load balancer — a viewer connected to node A is
+ * seen by node B. Two structures per the `(sessionId, subscriptionId)` identity:
+ *
+ *  - `spectators:game:{gameId}`  HASH  field `{sessionId}:{subId}` -> presence,
+ *    read by [snapshot]; empties auto-delete in Redis.
+ *  - `spectators:session:{sessionId}`  SET of `{gameId}|{sessionId}:{subId}` so a
+ *    whole socket dropping (DISCONNECT) can find and clear every game it watched.
+ *
+ * Both keys carry a TTL refreshed on each join, so presence left behind by a
+ * crashed node (no DISCONNECT) eventually evaporates instead of leaking forever.
+ * Every change re-broadcasts the full list for the affected game; the REST
+ * [snapshot] gives reconnecting clients the reliable initial state.
  */
 @Service
 class SpectatorPresenceService(
     private val gameRepository: GameRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val redisTemplate: RedisTemplate<String, Any>,
 ) {
     private val log = LoggerFactory.getLogger(SpectatorPresenceService::class.java)
-
-    private data class Registration(val gameId: String, val sessionId: String, val presence: SpectatorPresence)
-
-    /** `(sessionId, subscriptionId)` key -> registration. */
-    private val registrations = ConcurrentHashMap<String, Registration>()
-
-    /** gameId -> set of registration keys, for fast per-game snapshots. */
-    private val byGame = ConcurrentHashMap<String, MutableSet<String>>()
 
     /** Register a viewer's subscription and broadcast the updated list. */
     fun join(gameId: String, sessionId: String?, subscriptionId: String?, principal: UserPrincipal) {
@@ -47,12 +49,14 @@ class SpectatorPresenceService(
         val isPlayer = principal.user.nickname == game.whitePlayerNickname ||
             principal.user.nickname == game.blackPlayerNickname
 
-        val key = key(sessionId, subscriptionId)
+        val field = field(sessionId, subscriptionId)
+        val gameKey = gameKey(gameId)
+        val sessionKey = sessionKey(sessionId)
 
-        registrations[key] = Registration(
-            gameId = gameId,
-            sessionId = sessionId,
-            presence = SpectatorPresence(
+        redisTemplate.opsForHash<String, Any>().put(
+            gameKey,
+            field,
+            SpectatorPresence(
                 userId = userId,
                 nickname = principal.user.nickname,
                 rating = principal.user.rating,
@@ -60,8 +64,10 @@ class SpectatorPresenceService(
                 isPlayer = isPlayer,
             ),
         )
+        redisTemplate.opsForSet().add(sessionKey, sessionMember(gameId, field))
 
-        byGame.computeIfAbsent(gameId) { ConcurrentHashMap.newKeySet() }.add(key)
+        redisTemplate.expire(gameKey, TTL_HOURS, TimeUnit.HOURS)
+        redisTemplate.expire(sessionKey, TTL_HOURS, TimeUnit.HOURS)
 
         broadcast(gameId)
     }
@@ -70,43 +76,57 @@ class SpectatorPresenceService(
     fun leaveSubscription(sessionId: String?, subscriptionId: String?) {
         if (sessionId == null || subscriptionId == null) return
 
-        remove(key(sessionId, subscriptionId))?.let { broadcast(it) }
+        val field = field(sessionId, subscriptionId)
+        val sessionKey = sessionKey(sessionId)
+
+        // The session index tells us which game this (sessionId, subId) belonged
+        // to — a few entries at most, so a linear suffix match is fine.
+        val member = redisTemplate.opsForSet().members(sessionKey)
+            .orEmpty()
+            .map { it.toString() }
+            .firstOrNull { it.substringAfter('|') == field }
+            ?: return
+
+        val gameId = member.substringBefore('|')
+
+        redisTemplate.opsForHash<String, Any>().delete(gameKey(gameId), field)
+        redisTemplate.opsForSet().remove(sessionKey, member)
+
+        broadcast(gameId)
     }
 
     /** Drop every subscription on a closed socket and re-broadcast each game. */
     fun leaveSession(sessionId: String?) {
         if (sessionId == null) return
 
-        registrations
-            .filterValues { it.sessionId == sessionId }
-            .keys
-            .mapNotNull { remove(it) }
-            .toSet()
-            .forEach { broadcast(it) }
+        val sessionKey = sessionKey(sessionId)
+        val members = redisTemplate.opsForSet().members(sessionKey).orEmpty().map { it.toString() }
+
+        if (members.isEmpty()) return
+
+        val affectedGames = mutableSetOf<String>()
+
+        members.forEach { member ->
+            val gameId = member.substringBefore('|')
+            val field = member.substringAfter('|')
+
+            redisTemplate.opsForHash<String, Any>().delete(gameKey(gameId), field)
+            affectedGames.add(gameId)
+        }
+
+        redisTemplate.delete(sessionKey)
+
+        affectedGames.forEach { broadcast(it) }
     }
 
     /** The current spectator list for [gameId] — the reliable REST snapshot. */
     fun snapshot(gameId: String): List<StompSpectatorDto> =
-        byGame[gameId]
-            .orEmpty()
-            .mapNotNull { registrations[it]?.presence }
+        redisTemplate.opsForHash<String, Any>().values(gameKey(gameId))
+            .filterIsInstance<SpectatorPresence>()
             .filterNot { it.isPlayer }
             .distinctBy { it.userId }
             .sortedByDescending { it.rating }
             .map { StompSpectatorDto(it.userId, it.nickname, it.rating, it.avatarUrl) }
-
-    /** Remove a registration, returning the game it belonged to (if any). */
-    private fun remove(key: String): String? {
-        val registration = registrations.remove(key) ?: return null
-
-        byGame[registration.gameId]?.let { keys ->
-            keys.remove(key)
-
-            if (keys.isEmpty()) byGame.remove(registration.gameId)
-        }
-
-        return registration.gameId
-    }
 
     private fun broadcast(gameId: String) {
         val list = snapshot(gameId)
@@ -116,11 +136,21 @@ class SpectatorPresenceService(
         eventPublisher.publishEvent(StompSendEvent(spectatorsTopic(gameId), list))
     }
 
-    private fun key(sessionId: String, subscriptionId: String) = "$sessionId:$subscriptionId"
+    private fun field(sessionId: String, subscriptionId: String) = "$sessionId:$subscriptionId"
+
+    private fun sessionMember(gameId: String, field: String) = "$gameId|$field"
+
+    private fun gameKey(gameId: String) = "$GAME_KEY_PREFIX$gameId"
+
+    private fun sessionKey(sessionId: String) = "$SESSION_KEY_PREFIX$sessionId"
 
     private fun spectatorsTopic(gameId: String) = String.format(TOPIC_GAME_ID_SPECTATORS, gameId)
 
     companion object {
         const val TOPIC_GAME_ID_SPECTATORS = "/topic/game/%s/spectators"
+
+        private const val GAME_KEY_PREFIX = "spectators:game:"
+        private const val SESSION_KEY_PREFIX = "spectators:session:"
+        private const val TTL_HOURS = 6L
     }
 }

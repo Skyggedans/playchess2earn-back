@@ -11,9 +11,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
-import org.springframework.modulith.events.ApplicationModuleListener
+import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
 
 
 @Service
@@ -30,7 +32,18 @@ class AnalysisService(
 ) {
     private val log = LoggerFactory.getLogger(AnalysisService::class.java)
 
-    @ApplicationModuleListener
+    /**
+     * Evaluate one position after the move that triggered it commits, on the
+     * dedicated [evaluationExecutor] rather than the shared async pool. The engine
+     * call runs outside any transaction so it holds no DB connection for its ~1s
+     * duration; [storeEvaluation] opens its own short transaction for the writes.
+     *
+     * Unlike whole-game analysis there is no PENDING row to reap, so this is
+     * best-effort: a crash mid-evaluation drops that position's eval (only the
+     * post-game analysis of that round is affected, never live play).
+     */
+    @Async("evaluationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onEvaluatePosition(event: EvaluatePositionEvent) {
         if (!properties.enabled) {
             return

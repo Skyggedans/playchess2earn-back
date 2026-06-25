@@ -28,6 +28,7 @@ import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.scalachesswrapper.LichessGame
+import org.slf4j.LoggerFactory
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
 import org.springframework.cache.CacheManager
@@ -36,11 +37,14 @@ import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.data.redis.core.ScanOptions
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -76,6 +80,8 @@ class GameService(
     @param:Lazy private val self: GameService,
     private val lobbyRepository: LobbyRepository,
 )  {
+    private val log = LoggerFactory.getLogger(GameService::class.java)
+
     @JsonTypeName("LichessCacheEntry")
     data class LichessCacheEntry(
         val variant: String,
@@ -102,41 +108,103 @@ class GameService(
 
     @Transactional
     fun checkGameTimers(gameId: String) {
-        getGameTimersFromCache(gameId)?.let { timers ->
-            val currentTime = System.currentTimeMillis()
-            val expired = timers.expiration <= currentTime
-
-            if (expired) {
-                val winner = timers.side.negate()
-
-                val game = loadGame(gameId).copy(
-                    currentSide = null,
-                    winnerSide = winner,
-                    status = GameStatus.TIMEOUT
-                ).let {
-                    if (timers.side == GameSide.WHITE) {
-                        it.copy(
-                            whitePlayerTime = 0
-                        )
-                    } else {
-                        it.copy(
-                            blackPlayerTime = 0
-                        )
-                    }
-                }.let {
-                    incrementScoreForWinner(it, winner)
-                }.let {
-                    settleRating(it)
-                }
-
-                cleanUp(game)
-
-                val gameDto = self.saveGame(game)
-
-                publishGameState(gameMapper.mapToStompShortDto(gameDto))
-                runningGamesService.updateCachesAndSend(game)
-            }
+        val timers = getGameTimersFromCache(gameId) ?: run {
+            // Orphaned deadline (payload gone, e.g. value TTL lapsed) — drop it so
+            // it stops showing up in the due-scan.
+            redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+            return
         }
+
+        if (timers.expiration > System.currentTimeMillis()) return
+
+        // Multi-instance safety: the timer scan (GameSchedule) runs on every
+        // node, so without coordination an expired game would be processed once
+        // per node — double scoring/payout, unacceptable for a money game. Claim
+        // the game with a short-lived Redis lock so only one caller transitions
+        // it. The claim goes through redisTemplate (immediate) rather than the
+        // transaction-aware cacheManager (whose eviction is deferred to commit,
+        // leaving the scanned key visible during processing). The lock is
+        // intentionally NOT released: it TTLs out, covering the window until the
+        // post-commit eviction removes the timer key. A failed/rolled-back
+        // attempt simply lets the lock expire, so a later tick retries.
+        val claimed = redisTemplate.opsForValue()
+            .setIfAbsent("$TIMER_CHECK_LOCK::$gameId", "1", Duration.ofSeconds(TIMER_CHECK_LOCK_TTL_SECONDS))
+        if (claimed != true) return
+
+        val loaded = loadGame(gameId)
+
+        // Defense-in-depth: the game may have ended (resign/draw/rematch) between
+        // the scan and the claim — never overwrite a finished game with a TIMEOUT.
+        if (!loaded.status.isInProgress) return
+
+        val winner = timers.side.negate()
+
+        val game = loaded.copy(
+            currentSide = null,
+            winnerSide = winner,
+            status = GameStatus.TIMEOUT
+        ).let {
+            if (timers.side == GameSide.WHITE) {
+                it.copy(
+                    whitePlayerTime = 0
+                )
+            } else {
+                it.copy(
+                    blackPlayerTime = 0
+                )
+            }
+        }.let {
+            incrementScoreForWinner(it, winner)
+        }.let {
+            settleRating(it)
+        }
+
+        cleanUp(game)
+
+        val gameDto = self.saveGame(game)
+
+        publishGameState(gameMapper.mapToStompShortDto(gameDto))
+        runningGamesService.updateCachesAndSend(game)
+    }
+
+    /**
+     * One-time migration on startup: index any pre-existing timer payloads into
+     * the deadline ZSET. Games already running when the KEYS->ZSET switch is
+     * deployed have a `timers_cache::{id}` payload but no ZSET entry yet, so
+     * without this their timeouts would never fire. Idempotent (ZADD just sets
+     * the score), so it is safe to run on every node at every boot. Uses SCAN,
+     * not KEYS, to avoid blocking Redis.
+     */
+    fun backfillTimerDeadlines() {
+        val options = ScanOptions.scanOptions().match("$CACHE_GAME_TIMERS::*").count(256).build()
+        var indexed = 0
+        var skipped = 0
+
+        try {
+            redisTemplate.scan(options).use { cursor ->
+                cursor.forEach { key ->
+                    val gameId = key.substringAfter("::")
+
+                    try {
+                        getGameTimersFromCache(gameId)?.let { timers ->
+                            redisTemplate.opsForZSet().add(TIMER_DEADLINES, gameId, timers.expiration.toDouble())
+                            indexed++
+                        }
+                    } catch (e: Exception) {
+                        // A single unreadable/legacy payload must neither abort the
+                        // backfill nor crash startup — skip it; the game re-arms its
+                        // timer on the next move.
+                        skipped++
+                        log.warn("Timer deadline backfill: skipping unreadable timer '{}': {}", key, e.message)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Backfill is a best-effort migration aid; never let it fail the boot.
+            log.error("Timer deadline backfill aborted; continuing startup without it", e)
+        }
+
+        log.info("Timer deadline backfill: indexed {} timer(s), skipped {}, into '{}'", indexed, skipped, TIMER_DEADLINES)
     }
 
     fun createGame(lobby: LobbyGame) {
@@ -249,12 +317,47 @@ class GameService(
     fun getGameTimers(gameId: String, side: GameSide, expiration: Long): GameTimers =
         GameTimers(side, expiration)
 
-    @Transactional
+    /**
+     * Same split as [move]: the DB-critical work runs in [persistInteraction]
+     * (short transaction), then the broadcasts and the Redisson-locked running-
+     * games refresh run after commit, so no DB connection is held across them.
+     */
     fun processInteraction(
         authentication: Authentication,
         gameId: String,
         interaction: StompGameInteractionDto
     ) {
+        val outcome = self.persistInteraction(authentication, gameId, interaction)
+
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM &&
+            outcome.updatedGame.lobby.recordable
+        ) {
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id))
+            eventPublisher.publishEvent(StartRecordingEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
+        }
+
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM
+        ) {
+            publishEvaluationEvent(outcome.updatedGame, null)
+        }
+
+        if (interaction.interaction == GameInteraction.REMATCH) {
+            publishGameState(outcome.gameDto)
+        } else {
+            publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+        }
+
+        runningGamesService.updateCachesAndSend(outcome.game)
+    }
+
+    @Transactional
+    fun persistInteraction(
+        authentication: Authentication,
+        gameId: String,
+        interaction: StompGameInteractionDto
+    ): InteractionOutcome {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
@@ -270,35 +373,55 @@ class GameService(
 
         val gameDto = self.saveGame(updatedGame)
 
-        if (interaction.interaction == GameInteraction.REMATCH &&
-            interaction.action == GameAction.CONFIRM &&
-            updatedGame.lobby.recordable
-        ) {
-            eventPublisher.publishEvent(CreateLiveKitRoomEvent(updatedGame.id))
-            eventPublisher.publishEvent(StartRecordingEvent(updatedGame.id, updatedGame.currentRoundNumber))
-        }
-
-        if (interaction.interaction == GameInteraction.REMATCH &&
-            interaction.action == GameAction.CONFIRM
-        ) {
-            publishEvaluationEvent(updatedGame, null)
-        }
-
-        if (interaction.interaction == GameInteraction.REMATCH) {
-            publishGameState(gameDto)
-        } else {
-            publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        }
-
-        runningGamesService.updateCachesAndSend(game)
+        return InteractionOutcome(game, updatedGame, gameDto)
     }
 
-    @Transactional
+    /**
+     * What [persistInteraction]'s transaction produces for the post-commit work.
+     * [game] is the pre-interaction entity (running-games refresh keys off it,
+     * preserving the original behaviour); [updatedGame] is the saved new state.
+     */
+    data class InteractionOutcome(
+        val game: Game,
+        val updatedGame: Game,
+        val gameDto: StompGameDto,
+    )
+
+    /**
+     * Orchestrates a move: the DB-critical work runs in [persistMove] (a short
+     * transaction), then the Redis cache updates, the distributed-lock running-
+     * games refresh and the broadcasts run OUTSIDE any transaction — so a DB
+     * connection is not held across Redis round-trips, the Redisson lock or the
+     * fan-out (that long connection-hold was the write-path bottleneck under load).
+     * Safe because game.lobby / players / moves are all EAGER, so the entity
+     * stays fully usable after the transaction closes.
+     */
     fun move(
         authentication: Authentication,
         gameId: String,
         gameMoveDto: StompGameMoveDto
     ) {
+        val outcome = self.persistMove(authentication, gameId, gameMoveDto)
+
+        if (outcome.updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
+            outcome.updatedGame.status == GameStatus.PROGRESS
+        ) {
+            updateGameTimersCache(outcome.updatedGame, outcome.nextMoveSide)
+        }
+
+        updateLichessGamesCache(outcome.updatedGame, outcome.lichessGame)
+
+        publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+        publishEvaluationEvent(outcome.updatedGame, outcome.updatedGame.lastMove?.number)
+        runningGamesService.updateCachesAndSend(outcome.updatedGame)
+    }
+
+    @Transactional
+    fun persistMove(
+        authentication: Authentication,
+        gameId: String,
+        gameMoveDto: StompGameMoveDto
+    ): MoveOutcome {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
@@ -414,20 +537,18 @@ class GameService(
                 }
             }
 
-        if (updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
-            updatedGame.status == GameStatus.PROGRESS
-        ) {
-            updateGameTimersCache(updatedGame, nextMoveSide)
-        }
-
-        updateLichessGamesCache(updatedGame, lichessGame)
-
         val gameDto = self.saveGame(updatedGame)
 
-        publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        publishEvaluationEvent(updatedGame, updatedGame.lastMove?.number)
-        runningGamesService.updateCachesAndSend(updatedGame)
+        return MoveOutcome(updatedGame, gameDto, lichessGame, nextMoveSide)
     }
+
+    /** What [persistMove]'s transaction produces for the post-commit move work. */
+    data class MoveOutcome(
+        val updatedGame: Game,
+        val gameDto: StompGameDto,
+        val lichessGame: LichessGame,
+        val nextMoveSide: GameSide,
+    )
 
     fun rematch(interaction: StompGameInteractionDto, user: User, game: Game): Game =
         processRematchOffer(interaction, user, game).let { processedGame ->
@@ -539,6 +660,26 @@ class GameService(
 
         evictLichessGameFromCache(game.id)
         evictGameTimersFromCache(game.id)
+        removeTimerDeadlineAfterCommit(game.id)
+    }
+
+    /**
+     * Drop the game's deadline from the ZSET index, but only once the surrounding
+     * transaction commits. Mirrors the transaction-aware cache eviction: on a
+     * rollback the deadline stays, so the next scheduler tick retries the
+     * transition (the Redis claim in [checkGameTimers] keeps that idempotent).
+     * Removing it immediately would lose the timeout on rollback -> stuck game.
+     */
+    private fun removeTimerDeadlineAfterCommit(gameId: String) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun afterCommit() {
+                    redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+                }
+            })
+        } else {
+            redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+        }
     }
 
     private fun declareCheckmate(game: Game, side: GameSide): Game = game
@@ -892,11 +1033,19 @@ class GameService(
         val timeLeft = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
         val timeExpiration = currentTime + timeLeft
 
+        // Write the payload first, then index its deadline — so a due-scan can
+        // never observe a deadline whose payload isn't there yet.
         self.getGameTimers(game.id, side, timeExpiration)
+
+        // Deadline index for cheap O(log N + M) due-scans (replaces KEYS). The
+        // ZSET is the durable trigger, so the payload no longer self-expires on a
+        // tight grace TTL; it gets a long safety TTL only to avoid leaks if an
+        // explicit cleanup is ever missed.
+        redisTemplate.opsForZSet().add(TIMER_DEADLINES, game.id, timeExpiration.toDouble())
 
         redisTemplate.expire(
             CACHE_GAME_TIMERS + "::" + game.id,
-            Duration.ofMillis(timeLeft.toLong()).plus(Duration.ofSeconds(15)).toSeconds(),
+            Duration.ofDays(1).toSeconds(),
             TimeUnit.SECONDS
         )
     }
@@ -1027,5 +1176,16 @@ class GameService(
         private const val CACHE_LICHESS_GAMES = "lichess_cache"
         private const val TOPIC_GAME_ID = "/topic/game/%s"
         private const val ELO_K = 32.0
+
+        // Per-game timeout-processing lock. Distinct prefix so it is NOT matched
+        // by the deadline scan. TTL only needs to outlast the short transition
+        // while staying small enough that a crashed holder's game retries quickly.
+        private const val TIMER_CHECK_LOCK = "timer_check_lock"
+        private const val TIMER_CHECK_LOCK_TTL_SECONDS = 15L
+
+        // ZSET index of game timeout deadlines: member = gameId, score = epoch ms.
+        // Scanned with ZRANGEBYSCORE instead of KEYS so cost scales with the
+        // number of *due* timers, not the number of running games.
+        const val TIMER_DEADLINES = "game_timer_deadlines"
     }
 }

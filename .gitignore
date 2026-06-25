@@ -49,3 +49,17 @@ target/
 
 # Local AI pre-commit review artifacts
 .local_ai/
+
+### Secrets / credentials — never commit these ###
+# Google OAuth client-secret downloads
+client_secret_*.json
+# Postgres password files (e.g. pgadmin/.pgpass)
+*.pgpass
+
+### Local runtime data (docker volume binds) ###
+data/
+
+### Local tooling / session artifacts (not part of the repo) ###
+.codegraph/
+.ai/
+claude-session_*.txt

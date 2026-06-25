@@ -10,6 +10,85 @@
 #
 # This file is NOT auto-loaded; dev (docker-compose.override.yml) is unaffected.
 services:
+  # Production reverse proxy / load balancer in front of pc2e, which runs 2 nodes
+  # (deploy.replicas below). Traefik (docker provider) auto-discovers every pc2e
+  # replica; the sticky cookie configured on pc2e pins each client to one replica
+  # — required because a WebSocket/SockJS session lives on a single node (Artemis
+  # only makes message delivery node-agnostic, not the socket itself).
+  #
+  # Change node count by editing pc2e.deploy.replicas (or override at deploy:
+  #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --scale pc2e=N).
+  #
+  # TLS: terminated upstream (e.g. Cloudflare / external LB) — Traefik serves :80
+  # and the app trusts X-Forwarded-* (server.forward-headers-strategy=framework).
+  # To have Traefik terminate TLS itself instead, add a `websecure` (:443)
+  # entrypoint + a Let's Encrypt certresolver and switch the pc2e router below to
+  # entrypoints=websecure with tls.certresolver (see commented hints).
+  #
+  # CUTOVER: once deployed, point the upstream/DNS for ${API_DOMAIN} at this host's
+  # :80 (Traefik) rather than directly at pc2e:8080 — pc2e no longer publishes a
+  # host port (so replicas don't collide), it is reachable only through Traefik.
+  traefik:
+    image: traefik:v3
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      # Trust X-Forwarded-* from the upstream TLS terminator (host nginx).
+      # Without this, Traefik distrusts incoming forwarded headers and rewrites
+      # X-Forwarded-Proto to `http` (the scheme of this :80 entrypoint), clobbering
+      # the `https` nginx set — so Spring's OAuth2 redirect_uri came out as http://.
+      # Scoped to loopback + private ranges (nginx reaches Traefik over the host /
+      # docker network); the published port is on 0.0.0.0, so don't use insecure=true.
+      - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      # --- Optional: let Traefik terminate TLS via Let's Encrypt ---
+      # - "--entrypoints.websecure.address=:443"
+      # - "--certificatesresolvers.le.acme.email=${TRAEFIK_ACME_EMAIL:-}"
+      # - "--certificatesresolvers.le.acme.storage=/acme/acme.json"
+      # - "--certificatesresolvers.le.acme.tlschallenge=true"
+      # - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      # - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+    ports:
+      # Host port is configurable: if something else already owns :80 on the host
+      # (an existing nginx/caddy/cloudflared ingress), set TRAEFIK_HTTP_PORT to a
+      # free port (e.g. 8081) and point that upstream at it, or free :80 first.
+      - "${TRAEFIK_HTTP_PORT:-80}:80"
+      # - "${TRAEFIK_HTTPS_PORT:-443}:443"   # enable with the TLS block above
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # - ./acme:/acme   # enable with the TLS block above
+    restart: always
+
+  pc2e:
+    # Two prod nodes behind Traefik.
+    #  - container_name unset: a named service can't be scaled to >1 replica.
+    #  - no host port: replicas can't share :8080 — Traefik reaches them over the
+    #    Docker network (`!reset []` clears the "8080:8080" inherited from the base).
+    #  - STOMP relay forced on: the two nodes must share message fan-out via Artemis,
+    #    otherwise each has an isolated in-memory broker and players/spectators on
+    #    different nodes don't see each other.
+    container_name: !reset null
+    deploy:
+      replicas: 2
+    ports: !reset []
+    environment:
+      - STOMP_RELAY_ENABLED=true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`)"
+      - "traefik.http.routers.pc2e.entrypoints=web"
+      - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
+      # Session affinity for WebSocket/SockJS. SameSite=None;Secure so the cookie
+      # rides cross-origin SockJS XHR from the web client (different subdomain);
+      # this needs CORS allow-credentials + the client sending credentials when you
+      # actually run >1 replica — verify at cutover.
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.name=pc2e_affinity"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.httpOnly=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.secure=true"
+      - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.sameSite=none"
+      # - "traefik.http.routers.pc2e.entrypoints=websecure"   # with TLS block above
+      # - "traefik.http.routers.pc2e.tls.certresolver=le"     # with TLS block above
   # Host-network LiveKit loses bridge DNS, so it reaches Redis via the
   # host-published port below instead of the `redis` service name.
   redis:
@@ -41,6 +120,70 @@ services:
         webhook:
           api_key: "${LIVEKIT_KEY:-devkey}"
           urls:
-            - ${LIVEKIT_WEBHOOK_URL:-http://api.playchess2earn.com/webhooks/livekit}
+            - ${LIVEKIT_WEBHOOK_URL:-https://api.playchess2earn.com/webhooks/livekit}
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
+
+  # --- Artemis HA (EG-101): replication pair + ZooKeeper quorum ---------------
+  # The single base `artemis` broker is a SPOF for all realtime fan-out. In prod
+  # replace it with an active/backup replication pair whose failover + split-brain
+  # protection is arbitrated by ZooKeeper, fronted by a TCP LB so the STOMP relay
+  # (which only knows one host:port) always reaches the active broker.
+  #
+  # NB: a single ZooKeeper is itself a SPOF — run a 3-node ensemble for real HA.
+  # On a single Docker host this protects against broker process crash/restart, not
+  # host failure; full value comes with multi-host (EG-106).
+  zookeeper:
+    image: zookeeper:3.9
+    hostname: zookeeper
+    environment:
+      ZOO_STANDALONE_ENABLED: "true"
+      ZOO_4LW_COMMANDS_WHITELIST: "ruok,stat,srvr,mntr"
+    restart: always
+
+  artemis-primary:
+    image: apache/activemq-artemis:latest-alpine
+    hostname: artemis-primary
+    environment:
+      - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
+      - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      # Artemis ships a JAAS login.config, which makes the ZooKeeper client attempt
+      # SASL and fail ("Authentication failed"); ZK here is unauthenticated, so turn
+      # the client's SASL off.
+      - JDK_JAVA_OPTIONS=-Dzookeeper.sasl.client=false
+    volumes:
+      # etc-override/* is copied over the generated config after `artemis create`.
+      - ./artemis/broker-primary.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+    # No data volume: this broker is a pub/sub relay with no durable messages, so
+    # the journal lives in the container layer (owned by the artemis user) and the
+    # backup re-syncs from the active peer on restart.
+    depends_on:
+      zookeeper:
+        condition: service_started
+    restart: always
+
+  artemis-backup:
+    image: apache/activemq-artemis:latest-alpine
+    hostname: artemis-backup
+    environment:
+      - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
+      - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      - JDK_JAVA_OPTIONS=-Dzookeeper.sasl.client=false
+    volumes:
+      - ./artemis/broker-backup.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+    depends_on:
+      zookeeper:
+        condition: service_started
+    restart: always
+
+  # The base `artemis` service becomes the TCP load balancer in prod, so the relay's
+  # STOMP_RELAY_HOST=artemis transparently points at whichever broker is active.
+  artemis:
+    image: nginx:stable-alpine
+    volumes:
+      - ./artemis/lb.nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      artemis-primary:
+        condition: service_started
+      artemis-backup:
+        condition: service_started
