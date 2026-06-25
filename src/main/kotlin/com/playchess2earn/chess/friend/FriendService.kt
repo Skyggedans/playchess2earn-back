@@ -1,0 +1,132 @@
+package com.playchess2earn.chess.friend
+
+import com.playchess2earn.chess.friend.dto.FriendDto
+import com.playchess2earn.chess.friend.dto.FriendRequestDto
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+
+@Service
+class FriendService(
+    private val friendRepository: FriendRepository,
+    private val userRepository: UserRepository,
+    private val gameRepository: GameRepository,
+) {
+    private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
+
+    /**
+     * Accepted friends of [userId]. [viewerId] (the signed-in user, if any) is
+     * used only to flag mutual friends.
+     */
+    fun getFriends(userId: Long, viewerId: Long?): List<FriendDto> {
+        val friends = friendRepository.findAcceptedFor(userId)
+            .map { it.otherSide(userId) }
+
+        if (friends.isEmpty()) {
+            return emptyList()
+        }
+
+        val friendIds = friends.mapNotNull { it.id }
+        val playing = playingUserIds(friendIds)
+        val mutualIds = if (viewerId != null && viewerId != userId) {
+            friendRepository.findAcceptedFor(viewerId)
+                .mapNotNull { it.otherSide(viewerId).id }
+                .toSet()
+        } else {
+            emptySet()
+        }
+
+        return friends.map { friend ->
+            FriendDto(
+                id = friend.id!!,
+                nickname = friend.nickname,
+                rating = friend.rating,
+                avatarUrl = friend.avatarUrl,
+                presence = if (friend.id in playing) FriendPresence.PLAYING else FriendPresence.OFFLINE,
+                mutual = friend.id in mutualIds,
+            )
+        }
+    }
+
+    fun getIncomingRequests(viewerId: Long): List<FriendRequestDto> =
+        friendRepository.findIncomingRequests(viewerId).map { f ->
+            FriendRequestDto(
+                userId = f.requester.id!!,
+                nickname = f.requester.nickname,
+                rating = f.requester.rating,
+                avatarUrl = f.requester.avatarUrl,
+                createdAt = f.createdAt?.time ?: 0L,
+            )
+        }
+
+    @Transactional
+    fun sendRequest(viewer: User, targetId: Long) {
+        if (viewer.id == targetId) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Cannot friend yourself")
+        }
+
+        val target = userRepository.findById(targetId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User not found")
+        }
+
+        if (friendRepository.findEdge(viewer.id!!, targetId) != null) {
+            throw ApiException(HttpStatus.CONFLICT, "Already friends or request pending")
+        }
+
+        friendRepository.save(Friendship(requester = viewer, addressee = target))
+    }
+
+    @Transactional
+    fun accept(viewer: User, requesterId: Long) {
+        val edge = pendingRequestTo(viewer.id!!, requesterId)
+        edge.status = FriendshipStatus.ACCEPTED
+        friendRepository.save(edge)
+    }
+
+    @Transactional
+    fun decline(viewer: User, requesterId: Long) {
+        friendRepository.delete(pendingRequestTo(viewer.id!!, requesterId))
+    }
+
+    @Transactional
+    fun remove(viewer: User, otherId: Long) {
+        val edge = friendRepository.findEdge(viewer.id!!, otherId)
+            ?.takeIf { it.status == FriendshipStatus.ACCEPTED }
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Not friends")
+
+        friendRepository.delete(edge)
+    }
+
+    /** The pending edge where [requesterId] asked to befriend [viewerId]. */
+    private fun pendingRequestTo(viewerId: Long, requesterId: Long): Friendship {
+        val edge = friendRepository.findEdge(viewerId, requesterId)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such request")
+
+        if (edge.status != FriendshipStatus.PENDING ||
+            edge.addressee.id != viewerId ||
+            edge.requester.id != requesterId
+        ) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "No pending request from this user")
+        }
+
+        return edge
+    }
+
+    private fun playingUserIds(userIds: List<Long>): Set<Long> {
+        val games = gameRepository.findGamesForPlayers(userIds, inProgressStatuses)
+        val ids = userIds.toSet()
+
+        return games.flatMap { listOfNotNull(it.lobby.whitePlayer?.id, it.lobby.blackPlayer?.id) }
+            .filter { it in ids }
+            .toSet()
+    }
+
+    private fun Friendship.otherSide(userId: Long): User =
+        if (requester.id == userId) addressee else requester
+}

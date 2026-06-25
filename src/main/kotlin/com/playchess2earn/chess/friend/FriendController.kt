@@ -1,0 +1,55 @@
+package com.playchess2earn.chess.friend
+
+import com.playchess2earn.chess.friend.dto.FriendDto
+import com.playchess2earn.chess.friend.dto.FriendRequestDto
+import com.playchess2earn.chess.user.UserService
+import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.*
+
+
+@RestController
+@RequestMapping("/friends")
+class FriendController(
+    private val friendService: FriendService,
+    private val userService: UserService,
+) {
+    /** A user's friends. Public; the signed-in viewer (if any) gets mutuals flagged. */
+    @GetMapping("/{userId}")
+    fun getFriends(
+        @PathVariable userId: Long,
+        authentication: Authentication?,
+    ): List<FriendDto> = friendService.getFriends(userId, viewerId(authentication))
+
+    @GetMapping("/me/requests")
+    fun getRequests(authentication: Authentication): List<FriendRequestDto> =
+        friendService.getIncomingRequests(userService.getAuthenticatedUser(authentication).id!!)
+
+    @PostMapping("/{userId}")
+    fun sendRequest(@PathVariable userId: Long, authentication: Authentication) {
+        friendService.sendRequest(userService.getAuthenticatedUser(authentication), userId)
+    }
+
+    @PostMapping("/{userId}/accept")
+    fun accept(@PathVariable userId: Long, authentication: Authentication) {
+        friendService.accept(userService.getAuthenticatedUser(authentication), userId)
+    }
+
+    @PostMapping("/{userId}/decline")
+    fun decline(@PathVariable userId: Long, authentication: Authentication) {
+        friendService.decline(userService.getAuthenticatedUser(authentication), userId)
+    }
+
+    @DeleteMapping("/{userId}")
+    fun remove(@PathVariable userId: Long, authentication: Authentication) {
+        friendService.remove(userService.getAuthenticatedUser(authentication), userId)
+    }
+
+    /** The signed-in user's id, or null for an anonymous request. */
+    private fun viewerId(authentication: Authentication?): Long? {
+        if (authentication == null || authentication.principal is String) {
+            return null
+        }
+
+        return userService.getAuthenticatedUser(authentication).id
+    }
+}

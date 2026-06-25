@@ -34,4 +34,14 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findUserHistory(userId: Long, statuses: List<GameStatus>): List<Game>
+
+    /** Games with one of [statuses] that involve any of [userIds] as a player. */
+    @Query(
+        """
+        select g from Game g
+        where g.status in :statuses
+          and (g.lobby.whitePlayer.id in :userIds or g.lobby.blackPlayer.id in :userIds)
+        """
+    )
+    fun findGamesForPlayers(userIds: Collection<Long>, statuses: List<GameStatus>): List<Game>
 }
