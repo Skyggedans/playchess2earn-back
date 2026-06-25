@@ -279,17 +279,12 @@ class GameService(
             val isWhite = lobby.whitePlayer?.id == userId
             val opponent = if (isWhite) lobby.blackPlayer else lobby.whitePlayer
             val mySide = if (isWhite) GameSide.WHITE else GameSide.BLACK
-            val result = when {
-                game.winnerSide == null -> GameHistoryResult.DRAW
-                game.winnerSide == mySide -> GameHistoryResult.WIN
-                else -> GameHistoryResult.LOSS
-            }
 
             val stake = lobby.bet
-            val money = when (result) {
-                GameHistoryResult.WIN -> stake
-                GameHistoryResult.LOSS -> stake.negate()
-                GameHistoryResult.DRAW -> BigDecimal.ZERO
+            val money = when (game.winnerSide) {
+                null -> BigDecimal.ZERO
+                mySide -> stake
+                else -> stake.negate()
             }
 
             GameHistoryDto(
@@ -299,8 +294,8 @@ class GameService(
                 timeIncrement = lobby.timeIncrement,
                 opponentNickname = opponent?.nickname,
                 opponentRating = opponent?.rating,
-                white = isWhite,
-                result = result,
+                side = mySide,
+                winnerSide = game.winnerSide,
                 ratingDelta = if (isWhite) {
                     game.whiteRatingDelta ?: 0
                 } else {
