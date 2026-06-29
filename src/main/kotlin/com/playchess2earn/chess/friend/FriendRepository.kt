@@ -1,10 +1,26 @@
 package com.playchess2earn.chess.friend
 
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
 
 interface FriendRepository : JpaRepository<Friendship, Long> {
+
+    /**
+     * Atomically flip a still-pending edge to ACCEPTED. Returns the number of
+     * rows updated — 0 when the request was already resolved, which lets the
+     * caller stay idempotent under a double-accept race (no DB version column).
+     */
+    @Modifying
+    @Query(
+        """
+        update Friendship f
+        set f.status = com.playchess2earn.chess.friend.FriendshipStatus.ACCEPTED
+        where f.id = :id and f.status = com.playchess2earn.chess.friend.FriendshipStatus.PENDING
+        """
+    )
+    fun acceptPending(id: Long): Int
 
     /** The edge between two users in either direction, if any. */
     @Query(

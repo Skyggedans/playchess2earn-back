@@ -4,9 +4,13 @@ import com.playchess2earn.chess.friend.dto.FriendDto
 import com.playchess2earn.chess.friend.dto.FriendRequestDto
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.shared.event.FriendshipRequestAcceptedEvent
+import com.playchess2earn.chess.shared.event.FriendshipRequestDeclinedEvent
+import com.playchess2earn.chess.shared.event.FriendshipRequestedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -17,6 +21,7 @@ class FriendService(
     private val friendRepository: FriendRepository,
     private val userRepository: UserRepository,
     private val gameRepository: GameRepository,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
 
@@ -80,18 +85,33 @@ class FriendService(
         }
 
         friendRepository.save(Friendship(requester = viewer, addressee = target))
+
+        eventPublisher.publishEvent(FriendshipRequestedEvent(viewer.id!!, targetId))
     }
 
+    /**
+     * Accept the pending request from [requesterId] to [viewer]. Returns false
+     * (without re-firing side effects) when a concurrent accept already resolved
+     * it, so the caller only notifies the requester once.
+     */
     @Transactional
-    fun accept(viewer: User, requesterId: Long) {
+    fun accept(viewer: User, requesterId: Long): Boolean {
         val edge = pendingRequestTo(viewer.id!!, requesterId)
-        edge.status = FriendshipStatus.ACCEPTED
-        friendRepository.save(edge)
+        val accepted = friendRepository.acceptPending(edge.id!!) > 0
+
+        if (accepted) {
+            eventPublisher.publishEvent(FriendshipRequestAcceptedEvent(requesterId, viewer.id!!))
+        }
+
+        return accepted
     }
 
     @Transactional
     fun decline(viewer: User, requesterId: Long) {
-        friendRepository.delete(pendingRequestTo(viewer.id!!, requesterId))
+        val edge = pendingRequestTo(viewer.id!!, requesterId)
+
+        friendRepository.delete(edge)
+        eventPublisher.publishEvent(FriendshipRequestDeclinedEvent(requesterId, viewer.id!!))
     }
 
     @Transactional

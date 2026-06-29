@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.notification
 
+import com.playchess2earn.chess.friend.FriendService
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.notification.dto.StompNotificationDto
@@ -25,6 +26,7 @@ class NotificationService(
     private val userService: UserService,
     private val userRepository: UserRepository,
     private val lobbyRepository: LobbyRepository,
+    private val friendService: FriendService,
     @param:Lazy private val self: NotificationService,
 )  {
     fun getById(authentication: Authentication, id: Long): StompNotificationDto {
@@ -80,6 +82,13 @@ class NotificationService(
                 self.sendGameAccepted(game.creator, game)
             }
 
+            NotificationType.FRIENDSHIP_REQUESTED -> {
+                // The FRIENDSHIP_ACCEPTED reply to the requester is sent by
+                // onFriendshipRequestAccepted, so accepting from the bell and
+                // from the friends screen notify the requester identically.
+                friendService.accept(user, notification.fromUser!!.id!!)
+            }
+
             else -> {}
         }
 
@@ -100,6 +109,12 @@ class NotificationService(
 
                 eventPublisher.publishEvent(NotificationInviteDeclinedEvent(user.id!!, game.id))
             }
+
+            NotificationType.FRIENDSHIP_REQUESTED -> {
+                friendService.decline(user, notification.fromUser!!.id!!)
+            }
+
+            else -> {}
         }
 
         notificationRepository.delete(notification)
@@ -133,6 +148,79 @@ class NotificationService(
         }
 
         self.sendGameAccepted(byUser, game)
+    }
+
+    @ApplicationModuleListener
+    fun onFriendshipRequested(event: FriendshipRequestedEvent) {
+        val fromUser = userRepository.findById(event.requesterId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+        }
+        val toUser = userRepository.findById(event.addresseeId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+        }
+
+        self.sendFriendshipRequest(fromUser, toUser)
+    }
+
+    @ApplicationModuleListener
+    fun onFriendshipRequestAccepted(event: FriendshipRequestAcceptedEvent) {
+        deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
+
+        val requester = userRepository.findById(event.requesterId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+        }
+        val addressee = userRepository.findById(event.addresseeId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+        }
+
+        self.sendFriendshipAccepted(addressee, requester)
+    }
+
+    @ApplicationModuleListener
+    fun onFriendshipRequestDeclined(event: FriendshipRequestDeclinedEvent) {
+        deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
+    }
+
+    /**
+     * Drop the addressee's incoming-request notification once the request is
+     * resolved, so the bell card (and its live Accept/Decline buttons) doesn't
+     * linger after the request was handled from the friends screen — the other
+     * accept surface. A no-op when the bell path already deleted it.
+     */
+    private fun deleteRequestNotifications(toUserId: Long, fromUserId: Long) {
+        notificationRepository
+            .findAllByToUserIdAndFromUserIdAndType(toUserId, fromUserId, NotificationType.FRIENDSHIP_REQUESTED)
+            .forEach(notificationRepository::delete)
+    }
+
+    @Transactional
+    fun sendFriendshipRequest(fromUser: User, toUser: User) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.FRIENDSHIP_REQUESTED,
+                fromUser = fromUser,
+                toUser = toUser,
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
+    }
+
+    @Transactional
+    fun sendFriendshipAccepted(byUser: User, toUser: User) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.FRIENDSHIP_ACCEPTED,
+                fromUser = byUser,
+                toUser = toUser,
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional

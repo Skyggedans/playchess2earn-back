@@ -9,5 +9,11 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     fun findByIdAndToUserId(id: Long, userId: Long): Notification?
     fun findAllByToUserId(userId: Long): List<Notification>
     fun findAllByToUserIdAndRead(userId: Long, read: Boolean): List<Notification>
+    fun findAllByToUserIdAndFromUserIdAndType(
+        toUserId: Long,
+        fromUserId: Long,
+        type: NotificationType,
+    ): List<Notification>
+
     fun deleteByToUserId(userId: Long)
 }

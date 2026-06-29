@@ -28,8 +28,8 @@ class Notification(
     @JoinColumn(name = "from_user_id", referencedColumnName = "id", nullable = true)
     val fromUser: User? = null,
 
-    @ManyToOne(cascade = [CascadeType.MERGE], fetch = FetchType.EAGER, optional = true)
-    @JoinColumn(name = "to_user_id", referencedColumnName = "id", nullable = true)
+    @ManyToOne(cascade = [CascadeType.MERGE], fetch = FetchType.EAGER, optional = false)
+    @JoinColumn(name = "to_user_id", referencedColumnName = "id", nullable = false)
     val toUser: User,
 
     @Column
