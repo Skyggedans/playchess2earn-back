@@ -48,3 +48,5 @@ data class FriendshipRequestedEvent(val requesterId: Long, val addresseeId: Long
 data class FriendshipRequestAcceptedEvent(val requesterId: Long, val addresseeId: Long)
 
 data class FriendshipRequestDeclinedEvent(val requesterId: Long, val addresseeId: Long)
+
+data class FriendshipRemovedEvent(val removedByUserId: Long, val otherUserId: Long)

@@ -27,10 +27,8 @@ class NotificationController(
         notificationService.delete(authentication, notificationId)
     }
 
-    @DeleteMapping("/")
-    fun deleteAllNotifications(
-        authentication: Authentication, @PathVariable notificationId: Long
-    ) {
+    @DeleteMapping
+    fun deleteAllNotifications(authentication: Authentication) {
         notificationService.deleteAll(authentication)
     }
 

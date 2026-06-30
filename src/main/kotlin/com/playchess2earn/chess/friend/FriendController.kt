@@ -2,6 +2,7 @@ package com.playchess2earn.chess.friend
 
 import com.playchess2earn.chess.friend.dto.FriendDto
 import com.playchess2earn.chess.friend.dto.FriendRequestDto
+import com.playchess2earn.chess.friend.dto.FriendStatusDto
 import com.playchess2earn.chess.user.UserService
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
@@ -23,6 +24,13 @@ class FriendController(
     @GetMapping("/me/requests")
     fun getRequests(authentication: Authentication): List<FriendRequestDto> =
         friendService.getIncomingRequests(userService.getAuthenticatedUser(authentication).id!!)
+
+    /** The signed-in viewer's relationship to [userId] (NONE for anonymous). */
+    @GetMapping("/{userId}/status")
+    fun status(
+        @PathVariable userId: Long,
+        authentication: Authentication?,
+    ): FriendStatusDto = FriendStatusDto(friendService.relationFor(viewerId(authentication), userId))
 
     @PostMapping("/{userId}")
     fun sendRequest(@PathVariable userId: Long, authentication: Authentication) {

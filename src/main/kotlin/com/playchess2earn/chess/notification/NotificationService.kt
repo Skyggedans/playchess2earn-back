@@ -179,6 +179,27 @@ class NotificationService(
     @ApplicationModuleListener
     fun onFriendshipRequestDeclined(event: FriendshipRequestDeclinedEvent) {
         deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
+
+        val byUser = userRepository.findById(event.addresseeId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+        }
+        val toUser = userRepository.findById(event.requesterId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+        }
+
+        self.sendFriendshipDeclined(byUser, toUser)
+    }
+
+    @ApplicationModuleListener
+    fun onFriendshipRemoved(event: FriendshipRemovedEvent) {
+        val byUser = userRepository.findById(event.removedByUserId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.removedByUserId} not found")
+        }
+        val toUser = userRepository.findById(event.otherUserId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.otherUserId} not found")
+        }
+
+        self.sendFriendshipRemoved(byUser, toUser)
     }
 
     /**
@@ -213,6 +234,36 @@ class NotificationService(
         val notification = notificationRepository.saveAndFlush(
             Notification(
                 type = NotificationType.FRIENDSHIP_ACCEPTED,
+                fromUser = byUser,
+                toUser = toUser,
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
+    }
+
+    @Transactional
+    fun sendFriendshipRemoved(byUser: User, toUser: User) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.FRIENDSHIP_REMOVED,
+                fromUser = byUser,
+                toUser = toUser,
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
+    }
+
+    @Transactional
+    fun sendFriendshipDeclined(byUser: User, toUser: User) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.FRIENDSHIP_DECLINED,
                 fromUser = byUser,
                 toUser = toUser,
             )

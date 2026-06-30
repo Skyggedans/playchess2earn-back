@@ -4,6 +4,7 @@ import com.playchess2earn.chess.friend.dto.FriendDto
 import com.playchess2earn.chess.friend.dto.FriendRequestDto
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.shared.event.FriendshipRemovedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestAcceptedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestDeclinedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestedEvent
@@ -56,6 +57,21 @@ class FriendService(
                 presence = if (friend.id in playing) FriendPresence.PLAYING else FriendPresence.OFFLINE,
                 mutual = friend.id in mutualIds,
             )
+        }
+    }
+
+    /** The signed-in [viewerId]'s relationship to [userId], for the profile action button. */
+    fun relationFor(viewerId: Long?, userId: Long): FriendRelation {
+        if (viewerId == null || viewerId == userId) {
+            return FriendRelation.NONE
+        }
+
+        val edge = friendRepository.findEdge(viewerId, userId) ?: return FriendRelation.NONE
+
+        return when {
+            edge.status == FriendshipStatus.ACCEPTED -> FriendRelation.FRIENDS
+            edge.requester.id == viewerId -> FriendRelation.OUTGOING_PENDING
+            else -> FriendRelation.INCOMING_PENDING
         }
     }
 
@@ -121,6 +137,7 @@ class FriendService(
             ?: throw ApiException(HttpStatus.NOT_FOUND, "Not friends")
 
         friendRepository.delete(edge)
+        eventPublisher.publishEvent(FriendshipRemovedEvent(viewer.id!!, otherId))
     }
 
     /** The pending edge where [requesterId] asked to befriend [viewerId]. */
