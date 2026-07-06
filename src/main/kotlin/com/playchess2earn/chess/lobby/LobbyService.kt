@@ -157,22 +157,19 @@ class LobbyService(
             }
             .also {
                 if (it.type == GameType.CHALLENGE) {
-                    eventPublisher.publishEvent(
-                        StompSendEvent(
-                            String.format(TOPIC_LOBBY_CHALLENGE_TO, it.nicknameToChallenge),
-                            lobbyMapper.mapToStompDto(it)
-                        )
-                    )
-
                     val userToChallenge = userService.getUser(it.nicknameToChallenge!!)
 
                     eventPublisher.publishEvent(
                         LobbyGameInvitedEvent(userToChallenge.id!!, it.id)
                     )
+                } else {
+                    // Challenges are private to the challenged user — the invite
+                    // notification carries them; never broadcast over the public
+                    // lobby topics.
+                    updatePositionFromFilterAndSend(it)
+                    eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
                 }
 
-                updatePositionFromFilterAndSend(it)
-                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
                 eventPublisher.publishEvent(LobbyGameCreatedEvent(it.id))
             }
     }
@@ -188,6 +185,10 @@ class LobbyService(
         }
 
         if (lobby.creatorNickname == user.nickname) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Unable to accept game")
+        }
+
+        if (lobby.type == GameType.CHALLENGE && lobby.nicknameToChallenge != user.nickname) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Unable to accept game")
         }
 
@@ -207,7 +208,9 @@ class LobbyService(
                 lobbyMapper.mapToDto(it)
             }
             .also {
-                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                if (it.type == GameType.PUBLIC) {
+                    eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                }
             }
     }
 
@@ -271,7 +274,11 @@ class LobbyService(
                 lobbyRepository.saveAndFlush(it)
             }
             .also {
-                eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                if (it.type == GameType.PUBLIC) {
+                    eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                }
+
+                eventPublisher.publishEvent(LobbyGameCanceledEvent(user.id!!, it.id))
             }
     }
 
@@ -282,10 +289,6 @@ class LobbyService(
         )
 
         lobbyGames.forEach(Consumer { lobby: LobbyGame ->
-            if (!(lobby.creatorNickname == user.nickname || lobby.nicknameToChallenge == user.nickname)) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "Lobby cannot be canceled")
-            }
-
             moneyService.cancelReserve(lobby.id)
 
             lobby
@@ -296,10 +299,19 @@ class LobbyService(
                     lobbyRepository.saveAndFlush(it)
                 }
                 .also {
-                    eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
+                    eventPublisher.publishEvent(LobbyGameCanceledEvent(user.id!!, it.id))
                 }
         })
     }
+
+    fun getIncomingChallenges(user: User): List<LobbyGameDto> =
+        lobbyRepository
+            .findByNicknameToChallengeAndTypeAndStatusOrderByCreatedAtDesc(
+                user.nickname, GameType.CHALLENGE, LobbyGameStatus.WAIT
+            )
+            .map {
+                lobbyMapper.mapToDto(it)
+            }
 
     private fun chooseSide(user: User, lobby: LobbyGame): LobbyGame =
         when (lobby.side) {
@@ -397,7 +409,6 @@ class LobbyService(
     companion object {
         private const val TOPIC_LOBBY = "/topic/lobby"
         private const val TOPIC_LOBBY_FILTER_ID = "/topic/lobby/filter/%s"
-        private const val TOPIC_LOBBY_CHALLENGE_TO = "/topic/lobby/challenge/%s"
         private const val CACHE_FILTER_NAME = "filters"
     }
 }

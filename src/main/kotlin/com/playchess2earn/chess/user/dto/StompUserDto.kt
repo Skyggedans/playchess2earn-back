@@ -42,6 +42,18 @@ data class StompUserDto(
     @param:JsonProperty("ec")
     val ecf: String? = null,
 
+    @param:JsonProperty("tw")
+    val twitch: String? = null,
+
+    @param:JsonProperty("yt")
+    val youtube: String? = null,
+
+    @param:JsonProperty("xh")
+    val x: String? = null,
+
+    @param:JsonProperty("dc")
+    val discord: String? = null,
+
     @param:JsonProperty("en")
     val enabled: Boolean,
 

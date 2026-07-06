@@ -52,6 +52,13 @@ class LobbyController(
     @GetMapping("/{id}")
     fun getGame(@PathVariable id: String): LobbyGameDto = lobbyService.getGame(id)
 
+    @GetMapping("/challenges/incoming")
+    fun getIncomingChallenges(authentication: Authentication): List<LobbyGameDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return lobbyService.getIncomingChallenges(user)
+    }
+
     @PostMapping
     fun createGame(authentication: Authentication, @RequestBody createDto: @Valid LobbyGameCreateDto): LobbyGameDto {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)

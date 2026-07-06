@@ -54,4 +54,10 @@ data class StompGameShortDto(
 
     @param:JsonProperty("ev")
     val evaluation: PositionEvaluationDto? = null,
+
+    @param:JsonProperty("wrd")
+    val whiteRatingDelta: Int? = null,
+
+    @param:JsonProperty("brd")
+    val blackRatingDelta: Int? = null,
 )

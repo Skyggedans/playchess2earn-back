@@ -12,8 +12,8 @@ import org.springframework.data.repository.query.Param
 interface LobbyRepository : JpaRepository<LobbyGame, String> {
     @Query(
         value = """
-            SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos 
-            FROM lobby l WHERE l.status = :status) AS ranked WHERE ranked.id = :lobbyId
+            SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos
+            FROM lobby l WHERE l.status = :status AND l.type = 'PUBLIC') AS ranked WHERE ranked.id = :lobbyId
         """, nativeQuery = true
     )
     fun findPosition(@Param("lobbyId") lobbyId: String, @Param("status") status: String): Int?
@@ -22,7 +22,8 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
         value = """
             SELECT pos
             FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobby l
-            WHERE (:#{#filter.status == null} = true OR l.status = :#{#filter.status?.name()})
+            WHERE l.type = 'PUBLIC'
+                AND (:#{#filter.status == null} = true OR l.status = :#{#filter.status?.name()})
                 AND (:#{#filter.variant == null} = true OR l.variant = :#{#filter.variant?.name()})
                 AND (:#{#filter.time == null} = true OR l.time = :#{#filter.time})
                 AND (:#{#filter.timeIncrement == null} = true OR l.time_increment = :#{#filter.timeIncrement})
@@ -37,7 +38,8 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
         value = """
             SELECT l
             FROM LobbyGame l
-            WHERE (:#{#filter.status == null} = true or l.status = :#{#filter.status})
+            WHERE l.type = com.playchess2earn.chess.shared.chess.GameType.PUBLIC
+                AND (:#{#filter.status == null} = true or l.status = :#{#filter.status})
                 AND (:#{#filter.variant == null} = true or l.variant = :#{#filter.variant})
                 AND (:#{#filter.time == null} = true or l.time = :#{#filter.time})
                 AND (:#{#filter.timeIncrement == null} = true or l.timeIncrement = :#{#filter.timeIncrement})
@@ -55,5 +57,9 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
 
     fun findByCreatorNicknameAndTypeAndStatus(
         creatorNickname: String, type: GameType, status: LobbyGameStatus,
+    ): List<LobbyGame>
+
+    fun findByNicknameToChallengeAndTypeAndStatusOrderByCreatedAtDesc(
+        nicknameToChallenge: String, type: GameType, status: LobbyGameStatus,
     ): List<LobbyGame>
 }
