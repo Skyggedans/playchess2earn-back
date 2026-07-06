@@ -2,6 +2,8 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
@@ -30,23 +32,39 @@ class UserService(
     private val userMapper: UserMapper,
     private val eventPublisher: ApplicationEventPublisher,
     private val fileService: FileService,
-    private val jwtProvider: JwtProvider
+    private val jwtProvider: JwtProvider,
+    private val gameRepository: GameRepository
 )  {
+    /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
+    private fun withGameStats(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        return dto.copy(
+            timePlayedMs = gameRepository.sumPlayedMs(userId, GameStatus.FINISHED),
+            gamesCompleted = gameRepository.countByUserAndStatuses(userId, GameStatus.FINISHED).toInt(),
+            gamesStarted = gameRepository.countByUserAndStatuses(userId, GameStatus.ENDED).toInt(),
+        )
+    }
+
     fun loadUserByEmail(email: String): User {
         return userRepository
             .findByEmail(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
     }
 
-    /** Applies a (signed) ELO change to a user's rating. */
+    /**
+     * Sets the denormalized headline rating shown on cards and used by the lobby
+     * rating-range filter. The per-category source of truth lives in
+     * `user_ratings`; this mirrors the most-played category after a rated game.
+     */
     @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
-    fun applyRatingDelta(user: User, delta: Int): User {
-        if (delta == 0) {
+    fun updateHeadlineRating(user: User, rating: Int): User {
+        if (user.rating == rating) {
             return user
         }
 
-        return userRepository.save(user.copy(rating = user.rating + delta))
+        return userRepository.save(user.copy(rating = rating))
     }
 
     @Cacheable(value = ["users_cache"], key = "#email")
@@ -58,10 +76,12 @@ class UserService(
         )
 
     fun getUser(nickname: String): UserDto =
-        userMapper.mapToDto(
-            userRepository
-                .findByNickname(nickname)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+        withGameStats(
+            userMapper.mapToDto(
+                userRepository
+                    .findByNickname(nickname)
+                    ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+            )
         )
 
     fun getCurrentUser(authentication: Authentication): UserDto {
@@ -77,7 +97,7 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = userMapper.mapToDto(user)
 
-        return userDto.copy(roles = user.roles)
+        return withGameStats(userDto.copy(roles = user.roles))
     }
 
     @Transactional

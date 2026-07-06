@@ -105,6 +105,16 @@ class Game(
 
     @Column(name = "black_rating_delta")
     val blackRatingDelta: Int? = null,
+
+    /**
+     * Total engaged play time across all rounds, in milliseconds — the sum of
+     * per-move elapsed deltas, each capped (see [GameDuration]) so idle time in
+     * unlimited/correspondence games doesn't inflate it. Set once the game
+     * reaches a terminal status (see `GameService.saveGame`); null while the
+     * game is unfinished or awaiting backfill.
+     */
+    @Column(name = "duration_ms")
+    val durationMs: Long? = null,
 ) : AbstractEntity() {
     @get:Transient
     val moves: List<GameMove>
@@ -142,6 +152,7 @@ fun Game.copy(
     currentRoundNumber: Int = this.currentRoundNumber,
     whiteRatingDelta: Int? = this.whiteRatingDelta,
     blackRatingDelta: Int? = this.blackRatingDelta,
+    durationMs: Long? = this.durationMs,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Game = Game(
@@ -172,6 +183,7 @@ fun Game.copy(
     currentRoundNumber = currentRoundNumber,
     whiteRatingDelta = whiteRatingDelta,
     blackRatingDelta = blackRatingDelta,
+    durationMs = durationMs,
 ).apply {
     this.createdAt = createdAt
     this.updatedAt = updatedAt

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game.dto
 
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
 import java.math.BigDecimal
 
 
@@ -13,6 +14,7 @@ import java.math.BigDecimal
 data class GameHistoryDto(
     val id: String,
     val variant: GameVariant,
+    val speed: Speed,
     val timeBase: Int,
     val timeIncrement: Int,
     val opponentNickname: String?,

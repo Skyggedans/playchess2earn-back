@@ -1,0 +1,49 @@
+package com.playchess2earn.chess.user
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+
+
+/**
+ * Locks the profile "About me" identity fields onto the DTO contract. Both
+ * `GET /user/{nickname}` and `GET /user/@me` return `mapToDto(user)`, so a
+ * user's federation ids (fide/uscf/ecf) and social handles
+ * (twitch/youtube/x/discord) must survive the entity → DTO mapping to reach
+ * the profile card.
+ */
+class UserMapperTest {
+
+    private val mapper = UserMapperImpl()
+
+    @Test
+    fun mapToDtoCarriesIdentityLinks() {
+        val user = User(
+            email = "winged@example.com",
+            nickname = "winged004",
+            roles = emptyList(),
+            firstName = "Lucas",
+            lastName = "Anderson",
+            bio = "Passionate chess enthusiast.",
+            fide = "12803084",
+            uscf = "30123456",
+            ecf = "123456K",
+            twitch = "winged_chess",
+            youtube = "Winged Chess",
+            x = "@winged004",
+            discord = "winged004",
+        )
+
+        val dto = mapper.mapToDto(user)
+
+        assertThat(dto.firstName).isEqualTo("Lucas")
+        assertThat(dto.lastName).isEqualTo("Anderson")
+        assertThat(dto.bio).isEqualTo("Passionate chess enthusiast.")
+        assertThat(dto.fide).isEqualTo("12803084")
+        assertThat(dto.uscf).isEqualTo("30123456")
+        assertThat(dto.ecf).isEqualTo("123456K")
+        assertThat(dto.twitch).isEqualTo("winged_chess")
+        assertThat(dto.youtube).isEqualTo("Winged Chess")
+        assertThat(dto.x).isEqualTo("@winged004")
+        assertThat(dto.discord).isEqualTo("winged004")
+    }
+}

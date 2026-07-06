@@ -43,6 +43,18 @@ data class UserDto(
     @param:JsonProperty("ecf")
     val ecf: String? = null,
 
+    @param:JsonProperty("twitch")
+    val twitch: String? = null,
+
+    @param:JsonProperty("youtube")
+    val youtube: String? = null,
+
+    @param:JsonProperty("x")
+    val x: String? = null,
+
+    @param:JsonProperty("discord")
+    val discord: String? = null,
+
     @param:JsonProperty("enabled")
     val enabled: Boolean = false,
 
@@ -54,4 +66,16 @@ data class UserDto(
 
     @param:JsonProperty("createdAt")
     val createdAt: Date? = null,
+
+    /** Total engaged play time across finished games, in milliseconds. */
+    @param:JsonProperty("timePlayedMs")
+    val timePlayedMs: Long = 0,
+
+    /** Games that reached a real conclusion. */
+    @param:JsonProperty("gamesCompleted")
+    val gamesCompleted: Int = 0,
+
+    /** Games that had an opponent and ended (concluded or aborted); the completion denominator. */
+    @param:JsonProperty("gamesStarted")
+    val gamesStarted: Int = 0,
 )

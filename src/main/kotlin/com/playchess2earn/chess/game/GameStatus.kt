@@ -20,6 +20,12 @@ enum class GameStatus(
     CANCEL(false, null, null);
 
     companion object {
+        /** Games that reached a real conclusion — count as "completed" and toward time played. */
+        val FINISHED = listOf(FINISH, TIMEOUT, DRAW, RESIGN)
+
+        /** Terminal games that had an opponent: concluded plus aborted-after-start. */
+        val ENDED = FINISHED + CANCEL
+
         fun getStatus(action: GameAction, interaction: GameInteraction): GameStatus =
             entries.find { it.action == action && it.interaction == interaction }
                 ?: throw IllegalArgumentException("Invalid GameStatus for action: $action and interaction: $interaction")

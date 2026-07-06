@@ -52,6 +52,18 @@ class User(
     val ecf: String? = null,
 
     @Column
+    val twitch: String? = null,
+
+    @Column
+    val youtube: String? = null,
+
+    @Column
+    val x: String? = null,
+
+    @Column
+    val discord: String? = null,
+
+    @Column
     val enabled: Boolean = false,
 
     @Column
@@ -74,6 +86,10 @@ fun User.copy(
     fide: String? = this.fide,
     uscf: String? = this.uscf,
     ecf: String? = this.ecf,
+    twitch: String? = this.twitch,
+    youtube: String? = this.youtube,
+    x: String? = this.x,
+    discord: String? = this.discord,
     enabled: Boolean = this.enabled,
     avatarUrl: String? = this.avatarUrl,
     rating: Int = this.rating,
@@ -93,6 +109,10 @@ fun User.copy(
     fide = fide,
     uscf = uscf,
     ecf = ecf,
+    twitch = twitch,
+    youtube = youtube,
+    x = x,
+    discord = discord,
     enabled = enabled,
     avatarUrl = avatarUrl,
     rating = rating

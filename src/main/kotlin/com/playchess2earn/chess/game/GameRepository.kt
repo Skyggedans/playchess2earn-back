@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
 
@@ -35,6 +36,45 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findUserHistory(userId: Long, statuses: List<GameStatus>): List<Game>
 
+    /** Total engaged play time (ms) across the user's games in one of [statuses]. */
+    @Query(
+        """
+        select coalesce(sum(g.durationMs), 0) from Game g
+        where (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
+          and g.status in :statuses
+        """
+    )
+    fun sumPlayedMs(userId: Long, statuses: List<GameStatus>): Long
+
+    /** Number of the user's games in one of [statuses]. */
+    @Query(
+        """
+        select count(g) from Game g
+        where (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
+          and g.status in :statuses
+        """
+    )
+    fun countByUserAndStatuses(userId: Long, statuses: List<GameStatus>): Long
+
+    /** Terminal games missing a computed [Game.durationMs] — input to the backfill. */
+    @Query(
+        """
+        select g from Game g
+        where g.durationMs is null
+          and g.status in :statuses
+        """
+    )
+    fun findMissingDuration(statuses: List<GameStatus>): List<Game>
+
+    /**
+     * Sets only [Game.durationMs] for one game (backfill). A targeted bulk update
+     * so it doesn't touch the `@UpdateTimestamp` `updatedAt`, which history uses
+     * as the game's played-at date.
+     */
+    @Modifying
+    @Query("update Game g set g.durationMs = :durationMs where g.id = :id")
+    fun updateDurationMs(id: String, durationMs: Long): Int
+
     /** Games with one of [statuses] that involve any of [userIds] as a player. */
     @Query(
         """
@@ -44,4 +84,37 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findGamesForPlayers(userIds: Collection<Long>, statuses: List<GameStatus>): List<Game>
+
+    /**
+     * Distinct ids of every user currently in a game in one of [statuses] (passed
+     * as status names). Id-only union — cheap enough to run on each leaderboard
+     * page for both the presence flag and the "playing" filter.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select l.white_player_id as id from lobby l join games g on g.id = l.id
+            where g.status in (:statuses) and l.white_player_id is not null
+            union
+            select l.black_player_id as id from lobby l join games g on g.id = l.id
+            where g.status in (:statuses) and l.black_player_id is not null
+        """,
+    )
+    fun findPlayingUserIds(statuses: Collection<String>): List<Long>
+
+    /**
+     * Rated (staked, two-player) finished games in play order — the input to the
+     * one-time Glicko-2 history backfill.
+     */
+    @Query(
+        """
+        select g from Game g
+        where g.status in :statuses
+          and g.lobby.bet > 0
+          and g.lobby.whitePlayer is not null
+          and g.lobby.blackPlayer is not null
+        order by coalesce(g.updatedAt, g.createdAt) asc
+        """
+    )
+    fun findRatedFinishedChronological(statuses: List<GameStatus>): List<Game>
 }
