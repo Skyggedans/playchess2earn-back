@@ -15,5 +15,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         type: NotificationType,
     ): List<Notification>
 
+    fun findAllByLobbyGameIdAndType(lobbyGameId: String, type: NotificationType): List<Notification>
+
     fun deleteByToUserId(userId: Long)
 }

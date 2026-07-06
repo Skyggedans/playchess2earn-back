@@ -39,7 +39,7 @@ data class LobbyGameAcceptedEvent(val acceptedByUserId: Long, val lobbyGameId: S
 
 data class LobbyGameReadyToStartEvent(val lobbyGameId: String)
 
-data class NotificationInviteAcceptedEvent(val lobbyGameId: String)
+data class LobbyGameCanceledEvent(val canceledByUserId: Long, val lobbyGameId: String)
 
 data class NotificationInviteDeclinedEvent(val declinedByUserId: Long, val lobbyGameId: String)
 
@@ -50,3 +50,5 @@ data class FriendshipRequestAcceptedEvent(val requesterId: Long, val addresseeId
 data class FriendshipRequestDeclinedEvent(val requesterId: Long, val addresseeId: Long)
 
 data class FriendshipRemovedEvent(val removedByUserId: Long, val otherUserId: Long)
+
+data class FollowedEvent(val followerId: Long, val followeeId: Long)

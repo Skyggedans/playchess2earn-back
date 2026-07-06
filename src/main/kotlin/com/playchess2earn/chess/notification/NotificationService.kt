@@ -3,7 +3,9 @@ package com.playchess2earn.chess.notification
 import com.playchess2earn.chess.friend.FriendService
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
+import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.notification.dto.StompNotificationDto
+import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
@@ -26,6 +28,7 @@ class NotificationService(
     private val userService: UserService,
     private val userRepository: UserRepository,
     private val lobbyRepository: LobbyRepository,
+    private val lobbyService: LobbyService,
     private val friendService: FriendService,
     @param:Lazy private val self: NotificationService,
 )  {
@@ -76,10 +79,11 @@ class NotificationService(
 
         when (notification.type) {
             NotificationType.INVITE_TO_GAME -> {
-                val game = notification.lobbyGame!!
-
-                eventPublisher.publishEvent(NotificationInviteAcceptedEvent(game.id))
-                self.sendGameAccepted(game.creator, game)
+                // Same path as accepting from the challenges panel: reserves the
+                // accepter's stake, seats them and starts the game. The
+                // GAME_ACCEPTED reply to the challenger is sent by
+                // onLobbyGameAccepted.
+                lobbyService.acceptGame(user, notification.lobbyGame!!.id)
             }
 
             NotificationType.FRIENDSHIP_REQUESTED -> {
@@ -147,7 +151,27 @@ class NotificationService(
             ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
         }
 
+        self.deleteInviteNotifications(game.id)
         self.sendGameAccepted(byUser, game)
+    }
+
+    @ApplicationModuleListener
+    fun onLobbyGameCanceled(event: LobbyGameCanceledEvent) {
+        val game = lobbyRepository.findById(event.lobbyGameId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
+        }
+
+        self.deleteInviteNotifications(game.id)
+
+        // A challenge cancelled by the challenged user is a decline — tell the
+        // challenger. Cancelled by the challenger themselves needs no reply.
+        if (game.type == GameType.CHALLENGE && event.canceledByUserId != game.creator.id) {
+            val byUser = userRepository.findById(event.canceledByUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.canceledByUserId} not found")
+            }
+
+            self.sendGameDeclined(byUser, game)
+        }
     }
 
     @ApplicationModuleListener
@@ -200,6 +224,18 @@ class NotificationService(
         }
 
         self.sendFriendshipRemoved(byUser, toUser)
+    }
+
+    @ApplicationModuleListener
+    fun onFollowed(event: FollowedEvent) {
+        val fromUser = userRepository.findById(event.followerId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.followerId} not found")
+        }
+        val toUser = userRepository.findById(event.followeeId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.followeeId} not found")
+        }
+
+        self.sendFollowed(fromUser, toUser)
     }
 
     /**
@@ -272,6 +308,51 @@ class NotificationService(
         val notifications = listOf(notificationMapper.mapToStompDto(notification))
 
         eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
+    }
+
+    @Transactional
+    fun sendFollowed(byUser: User, toUser: User) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.FOLLOWED,
+                fromUser = byUser,
+                toUser = toUser,
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
+    }
+
+    /**
+     * Drop the challenged user's still-open invite card once the challenge is
+     * resolved (accepted from any surface, declined, or cancelled by the
+     * challenger), so the bell doesn't keep offering Accept for a game that
+     * already started or no longer exists. A no-op when the bell path already
+     * deleted it.
+     */
+    @Transactional
+    fun deleteInviteNotifications(lobbyGameId: String) {
+        notificationRepository
+            .findAllByLobbyGameIdAndType(lobbyGameId, NotificationType.INVITE_TO_GAME)
+            .forEach(notificationRepository::delete)
+    }
+
+    @Transactional
+    fun sendGameDeclined(byUser: User, game: LobbyGame) {
+        val notification = notificationRepository.saveAndFlush(
+            Notification(
+                type = NotificationType.GAME_DECLINED,
+                fromUser = byUser,
+                toUser = game.creator,
+                lobbyGame = game
+            )
+        )
+
+        val notifications = listOf(notificationMapper.mapToStompDto(notification))
+
+        eventPublisher.publishEvent(StompSendToUserEvent(game.creator.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
