@@ -14,14 +14,15 @@ import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
-import com.playchess2earn.chess.shared.event.NotificationInviteAcceptedEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.web.StompErrorCode
@@ -73,6 +74,7 @@ class GameService(
     private val eventPublisher: ApplicationEventPublisher,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
+    private val ratingService: RatingService,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val runningGamesService: RunningGamesService,
     private val userService: UserService,
@@ -87,11 +89,6 @@ class GameService(
         val variant: String,
         val sans: List<String>
     )
-
-    @ApplicationModuleListener
-    fun onNotificationInviteAccepted(event: NotificationInviteAcceptedEvent) {
-        createGameForLobby(event.lobbyGameId)
-    }
 
     @ApplicationModuleListener
     fun onLobbyGameReadyToStart(event: LobbyGameReadyToStartEvent) {
@@ -267,14 +264,7 @@ class GameService(
 
     /** Finished games for [userId], expressed relative to that user. */
     fun getUserHistory(userId: Long): List<GameHistoryDto> {
-        val statuses = listOf(
-            GameStatus.FINISH,
-            GameStatus.TIMEOUT,
-            GameStatus.DRAW,
-            GameStatus.RESIGN,
-        )
-
-        return gameRepository.findUserHistory(userId, statuses).map { game ->
+        return gameRepository.findUserHistory(userId, GameStatus.FINISHED).map { game ->
             val lobby = game.lobby
             val isWhite = lobby.whitePlayer?.id == userId
             val opponent = if (isWhite) lobby.blackPlayer else lobby.whitePlayer
@@ -290,6 +280,7 @@ class GameService(
             GameHistoryDto(
                 id = game.id,
                 variant = lobby.variant,
+                speed = SpeedClassifier.classify(lobby.timeLimit, lobby.time, lobby.timeIncrement),
                 timeBase = lobby.time,
                 timeIncrement = lobby.timeIncrement,
                 opponentNickname = opponent?.nickname,
@@ -581,11 +572,20 @@ class GameService(
     @CachePut(value = [CACHE_GAMES], key = "#game.id")
     @Transactional
     fun saveGame(game: Game): StompGameDto {
-        val saved = if (game.createdAt == null) {
-            entityManager.persist(game)
-            game
+        // Once a game is terminal, record its engaged play time from the (eagerly
+        // loaded) moves. Recomputed on each terminal save so rematch rounds added
+        // after an earlier conclusion are included.
+        val finalized = if (!game.status.isInProgress) {
+            game.copy(durationMs = GameDuration.engagedDurationMs(game.allMoves))
         } else {
-            entityManager.merge(game)
+            game
+        }
+
+        val saved = if (finalized.createdAt == null) {
+            entityManager.persist(finalized)
+            finalized
+        } else {
+            entityManager.merge(finalized)
         }
 
         entityManager.flush()
@@ -788,9 +788,9 @@ class GameService(
         }
 
     /**
-     * Settles the ELO rating change for a finished rated round: updates both
-     * players' ratings and accumulates the per-game deltas. Casual games
-     * (no stake) and games missing a player are left untouched.
+     * Settles the Glicko-2 rating change for a finished rated round: updates both
+     * players' per-(variant, speed) ratings and accumulates the per-game deltas.
+     * Casual games (no stake) and games missing a player are left untouched.
      */
     private fun settleRating(game: Game): Game {
         val lobby = game.lobby
@@ -801,22 +801,24 @@ class GameService(
             return game
         }
 
+        val category = SpeedClassifier.categoryOf(
+            lobby.variant,
+            lobby.timeLimit,
+            lobby.time,
+            lobby.timeIncrement,
+        )
+
         val scoreWhite = when (game.winnerSide) {
             GameSide.WHITE -> 1.0
             GameSide.BLACK -> 0.0
             null -> 0.5
         }
 
-        val expectedWhite = 1.0 / (1.0 + Math.pow(10.0, (black.rating - white.rating) / 400.0))
-        val deltaWhite = Math.round(ELO_K * (scoreWhite - expectedWhite)).toInt()
-        val deltaBlack = -deltaWhite
-
-        userService.applyRatingDelta(white, deltaWhite)
-        userService.applyRatingDelta(black, deltaBlack)
+        val settlement = ratingService.settle(white, black, category, scoreWhite, game.id)
 
         return game.copy(
-            whiteRatingDelta = (game.whiteRatingDelta ?: 0) + deltaWhite,
-            blackRatingDelta = (game.blackRatingDelta ?: 0) + deltaBlack,
+            whiteRatingDelta = (game.whiteRatingDelta ?: 0) + settlement.whiteDelta,
+            blackRatingDelta = (game.blackRatingDelta ?: 0) + settlement.blackDelta,
         )
     }
 
@@ -1170,7 +1172,6 @@ class GameService(
         private const val CACHE_GAMES = "games_cache"
         private const val CACHE_LICHESS_GAMES = "lichess_cache"
         private const val TOPIC_GAME_ID = "/topic/game/%s"
-        private const val ELO_K = 32.0
 
         // Per-game timeout-processing lock. Distinct prefix so it is NOT matched
         // by the deadline scan. TTL only needs to outlast the short transition
