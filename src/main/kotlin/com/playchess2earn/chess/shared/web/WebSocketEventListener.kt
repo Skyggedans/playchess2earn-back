@@ -4,6 +4,7 @@ import com.playchess2earn.chess.game.GameException
 import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import org.slf4j.LoggerFactory
@@ -25,7 +26,8 @@ class WebSocketEventListener(
     private val notificationService: NotificationService,
     private val gameService: GameService,
     private val runningGamesService: RunningGamesService,
-    private val spectatorPresenceService: SpectatorPresenceService
+    private val spectatorPresenceService: SpectatorPresenceService,
+    private val onlinePresenceService: OnlinePresenceService,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -135,6 +137,12 @@ class WebSocketEventListener(
                 sessionId,
                 event.user!!.name
             )
+
+            val userId = userIdOf(event.user)
+
+            if (userId != null && sessionId != null) {
+                onlinePresenceService.markOnline(userId, sessionId)
+            }
         }
 
         return sessionId
@@ -163,9 +171,22 @@ class WebSocketEventListener(
                 sessionId,
                 event.user!!.name
             )
+
+            val userId = userIdOf(event.user)
+
+            if (userId != null && sessionId != null) {
+                onlinePresenceService.markOffline(userId, sessionId)
+            }
         }
 
         return sessionId
+    }
+
+    /** The authenticated user's id behind a STOMP session, or null. */
+    private fun userIdOf(user: java.security.Principal?): Long? {
+        val principal = (user as? UsernamePasswordAuthenticationToken)?.principal
+
+        return (principal as? UserPrincipal)?.id
     }
 
     private fun areUrlsEqual(destination: String, pattern: String): Boolean {

@@ -1,0 +1,76 @@
+package com.playchess2earn.chess.player
+
+import com.playchess2earn.chess.player.dto.PlayersResponseDto
+import com.playchess2earn.chess.player.dto.PlayersStatsDto
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.user.UserService
+import org.springframework.data.domain.Pageable
+import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+
+@RestController
+@RequestMapping("/players")
+class PlayerController(
+    private val playerService: PlayerService,
+    private val userService: UserService,
+) {
+    /**
+     * The players leaderboard, paged and filtered. Public; the viewer (if any)
+     * gets `following` flags. All filter params are optional. `status=playing`
+     * keeps only players in a game; `titles`/`speeds`/`stakes` are repeatable.
+     */
+    @GetMapping
+    fun getPlayers(
+        pageable: Pageable,
+        authentication: Authentication?,
+        @RequestParam(required = false) ratingMin: Int?,
+        @RequestParam(required = false) ratingMax: Int?,
+        @RequestParam(required = false) country: String?,
+        @RequestParam(required = false) search: String?,
+        @RequestParam(required = false) status: String?,
+        @RequestParam(required = false) titles: List<String>?,
+        @RequestParam(required = false) speeds: List<String>?,
+        @RequestParam(required = false) stakes: List<String>?,
+        @RequestParam(required = false) category: String?,
+    ): PlayersResponseDto {
+        val filter = PlayerFilter(
+            ratingMin = ratingMin,
+            ratingMax = ratingMax,
+            country = country,
+            search = search,
+            playing = status.equals("playing", ignoreCase = true),
+            online = status.equals("online", ignoreCase = true),
+            titles = titles.orEmpty().mapNotNull(PlayerTitle::parse),
+            speeds = speeds.orEmpty().mapNotNull(::parseSpeed),
+            stakes = stakes.orEmpty().mapNotNull(StakeBucket::parse),
+            categorySpeed = category?.let(::parseSpeed),
+            categoryVariant = category?.let(::parseVariant),
+        )
+
+        return playerService.getPlayers(viewerId(authentication), pageable, filter)
+    }
+
+    /** Headline counts for the leaderboard hero (public). */
+    @GetMapping("/stats")
+    fun stats(): PlayersStatsDto = playerService.getStats()
+
+    private fun parseSpeed(value: String): Speed? =
+        Speed.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+
+    private fun parseVariant(value: String): GameVariant? =
+        GameVariant.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+
+    /** The signed-in user's id, or null for an anonymous request. */
+    private fun viewerId(authentication: Authentication?): Long? {
+        if (authentication == null || authentication.principal is String) {
+            return null
+        }
+
+        return userService.getAuthenticatedUser(authentication).id
+    }
+}
