@@ -1,0 +1,122 @@
+package com.playchess2earn.chess.settings
+
+import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import jakarta.persistence.*
+
+
+/** Who is allowed to reach the user through a given surface. */
+enum class AudiencePolicy {
+    EVERYONE, FRIENDS, NOBODY;
+
+    /**
+     * Whether a viewer who [isSelf] the subject (always allowed) or [isFriend] of
+     * them may see the gated surface (online status, challenge, …).
+     */
+    fun allows(isSelf: Boolean, isFriend: Boolean): Boolean = when (this) {
+        EVERYONE -> true
+        FRIENDS -> isSelf || isFriend
+        NOBODY -> isSelf
+    }
+}
+
+/**
+ * Per-user product settings: game preferences, privacy and notification
+ * channels. One row per user, created lazily with defaults on first read.
+ * The full row is replaced on every update (the client autosaves the whole
+ * settings object), so fields stay immutable `val`s.
+ */
+@Entity
+@Table(
+    name = "user_settings",
+    uniqueConstraints = [
+        UniqueConstraint(columnNames = ["user_id"]),
+    ],
+)
+class UserSettings(
+    @Id
+    @GeneratedValue(strategy = GenerationType.AUTO)
+    val id: Long? = null,
+
+    @Column(name = "user_id", nullable = false)
+    val userId: Long,
+
+    @Column(nullable = false)
+    val premove: Boolean = true,
+
+    @Column(nullable = false)
+    val autoQueen: Boolean = false,
+
+    @Column(nullable = false)
+    val confirmResign: Boolean = true,
+
+    @Column(nullable = false)
+    val moveSounds: Boolean = true,
+
+    // Free-form chessground keys (e.g. "cburnett", "brown"); the client's
+    // curated subset is the source of truth, so no @Enumerated / CHECK here.
+    @Column(nullable = false)
+    val pieceSet: String = "cburnett",
+
+    @Column(nullable = false)
+    val boardTheme: String = "brown",
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val challengePolicy: AudiencePolicy = AudiencePolicy.EVERYONE,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val messagePolicy: AudiencePolicy = AudiencePolicy.FRIENDS,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    val onlineVisibility: AudiencePolicy = AudiencePolicy.FRIENDS,
+
+    @Column(nullable = false)
+    val showRatings: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyYourMovePush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyYourMoveEmail: Boolean = false,
+
+    @Column(nullable = false)
+    val notifyFriendChallengesPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyFriendChallengesEmail: Boolean = false,
+
+    @Column(nullable = false)
+    val notifyTournamentStartingPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyTournamentStartingEmail: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyPairingsPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyPairingsEmail: Boolean = false,
+
+    @Column(nullable = false)
+    val notifyStakeSettledPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyStakeSettledEmail: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyDepositsWithdrawalsPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyDepositsWithdrawalsEmail: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyTribunalPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyTribunalEmail: Boolean = true,
+
+    @Column(nullable = false)
+    val weeklyDigest: Boolean = false,
+) : AbstractEntity()
