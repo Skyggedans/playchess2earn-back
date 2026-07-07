@@ -4,7 +4,9 @@ import com.playchess2earn.chess.user.dto.UserAvatarDto
 import com.playchess2earn.chess.user.dto.UserChangePasswordDto
 import com.playchess2earn.chess.user.dto.UserDto
 import com.playchess2earn.chess.user.dto.UserUpdateDto
+import com.playchess2earn.chess.shared.exception.ApiException
 import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.multipart.MultipartFile
@@ -18,8 +20,15 @@ class UserController(
     @GetMapping("/{nickname}")
     fun getUser(@PathVariable nickname: String): UserDto = userService.getUser(nickname)
 
+    // `/@me` is permitAll (so the `/user/{nickname}` matcher can't shadow it),
+    // but it needs a real caller: Spring resolves `authentication` to null for an
+    // anonymous/invalid-token request, so answer a clean 401 instead of NPEing.
     @GetMapping("/@me")
-    fun currentUser(authentication: Authentication): UserDto = userService.getCurrentUser(authentication)
+    fun currentUser(authentication: Authentication?): UserDto {
+        authentication ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Authentication required")
+
+        return userService.getCurrentUser(authentication)
+    }
 
     @PutMapping("/@me")
     fun update(authentication: Authentication, @RequestBody updateDto: @Valid UserUpdateDto): UserDto =

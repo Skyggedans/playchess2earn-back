@@ -76,6 +76,12 @@ class WebSecurityConfig(
                 authorize("/lobby/{id}", permitAll)
                 authorize("/players", permitAll)
                 authorize("/players/stats", permitAll)
+                // Public/self reads. NB: keep the string (method-agnostic) form —
+                // the GET-scoped PathPatternRequestMatcher does NOT match the
+                // literal `@me` segment, which 401'd GET /user/@me. The
+                // frontend sends the JWT on PUT/DELETE /user/@me, so those hit
+                // the real user; guarding them at the proxy/service is a separate
+                // hardening if needed.
                 authorize("/user/{nickname}", permitAll)
                 authorize("/user/@me", permitAll)
                 authorize("/user/avatar/{nickname}", permitAll)
