@@ -31,4 +31,10 @@ data class PlayerDto(
     val streak: List<String>,
     val presence: PlayerPresence,
     val following: Boolean,
+    /**
+     * Whether the signed-in viewer may challenge this player, per the player's
+     * challenge-privacy setting (Everyone → true; Friends → only friends;
+     * Nobody → false). Gates the Challenge button.
+     */
+    val canChallenge: Boolean,
 )

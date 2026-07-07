@@ -43,6 +43,17 @@ interface FriendRepository : JpaRepository<Friendship, Long> {
     )
     fun findAcceptedFor(userId: Long): List<Friendship>
 
+    /** Ids of [userId]'s accepted friends (the other side of each accepted edge). */
+    @Query(
+        """
+        select case when f.requester.id = :userId then f.addressee.id else f.requester.id end
+        from Friendship f
+        where f.status = com.playchess2earn.chess.friend.FriendshipStatus.ACCEPTED
+          and (f.requester.id = :userId or f.addressee.id = :userId)
+        """
+    )
+    fun findAcceptedFriendIds(userId: Long): List<Long>
+
     /** Pending requests addressed to [userId] (incoming). */
     @Query(
         """

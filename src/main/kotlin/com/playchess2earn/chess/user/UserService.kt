@@ -4,6 +4,8 @@ import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
@@ -33,7 +35,8 @@ class UserService(
     private val eventPublisher: ApplicationEventPublisher,
     private val fileService: FileService,
     private val jwtProvider: JwtProvider,
-    private val gameRepository: GameRepository
+    private val gameRepository: GameRepository,
+    private val userSettingsRepository: UserSettingsRepository
 )  {
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
@@ -75,14 +78,18 @@ class UserService(
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
         )
 
-    fun getUser(nickname: String): UserDto =
-        withGameStats(
-            userMapper.mapToDto(
-                userRepository
-                    .findByNickname(nickname)
-                    ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
-            )
+    fun getUser(nickname: String): UserDto {
+        val user = userRepository.findByNickname(nickname)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+
+        val challengePolicy = user.id
+            ?.let { userSettingsRepository.findByUserId(it)?.challengePolicy }
+            ?: AudiencePolicy.EVERYONE
+
+        return withGameStats(
+            userMapper.mapToDto(user).copy(challengePolicy = challengePolicy)
         )
+    }
 
     fun getCurrentUser(authentication: Authentication): UserDto {
         if (authentication.principal is String) {

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.user.dto
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.settings.AudiencePolicy
 import com.playchess2earn.chess.user.UserRole
 import java.util.Date
 
@@ -78,4 +79,12 @@ data class UserDto(
     /** Games that had an opponent and ended (concluded or aborted); the completion denominator. */
     @param:JsonProperty("gamesStarted")
     val gamesStarted: Int = 0,
+
+    /**
+     * Who may challenge this user (their privacy setting); gates the Challenge
+     * button. Nullable so the MapStruct `User -> UserDto` mapping can leave it
+     * unset (getUser fills it in explicitly); the client treats null as EVERYONE.
+     */
+    @param:JsonProperty("challengePolicy")
+    val challengePolicy: AudiencePolicy? = null,
 )

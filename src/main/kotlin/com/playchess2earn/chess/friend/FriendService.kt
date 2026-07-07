@@ -4,6 +4,9 @@ import com.playchess2earn.chess.friend.dto.FriendDto
 import com.playchess2earn.chess.friend.dto.FriendRequestDto
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.event.FriendshipRemovedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestAcceptedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestDeclinedEvent
@@ -22,6 +25,8 @@ class FriendService(
     private val friendRepository: FriendRepository,
     private val userRepository: UserRepository,
     private val gameRepository: GameRepository,
+    private val onlinePresenceService: OnlinePresenceService,
+    private val userSettingsRepository: UserSettingsRepository,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
     private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
@@ -40,22 +45,38 @@ class FriendService(
 
         val friendIds = friends.mapNotNull { it.id }
         val playing = playingUserIds(friendIds)
-        val mutualIds = if (viewerId != null && viewerId != userId) {
-            friendRepository.findAcceptedFor(viewerId)
-                .mapNotNull { it.otherSide(viewerId).id }
-                .toSet()
-        } else {
+        val online = onlinePresenceService.onlineUserIds().intersect(friendIds.toSet()) - playing
+
+        // The viewer's own accepted friends — drives the `mutual` flag (only when
+        // looking at someone else's list) and the online-status visibility check.
+        val viewerFriendIds = if (viewerId == null) {
             emptySet()
+        } else {
+            friendRepository.findAcceptedFriendIds(viewerId).toSet()
         }
+        val onlineVisibility = userSettingsRepository.findByUserIdIn(friendIds)
+            .associate { it.userId to it.onlineVisibility }
 
         return friends.map { friend ->
+            val id = friend.id!!
+
+            // Online-status privacy: show real presence only to viewers this friend
+            // allows (default FRIENDS); everyone else sees OFFLINE.
+            val visible = (onlineVisibility[id] ?: AudiencePolicy.FRIENDS)
+                .allows(isSelf = id == viewerId, isFriend = id in viewerFriendIds)
+
             FriendDto(
-                id = friend.id!!,
+                id = id,
                 nickname = friend.nickname,
                 rating = friend.rating,
                 avatarUrl = friend.avatarUrl,
-                presence = if (friend.id in playing) FriendPresence.PLAYING else FriendPresence.OFFLINE,
-                mutual = friend.id in mutualIds,
+                presence = when {
+                    !visible -> FriendPresence.OFFLINE
+                    id in playing -> FriendPresence.PLAYING
+                    id in online -> FriendPresence.ONLINE
+                    else -> FriendPresence.OFFLINE
+                },
+                mutual = viewerId != null && viewerId != userId && id in viewerFriendIds,
             )
         }
     }
