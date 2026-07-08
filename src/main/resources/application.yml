@@ -133,6 +133,11 @@ urls:
   web-client: ${URLS_WEB_CLIENT:https://dev.playchess2earn.com}
   server: ${URLS_SERVER:https://api.dev.playchess2earn.com}
 
+# Standalone gorush push service (FCM + APNs). Blank => device push disabled
+# (in-app STOMP and email still work); set GORUSH_URL to enable.
+gorush:
+  url: ${GORUSH_URL:}
+
 cors:
   subdomains: ${CORS_SUBDOMAINS:https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
 

@@ -1,23 +1,9 @@
 package com.playchess2earn.chess.settings
 
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import jakarta.persistence.*
 
-
-/** Who is allowed to reach the user through a given surface. */
-enum class AudiencePolicy {
-    EVERYONE, FRIENDS, NOBODY;
-
-    /**
-     * Whether a viewer who [isSelf] the subject (always allowed) or [isFriend] of
-     * them may see the gated surface (online status, challenge, …).
-     */
-    fun allows(isSelf: Boolean, isFriend: Boolean): Boolean = when (this) {
-        EVERYONE -> true
-        FRIENDS -> isSelf || isFriend
-        NOBODY -> isSelf
-    }
-}
 
 /**
  * Per-user product settings: game preferences, privacy and notification
@@ -86,6 +72,12 @@ class UserSettings(
 
     @Column(nullable = false)
     val notifyFriendChallengesEmail: Boolean = false,
+
+    @Column(nullable = false)
+    val notifyFriendsSocialPush: Boolean = true,
+
+    @Column(nullable = false)
+    val notifyFriendsSocialEmail: Boolean = false,
 
     @Column(nullable = false)
     val notifyTournamentStartingPush: Boolean = true,

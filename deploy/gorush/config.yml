@@ -1,0 +1,53 @@
+# gorush push gateway config — https://github.com/appleboy/gorush
+#
+# The backend (pc2e) POSTs to http://gorush:8088/api/push. gorush relays to FCM
+# (Android/web/iOS-via-FCM) and, if enabled below, directly to APNs.
+#
+# SECURITY: `android.credential` points at the Firebase Admin service-account
+# JSON. The repo's committed credentials.json is mounted here for convenience —
+# ROTATE that key and supply it as a secret before any real deployment.
+
+core:
+  enabled: true
+  address: ""
+  port: "8088"
+  worker_num: 0          # 0 => number of CPUs
+  queue_num: 0
+  mode: "release"
+  sync: false            # async queue; set true to get per-token failure logs
+  feedback_hook_url: ""
+
+api:
+  push_uri: "/api/push"
+  stat_go_uri: "/api/stat/go"
+  stat_app_uri: "/api/stat/app"
+  config_uri: "/api/config"
+  sys_stat_uri: "/sys/stats"
+  metric_uri: "/metrics"
+  health_uri: "/healthz"
+
+# FCM (covers Android, web, and iOS via the FCM->APNs relay). `key_path` is the
+# Firebase Admin service-account JSON (FCM HTTP v1); gorush reads the project id
+# from it. (Config key is `key_path`, mapped to the `--fcm-key` flag — not
+# `credential`, which this gorush version silently ignores.)
+android:
+  enabled: true
+  key_path: "/gorush/credentials.json"
+  max_retry: 0
+
+# Direct APNs — OPTIONAL. Only needed if raw APNs device tokens are registered
+# (gorush platform 1). With the firebase_messaging client, iOS goes through FCM
+# above instead, so leave this disabled unless you switch the client to raw APNs.
+ios:
+  enabled: false
+  key_path: "/gorush/apns.p8"   # supply an APNs .p8 auth key to enable
+  key_id: ""
+  team_id: ""
+  production: false
+
+log:
+  format: "string"
+  access_log: "stdout"
+  access_level: "debug"
+  error_log: "stderr"
+  error_level: "error"

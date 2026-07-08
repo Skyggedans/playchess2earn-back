@@ -89,6 +89,10 @@ services:
       - "traefik.http.services.pc2e.loadbalancer.sticky.cookie.sameSite=none"
       # - "traefik.http.routers.pc2e.entrypoints=websecure"   # with TLS block above
       # - "traefik.http.routers.pc2e.tls.certresolver=le"     # with TLS block above
+  # Inherited from the base compose; pc2e reaches it over the Docker network, so
+  # don't publish it on the host in prod.
+  gorush:
+    ports: !reset []
   # Host-network LiveKit loses bridge DNS, so it reaches Redis via the
   # host-published port below instead of the `redis` service name.
   redis:

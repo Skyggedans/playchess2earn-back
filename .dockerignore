@@ -1,0 +1,5 @@
+# Keep secrets out of the build context and the image. They are provided at
+# runtime via volume mounts (see docker-compose.yml) — never copied in.
+**/credentials.json
+client_secret_*.json
+.env

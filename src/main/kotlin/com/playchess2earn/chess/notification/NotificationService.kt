@@ -1,16 +1,21 @@
 package com.playchess2earn.chess.notification
 
+import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.friend.FriendService
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.notification.dto.StompNotificationDto
+import com.playchess2earn.chess.notification.push.PushService
+import com.playchess2earn.chess.settings.UserSettings
+import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.http.HttpStatus
@@ -30,6 +35,10 @@ class NotificationService(
     private val lobbyRepository: LobbyRepository,
     private val lobbyService: LobbyService,
     private val friendService: FriendService,
+    private val userSettingsRepository: UserSettingsRepository,
+    private val pushService: PushService,
+    @param:Value("\${urls.web-client:https://dev.playchess2earn.com}")
+    private val webClientBaseUrl: String,
     @param:Lazy private val self: NotificationService,
 )  {
     fun getById(authentication: Authentication, id: Long): StompNotificationDto {
@@ -252,77 +261,57 @@ class NotificationService(
 
     @Transactional
     fun sendFriendshipRequest(fromUser: User, toUser: User) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_REQUESTED,
                 fromUser = fromUser,
                 toUser = toUser,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendFriendshipAccepted(byUser: User, toUser: User) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_ACCEPTED,
                 fromUser = byUser,
                 toUser = toUser,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendFriendshipRemoved(byUser: User, toUser: User) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_REMOVED,
                 fromUser = byUser,
                 toUser = toUser,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendFriendshipDeclined(byUser: User, toUser: User) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_DECLINED,
                 fromUser = byUser,
                 toUser = toUser,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendFollowed(byUser: User, toUser: User) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.FOLLOWED,
                 fromUser = byUser,
                 toUser = toUser,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     /**
@@ -341,7 +330,7 @@ class NotificationService(
 
     @Transactional
     fun sendGameDeclined(byUser: User, game: LobbyGame) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.GAME_DECLINED,
                 fromUser = byUser,
@@ -349,15 +338,11 @@ class NotificationService(
                 lobbyGame = game
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(game.creator.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendGameAccepted(byUser: User, game: LobbyGame) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.GAME_ACCEPTED,
                 fromUser = byUser,
@@ -365,15 +350,11 @@ class NotificationService(
                 lobbyGame = game
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(game.creator.id.toString(), USER_NOTIFICATIONS, notifications))
     }
 
     @Transactional
     fun sendInviteToGame(toUser: User, game: LobbyGame) {
-        val notification = notificationRepository.saveAndFlush(
+        deliverInApp(
             Notification(
                 type = NotificationType.INVITE_TO_GAME,
                 fromUser = game.creator,
@@ -381,11 +362,151 @@ class NotificationService(
                 lobbyGame = game,
             )
         )
-
-        val notifications = listOf(notificationMapper.mapToStompDto(notification))
-
-        eventPublisher.publishEvent(StompSendToUserEvent(toUser.id.toString(), USER_NOTIFICATIONS, notifications))
     }
+
+    /**
+     * Fan a notification out across the channels the recipient has enabled for
+     * its category. The **Push** toggle governs the in-app notification as a
+     * whole — a muted category is not persisted, so it never surfaces in the
+     * bell nor is re-pushed on reconnect. The **Email** toggle is independent.
+     * Types with no category ([NotificationType.category] == null) always
+     * deliver in-app and never email.
+     */
+    private fun deliverInApp(notification: Notification) {
+        val category = notification.type.category
+
+        if (category != null) {
+            val recipientId = notification.toUser.id!!
+            val settings = userSettingsRepository.findByUserId(recipientId)
+                ?: UserSettings(userId = recipientId)
+
+            if (settings.emailEnabled(category)) {
+                sendEmail(notification)
+            }
+
+            if (!settings.pushEnabled(category)) {
+                return
+            }
+        }
+
+        val saved = notificationRepository.saveAndFlush(notification)
+        val dto = notificationMapper.mapToStompDto(saved)
+
+        eventPublisher.publishEvent(
+            StompSendToUserEvent(saved.toUser.id.toString(), USER_NOTIFICATIONS, listOf(dto))
+        )
+
+        // STOMP reaches a foregrounded client; gorush reaches backgrounded/closed
+        // apps. The client dedups by id, so a doubly-delivered notification is
+        // harmless.
+        val (title, body) = pushCopyFor(saved)
+
+        pushService.sendToUser(saved.toUser.id!!, dto, title, body)
+    }
+
+    private fun pushCopyFor(notification: Notification): Pair<String, String> {
+        val from = notification.fromUser?.nickname ?: "Someone"
+
+        return when (notification.type) {
+            NotificationType.INVITE_TO_GAME -> "New challenge" to "$from invited you to play."
+            NotificationType.GAME_ACCEPTED -> "Challenge accepted" to "$from accepted your challenge."
+            NotificationType.GAME_DECLINED -> "Challenge declined" to "$from declined your challenge."
+            NotificationType.FRIENDSHIP_REQUESTED -> "New friend request" to "$from sent you a friend request."
+            NotificationType.FRIENDSHIP_ACCEPTED -> "Friend request accepted" to "$from accepted your friend request."
+            NotificationType.FRIENDSHIP_REMOVED -> "Friend removed" to "$from is no longer in your friends."
+            NotificationType.FRIENDSHIP_DECLINED -> "Friend request declined" to "$from declined your friend request."
+            NotificationType.FOLLOWED -> "New follower" to "$from started following you."
+        }
+    }
+
+    /**
+     * Publish a notification email through the shared [com.playchess2earn.chess.email.EmailService]
+     * path. A no-op for types without email copy. The CTA deep-links into the
+     * web client, so the template uses `ctaUrl` directly rather than the
+     * `mailProps.domain + url` base used by account-lifecycle emails.
+     */
+    private fun sendEmail(notification: Notification) {
+        val content = emailContentFor(notification) ?: return
+
+        val email = EmailDto(
+            recipient = notification.toUser.email,
+            subject = content.subject,
+            templateName = "notification",
+            variables = mapOf(
+                "title" to content.title,
+                "body" to content.body,
+                "ctaLabel" to content.ctaLabel,
+                "ctaUrl" to webClientBaseUrl + content.ctaPath,
+            ),
+        )
+
+        eventPublisher.publishEvent(SendEmailEvent(email))
+    }
+
+    private fun emailContentFor(notification: Notification): NotificationEmail? {
+        val from = notification.fromUser?.nickname ?: "Someone"
+
+        return when (notification.type) {
+            NotificationType.INVITE_TO_GAME -> NotificationEmail(
+                subject = "New challenge on PlayChess2earn",
+                title = "You've been challenged",
+                body = "$from invited you to play. Open PlayChess2earn to accept or decline.",
+                ctaLabel = "View challenge",
+                ctaPath = "/",
+            )
+
+            NotificationType.FRIENDSHIP_REQUESTED -> NotificationEmail(
+                subject = "New friend request on PlayChess2earn",
+                title = "New friend request",
+                body = "$from sent you a friend request.",
+                ctaLabel = "View request",
+                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+            )
+
+            NotificationType.FRIENDSHIP_ACCEPTED -> NotificationEmail(
+                subject = "Friend request accepted on PlayChess2earn",
+                title = "Friend request accepted",
+                body = "$from accepted your friend request.",
+                ctaLabel = "View profile",
+                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+            )
+
+            NotificationType.FRIENDSHIP_DECLINED -> NotificationEmail(
+                subject = "Friend request declined on PlayChess2earn",
+                title = "Friend request declined",
+                body = "$from declined your friend request.",
+                ctaLabel = "Open PlayChess2earn",
+                ctaPath = "/",
+            )
+
+            NotificationType.FRIENDSHIP_REMOVED -> NotificationEmail(
+                subject = "A friend was removed on PlayChess2earn",
+                title = "Friend removed",
+                body = "$from is no longer in your friends.",
+                ctaLabel = "Open PlayChess2earn",
+                ctaPath = "/",
+            )
+
+            NotificationType.FOLLOWED -> NotificationEmail(
+                subject = "You have a new follower on PlayChess2earn",
+                title = "New follower",
+                body = "$from started following you.",
+                ctaLabel = "View profile",
+                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+            )
+
+            NotificationType.GAME_ACCEPTED,
+            NotificationType.GAME_DECLINED -> null
+        }
+    }
+
+    private data class NotificationEmail(
+        val subject: String,
+        val title: String,
+        val body: String,
+        val ctaLabel: String,
+        val ctaPath: String,
+    )
 
     companion object {
         private const val USER_NOTIFICATIONS = "/notifications"

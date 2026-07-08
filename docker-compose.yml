@@ -57,6 +57,23 @@ services:
       start_period: 20s
     restart: always
 
+  # Standalone push gateway (FCM + APNs). The backend POSTs notifications to
+  # http://gorush:8088/api/push and gorush fans them out to devices. Config in
+  # ./deploy/gorush/config.yml.
+  # SECURITY: credentials.json is host-provided (gitignored, never baked into the
+  # image) and mounted read-only. Rotate the key; in prod point the mount at a
+  # real secret store.
+  gorush:
+    image: appleboy/gorush:latest
+    hostname: gorush
+    command: [ "-c", "/gorush/config.yml" ]
+    volumes:
+      - ./deploy/gorush/config.yml:/gorush/config.yml:ro
+      - ./credentials.json:/gorush/credentials.json:ro
+    ports:
+      - "8088:8088"
+    restart: always
+
   pc2e:
     container_name: pc2e
     build:
@@ -121,6 +138,7 @@ services:
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
       - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://dev.playchess2earn.com}
       - URLS_SERVER=${URLS_SERVER:-https://api.dev.playchess2earn.com}
+      - GORUSH_URL=${GORUSH_URL:-http://gorush:8088}
       - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com/auth.html}
       - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
       - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-DEBUG}
@@ -134,6 +152,8 @@ services:
         # its own, so we don't block startup on a healthcheck here.
         condition: service_started
       analysis-engine-lb:
+        condition: service_started
+      gorush:
         condition: service_started
     restart: always
 

@@ -26,7 +26,12 @@ class EmailService(
         try {
             val ctx = Context(LocaleContextHolder.getLocale()).apply {
                 setVariable("email", email.recipient)
-                setVariable("url", mailProps.domain + email.url)
+
+                if (email.url != null) {
+                    setVariable("url", mailProps.domain + email.url)
+                }
+
+                email.variables.forEach { (key, value) -> setVariable(key, value) }
             }
 
             val htmlContent = htmlTemplateEngine.process(email.templateName, ctx)

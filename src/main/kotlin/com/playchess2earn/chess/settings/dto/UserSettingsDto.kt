@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.settings.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 
 
 /** Push/email delivery switches for one notification category. */
@@ -19,6 +19,9 @@ data class NotificationPrefsDto(
 
     @param:JsonProperty("friendChallenges")
     val friendChallenges: ChannelPrefsDto,
+
+    @param:JsonProperty("friendsSocial")
+    val friendsSocial: ChannelPrefsDto,
 
     @param:JsonProperty("tournamentStarting")
     val tournamentStarting: ChannelPrefsDto,

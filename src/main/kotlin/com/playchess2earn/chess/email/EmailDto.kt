@@ -17,4 +17,11 @@ data class EmailDto(
 
     @param:JsonProperty("templateName")
     val templateName: String? = null,
+
+    /**
+     * Extra Thymeleaf context variables merged into the template alongside
+     * `email` and `url` (e.g. `title`, `body`, `ctaUrl` for notification emails).
+     */
+    @param:JsonProperty("variables")
+    val variables: Map<String, Any> = emptyMap(),
 )
