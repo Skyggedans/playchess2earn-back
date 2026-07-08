@@ -2,10 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
-import com.playchess2earn.chess.game.GameRepository
-import com.playchess2earn.chess.game.GameStatus
-import com.playchess2earn.chess.settings.AudiencePolicy
-import com.playchess2earn.chess.settings.UserSettingsRepository
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
@@ -35,17 +32,19 @@ class UserService(
     private val eventPublisher: ApplicationEventPublisher,
     private val fileService: FileService,
     private val jwtProvider: JwtProvider,
-    private val gameRepository: GameRepository,
-    private val userSettingsRepository: UserSettingsRepository
+    private val userGameStatsProvider: UserGameStatsProvider,
+    private val userChallengePolicyProvider: UserChallengePolicyProvider,
 )  {
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
         val userId = dto.id ?: return dto
 
+        val stats = userGameStatsProvider.statsFor(userId)
+
         return dto.copy(
-            timePlayedMs = gameRepository.sumPlayedMs(userId, GameStatus.FINISHED),
-            gamesCompleted = gameRepository.countByUserAndStatuses(userId, GameStatus.FINISHED).toInt(),
-            gamesStarted = gameRepository.countByUserAndStatuses(userId, GameStatus.ENDED).toInt(),
+            timePlayedMs = stats.timePlayedMs,
+            gamesCompleted = stats.gamesCompleted,
+            gamesStarted = stats.gamesStarted,
         )
     }
 
@@ -83,7 +82,7 @@ class UserService(
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
         val challengePolicy = user.id
-            ?.let { userSettingsRepository.findByUserId(it)?.challengePolicy }
+            ?.let { userChallengePolicyProvider.challengePolicyFor(it) }
             ?: AudiencePolicy.EVERYONE
 
         return withGameStats(

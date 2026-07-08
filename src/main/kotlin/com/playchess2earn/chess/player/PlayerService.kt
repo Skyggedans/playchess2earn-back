@@ -4,7 +4,7 @@ import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.friend.FriendRepository
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
-import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.player.dto.PlayerDto
 import com.playchess2earn.chess.player.dto.PlayersResponseDto

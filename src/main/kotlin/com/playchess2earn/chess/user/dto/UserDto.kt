@@ -3,7 +3,7 @@ package com.playchess2earn.chess.user.dto
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.user.UserRole
 import java.util.Date
 

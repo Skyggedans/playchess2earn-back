@@ -5,7 +5,7 @@ import com.playchess2earn.chess.friend.dto.FriendRequestDto
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.presence.OnlinePresenceService
-import com.playchess2earn.chess.settings.AudiencePolicy
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.event.FriendshipRemovedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestAcceptedEvent
