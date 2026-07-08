@@ -24,7 +24,12 @@ class JwtProvider(
 ) {
     val key: SecretKey = Keys.hmacShaKeyFor(jwtProps.secretKey!!.toByteArray())
 
-    fun createAccessToken(authentication: Authentication): String {
+    companion object {
+        /** JWT claim carrying the auth-session id, shared by a session's access + refresh tokens. */
+        const val SESSION_ID_CLAIM = "sid"
+    }
+
+    fun createAccessToken(authentication: Authentication, sessionId: String): String {
         val now = Date()
         val validity = Date(now.time + jwtProps.accessTokenExpireInHours!! * 60 * 60 * 1000)
         val user = authentication.principal as UserPrincipal
@@ -34,21 +39,42 @@ class JwtProvider(
             .signWith(key, Jwts.SIG.HS512)
             .subject(user.getName())
             .claim("role", user.authorities)
+            .claim(SESSION_ID_CLAIM, sessionId)
             .issuedAt(now)
             .expiration(validity)
             .compact()
     }
 
-    fun createRefreshToken(): String {
+    fun createRefreshToken(sessionId: String): String {
         val now = Date()
         val validity = Date(now.time + jwtProps.refreshTokenExpireInHours!! * 60 * 60 * 1000)
 
         return Jwts
             .builder()
             .signWith(key, Jwts.SIG.HS512)
+            .claim(SESSION_ID_CLAIM, sessionId)
             .issuedAt(now)
             .expiration(validity)
             .compact()
+    }
+
+    /**
+     * The session id ([SESSION_ID_CLAIM]) carried by an access or refresh token,
+     * or null when the token predates sessions (no claim) or is malformed. An
+     * expired access token still yields its claim so the refresh flow can recover
+     * the session — mirroring [getAuthenticationExpiredToken].
+     */
+    fun sessionIdOf(token: String): String? = try {
+        Jwts
+            .parser()
+            .verifyWith(key)
+            .build()
+            .parseSignedClaims(token)
+            .payload[SESSION_ID_CLAIM] as? String
+    } catch (e: ExpiredJwtException) {
+        e.claims[SESSION_ID_CLAIM] as? String
+    } catch (_: JwtException) {
+        null
     }
 
     fun validateToken(accessToken: String): Boolean = try {

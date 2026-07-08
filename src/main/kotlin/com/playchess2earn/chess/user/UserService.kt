@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -10,6 +11,7 @@ import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
 import com.playchess2earn.chess.shared.util.FileUtil
 import com.playchess2earn.chess.user.dto.*
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
@@ -34,6 +36,7 @@ class UserService(
     private val jwtProvider: JwtProvider,
     private val userGameStatsProvider: UserGameStatsProvider,
     private val userChallengePolicyProvider: UserChallengePolicyProvider,
+    private val sessionService: SessionService,
 )  {
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
@@ -324,7 +327,7 @@ class UserService(
         }
     }
 
-    fun updateRefreshToken(tokenDto: TokenDto): TokenDto {
+    fun updateRefreshToken(tokenDto: TokenDto, request: HttpServletRequest): TokenDto {
         val oldAccessToken = tokenDto.accessToken
         val oldRefreshToken = tokenDto.refreshToken
 
@@ -332,9 +335,26 @@ class UserService(
             throw ApiException(HttpStatus.BAD_REQUEST, "Invalid refresh token")
         }
 
+        val refreshSid = jwtProvider.sessionIdOf(oldRefreshToken)
+        val accessSid = jwtProvider.sessionIdOf(oldAccessToken)
+
+        // Reject tokens from different sessions being recombined.
+        if (refreshSid != null && accessSid != null && refreshSid != accessSid) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Token session mismatch")
+        }
+
         val authentication = jwtProvider.getAuthenticationExpiredToken(oldAccessToken)
-        val accessToken = jwtProvider.createAccessToken(authentication)
-        val refreshToken = jwtProvider.createRefreshToken()
+        val userId = (authentication.principal as UserPrincipal).id
+            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
+
+        // Durable revoke gate: a missing/revoked session row rejects the refresh,
+        // keeping a revoked device dead past its access token's lifetime. A token
+        // with no sid (pre-sessions) is upgraded to a fresh session, capturing the
+        // request's device metadata so the current device gets a real label.
+        val sessionId = sessionService.rotate(userId, refreshSid, request)
+
+        val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
+        val refreshToken = jwtProvider.createRefreshToken(sessionId)
 
         return TokenDto(accessToken, refreshToken)
     }

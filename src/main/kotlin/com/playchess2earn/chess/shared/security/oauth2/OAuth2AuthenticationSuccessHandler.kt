@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.shared.security.oauth2
 
+import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
+import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -16,7 +18,8 @@ import java.util.Base64
 @Component
 class OAuth2AuthenticationSuccessHandler(
     private val deviceAuthProps: DeviceAuthProperties,
-    private val jwtProvider: JwtProvider
+    private val jwtProvider: JwtProvider,
+    private val sessionService: SessionService,
 ) : SimpleUrlAuthenticationSuccessHandler() {
     override fun onAuthenticationSuccess(
         request: HttpServletRequest,
@@ -38,8 +41,13 @@ class OAuth2AuthenticationSuccessHandler(
         response: HttpServletResponse,
         authentication: Authentication
     ): String {
-        val accessToken = jwtProvider.createAccessToken(authentication)
-        val refreshToken = jwtProvider.createRefreshToken()
+        // Browser redirect — no X-Device-Name header; the session's device label
+        // is derived client-side from the stored User-Agent instead.
+        val userId = (authentication.principal as UserPrincipal).id
+            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
+        val sessionId = sessionService.create(userId, request)
+        val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
+        val refreshToken = jwtProvider.createRefreshToken(sessionId)
         val state = request.getParameter("state") ?: ""
 
         val endpoint = if (state.startsWith(GoogleOAuthResolver.DYNAMIC_PREFIX)) {
