@@ -62,6 +62,8 @@ data class GameTimers(
     val expiration: Long,
 )
 
+enum class AbandonOutcome { ABANDONED, SKIPPED }
+
 @Service
 class GameService(
     private val cacheManager: CacheManager,
@@ -618,6 +620,29 @@ class GameService(
                 throw e
             }
         }
+    }
+
+    /**
+     * Abandon a single stale in-progress game *through the service layer* so
+     * games_cache, LiveKit resources and the timer deadline all stay consistent —
+     * unlike a raw DB status edit, which orphans them (stale cache -> spurious
+     * /recording/token 400). Idempotent: an already-terminal game is left as-is.
+     * No commission (system-initiated, not a player) and no rating settlement (a
+     * cancelled game has no result). On real money this is where cancelReserve
+     * (refund) would go — never takeCommission.
+     */
+    @Transactional
+    fun abandonStaleGame(gameId: String): AbandonOutcome {
+        val game = loadGame(gameId)
+
+        if (!game.status.isInProgress) return AbandonOutcome.SKIPPED
+
+        cleanUp(game)
+
+        val dto = self.saveGame(game.copy(status = GameStatus.CANCEL))
+        publishGameState(dto)
+
+        return AbandonOutcome.ABANDONED
     }
 
     private fun cancelGame(user: User, game: Game): Game {
