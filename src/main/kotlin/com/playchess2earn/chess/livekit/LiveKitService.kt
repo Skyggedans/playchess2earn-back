@@ -118,6 +118,11 @@ class LiveKitService(
         }
     }
 
+    /** Names (== game ids) of every currently-live LiveKit room. */
+    fun listActiveRoomNames(): List<String> =
+        executeWithRetry("listRooms") { roomServiceClient.listRooms(emptyList()) }
+            .map { it.name }
+
     fun deleteGameRoom(gameId: String) {
         log.info("Deleting LiveKit room for game {}", gameId)
 
