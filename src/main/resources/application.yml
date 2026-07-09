@@ -107,6 +107,12 @@ logging:
     org.springframework.security: DEBUG
     org.springframework.security.oauth2: TRACE
 
+game:
+  stale:
+    abandon-after: PT24H
+    check-rate: PT1H
+    enabled: true
+
 scheduler:
   cron:
     game:
