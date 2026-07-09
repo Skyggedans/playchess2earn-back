@@ -24,6 +24,9 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ZSetOperations
 import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
+import java.util.Date
 import java.util.Optional
 
 class GameServiceAbandonTest {
@@ -106,5 +109,36 @@ class GameServiceAbandonTest {
 
         assertThat(outcome).isEqualTo(AbandonOutcome.SKIPPED)
         verify(self, never()).saveGame(nn(any(Game::class.java)))
+    }
+
+    @Test
+    fun batchAbandonsStaleIdsAndTalliesOutcomes() {
+        given(gameRepository.findStaleInProgressIds(nn(any()), nn(any(Date::class.java))))
+            .willReturn(listOf("a", "b", "c"))
+        given(self.abandonStaleGame("a")).willReturn(AbandonOutcome.ABANDONED)
+        given(self.abandonStaleGame("b")).willReturn(AbandonOutcome.SKIPPED)
+        given(self.abandonStaleGame("c")).willThrow(RuntimeException("boom"))
+
+        val summary = service.abandonStaleGames(Duration.ofHours(24))
+
+        assertThat(summary).isEqualTo(AbandonSummary(abandoned = 1, skipped = 1, failed = 1))
+    }
+
+    @Test
+    fun batchQueriesInProgressStatusesWithComputedThreshold() {
+        given(gameRepository.findStaleInProgressIds(nn(any()), nn(any(Date::class.java))))
+            .willReturn(emptyList())
+        val before = Date.from(Instant.now().minus(Duration.ofHours(24)))
+
+        service.abandonStaleGames(Duration.ofHours(24))
+
+        @Suppress("UNCHECKED_CAST")
+        val statuses = ArgumentCaptor.forClass(List::class.java) as ArgumentCaptor<List<GameStatus>>
+        val threshold = ArgumentCaptor.forClass(Date::class.java)
+        verify(gameRepository).findStaleInProgressIds(nn(statuses.capture()), nn(threshold.capture()))
+        // only isInProgress statuses are queried
+        assertThat(statuses.value).allMatch { it.isInProgress }
+        // threshold ~ now - 24h (allow a few seconds of drift)
+        assertThat(threshold.value.time).isBetween(before.time - 5000, before.time + 5000)
     }
 }

@@ -49,6 +49,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
+import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -63,6 +64,8 @@ data class GameTimers(
 )
 
 enum class AbandonOutcome { ABANDONED, SKIPPED }
+
+data class AbandonSummary(val abandoned: Int, val skipped: Int, val failed: Int)
 
 @Service
 class GameService(
@@ -85,6 +88,8 @@ class GameService(
     private val lobbyRepository: LobbyRepository,
 )  {
     private val log = LoggerFactory.getLogger(GameService::class.java)
+
+    private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
 
     @JsonTypeName("LichessCacheEntry")
     data class LichessCacheEntry(
@@ -643,6 +648,36 @@ class GameService(
         publishGameState(dto)
 
         return AbandonOutcome.ABANDONED
+    }
+
+    /**
+     * Abandon every in-progress game whose last update is older than [abandonAfter].
+     * Not transactional itself — each game is abandoned in its own transaction via
+     * the self proxy, so one failure doesn't roll back the batch.
+     */
+    fun abandonStaleGames(abandonAfter: Duration): AbandonSummary {
+        val threshold = Date.from(Instant.now().minus(abandonAfter))
+        val ids = gameRepository.findStaleInProgressIds(inProgressStatuses, threshold)
+
+        var abandoned = 0
+        var skipped = 0
+        var failed = 0
+
+        ids.forEach { id ->
+            try {
+                when (self.abandonStaleGame(id)) {
+                    AbandonOutcome.ABANDONED -> abandoned++
+                    AbandonOutcome.SKIPPED -> skipped++
+                }
+            } catch (e: Exception) {
+                failed++
+                log.warn("Failed to abandon stale game {}: {}", id, e.message)
+            }
+        }
+
+        log.info("Stale-game abandon: abandoned={}, skipped={}, failed={}", abandoned, skipped, failed)
+
+        return AbandonSummary(abandoned, skipped, failed)
     }
 
     private fun cancelGame(user: User, game: Game): Game {

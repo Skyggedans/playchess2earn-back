@@ -4,10 +4,24 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import java.util.Date
 
 
 interface GameRepository : JpaRepository<Game, String> {
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
+
+    /**
+     * Ids of in-progress games (pass the isInProgress statuses) not updated since
+     * [threshold] — the input to the stale-game abandon sweep.
+     */
+    @Query(
+        """
+        select g.id from Game g
+        where g.status in :statuses
+          and g.updatedAt < :threshold
+        """
+    )
+    fun findStaleInProgressIds(statuses: List<GameStatus>, threshold: Date): List<String>
 
     @Query(
         """
