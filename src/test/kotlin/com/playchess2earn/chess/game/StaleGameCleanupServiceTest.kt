@@ -1,6 +1,5 @@
 package com.playchess2earn.chess.game
 
-import com.playchess2earn.chess.livekit.LiveKitService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
@@ -14,10 +13,10 @@ class StaleGameCleanupServiceTest {
 
     private val gameService = mock(GameService::class.java)
     private val gameRepository = mock(GameRepository::class.java)
-    private val liveKitService = mock(LiveKitService::class.java)
+    private val roomReconciler = mock(GameRoomReconciler::class.java)
     private val props = StaleGameProperties()
 
-    private val service = StaleGameCleanupService(gameService, gameRepository, liveKitService, props)
+    private val service = StaleGameCleanupService(gameService, gameRepository, roomReconciler, props)
 
     private fun gameWith(status: GameStatus): Game =
         mock(Game::class.java).also { given(it.status).willReturn(status) }
@@ -29,7 +28,7 @@ class StaleGameCleanupServiceTest {
         val dead = gameWith(GameStatus.CANCEL)
         val live = gameWith(GameStatus.PROGRESS)
 
-        given(liveKitService.listActiveRoomNames()).willReturn(listOf("dead", "live", "gone"))
+        given(roomReconciler.activeRoomNames()).willReturn(listOf("dead", "live", "gone"))
         given(gameRepository.findById("dead")).willReturn(Optional.of(dead))
         given(gameRepository.findById("live")).willReturn(Optional.of(live))
         given(gameRepository.findById("gone")).willReturn(Optional.empty())
@@ -37,18 +36,18 @@ class StaleGameCleanupServiceTest {
         val summary = service.reconcileLiveKitRooms()
 
         assertThat(summary).isEqualTo(ReconcileSummary(roomsReconciled = 2, roomsFailed = 0))
-        verify(liveKitService).stopRecordingForGame("dead")
-        verify(liveKitService).deleteGameRoom("dead")
-        verify(liveKitService).stopRecordingForGame("gone")
-        verify(liveKitService).deleteGameRoom("gone")
-        verify(liveKitService, never()).deleteGameRoom("live")
+        verify(roomReconciler).stopRecording("dead")
+        verify(roomReconciler).deleteRoom("dead")
+        verify(roomReconciler).stopRecording("gone")
+        verify(roomReconciler).deleteRoom("gone")
+        verify(roomReconciler, never()).deleteRoom("live")
     }
 
     @Test
     fun cleanupDelegatesToAbandonAndReconcile() {
         given(gameService.abandonStaleGames(Duration.ofHours(24)))
             .willReturn(AbandonSummary(2, 0, 0))
-        given(liveKitService.listActiveRoomNames()).willReturn(emptyList())
+        given(roomReconciler.activeRoomNames()).willReturn(emptyList())
 
         val result = service.cleanup()
 
