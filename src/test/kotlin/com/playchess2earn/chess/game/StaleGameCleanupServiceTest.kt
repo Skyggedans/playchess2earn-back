@@ -15,7 +15,6 @@ class StaleGameCleanupServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val roomReconciler = mock(GameRoomReconciler::class.java)
     private val props = StaleGameProperties()
-
     private val service = StaleGameCleanupService(gameService, gameRepository, roomReconciler, props)
 
     private fun gameWith(status: GameStatus): Game =

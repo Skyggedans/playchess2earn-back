@@ -37,26 +37,33 @@ class StaleGameCleanupService(
      * Only touches rooms that are actually live; never changes DB status.
      */
     fun reconcileLiveKitRooms(): ReconcileSummary {
-        var reconciled = 0
-        var failed = 0
-
-        roomReconciler.activeRoomNames().forEach { roomName ->
-            val game = gameRepository.findById(roomName).orElse(null)
-
-            if (game != null && game.status.isInProgress) return@forEach
-
-            try {
-                roomReconciler.stopRecording(roomName)
-                roomReconciler.deleteRoom(roomName)
-                reconciled++
-            } catch (e: Exception) {
-                failed++
-                log.warn("Failed to reconcile LiveKit room {}: {}", roomName, e.message)
+        val outcomes = roomReconciler.activeRoomNames()
+            .filterNot { roomName ->
+                gameRepository.findById(roomName).orElse(null)?.status?.isInProgress == true
             }
-        }
+            .map(::reconcileRoom)
 
-        log.info("LiveKit reconcile: reconciled={}, failed={}", reconciled, failed)
+        val summary = ReconcileSummary(
+            roomsReconciled = outcomes.count { it },
+            roomsFailed = outcomes.count { !it },
+        )
 
-        return ReconcileSummary(reconciled, failed)
+        log.info("LiveKit reconcile: reconciled={}, failed={}", summary.roomsReconciled, summary.roomsFailed)
+
+        return summary
     }
+
+    /**
+     * Tear down one orphaned room's egress + room. Returns true on success, false
+     * (logged) on failure — best-effort, so one bad room doesn't abort the sweep.
+     */
+    private fun reconcileRoom(roomName: String): Boolean =
+        try {
+            roomReconciler.stopRecording(roomName)
+            roomReconciler.deleteRoom(roomName)
+            true
+        } catch (e: Exception) {
+            log.warn("Failed to reconcile LiveKit room {}: {}", roomName, e.message)
+            false
+        }
 }
