@@ -50,7 +50,11 @@ services:
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
       - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
     healthcheck:
-      test: [ "CMD-SHELL", "nc -z localhost 61616 || exit 1" ]
+      # 127.0.0.1, not `localhost`: in prod this service is overridden to the
+      # nginx TCP LB which binds IPv4-only (0.0.0.0:61616). The container's
+      # /etc/hosts lists `::1 localhost` first, so `nc -z localhost` probes ::1,
+      # gets refused, and the container is falsely marked unhealthy.
+      test: [ "CMD-SHELL", "nc -z 127.0.0.1 61616 || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 5

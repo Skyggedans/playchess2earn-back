@@ -101,6 +101,9 @@ services:
 
   livekit:
     network_mode: host
+    # Drop the base file's `ports:` — under host networking published ports are
+    # discarded (Compose warns), and the server binds host interfaces directly.
+    ports: !reset []
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
