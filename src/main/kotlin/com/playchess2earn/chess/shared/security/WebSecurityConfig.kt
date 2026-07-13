@@ -87,6 +87,7 @@ class WebSecurityConfig(
                 authorize("/user/avatar/{nickname}", permitAll)
                 authorize("/user/password/reset", permitAll)
                 authorize("/user/confirm", permitAll)
+                authorize("/user/confirm/resend", permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/friends/{userId}"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/friends/{userId}/status"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/follows/{userId}/status"), permitAll)

@@ -44,6 +44,11 @@ class UserController(
         userService.confirm(token)
     }
 
+    @GetMapping("/confirm/resend")
+    fun resendConfirmation(@RequestParam email: String) {
+        userService.resendConfirmation(email)
+    }
+
     @GetMapping("/password/reset")
     fun resetPassword(@RequestParam email: String) {
         userService.resetPassword(email)

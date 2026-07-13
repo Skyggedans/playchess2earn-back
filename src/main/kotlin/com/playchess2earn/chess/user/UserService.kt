@@ -217,6 +217,25 @@ class UserService(
     }
 
     @Transactional
+    fun resendConfirmation(email: String) {
+        val user = userRepository
+            .findByEmail(email)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+
+        val token = tokenRepository.save(Token(user))
+
+        EmailDto(
+            recipient = user.email,
+            subject = "Confirm your account on PlayChess2earn",
+            url = "/emailconfirm/" + token.token,
+            templateName = "registration"
+        )
+            .also {
+                eventPublisher.publishEvent(SendEmailEvent(it))
+            }
+    }
+
+    @Transactional
     fun resetPassword(email: String) {
         val user = userRepository
             .findByEmail(email)
