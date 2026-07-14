@@ -2,6 +2,8 @@ package com.playchess2earn.chess.seo
 
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
+import org.springframework.web.util.UriUtils
+import java.nio.charset.StandardCharsets
 
 
 /**
@@ -46,10 +48,10 @@ class SeoSitemapService(
     fun staticSitemap(): String = urlset(listOf("$origin/", "$origin/players"))
 
     fun profilesSitemap(page: Int): String =
-        urlset(userProvider.enabledNicknames(page, PAGE_SIZE).map { "$origin/@${xml(it)}" })
+        urlset(userProvider.enabledNicknames(page, PAGE_SIZE).map { "$origin/@${enc(it)}" })
 
     fun gamesSitemap(page: Int): String =
-        urlset(gameProvider.finishedRatedIds(page, PAGE_SIZE).map { "$origin/${xml(it)}" })
+        urlset(gameProvider.finishedRatedIds(page, PAGE_SIZE).map { "$origin/${enc(it)}" })
 
     fun robots(): String = buildString {
         appendLine("User-agent: *")
@@ -66,16 +68,21 @@ class SeoSitemapService(
         append(XML_DECL)
         append("<urlset xmlns=\"$SITEMAP_NS\">")
 
-        for (loc in locs) append("<url><loc>$loc</loc></url>")
+        for (loc in locs) append("<url><loc>${xml(loc)}</loc></url>")
 
         append("</urlset>")
     }
 
-    private fun sitemapEntry(loc: String): String = "<sitemap><loc>$loc</loc></sitemap>"
+    private fun sitemapEntry(loc: String): String = "<sitemap><loc>${xml(loc)}</loc></sitemap>"
 
     private fun pageCount(total: Long): Int =
         if (total <= 0) 0 else ((total + PAGE_SIZE - 1) / PAGE_SIZE).toInt()
 
+    /** URL-encode a path segment for a sitemap <loc> (e.g. a nickname with spaces). */
+    private fun enc(value: String): String =
+        UriUtils.encodePathSegment(value, StandardCharsets.UTF_8)
+
+    /** XML-escape a <loc> value (path segments allow `&`/`'`, which are invalid raw in XML). */
     private fun xml(value: String): String = value
         .replace("&", "&amp;")
         .replace("<", "&lt;")

@@ -2,9 +2,11 @@ package com.playchess2earn.chess.seo
 
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import java.nio.charset.StandardCharsets
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
+import org.springframework.web.util.UriUtils
 
 
 /**
@@ -57,7 +59,9 @@ class SeoService(
         val first = segments.first()
 
         if (first.startsWith("@")) {
-            val nickname = first.substring(1)
+            // X-Original-URI is URL-encoded; decode so nicknames with spaces or
+            // unicode (e.g. "Garry%20Kasparov") match the stored value.
+            val nickname = decode(first.substring(1))
 
             if (nickname.isNotEmpty() && nickname != "me") {
                 return SeoRoute.Profile(nickname, path)
@@ -275,7 +279,7 @@ class SeoService(
     private fun playerLink(nickname: String?): String {
         if (nickname.isNullOrBlank()) return ""
 
-        return """<p><a href="/@${esc(nickname)}">${esc(nickname)}</a></p>"""
+        return """<p><a href="/@${enc(nickname)}">${esc(nickname)}</a></p>"""
     }
 
     private fun seoContent(inner: String): String =
@@ -296,6 +300,14 @@ class SeoService(
         """<link rel="$rel" href="${esc(href)}">"""
 
     private fun esc(value: String): String = HtmlUtils.htmlEscape(value)
+
+    /** URL-encode a path segment (nickname/id) for use in an href or <loc>. */
+    private fun enc(value: String): String =
+        UriUtils.encodePathSegment(value, StandardCharsets.UTF_8)
+
+    /** Decode a URL-encoded path segment received via X-Original-URI. */
+    private fun decode(value: String): String =
+        UriUtils.decode(value, StandardCharsets.UTF_8)
 
     /** JSON string literal with `<`/`>` escaped so a value can't break out of the `<script>`. */
     private fun jsonString(value: String): String = buildString {

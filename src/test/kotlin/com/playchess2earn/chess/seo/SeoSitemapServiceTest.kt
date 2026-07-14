@@ -64,6 +64,17 @@ class SeoSitemapServiceTest {
     }
 
     @Test
+    fun `profiles sitemap url-encodes a nickname with a space`() {
+        given(userProvider.enabledNicknames(0, 50_000)).willReturn(listOf("Garry Kasparov"))
+
+        val xml = service.profilesSitemap(0)
+
+        assertThat(parse(xml).getElementsByTagName("url").length).isEqualTo(1)
+        assertThat(xml).contains("$origin/@Garry%20Kasparov")
+        assertThat(xml).doesNotContain("@Garry Kasparov")
+    }
+
+    @Test
     fun `robots allows crawling, disallows private routes and points to the sitemap`() {
         val robots = service.robots()
 

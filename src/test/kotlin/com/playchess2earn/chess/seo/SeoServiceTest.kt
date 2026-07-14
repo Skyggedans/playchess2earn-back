@@ -142,4 +142,25 @@ class SeoServiceTest {
     fun `private route body is empty`() {
         assertThat(service.renderBody("/settings")).isEmpty()
     }
+
+    @Test
+    fun `encoded nickname is decoded before the profile lookup`() {
+        given(userProvider.profileByNickname("Garry Kasparov"))
+            .willReturn(profile(nickname = "Garry Kasparov"))
+
+        val head = service.renderHead("/@Garry%20Kasparov")
+
+        assertThat(head).contains("<title>Garry Kasparov")
+        assertThat(head).doesNotContain("noindex")
+    }
+
+    @Test
+    fun `game body url-encodes player profile links`() {
+        given(gameProvider.summaryById("g1")).willReturn(game(white = "Garry Kasparov"))
+
+        val body = service.renderBody("/g1")
+
+        assertThat(body).contains("href=\"/@Garry%20Kasparov\"")
+        assertThat(body).contains(">Garry Kasparov</a>")
+    }
 }
