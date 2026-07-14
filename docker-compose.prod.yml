@@ -58,6 +58,13 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # - ./acme:/acme   # enable with the TLS block above
     restart: always
+    # Join pc2e_edge (the external network shared with the frontend nginx) so
+    # Traefik can reach the pc2e replicas there — pinned via traefik.docker.network
+    # on pc2e below. Without this, pc2e's second network confuses Traefik's
+    # backend-IP selection and every API request times out (504).
+    networks:
+      - default
+      - pc2e_edge
 
   pc2e:
     # Two prod nodes behind Traefik.
@@ -78,6 +85,10 @@ services:
       - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`)"
       - "traefik.http.routers.pc2e.entrypoints=web"
       - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
+      # pc2e is on two networks (default + pc2e_edge, the latter shared with the
+      # frontend nginx for SEO SSI). Pin the network Traefik uses to reach pc2e,
+      # else it may pick an IP on a network it isn't on and time out (504).
+      - "traefik.docker.network=pc2e_edge"
       # Session affinity for WebSocket/SockJS. SameSite=None;Secure so the cookie
       # rides cross-origin SockJS XHR from the web client (different subdomain);
       # this needs CORS allow-credentials + the client sending credentials when you
