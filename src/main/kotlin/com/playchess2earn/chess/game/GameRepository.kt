@@ -131,4 +131,32 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findRatedFinishedChronological(statuses: List<GameStatus>): List<Game>
+
+    /**
+     * Ids of finished, rated (staked, two-player) games, most recent first —
+     * paginated id projection for the SEO games sitemap.
+     */
+    @Query(
+        """
+        select g.id from Game g
+        where g.status in :statuses
+          and g.lobby.bet > 0
+          and g.lobby.whitePlayer is not null
+          and g.lobby.blackPlayer is not null
+        order by coalesce(g.updatedAt, g.createdAt) desc
+        """
+    )
+    fun findFinishedRatedIds(statuses: List<GameStatus>, pageable: Pageable): List<String>
+
+    /** Count of finished, rated games — to size the SEO games sitemap. */
+    @Query(
+        """
+        select count(g) from Game g
+        where g.status in :statuses
+          and g.lobby.bet > 0
+          and g.lobby.whitePlayer is not null
+          and g.lobby.blackPlayer is not null
+        """
+    )
+    fun countFinishedRated(statuses: List<GameStatus>): Long
 }

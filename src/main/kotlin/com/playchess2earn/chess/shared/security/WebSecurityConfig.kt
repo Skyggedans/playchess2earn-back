@@ -76,6 +76,15 @@ class WebSecurityConfig(
                 authorize("/lobby/{id}", permitAll)
                 authorize("/players", permitAll)
                 authorize("/players/stats", permitAll)
+                // SEO fragments rendered for nginx SSI (see the `seo` module).
+                authorize("/seo/head", permitAll)
+                authorize("/seo/body", permitAll)
+                // SEO discovery documents (nginx proxies these from the web origin).
+                authorize("/robots.txt", permitAll)
+                authorize("/sitemap.xml", permitAll)
+                authorize("/sitemap-static.xml", permitAll)
+                authorize("/sitemap-profiles.xml", permitAll)
+                authorize("/sitemap-games.xml", permitAll)
                 // Public/self reads. NB: keep the string (method-agnostic) form —
                 // the GET-scoped PathPatternRequestMatcher does NOT match the
                 // literal `@me` segment, which 401'd GET /user/@me. The

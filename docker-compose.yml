@@ -160,6 +160,12 @@ services:
       gorush:
         condition: service_started
     restart: always
+    networks:
+      # `default` keeps pc2e talking to postgres/redis/artemis/etc; pc2e_edge is
+      # shared with the frontend nginx so its SEO SSI subrequests can reach
+      # pc2e:8080 (see the frontend nginx.conf / docker-compose.yml).
+      - default
+      - pc2e_edge
 
   # No container_name (it would pin a single name and block `--scale`). The engine
   # is CPU-bound (ENGINE_POOL_SIZE workers/process), so scale it out and let the
@@ -304,3 +310,9 @@ services:
         mc anonymous set download local/pc2e-recordings
       "
     restart: "no"
+
+networks:
+  # Shared with the frontend compose project (nginx SSI → pc2e:8080). Create once
+  # on each host before `up`:  docker network create pc2e_edge
+  pc2e_edge:
+    external: true

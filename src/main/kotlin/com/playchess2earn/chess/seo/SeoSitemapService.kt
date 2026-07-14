@@ -1,0 +1,102 @@
+package com.playchess2earn.chess.seo
+
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.stereotype.Service
+
+
+/**
+ * Builds the SEO discovery documents served at the web origin (nginx proxies
+ * `/sitemap*.xml` and `/robots.txt` to these): a sitemap index fanning out to
+ * per-type sub-sitemaps, the sub-sitemaps themselves (paginated at
+ * [PAGE_SIZE] URLs), and robots.txt.
+ *
+ * Indexation policy (mirrors [SeoService]): every enabled profile, only finished
+ * rated games; private/auth routes are disallowed in robots and never listed.
+ * Not cached — sitemaps are fetched rarely and each response is one count + one
+ * id-projection page, so staleness is avoided (cf. the games_cache desync).
+ */
+@Service
+class SeoSitemapService(
+    private val userProvider: SeoUserProvider,
+    private val gameProvider: SeoGameProvider,
+    @Value("\${seo.public-origin:https://playchess2earn.com}")
+    private val origin: String,
+) {
+    fun index(): String {
+        val profilePages = pageCount(userProvider.countEnabled())
+        val gamePages = pageCount(gameProvider.countFinishedRated())
+
+        return buildString {
+            append(XML_DECL)
+            append("<sitemapindex xmlns=\"$SITEMAP_NS\">")
+            append(sitemapEntry("$origin/sitemap-static.xml"))
+
+            for (page in 0 until profilePages) {
+                append(sitemapEntry("$origin/sitemap-profiles.xml?page=$page"))
+            }
+
+            for (page in 0 until gamePages) {
+                append(sitemapEntry("$origin/sitemap-games.xml?page=$page"))
+            }
+
+            append("</sitemapindex>")
+        }
+    }
+
+    fun staticSitemap(): String = urlset(listOf("$origin/", "$origin/players"))
+
+    fun profilesSitemap(page: Int): String =
+        urlset(userProvider.enabledNicknames(page, PAGE_SIZE).map { "$origin/@${xml(it)}" })
+
+    fun gamesSitemap(page: Int): String =
+        urlset(gameProvider.finishedRatedIds(page, PAGE_SIZE).map { "$origin/${xml(it)}" })
+
+    fun robots(): String = buildString {
+        appendLine("User-agent: *")
+        appendLine("Allow: /")
+        appendLine()
+
+        for (path in DISALLOWED) appendLine("Disallow: $path")
+
+        appendLine()
+        appendLine("Sitemap: $origin/sitemap.xml")
+    }
+
+    private fun urlset(locs: List<String>): String = buildString {
+        append(XML_DECL)
+        append("<urlset xmlns=\"$SITEMAP_NS\">")
+
+        for (loc in locs) append("<url><loc>$loc</loc></url>")
+
+        append("</urlset>")
+    }
+
+    private fun sitemapEntry(loc: String): String = "<sitemap><loc>$loc</loc></sitemap>"
+
+    private fun pageCount(total: Long): Int =
+        if (total <= 0) 0 else ((total + PAGE_SIZE - 1) / PAGE_SIZE).toInt()
+
+    private fun xml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&apos;")
+
+    private companion object {
+        const val PAGE_SIZE = 50_000
+        const val XML_DECL = """<?xml version="1.0" encoding="UTF-8"?>"""
+        const val SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+        val DISALLOWED = listOf(
+            "/settings",
+            "/@me",
+            "/signin",
+            "/signup",
+            "/add-funds",
+            "/forgot-password",
+            "/reset-password",
+            "/emailconfirm",
+        )
+    }
+}

@@ -1,0 +1,363 @@
+package com.playchess2earn.chess.seo
+
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.stereotype.Service
+import org.springframework.web.util.HtmlUtils
+
+
+/**
+ * Renders the per-route SEO fragments that nginx injects into `index.html` via
+ * SSI: a `<head>` block (title, description, canonical, Open Graph, Twitter card,
+ * JSON-LD, robots) and a hidden `<body>` block with crawlable content. Both are
+ * derived from the original request path (passed by nginx as `X-Original-URI`)
+ * and read entity data through [SeoUserProvider] / [SeoGameProvider].
+ *
+ * Every interpolated value is HTML- or JSON-escaped. Fragments never set the
+ * parent HTTP status, so unknown entities and non-indexable pages carry
+ * `<meta name="robots" content="noindex">` rather than a 404.
+ */
+@Service
+class SeoService(
+    private val userProvider: SeoUserProvider,
+    private val gameProvider: SeoGameProvider,
+    @Value("\${seo.public-origin:https://playchess2earn.com}")
+    private val origin: String,
+) {
+    fun renderHead(originalUri: String): String = when (val route = routeOf(originalUri)) {
+        is SeoRoute.Home -> buildHead(homeMeta())
+        is SeoRoute.Players -> buildHead(playersMeta())
+        is SeoRoute.Profile -> profileHead(route.nickname, route.path)
+        is SeoRoute.Game -> gameHead(route.id, route.path)
+        is SeoRoute.Other -> buildHead(genericMeta(route.path))
+    }
+
+    fun renderBody(originalUri: String): String = when (val route = routeOf(originalUri)) {
+        is SeoRoute.Home -> homeBody()
+        is SeoRoute.Players -> playersBody()
+        is SeoRoute.Profile -> profileBody(route.nickname)
+        is SeoRoute.Game -> gameBody(route.id)
+        is SeoRoute.Other -> ""
+    }
+
+    // --- routing ---
+
+    private fun routeOf(originalUri: String): SeoRoute {
+        val path = originalUri.substringBefore('?').ifEmpty { "/" }
+
+        if (path == "/") return SeoRoute.Home
+
+        if (path == "/players") return SeoRoute.Players
+
+        val segments = path.split('/').filter { it.isNotEmpty() }
+
+        if (segments.isEmpty()) return SeoRoute.Home
+
+        val first = segments.first()
+
+        if (first.startsWith("@")) {
+            val nickname = first.substring(1)
+
+            if (nickname.isNotEmpty() && nickname != "me") {
+                return SeoRoute.Profile(nickname, path)
+            }
+
+            return SeoRoute.Other(path)
+        }
+
+        if (segments.size == 1 && first !in RESERVED_TOP_LEVEL) {
+            return SeoRoute.Game(first, path)
+        }
+
+        return SeoRoute.Other(path)
+    }
+
+    // --- head meta ---
+
+    private fun profileHead(nickname: String, path: String): String {
+        val profile = userProvider.profileByNickname(nickname)
+            ?: return buildHead(
+                HeadMeta(
+                    title = "Player not found — $SITE_NAME",
+                    description = "This player profile does not exist on $SITE_NAME.",
+                    path = path,
+                    index = false,
+                ),
+            )
+
+        return buildHead(
+            HeadMeta(
+                title = "${profile.nickname} (${profile.rating}) — Chess profile — $SITE_NAME",
+                description = profileDescription(profile),
+                path = path,
+                ogType = "profile",
+                ogImage = profile.avatarUrl,
+                jsonLd = profileJsonLd(profile, "$origin$path"),
+            ),
+        )
+    }
+
+    private fun gameHead(id: String, path: String): String {
+        val game = gameProvider.summaryById(id)
+            ?: return buildHead(
+                HeadMeta(
+                    title = "Game not found — $SITE_NAME",
+                    description = "This chess game does not exist on $SITE_NAME.",
+                    path = path,
+                    index = false,
+                ),
+            )
+
+        val white = game.whiteNickname ?: "White"
+        val black = game.blackNickname ?: "Black"
+        val label = "${variantLabel(game.variant)} ${speedLabel(game.speed)}"
+
+        return buildHead(
+            HeadMeta(
+                title = "$white vs $black — $label chess game — $SITE_NAME",
+                description =
+                    "$white vs $black · $label chess game on $SITE_NAME. " +
+                        "Result ${game.resultText}. Replay the moves, video and evaluation.",
+                path = path,
+                ogType = "article",
+                // Indexation policy: only finished, rated games.
+                index = game.finished && game.rated,
+            ),
+        )
+    }
+
+    private fun homeMeta() = HeadMeta(
+        title = "$SITE_NAME — Play Live Chess for Stakes",
+        description =
+            "$SITE_NAME is a play-to-earn chess platform: play live video chess " +
+                "matches for real stakes, climb Glicko-2 ratings and compete on the " +
+                "global leaderboard.",
+        path = "/",
+        jsonLd = homeJsonLd(),
+    )
+
+    private fun playersMeta() = HeadMeta(
+        title = "Players & Leaderboard — $SITE_NAME",
+        description =
+            "Browse the $SITE_NAME leaderboard: top-rated players by variant and " +
+                "speed, live presence and follower counts.",
+        path = "/players",
+    )
+
+    private fun genericMeta(path: String) = HeadMeta(
+        title = SITE_NAME,
+        description =
+            "$SITE_NAME — play-to-earn chess with live video matches, Glicko-2 " +
+                "ratings and a global leaderboard.",
+        path = path,
+        index = false,
+    )
+
+    // --- body content (hidden, crawlable) ---
+
+    private fun profileBody(nickname: String): String {
+        val profile = userProvider.profileByNickname(nickname) ?: return ""
+
+        val facts = buildList {
+            add("Rating ${profile.rating}")
+
+            if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
+
+            if (!profile.country.isNullOrBlank()) add(esc(profile.country))
+        }.joinToString(" · ")
+
+        val bio = profile.bio?.takeIf { it.isNotBlank() }?.let { "<p>${esc(it.trim())}</p>" } ?: ""
+
+        return seoContent(
+            "<h1>${esc(profile.nickname)} — Chess profile</h1>" +
+                "<p>$facts.</p>" +
+                bio +
+                """<p><a href="/players">Browse the $SITE_NAME leaderboard</a></p>""",
+        )
+    }
+
+    private fun gameBody(id: String): String {
+        val game = gameProvider.summaryById(id) ?: return ""
+
+        val white = game.whiteNickname
+        val black = game.blackNickname
+        val label = "${variantLabel(game.variant)} ${speedLabel(game.speed)}"
+        val heading = "${esc(white ?: "White")} vs ${esc(black ?: "Black")} — $label chess game"
+        val moves = game.sans?.takeIf { it.isNotBlank() }?.let { "<p>Moves: ${esc(it)}</p>" } ?: ""
+
+        return seoContent(
+            "<h1>$heading</h1>" +
+                "<p>Result: ${esc(game.resultText)}.</p>" +
+                moves +
+                playerLink(white) +
+                playerLink(black),
+        )
+    }
+
+    private fun homeBody() = seoContent(
+        "<h1>$SITE_NAME — play live chess for stakes</h1>" +
+            "<p>$SITE_NAME is a play-to-earn chess platform with live video matches, " +
+            "Glicko-2 ratings and a global leaderboard.</p>" +
+            """<p><a href="/players">Players leaderboard</a></p>""",
+    )
+
+    private fun playersBody() = seoContent(
+        "<h1>Players &amp; leaderboard</h1>" +
+            "<p>Top-rated $SITE_NAME players by variant and speed.</p>",
+    )
+
+    // --- builders / helpers ---
+
+    private fun buildHead(meta: HeadMeta): String {
+        val canonical = "$origin${meta.path}"
+        val image = meta.ogImage?.takeIf { it.isNotBlank() } ?: "$origin/og-default.png"
+
+        return buildString {
+            appendLine(metaName("description", meta.description))
+            appendLine(link("canonical", canonical))
+
+            if (!meta.index) appendLine("""<meta name="robots" content="noindex">""")
+
+            appendLine("<title>${esc(meta.title)}</title>")
+            appendLine(metaProperty("og:site_name", SITE_NAME))
+            appendLine(metaProperty("og:type", meta.ogType))
+            appendLine(metaProperty("og:title", meta.title))
+            appendLine(metaProperty("og:description", meta.description))
+            appendLine(metaProperty("og:url", canonical))
+            appendLine(metaProperty("og:image", image))
+            appendLine(metaName("twitter:card", "summary_large_image"))
+            appendLine(metaName("twitter:title", meta.title))
+            appendLine(metaName("twitter:description", meta.description))
+            appendLine(metaName("twitter:image", image))
+
+            if (meta.jsonLd != null) {
+                appendLine("""<script type="application/ld+json">${meta.jsonLd}</script>""")
+            }
+        }
+    }
+
+    private fun profileDescription(profile: SeoProfile): String {
+        val facts = buildList {
+            add("Rating ${profile.rating}")
+
+            if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
+
+            if (!profile.country.isNullOrBlank()) add(profile.country)
+        }.joinToString(" · ")
+
+        val bio = profile.bio?.takeIf { it.isNotBlank() }?.trim()
+
+        return if (bio != null) {
+            "$facts — $bio"
+        } else {
+            "$facts. View ${profile.nickname}'s chess games and stats on $SITE_NAME."
+        }
+    }
+
+    private fun profileJsonLd(profile: SeoProfile, url: String): String {
+        val image = profile.avatarUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.let { ""","image":${jsonString(it)}""" }
+            ?: ""
+
+        return """{"@context":"https://schema.org","@type":"ProfilePage",""" +
+            """"mainEntity":{"@type":"Person","name":${jsonString(profile.nickname)},""" +
+            """"url":${jsonString(url)}$image}}"""
+    }
+
+    private fun homeJsonLd(): String =
+        """[{"@context":"https://schema.org","@type":"Organization","name":"$SITE_NAME",""" +
+            """"url":${jsonString("$origin/")},"logo":${jsonString("$origin/icons/Icon-512.png")}},""" +
+            """{"@context":"https://schema.org","@type":"WebSite","name":"$SITE_NAME",""" +
+            """"url":${jsonString("$origin/")}}]"""
+
+    private fun playerLink(nickname: String?): String {
+        if (nickname.isNullOrBlank()) return ""
+
+        return """<p><a href="/@${esc(nickname)}">${esc(nickname)}</a></p>"""
+    }
+
+    private fun seoContent(inner: String): String =
+        """<div id="seo-content" style="$SR_ONLY">$inner</div>"""
+
+    private fun variantLabel(variant: GameVariant): String =
+        variant.name.lowercase().replace('_', ' ')
+
+    private fun speedLabel(speed: Speed): String = speed.name.lowercase()
+
+    private fun metaName(name: String, content: String): String =
+        """<meta name="$name" content="${esc(content)}">"""
+
+    private fun metaProperty(property: String, content: String): String =
+        """<meta property="$property" content="${esc(content)}">"""
+
+    private fun link(rel: String, href: String): String =
+        """<link rel="$rel" href="${esc(href)}">"""
+
+    private fun esc(value: String): String = HtmlUtils.htmlEscape(value)
+
+    /** JSON string literal with `<`/`>` escaped so a value can't break out of the `<script>`. */
+    private fun jsonString(value: String): String = buildString {
+        append('"')
+
+        for (char in value) {
+            when (char) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '<' -> append("\\u003c")
+                '>' -> append("\\u003e")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
+            }
+        }
+
+        append('"')
+    }
+
+    private sealed interface SeoRoute {
+        data object Home : SeoRoute
+
+        data object Players : SeoRoute
+
+        data class Profile(val nickname: String, val path: String) : SeoRoute
+
+        data class Game(val id: String, val path: String) : SeoRoute
+
+        data class Other(val path: String) : SeoRoute
+    }
+
+    private data class HeadMeta(
+        val title: String,
+        val description: String,
+        val path: String,
+        val ogType: String = "website",
+        val index: Boolean = true,
+        val ogImage: String? = null,
+        val jsonLd: String? = null,
+    )
+
+    private companion object {
+        const val SITE_NAME = "PlayChess2Earn"
+
+        const val SR_ONLY =
+            "position:absolute;width:1px;height:1px;overflow:hidden;" +
+                "clip:rect(0 0 0 0);clip-path:inset(50%);border:0;padding:0;margin:-1px"
+
+        /** Single-segment paths that are app screens, so `/settings` is never a game. */
+        val RESERVED_TOP_LEVEL = setOf(
+            "players",
+            "signin",
+            "signup",
+            "forgot-password",
+            "reset-password",
+            "add-funds",
+            "emailconfirm",
+            "settings",
+            "tournament",
+            "404",
+        )
+    }
+}
