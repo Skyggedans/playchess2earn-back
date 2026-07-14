@@ -52,3 +52,7 @@ data class FriendshipRequestDeclinedEvent(val requesterId: Long, val addresseeId
 data class FriendshipRemovedEvent(val removedByUserId: Long, val otherUserId: Long)
 
 data class FollowedEvent(val followerId: Long, val followeeId: Long)
+
+data class TribunalCaseOpenedEvent(val caseId: Long, val reviewerUserIds: List<Long>)
+
+data class TribunalVerdictEvent(val caseId: Long, val accusedUserId: Long, val guilty: Boolean)

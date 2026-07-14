@@ -1,0 +1,97 @@
+package com.playchess2earn.chess.tribunal
+
+import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import jakarta.persistence.*
+import java.math.BigDecimal
+import java.util.Date
+
+
+/**
+ * One community-moderation case. Originates from a complaint (report-a-game) or
+ * auto-detection; references the game/complaint by scalar id (no FK). Resolves
+ * once every assigned reviewer ([TribunalVote]) has sealed a vote: a 4-of-5
+ * majority sets [verdict] + [status]=RESOLVED (GUILTY applies [type]'s reputation
+ * penalty), a split escalates to staff.
+ */
+@Entity
+@Table(
+    name = "tribunal_cases",
+    indexes = [
+        Index(name = "idx_tribunal_cases_status", columnList = "status, closes_at"),
+        Index(name = "idx_tribunal_cases_accused", columnList = "accused_nickname"),
+    ],
+)
+class TribunalCase(
+    @Id
+    @GeneratedValue(strategy = GenerationType.AUTO)
+    val id: Long? = null,
+
+    @Column(name = "game_id")
+    val gameId: String? = null,
+
+    @Column(name = "complaint_id")
+    val complaintId: Long? = null,
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    val type: TribunalCaseType,
+
+    @Column(name = "accused_nickname")
+    val accusedNickname: String,
+
+    @Column(name = "reporter_nickname")
+    val reporterNickname: String? = null,
+
+    @Column
+    val evidence: String? = null,
+
+    @Column
+    val stake: BigDecimal? = null,
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    val status: CaseStatus,
+
+    @Column
+    @Enumerated(EnumType.STRING)
+    val verdict: Verdict? = null,
+
+    @Column(name = "penalty_summary")
+    val penaltySummary: String? = null,
+
+    @Column(name = "opened_at")
+    val openedAt: Date? = null,
+
+    @Column(name = "closes_at")
+    val closesAt: Date? = null,
+
+    @Column(name = "resolved_at")
+    val resolvedAt: Date? = null,
+) : AbstractEntity()
+
+fun TribunalCase.copy(
+    status: CaseStatus = this.status,
+    verdict: Verdict? = this.verdict,
+    penaltySummary: String? = this.penaltySummary,
+    resolvedAt: Date? = this.resolvedAt,
+    createdAt: Date? = this.createdAt,
+    updatedAt: Date? = this.updatedAt,
+): TribunalCase = TribunalCase(
+    id = this.id,
+    gameId = this.gameId,
+    complaintId = this.complaintId,
+    type = this.type,
+    accusedNickname = this.accusedNickname,
+    reporterNickname = this.reporterNickname,
+    evidence = this.evidence,
+    stake = this.stake,
+    status = status,
+    verdict = verdict,
+    penaltySummary = penaltySummary,
+    openedAt = this.openedAt,
+    closesAt = this.closesAt,
+    resolvedAt = resolvedAt,
+).apply {
+    this.createdAt = createdAt
+    this.updatedAt = updatedAt
+}

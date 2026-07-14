@@ -10,6 +10,9 @@ import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.shared.storage.S3Properties
+import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
+import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
+import com.playchess2earn.chess.tribunal.TribunalProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -32,7 +35,10 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     MailProperties::class,
     StaleGameProperties::class,
     S3Properties::class,
-    StompRelayProperties::class
+    StompRelayProperties::class,
+    TribunalProperties::class,
+    TribunalModeratorProperties::class,
+    TribunalAutoDetectProperties::class
 )
 //@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication

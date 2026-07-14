@@ -19,7 +19,8 @@ class ComplaintService(
     private val complaintRepository: ComplaintRepository,
     private val complaintMapper: ComplaintMapper,
     private val gameService: GameService,
-    private val userService: UserService
+    private val userService: UserService,
+    private val tribunalPort: TribunalPort,
 )  {
     fun getAll(gameId: String): List<ComplaintDto> =
         complaintRepository.findAllByGameIdAndActiveTrue(gameId).map { complaint: Complaint ->
@@ -52,7 +53,13 @@ class ComplaintService(
             active = true
         )
 
-        complaintRepository.save(complaint)
+        val saved = complaintRepository.save(complaint)
+
+        // A report opens a Tribunal case (deduped per accused). The port lives in
+        // `complaint`; the adapter in `tribunal` — so no module cycle forms.
+        tribunalPort.openCaseFromComplaint(
+            saved.id!!, saved.gameId, saved.nickname, saved.createdBy, saved.reason,
+        )
     }
 
     @Transactional

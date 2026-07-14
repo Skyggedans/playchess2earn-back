@@ -314,6 +314,50 @@ class NotificationService(
         )
     }
 
+    @ApplicationModuleListener
+    fun onTribunalVerdict(event: TribunalVerdictEvent) {
+        val accused = userRepository.findById(event.accusedUserId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
+        }
+
+        self.sendTribunalVerdict(accused, event.guilty)
+    }
+
+    @ApplicationModuleListener
+    fun onTribunalCaseOpened(event: TribunalCaseOpenedEvent) {
+        event.reviewerUserIds.forEach { reviewerId ->
+            val reviewer = userRepository.findById(reviewerId).orElse(null) ?: return@forEach
+
+            self.sendTribunalCaseOpened(reviewer)
+        }
+    }
+
+    @Transactional
+    fun sendTribunalVerdict(toUser: User, guilty: Boolean) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TRIBUNAL_VERDICT,
+                toUser = toUser,
+                message = if (guilty) {
+                    "A Tribunal upheld a case about you — see your reputation."
+                } else {
+                    "A Tribunal dismissed a case about you."
+                },
+            )
+        )
+    }
+
+    @Transactional
+    fun sendTribunalCaseOpened(toUser: User) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TRIBUNAL_CASE_OPENED,
+                toUser = toUser,
+                message = "A new Tribunal case is awaiting your review.",
+            )
+        )
+    }
+
     /**
      * Drop the challenged user's still-open invite card once the challenge is
      * resolved (accepted from any surface, declined, or cancelled by the
@@ -416,6 +460,8 @@ class NotificationService(
             NotificationType.FRIENDSHIP_REMOVED -> "Friend removed" to "$from is no longer in your friends."
             NotificationType.FRIENDSHIP_DECLINED -> "Friend request declined" to "$from declined your friend request."
             NotificationType.FOLLOWED -> "New follower" to "$from started following you."
+            NotificationType.TRIBUNAL_VERDICT -> "Tribunal verdict" to (notification.message ?: "A Tribunal case about you was decided.")
+            NotificationType.TRIBUNAL_CASE_OPENED -> "Tribunal case to review" to "A new case is awaiting your review."
         }
     }
 
@@ -496,7 +542,9 @@ class NotificationService(
             )
 
             NotificationType.GAME_ACCEPTED,
-            NotificationType.GAME_DECLINED -> null
+            NotificationType.GAME_DECLINED,
+            NotificationType.TRIBUNAL_VERDICT,
+            NotificationType.TRIBUNAL_CASE_OPENED -> null
         }
     }
 

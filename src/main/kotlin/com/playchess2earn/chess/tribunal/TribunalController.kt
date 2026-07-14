@@ -1,0 +1,70 @@
+package com.playchess2earn.chess.tribunal
+
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
+import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
+import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
+import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
+import com.playchess2earn.chess.user.UserService
+import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+
+
+@RestController
+@RequestMapping("/tribunal")
+class TribunalController(
+    private val tribunalService: TribunalService,
+    private val tribunalQueryService: TribunalQueryService,
+    private val tribunalModeratorService: TribunalModeratorService,
+    private val userService: UserService,
+) {
+    /** Open cases (public). Per-viewer review flags when the caller is signed in. */
+    @GetMapping("/cases")
+    fun openCases(authentication: Authentication?): List<TribunalCaseDto> =
+        tribunalQueryService.openCases(viewerNickname(authentication))
+
+    @GetMapping("/archive")
+    fun archive(): List<TribunalResolvedCaseDto> = tribunalQueryService.archive()
+
+    @GetMapping("/count")
+    fun count(): Int = tribunalQueryService.openCaseCount()
+
+    /** Seal a blind vote (MODERATOR only, enforced in the security config). */
+    @PostMapping("/cases/{caseId}/vote")
+    fun vote(
+        authentication: Authentication,
+        @PathVariable caseId: Long,
+        @RequestBody request: CastVoteRequest,
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tribunalService.castVote(user.nickname, caseId, request.choice, request.rationale)
+    }
+
+    @GetMapping("/moderator/me")
+    fun moderatorStatus(authentication: Authentication): TribunalModeratorStatusDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return tribunalQueryService.moderatorStatus(user.id!!)
+    }
+
+    @PostMapping("/moderator")
+    fun becomeModerator(authentication: Authentication): TribunalModeratorStatusDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tribunalModeratorService.becomeModerator(user.id!!)
+
+        return tribunalQueryService.moderatorStatus(user.id!!)
+    }
+
+    private fun viewerNickname(authentication: Authentication?): String? {
+        val principal = authentication?.principal
+
+        return if (principal is UserPrincipal) principal.user.nickname else null
+    }
+}

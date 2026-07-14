@@ -1,0 +1,128 @@
+package com.playchess2earn.chess.tribunal
+
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tribunal.dto.EligibilityDto
+import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
+import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
+import com.playchess2earn.chess.tribunal.dto.TribunalPanelistDto
+import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
+import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.UserRole
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+
+
+/**
+ * Read side of the Tribunal. Open cases are anonymized and blind — only the
+ * count of sealed votes is exposed, never other reviewers' vote or rationale;
+ * the archive reveals the accused and the full panel once resolved.
+ */
+@Service
+class TribunalQueryService(
+    private val tribunalCaseRepository: TribunalCaseRepository,
+    private val tribunalVoteRepository: TribunalVoteRepository,
+    private val moderatorService: TribunalModeratorService,
+    private val userRepository: UserRepository,
+) {
+    fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
+        val cases = tribunalCaseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN)
+
+        if (cases.isEmpty()) return emptyList()
+
+        val votesByCase = tribunalVoteRepository
+            .findAllByCaseIdIn(cases.mapNotNull { it.id })
+            .groupBy { it.caseId }
+
+        return cases.map { case ->
+            val votes = votesByCase[case.id].orEmpty()
+            val myVote = viewerNickname?.let { v -> votes.find { it.reviewerNickname == v } }
+
+            TribunalCaseDto(
+                id = case.id!!,
+                type = case.type,
+                title = case.type.title,
+                stake = case.stake,
+                accusedMasked = mask(case.accusedNickname),
+                evidence = case.evidence,
+                votesIn = votes.count { it.sealedAt != null },
+                votesNeeded = votes.size,
+                closesAt = case.closesAt?.time ?: 0L,
+                canReview = myVote != null && myVote.sealedAt == null,
+                hasVoted = myVote?.sealedAt != null,
+            )
+        }
+    }
+
+    fun archive(): List<TribunalResolvedCaseDto> {
+        val cases = tribunalCaseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)
+
+        if (cases.isEmpty()) return emptyList()
+
+        val votesByCase = tribunalVoteRepository
+            .findAllByCaseIdIn(cases.mapNotNull { it.id })
+            .groupBy { it.caseId }
+
+        return cases.map { case ->
+            val verdict = case.verdict!!
+
+            val panel = votesByCase[case.id].orEmpty()
+                .filter { it.sealedAt != null && it.vote != null }
+                .map { v ->
+                    TribunalPanelistDto(
+                        nickname = v.reviewerNickname,
+                        accuracyPct = moderatorService.accuracyPct(v.reviewerNickname),
+                        vote = v.vote!!,
+                        rationale = v.rationale.orEmpty(),
+                    )
+                }
+
+            TribunalResolvedCaseDto(
+                id = case.id!!,
+                type = case.type,
+                title = case.type.title,
+                accused = case.accusedNickname,
+                resolvedAt = case.resolvedAt?.time ?: 0L,
+                verdict = verdict,
+                penaltySummary = case.penaltySummary.orEmpty(),
+                agree = panel.count { agrees(it.vote, verdict) },
+                total = panel.size,
+                panel = panel,
+            )
+        }
+    }
+
+    fun openCaseCount(): Int = tribunalCaseRepository.countByStatus(CaseStatus.OPEN).toInt()
+
+    fun moderatorStatus(userId: Long): TribunalModeratorStatusDto {
+        val user = userRepository
+            .findById(userId)
+            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No user with id $userId") }
+
+        val isModerator = UserRole.MODERATOR in user.roles
+        val snapshot = moderatorService.eligibility(userId)
+
+        return TribunalModeratorStatusDto(
+            isModerator = isModerator,
+            accuracyPct = if (isModerator) moderatorService.accuracyPct(user.nickname) else null,
+            reviewedCount = if (isModerator) moderatorService.reviewedCount(user.nickname) else null,
+            eligibility = EligibilityDto(
+                reputationHave = snapshot.reputationHave,
+                reputationNeed = snapshot.reputationNeed,
+                gamesHave = snapshot.gamesHave,
+                gamesNeed = snapshot.gamesNeed,
+                accountAgeMonthsHave = snapshot.accountAgeMonthsHave,
+                accountAgeMonthsNeed = snapshot.accountAgeMonthsNeed,
+                meetsAll = snapshot.meetsAll,
+            ),
+        )
+    }
+
+    private fun agrees(vote: VoteChoice, verdict: Verdict): Boolean =
+        (vote == VoteChoice.GUILTY && verdict == Verdict.GUILTY) ||
+            (vote == VoteChoice.NOT_GUILTY && verdict == Verdict.NOT_GUILTY)
+
+    /** `kingslayer_x` -> `k*****r_x`. Short nicknames are returned unchanged. */
+    private fun mask(nickname: String): String =
+        if (nickname.length <= 3) nickname
+        else "${nickname.first()}*****${nickname.takeLast(2)}"
+}

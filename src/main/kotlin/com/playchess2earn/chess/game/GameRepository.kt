@@ -159,4 +159,20 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun countFinishedRated(statuses: List<GameStatus>): Long
+
+    /**
+     * Nicknames [nickname] faced (as either colour) in games updated on/after
+     * [since] — the Tribunal's 90-day reviewer-exclusion set. May contain nulls
+     * (a missing opponent side); the caller filters them out.
+     */
+    @Query(
+        """
+        select case when g.whitePlayerNickname = :nickname then g.blackPlayerNickname
+                    else g.whitePlayerNickname end
+        from Game g
+        where (g.whitePlayerNickname = :nickname or g.blackPlayerNickname = :nickname)
+          and g.updatedAt >= :since
+        """
+    )
+    fun findOpponentNicknamesSince(nickname: String, since: Date): List<String?>
 }

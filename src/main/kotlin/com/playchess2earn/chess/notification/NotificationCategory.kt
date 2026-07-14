@@ -43,6 +43,9 @@ val NotificationType.category: NotificationCategory?
         NotificationType.FRIENDSHIP_DECLINED,
         NotificationType.FOLLOWED -> NotificationCategory.FRIENDS_SOCIAL
 
+        NotificationType.TRIBUNAL_VERDICT,
+        NotificationType.TRIBUNAL_CASE_OPENED -> NotificationCategory.TRIBUNAL
+
         NotificationType.GAME_ACCEPTED,
         NotificationType.GAME_DECLINED -> null
     }
