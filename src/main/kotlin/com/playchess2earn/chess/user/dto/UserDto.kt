@@ -65,6 +65,10 @@ data class UserDto(
     @param:JsonProperty("rating")
     val rating: Int = 1500,
 
+    /** Public 0–100 trust score; starts at 80. Mapped straight from the users row. */
+    @param:JsonProperty("reputation")
+    val reputation: Int = 80,
+
     @param:JsonProperty("createdAt")
     val createdAt: Date? = null,
 

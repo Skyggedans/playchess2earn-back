@@ -86,6 +86,7 @@ class GameService(
     @param:Lazy private val lobbyService: LobbyService,
     @param:Lazy private val self: GameService,
     private val lobbyRepository: LobbyRepository,
+    private val reputationPort: ReputationPort,
 )  {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -647,7 +648,25 @@ class GameService(
         val dto = self.saveGame(game.copy(status = GameStatus.CANCEL))
         publishGameState(dto)
 
+        penalizeAbandoner(game)
+
         return AbandonOutcome.ABANDONED
+    }
+
+    /**
+     * Dock the reputation of the side that let the game go stale without
+     * resigning. White is to move on an even half-move count, black on odd, so
+     * the side to move is the one who left. Only real two-player games are
+     * penalized — a game missing an opponent nickname is skipped.
+     */
+    private fun penalizeAbandoner(game: Game) {
+        val white = game.whitePlayerNickname
+        val black = game.blackPlayerNickname
+
+        if (white == null || black == null) return
+
+        val abandoner = if (game.halfMoves % 2 == 0) white else black
+        reputationPort.recordLeftGame(abandoner, game.id)
     }
 
     /**

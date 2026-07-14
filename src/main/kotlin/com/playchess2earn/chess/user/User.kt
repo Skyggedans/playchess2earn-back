@@ -71,6 +71,10 @@ class User(
 
     @Column
     val rating: Int = 1500,
+
+    /** Public 0–100 trust score; starts at 80. See the `reputation` module. */
+    @Column
+    val reputation: Int = 80,
 ) : AbstractEntity()
 
 fun User.copy(
@@ -93,6 +97,7 @@ fun User.copy(
     enabled: Boolean = this.enabled,
     avatarUrl: String? = this.avatarUrl,
     rating: Int = this.rating,
+    reputation: Int = this.reputation,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): User = User(
@@ -115,7 +120,8 @@ fun User.copy(
     discord = discord,
     enabled = enabled,
     avatarUrl = avatarUrl,
-    rating = rating
+    rating = rating,
+    reputation = reputation
 ).apply {
     this.createdAt = createdAt
     this.updatedAt = updatedAt

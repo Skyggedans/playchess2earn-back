@@ -103,6 +103,8 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/follows/{userId}/count"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/ratings"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/rating-history"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation/events"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user/password/change"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/complaint"), hasAuthority(UserRole.ADMIN.name))

@@ -38,6 +38,7 @@ class GameServiceAbandonTest {
     private val moneyService = mock(MoneyService::class.java)
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
     private val self = mock(GameService::class.java)
+    private val reputationPort = mock(ReputationPort::class.java)
 
     private val service = GameService(
         cacheManager = cacheManager,
@@ -57,6 +58,7 @@ class GameServiceAbandonTest {
         lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
         self = self,
         lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
+        reputationPort = reputationPort,
     )
 
     private fun <T> nn(value: T?): T = value as T
@@ -73,12 +75,20 @@ class GameServiceAbandonTest {
         creator = mock(User::class.java),
     )
 
-    private fun game(status: GameStatus) = Game(
+    private fun game(
+        status: GameStatus,
+        white: String? = null,
+        black: String? = null,
+        halfMoves: Int = 0,
+    ) = Game(
         id = "g1",
         lobby = lobby(),
         allMoves = emptyList(),
         timeLimit = GameTimeLimit.UNLIMITED,
         status = status,
+        whitePlayerNickname = white,
+        blackPlayerNickname = black,
+        halfMoves = halfMoves,
     )
 
     @Test
@@ -97,6 +107,36 @@ class GameServiceAbandonTest {
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
         verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        // No nicknames on the demo game -> nobody is penalized.
+        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+    }
+
+    @Test
+    fun penalizesTheSideToMoveWhenAbandoningAStartedGame() {
+        // Even half-move count -> white is to move, so white let it go stale.
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.abandonStaleGame("g1")
+
+        verify(reputationPort).recordLeftGame("alice", "g1")
+    }
+
+    @Test
+    fun penalizesBlackWhenItIsBlacksTurn() {
+        // Odd half-move count -> black is to move.
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 5)))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.abandonStaleGame("g1")
+
+        verify(reputationPort).recordLeftGame("bob", "g1")
     }
 
     @Test
