@@ -932,6 +932,23 @@ class GameService(
 
         val settlement = ratingService.settle(white, black, category, scoreWhite, game.id)
 
+        // The guard above proved both ids non-null (User.id has an open getter, so
+        // it cannot smart-cast).
+        val whiteId = white.id!!
+        val blackId = black.id!!
+
+        moneyService.settle(
+            lobbyGameId = lobby.id,
+            stake = lobby.bet,
+            whiteUserId = whiteId,
+            blackUserId = blackId,
+            winnerUserId = when (game.winnerSide) {
+                GameSide.WHITE -> whiteId
+                GameSide.BLACK -> blackId
+                null -> null
+            },
+        )
+
         return game.copy(
             whiteRatingDelta = (game.whiteRatingDelta ?: 0) + settlement.whiteDelta,
             blackRatingDelta = (game.blackRatingDelta ?: 0) + settlement.blackDelta,
