@@ -37,7 +37,28 @@ class UserService(
     private val userGameStatsProvider: UserGameStatsProvider,
     private val userChallengePolicyProvider: UserChallengePolicyProvider,
     private val sessionService: SessionService,
+    private val accountLockProvider: AccountLockProvider,
 )  {
+    /**
+     * Overlays the caller's OWN standing account lock. Called from
+     * [getCurrentUser] only: [getUser] must never carry it, so a visitor
+     * reading a locked player's profile sees an ordinary payload.
+     */
+    private fun withAccountLock(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        val lock = accountLockProvider.lockFor(userId) ?: return dto
+
+        return dto.copy(
+            lock = AccountLockDto(
+                reason = lock.reason,
+                lockedAt = lock.lockedAt.time,
+                lockedUntil = lock.lockedUntil?.time,
+                caseId = lock.caseId,
+            ),
+        )
+    }
+
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
         val userId = dto.id ?: return dto
@@ -106,7 +127,7 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = userMapper.mapToDto(user)
 
-        return withGameStats(userDto.copy(roles = user.roles))
+        return withAccountLock(withGameStats(userDto.copy(roles = user.roles)))
     }
 
     @Transactional

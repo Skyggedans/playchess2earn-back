@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.event.TribunalCaseOpenedEvent
@@ -12,6 +13,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
@@ -32,6 +34,7 @@ class TribunalService(
     private val userRepository: UserRepository,
     private val gameRepository: GameRepository,
     private val reputationService: ReputationService,
+    private val accountLockService: AccountLockService,
     private val eventPublisher: ApplicationEventPublisher,
     private val props: TribunalProperties,
 ) {
@@ -211,6 +214,8 @@ class TribunalService(
                 source = ReputationSource.TRIBUNAL,
                 caseId = case.id,
             )
+
+            lockFromVerdict(case, accusedUserId, now)
         }
 
         if (accusedUserId != null) {
@@ -218,5 +223,33 @@ class TribunalService(
                 TribunalVerdictEvent(case.id!!, accusedUserId, verdict == Verdict.GUILTY),
             )
         }
+    }
+
+    /**
+     * Applies [TribunalCaseType.lockPolicy]. NONE case types leave access alone.
+     *
+     * A direct synchronous call rather than an `@ApplicationModuleListener` on
+     * [TribunalVerdictEvent]: [resolve] runs inside `castVote`'s transaction, so
+     * verdict + penalty + lock either all commit or none do. The listener route
+     * is async and after-commit, which would leave a real window in which the
+     * verdict and the penalty are visible but the lock is not.
+     *
+     * [now] is the same instant written to `resolvedAt`, so the lockout screen's
+     * "N days from the verdict" caption is literally true.
+     */
+    private fun lockFromVerdict(case: TribunalCase, accusedUserId: Long, now: Date) {
+        val until = when (case.type.lockPolicy) {
+            TribunalLockPolicy.NONE -> return
+            TribunalLockPolicy.PERMANENT -> null
+            TribunalLockPolicy.TEMPORARY ->
+                Date.from(now.toInstant().plus(Duration.ofDays(props.temporaryLockDays)))
+        }
+
+        accountLockService.lock(
+            userId = accusedUserId,
+            reason = case.type.verdictReason,
+            caseId = case.id,
+            until = until,
+        )
     }
 }

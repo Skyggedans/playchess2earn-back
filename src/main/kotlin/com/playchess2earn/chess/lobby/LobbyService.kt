@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
@@ -35,8 +36,30 @@ class LobbyService(
     private val redisTemplate: RedisTemplate<String, Any>,
     private val userService: UserService,
     private val userRepository: UserRepository,
+    private val accountLockProvider: AccountLockProvider,
     @param:Lazy private val self: LobbyService,
 )  {
+    /**
+     * A locked account may not start or join a game. Deliberately NOT wired into
+     * `UserPrincipal.isAccountNonLocked` — a locked player MUST be able to log
+     * in and read the lockout screen, and returning false there makes Spring
+     * throw `LockedException` at authentication.
+     *
+     * Not applied to [cancelGame] / [cancelAllChallenges]: a locked player must
+     * be able to withdraw from pending challenges. Blocking an exit strands
+     * their opponents and their stake — that is a bug, not enforcement.
+     */
+    private fun requireUnlocked(user: User) {
+        // getAuthenticatedUser's String-principal branch hands back a transient,
+        // unsaved User with a null id. Treat as unlocked rather than NPE — that
+        // path has no persisted account to lock.
+        val userId = user.id ?: return
+
+        accountLockProvider.lockFor(userId) ?: return
+
+        throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+    }
+
     @ApplicationModuleListener
     fun onNotificationInviteDeclined(event: NotificationInviteDeclinedEvent) {
         val user = userRepository.findById(event.declinedByUserId).orElseThrow {
@@ -116,6 +139,8 @@ class LobbyService(
 
     @Transactional
     fun createGame(user: User, createDto: LobbyGameCreateDto): LobbyGameDto {
+        requireUnlocked(user)
+
         val lobbyGame = LobbyGame(
             bet = createDto.bet,
             creator = user,
@@ -176,6 +201,8 @@ class LobbyService(
 
     @Transactional
     fun acceptGame(user: User, id: String): LobbyGameDto {
+        requireUnlocked(user)
+
         val lobby = lobbyRepository.findById(id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Lobby game $id not found")
         }
@@ -216,6 +243,8 @@ class LobbyService(
 
     @Transactional
     fun setGameCommission(user: User, priorityDto: LobbyCommissionDto): LobbyGameDto {
+        requireUnlocked(user)
+
         val lobby = lobbyRepository.findById(priorityDto.id).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
         }

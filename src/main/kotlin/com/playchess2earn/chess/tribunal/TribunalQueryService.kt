@@ -62,33 +62,62 @@ class TribunalQueryService(
             .findAllByCaseIdIn(cases.mapNotNull { it.id })
             .groupBy { it.caseId }
 
-        return cases.map { case ->
-            val verdict = case.verdict!!
+        return cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty()) }
+    }
 
-            val panel = votesByCase[case.id].orEmpty()
-                .filter { it.sealedAt != null && it.vote != null }
-                .map { v ->
-                    TribunalPanelistDto(
-                        nickname = v.reviewerNickname,
-                        accuracyPct = moderatorService.accuracyPct(v.reviewerNickname),
-                        vote = v.vote!!,
-                        rationale = v.rationale.orEmpty(),
-                    )
-                }
+    /**
+     * One resolved case, by id. The archive is public, so this is too — it
+     * discloses nothing [archive] does not already list. Backs the lockout
+     * screen's "What happened" card without shipping the whole archive.
+     */
+    fun archivedCase(caseId: Long): TribunalResolvedCaseDto {
+        val case = tribunalCaseRepository
+            .findById(caseId)
+            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
 
-            TribunalResolvedCaseDto(
-                id = case.id!!,
-                type = case.type,
-                title = case.type.title,
-                accused = case.accusedNickname,
-                resolvedAt = case.resolvedAt?.time ?: 0L,
-                verdict = verdict,
-                penaltySummary = case.penaltySummary.orEmpty(),
-                agree = panel.count { agrees(it.vote, verdict) },
-                total = panel.size,
-                panel = panel,
-            )
+        if (case.status != CaseStatus.RESOLVED) {
+            throw ApiException(HttpStatus.NOT_FOUND, "Case $caseId is not resolved")
         }
+
+        return toResolvedCaseDto(case, tribunalVoteRepository.findAllByCaseIdIn(listOf(caseId)))
+    }
+
+    /**
+     * Lifted verbatim out of [archive]'s map body so both assemble an identical
+     * payload. [archive] keeps its batched `findAllByCaseIdIn` (N+1 avoidance
+     * across many cases) and passes the pre-grouped votes in.
+     */
+    private fun toResolvedCaseDto(
+        case: TribunalCase,
+        votes: List<TribunalVote>,
+    ): TribunalResolvedCaseDto {
+        val verdict = case.verdict!!
+
+        val panel = votes
+            .filter { it.sealedAt != null && it.vote != null }
+            .map { v ->
+                TribunalPanelistDto(
+                    nickname = v.reviewerNickname,
+                    accuracyPct = moderatorService.accuracyPct(v.reviewerNickname),
+                    vote = v.vote!!,
+                    rationale = v.rationale.orEmpty(),
+                )
+            }
+
+        return TribunalResolvedCaseDto(
+            id = case.id!!,
+            type = case.type,
+            title = case.type.title,
+            accused = case.accusedNickname,
+            resolvedAt = case.resolvedAt?.time ?: 0L,
+            verdict = verdict,
+            penaltySummary = case.penaltySummary.orEmpty(),
+            evidence = case.evidence,
+            gameId = case.gameId,
+            agree = panel.count { agrees(it.vote, verdict) },
+            total = panel.size,
+            panel = panel,
+        )
     }
 
     fun openCaseCount(): Int = tribunalCaseRepository.countByStatus(CaseStatus.OPEN).toInt()

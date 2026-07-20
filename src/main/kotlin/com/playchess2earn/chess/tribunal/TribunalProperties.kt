@@ -12,6 +12,8 @@ data class TribunalProperties(
     val verdictThreshold: Int = 4,
     val opponentExclusionWindow: Duration = Duration.ofDays(90),
     val minRationaleChars: Int = 20,
+    /** Days a [TribunalLockPolicy.TEMPORARY] account lock stands for. */
+    val temporaryLockDays: Long = 30,
 )
 
 /** Requirements to become a moderator (checked live; the role is the membership). */

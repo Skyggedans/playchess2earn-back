@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -32,12 +34,13 @@ class TribunalServiceTest {
     private val userRepository = mock(UserRepository::class.java)
     private val gameRepository = mock(GameRepository::class.java)
     private val reputationService = mock(ReputationService::class.java)
+    private val accountLockService = mock(AccountLockService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties() // window 48h, panel 5, threshold 4, rationale 20
 
     private val service = TribunalService(
         caseRepository, voteRepository, moderatorService, userRepository,
-        gameRepository, reputationService, eventPublisher, props,
+        gameRepository, reputationService, accountLockService, eventPublisher, props,
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -103,6 +106,116 @@ class TribunalServiceTest {
         verify(reputationService).applyEvent(
             7L, -40, "Engine assistance confirmed by Tribunal", ReputationSource.TRIBUNAL, 1L, null,
         )
+    }
+
+    /** ENGINE_ASSISTANCE is PERMANENT -> a null term. The mockup's red pill. */
+    @Test
+    fun aGuiltyEngineAssistanceVerdictLocksTheAccountPermanently() {
+        givenFourGuiltyVotesOn(TribunalCaseType.ENGINE_ASSISTANCE)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null)
+    }
+
+    /** MULTI_ACCOUNTING is TEMPORARY -> now + temporaryLockDays. The mockup's amber pill. */
+    @Test
+    fun aGuiltyMultiAccountingVerdictLocksTheAccountForTheConfiguredTerm() {
+        givenFourGuiltyVotesOn(TribunalCaseType.MULTI_ACCOUNTING)
+
+        val before = Date()
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        val until = ArgumentCaptor.forClass(Date::class.java)
+
+        // `reason` is a non-null Kotlin param and eq() returns null, so it needs
+        // laundering through nn() or the intrinsic null-check aborts the verify.
+        verify(accountLockService).lock(
+            eq(7L), nn(eq("Multi-accounting confirmed by Tribunal")), eq(1L), until.capture(),
+        )
+
+        // A tolerance, never an exact Date: `now` is stamped inside resolve().
+        val expected = Date(before.time + props.temporaryLockDays * 86_400_000)
+
+        assertThat(until.value).isCloseTo(expected, 5000)
+    }
+
+    @Test
+    fun aGuiltyChatAbuseVerdictPenalizesReputationButLeavesAccessAlone() {
+        givenFourGuiltyVotesOn(TribunalCaseType.CHAT_ABUSE)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verify(reputationService).applyEvent(
+            7L, -5, "Chat abuse confirmed by Tribunal", ReputationSource.TRIBUNAL, 1L, null,
+        )
+        verifyNoInteractions(accountLockService)
+    }
+
+    /**
+     * Pins an inherited gap rather than fixing it: when the accused nickname does
+     * not resolve, the case still saves RESOLVED/GUILTY but gets no reputation
+     * event, no verdict event — and now no lock.
+     */
+    @Test
+    fun aGuiltyVerdictAgainstAnUnresolvableNicknameLocksNothing() {
+        givenFourGuiltyVotesOn(TribunalCaseType.ENGINE_ASSISTANCE)
+        given(userRepository.findByNickname("accused")).willReturn(null)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(accountLockService)
+    }
+
+    @Test
+    fun aNotGuiltyVerdictLocksNothing() {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity()))
+        given(voteRepository.findByCaseIdAndReviewerNickname(1L, "m5"))
+            .willReturn(TribunalVote(caseId = 1L, reviewerNickname = "m5"))
+        given(voteRepository.findAllByCaseId(1L))
+            .willReturn((1..5).map { sealed("m$it", VoteChoice.NOT_GUILTY) })
+        given(userRepository.findByNickname("accused")).willReturn(accusedUser())
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(accountLockService)
+    }
+
+    @Test
+    fun aSplitPanelEscalatesAndLocksNothing() {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity()))
+        given(voteRepository.findByCaseIdAndReviewerNickname(1L, "m5"))
+            .willReturn(TribunalVote(caseId = 1L, reviewerNickname = "m5"))
+        given(voteRepository.findAllByCaseId(1L)).willReturn(
+            listOf(
+                sealed("m1", VoteChoice.GUILTY),
+                sealed("m2", VoteChoice.GUILTY),
+                sealed("m3", VoteChoice.GUILTY),
+                sealed("m4", VoteChoice.NOT_GUILTY),
+                sealed("m5", VoteChoice.NOT_GUILTY),
+            ),
+        )
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(accountLockService)
+    }
+
+    private fun givenFourGuiltyVotesOn(type: TribunalCaseType) {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity(type)))
+        given(voteRepository.findByCaseIdAndReviewerNickname(1L, "m5"))
+            .willReturn(TribunalVote(caseId = 1L, reviewerNickname = "m5"))
+        given(voteRepository.findAllByCaseId(1L)).willReturn(
+            listOf(
+                sealed("m1", VoteChoice.GUILTY),
+                sealed("m2", VoteChoice.GUILTY),
+                sealed("m3", VoteChoice.GUILTY),
+                sealed("m4", VoteChoice.GUILTY),
+                sealed("m5", VoteChoice.NOT_GUILTY),
+            ),
+        )
+        given(userRepository.findByNickname("accused")).willReturn(accusedUser())
     }
 
     @Test

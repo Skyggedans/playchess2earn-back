@@ -1,9 +1,11 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
@@ -108,6 +110,60 @@ class TribunalQueryServiceTest {
         assertThat(dto.panel.map { it.rationale }).containsExactly("clear", "unsure")
         assertThat(dto.agree).isEqualTo(1) // one GUILTY vote matches the GUILTY verdict
         assertThat(dto.total).isEqualTo(2)
+    }
+
+    private fun resolvedCase() = TribunalCase(
+        id = 1531L,
+        gameId = null, // auto-detected engine cases link no game
+        type = TribunalCaseType.ENGINE_ASSISTANCE,
+        accusedNickname = "winged004",
+        evidence = "Average engine match 96% across 4 recent rated games",
+        status = CaseStatus.RESOLVED,
+        verdict = Verdict.GUILTY,
+        penaltySummary = "−40 reputation · winnings from the flagged games returned",
+        resolvedAt = Date(1_700_000_000_000),
+    )
+
+    @Test
+    fun archivedCaseReturnsTheAssembledCaseWithItsEvidenceAndPanel() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(resolvedCase()))
+        given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(
+            listOf(
+                TribunalVote(caseId = 1531L, reviewerNickname = "kingslayer_x", vote = VoteChoice.GUILTY, rationale = "engine match stays above 95%", sealedAt = Date()),
+                TribunalVote(caseId = 1531L, reviewerNickname = "queens_gambit_irl", vote = VoteChoice.NOT_GUILTY, rationale = "three games is a thin sample", sealedAt = Date()),
+            ),
+        )
+        given(moderatorService.accuracyPct(nn(anyString()))).willReturn(97)
+
+        val dto = service.archivedCase(1531L)
+
+        assertThat(dto.id).isEqualTo(1531L)
+        assertThat(dto.verdict).isEqualTo(Verdict.GUILTY)
+        // The evidence is the only truthful source for the lockout's match figure.
+        assertThat(dto.evidence).isEqualTo("Average engine match 96% across 4 recent rated games")
+        assertThat(dto.gameId).isNull()
+        assertThat(dto.panel).hasSize(2)
+        assertThat(dto.agree).isEqualTo(1)
+        assertThat(dto.total).isEqualTo(2)
+    }
+
+    @Test
+    fun archivedCaseIs404ForAnUnknownId() {
+        given(caseRepository.findById(404L)).willReturn(Optional.empty())
+
+        assertThatThrownBy { service.archivedCase(404L) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("No case with id 404")
+    }
+
+    /** The archive is resolved cases only — an open case must not leak through it. */
+    @Test
+    fun archivedCaseIs404ForACaseThatIsNotResolved() {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCase()))
+
+        assertThatThrownBy { service.archivedCase(1L) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("is not resolved")
     }
 
     @Test

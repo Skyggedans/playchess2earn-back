@@ -39,6 +39,19 @@ data class TribunalResolvedCaseDto(
     val resolvedAt: Long,
     val verdict: Verdict,
     val penaltySummary: String,
+    /**
+     * Verbatim, the evidence the panel saw — for auto-detected engine cases it
+     * reads "Average engine match N% across M recent rated games"
+     * ([com.playchess2earn.chess.tribunal.TribunalAutoDetectService]), the only
+     * truthful source for the lockout screen's match figure. Discloses nothing
+     * new: [TribunalCaseDto.evidence] is already public on `GET /tribunal/cases`.
+     */
+    val evidence: String? = null,
+    /**
+     * The single game the case links to, when it has one. Often null —
+     * auto-detected engine cases pass `gameId = null`.
+     */
+    val gameId: String? = null,
     val agree: Int,
     val total: Int,
     val panel: List<TribunalPanelistDto>,

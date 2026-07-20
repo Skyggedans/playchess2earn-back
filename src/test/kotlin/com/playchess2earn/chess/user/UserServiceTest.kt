@@ -36,6 +36,7 @@ class UserServiceTest {
         userGameStatsProvider = mock(UserGameStatsProvider::class.java),
         userChallengePolicyProvider = mock(UserChallengePolicyProvider::class.java),
         sessionService = mock(SessionService::class.java),
+        accountLockProvider = mock(AccountLockProvider::class.java),
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.

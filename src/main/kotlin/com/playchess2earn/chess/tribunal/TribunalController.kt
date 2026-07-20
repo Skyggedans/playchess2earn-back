@@ -31,6 +31,14 @@ class TribunalController(
     @GetMapping("/archive")
     fun archive(): List<TribunalResolvedCaseDto> = tribunalQueryService.archive()
 
+    /**
+     * One resolved case (public, like the archive it comes from). Backs the
+     * lockout screen's "What happened" card without shipping the whole archive.
+     */
+    @GetMapping("/archive/{caseId}")
+    fun archivedCase(@PathVariable caseId: Long): TribunalResolvedCaseDto =
+        tribunalQueryService.archivedCase(caseId)
+
     @GetMapping("/count")
     fun count(): Int = tribunalQueryService.openCaseCount()
 

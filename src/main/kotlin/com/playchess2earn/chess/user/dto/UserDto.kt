@@ -91,4 +91,20 @@ data class UserDto(
      */
     @param:JsonProperty("challengePolicy")
     val challengePolicy: AudiencePolicy? = null,
+
+    /**
+     * The caller's OWN standing account lock. Filled in by
+     * [com.playchess2earn.chess.user.UserService.getCurrentUser] ONLY — a
+     * visitor reading someone else's profile via `getUser` never receives it,
+     * so a locked player's public profile renders exactly like anyone else's.
+     *
+     * Nullable on purpose, twice over: the lock lives in its own table, so the
+     * MapStruct `User -> UserDto` mapping has no source and must be allowed to
+     * leave it unset (a non-null Kotlin DTO field with no source NPEs inside
+     * MapStruct and surfaces as a mystery 401 — the `challengePolicy`
+     * precedent above); and `@JsonInclude(NON_NULL)` then omits the key
+     * entirely for the ~all users who are not locked.
+     */
+    @param:JsonProperty("lock")
+    val lock: AccountLockDto? = null,
 )

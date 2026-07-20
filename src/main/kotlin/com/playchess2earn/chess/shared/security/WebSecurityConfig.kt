@@ -114,6 +114,7 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/referral/{code}/visit"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive/{caseId}"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/count"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/tribunal/cases/{caseId}/vote"), hasAuthority(UserRole.MODERATOR.name))
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user/password/change"), permitAll)
