@@ -14,6 +14,7 @@ import com.playchess2earn.chess.shared.storage.S3Properties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
 import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
 import com.playchess2earn.chess.tribunal.TribunalProperties
+import com.playchess2earn.chess.trophy.TrophyProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -40,7 +41,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     StompRelayProperties::class,
     TribunalProperties::class,
     TribunalModeratorProperties::class,
-    TribunalAutoDetectProperties::class
+    TribunalAutoDetectProperties::class,
+    TrophyProperties::class
 )
 //@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication

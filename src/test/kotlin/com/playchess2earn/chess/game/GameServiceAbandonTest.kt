@@ -40,6 +40,7 @@ class GameServiceAbandonTest {
     private val self = mock(GameService::class.java)
     private val reputationPort = mock(ReputationPort::class.java)
     private val referralPort = mock(ReferralPort::class.java)
+    private val trophyPort = mock(TrophyPort::class.java)
 
     private val service = GameService(
         cacheManager = cacheManager,
@@ -61,6 +62,7 @@ class GameServiceAbandonTest {
         lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
         reputationPort = reputationPort,
         referralPort = referralPort,
+        trophyPort = trophyPort,
     )
 
     private fun <T> nn(value: T?): T = value as T

@@ -88,6 +88,7 @@ class GameService(
     private val lobbyRepository: LobbyRepository,
     private val reputationPort: ReputationPort,
     private val referralPort: ReferralPort,
+    private val trophyPort: TrophyPort,
 )  {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -600,6 +601,7 @@ class GameService(
         entityManager.flush()
         syncCurrentRound(saved)
         creditReferrals(saved)
+        creditTrophies(saved)
 
         return gameMapper.mapToStompDto(saved)
     }
@@ -619,6 +621,22 @@ class GameService(
 
         listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id)
             .forEach { referralPort.recordPaidGameFinished(it) }
+    }
+
+    /**
+     * Invalidate both players' trophy progress so the next profile view
+     * recomputes it.
+     *
+     * Unlike [creditReferrals] this does not require a stake: Night Owl and
+     * Arch-Rivals count casual games too, and it is each trophy's own query that
+     * decides what a stake means to it — not this hook. Re-running per rematch
+     * round is harmless, since marking an already-stale row costs one update.
+     */
+    private fun creditTrophies(game: Game) {
+        if (game.status !in GameStatus.FINISHED) return
+
+        listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id)
+            .forEach { trophyPort.recordGameFinished(it) }
     }
 
     fun publishGameState(gameDto: StompGameShortDto) {
