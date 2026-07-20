@@ -1,0 +1,74 @@
+package com.playchess2earn.chess.crypto
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+import java.math.BigDecimal
+
+
+/**
+ * All crypto-wallet configuration, bound from the `crypto:` block.
+ *
+ * Every nested type is a data class with defaults so relaxed constructor binding
+ * works (a nested class missing a default silently breaks binding). Secrets
+ * ([masterMnemonic], [Network.hotWalletPrivateKey]) come from the environment and
+ * must never be logged. Networks default to `enabled = false`, so the wallet is
+ * dormant until a network is explicitly turned on with a real RPC/API endpoint.
+ */
+@ConfigurationProperties(prefix = "crypto")
+data class CryptoProperties(
+    val masterMnemonic: String = "",
+    val mnemonicPassphrase: String = "",
+    val networks: Networks = Networks(),
+    val withdrawal: Withdrawal = Withdrawal(),
+) {
+    fun network(network: CryptoNetwork): Network = when (network) {
+        CryptoNetwork.ETH -> networks.eth
+        CryptoNetwork.TRX -> networks.trx
+    }
+
+    data class Networks(
+        val eth: Network = Network(),
+        val trx: Network = Network(),
+    )
+
+    /**
+     * One shape for both chains. ETH uses [rpcUrl]/[chainId]; TRX uses
+     * [apiUrl]/[apiKey] (TronGrid). Fields not applicable to a chain simply keep
+     * their defaults.
+     */
+    data class Network(
+        val enabled: Boolean = false,
+        val rpcUrl: String = "",
+        val apiUrl: String = "",
+        val apiKey: String = "",
+        val chainId: Long = 1,
+        val confirmationsRequired: Int = 12,
+        val hotWalletAddress: String = "",
+        val hotWalletPrivateKey: String = "",
+        val pollIntervalSeconds: Long = 30,
+        val sweepThresholdUsd: BigDecimal = BigDecimal("10.00"),
+        val syncLagBlocksWarn: Long = 50,
+        val hotWalletMinNative: BigDecimal = BigDecimal.ZERO,
+        val tokens: Tokens = Tokens(),
+    )
+
+    data class Tokens(
+        val usdt: TokenSpec = TokenSpec(),
+        val usdc: TokenSpec = TokenSpec(),
+    ) {
+        fun spec(token: CryptoToken): TokenSpec = when (token) {
+            CryptoToken.USDT -> usdt
+            CryptoToken.USDC -> usdc
+        }
+    }
+
+    data class TokenSpec(
+        val contractAddress: String = "",
+        val decimals: Int = 6,
+    )
+
+    data class Withdrawal(
+        /** 0 = every withdrawal needs manual admin approval. */
+        val autoApproveThresholdUsd: BigDecimal = BigDecimal.ZERO,
+        val dailyLimitUsd: BigDecimal = BigDecimal("1000.00"),
+    )
+}

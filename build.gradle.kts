@@ -86,6 +86,10 @@ dependencies {
     // per replica. Used for the live-games broadcast.
     implementation("net.javacrumbs.shedlock:shedlock-spring:5.16.0")
     implementation("net.javacrumbs.shedlock:shedlock-provider-redis-spring:5.16.0")
+    // Crypto wallet: BIP-39/32/44 HD derivation, secp256k1, keccak, ECDSA (reused
+    // for Tron signing) and ABI encode/decode. core only — no web3j:contracts (ABI
+    // is hand-encoded) and no Tron SDK (TronGrid is hit over Spring RestClient).
+    implementation("org.web3j:core:4.12.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
