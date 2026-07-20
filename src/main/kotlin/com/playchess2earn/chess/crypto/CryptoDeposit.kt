@@ -93,6 +93,9 @@ class CryptoDeposit(
     @Column(name = "sweep_tx_hash")
     val sweepTxHash: String? = null,
 
+    @Column(name = "gas_tx_hash")
+    val gasTxHash: String? = null,
+
     @Column(name = "failure_reason")
     val failureReason: String? = null,
 ) : AbstractEntity()
@@ -101,6 +104,7 @@ fun CryptoDeposit.copy(
     status: CryptoDepositStatus = this.status,
     confirmations: Int = this.confirmations,
     sweepTxHash: String? = this.sweepTxHash,
+    gasTxHash: String? = this.gasTxHash,
     failureReason: String? = this.failureReason,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
@@ -120,6 +124,7 @@ fun CryptoDeposit.copy(
     blockNumber = this.blockNumber,
     blockHash = this.blockHash,
     sweepTxHash = sweepTxHash,
+    gasTxHash = gasTxHash,
     failureReason = failureReason,
 ).apply {
     this.createdAt = createdAt
