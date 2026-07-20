@@ -39,6 +39,7 @@ class GameServiceAbandonTest {
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
     private val self = mock(GameService::class.java)
     private val reputationPort = mock(ReputationPort::class.java)
+    private val referralPort = mock(ReferralPort::class.java)
 
     private val service = GameService(
         cacheManager = cacheManager,
@@ -59,6 +60,7 @@ class GameServiceAbandonTest {
         self = self,
         lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
         reputationPort = reputationPort,
+        referralPort = referralPort,
     )
 
     private fun <T> nn(value: T?): T = value as T

@@ -105,6 +105,12 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/rating-history"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation/events"), permitAll)
+                // Must precede the /referral/{code} rule below: rules match in
+                // order, and the code pattern would otherwise swallow this path
+                // and permitAll the leaderboard.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/referral/leaderboard"), authenticated)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/referral/{code}"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/referral/{code}/visit"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/count"), permitAll)

@@ -87,6 +87,7 @@ class GameService(
     @param:Lazy private val self: GameService,
     private val lobbyRepository: LobbyRepository,
     private val reputationPort: ReputationPort,
+    private val referralPort: ReferralPort,
 )  {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -598,8 +599,26 @@ class GameService(
 
         entityManager.flush()
         syncCurrentRound(saved)
+        creditReferrals(saved)
 
         return gameMapper.mapToStompDto(saved)
+    }
+
+    /**
+     * Tell the referral programme both sides finished a paid game — an invitee's
+     * first one turns their referral ACTIVE and accrues the referrer's reward.
+     * Only concluded (not cancelled) staked games count.
+     *
+     * Called on every terminal save, so it runs again for each rematch round on
+     * an already-finished game; the port is idempotent per invitee, which is
+     * what keeps one friend worth one reward.
+     */
+    private fun creditReferrals(game: Game) {
+        if (game.status !in GameStatus.FINISHED) return
+        if (game.lobby.bet <= BigDecimal.ZERO) return
+
+        listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id)
+            .forEach { referralPort.recordPaidGameFinished(it) }
     }
 
     fun publishGameState(gameDto: StompGameShortDto) {

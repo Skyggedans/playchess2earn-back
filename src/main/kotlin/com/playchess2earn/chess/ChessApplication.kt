@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.email.MailProperties
+import com.playchess2earn.chess.referral.ReferralProperties
 import com.playchess2earn.chess.shared.storage.S3Properties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
 import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
@@ -33,6 +34,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     JwtProperties::class,
     LiveKitProperties::class,
     MailProperties::class,
+    ReferralProperties::class,
     StaleGameProperties::class,
     S3Properties::class,
     StompRelayProperties::class,
