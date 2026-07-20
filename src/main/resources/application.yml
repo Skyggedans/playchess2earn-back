@@ -130,8 +130,11 @@ crypto:
           contract-address: ${TRX_USDC_CONTRACT:TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8}
           decimals: 6
   withdrawal:
+    enabled: ${CRYPTO_WITHDRAWAL_ENABLED:true}
     auto-approve-threshold-usd: ${CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD:0}
+    manual-approval-ceiling-usd: ${CRYPTO_WITHDRAWAL_MANUAL_CEILING_USD:10000.00}
     daily-limit-usd: ${CRYPTO_WITHDRAWAL_DAILY_LIMIT_USD:1000.00}
+    fee-usd: ${CRYPTO_WITHDRAWAL_FEE_USD:1.00}
 
 device-auth:
   redirect-uris:

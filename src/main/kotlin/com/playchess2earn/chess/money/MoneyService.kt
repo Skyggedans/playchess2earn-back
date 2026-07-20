@@ -9,7 +9,6 @@ import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-
 /**
  * The game's balance façade — `game` and `lobby` call it to check funds, reserve
  * bets, refund, take cancel penalties and settle a finished game. It is backed by
@@ -34,7 +33,13 @@ class MoneyService(
     private val balanceTransactionRepository: BalanceTransactionRepository,
     private val moneyProperties: MoneyProperties,
 ) {
-    fun hasMoneyOnBalance(user: User, amount: BigDecimal): Boolean {
+    /** Total USD held across all balances (available + pending) — the ledger side of reconciliation. */
+    fun totalCustodyUsd(): BigDecimal = userBalanceRepository.totalCustodyUsd()
+
+    fun hasMoneyOnBalance(
+        user: User,
+        amount: BigDecimal,
+    ): Boolean {
         if (!moneyProperties.enforce) return true
 
         val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)
@@ -42,7 +47,11 @@ class MoneyService(
         return balance != null && balance.availableAmount >= amount
     }
 
-    fun reserve(user: User, lobbyGameId: String, amount: BigDecimal) {
+    fun reserve(
+        user: User,
+        lobbyGameId: String,
+        amount: BigDecimal,
+    ) {
         if (!moneyProperties.enforce) return
 
         val balance = getOrCreate(user)
@@ -51,12 +60,13 @@ class MoneyService(
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
         }
 
-        val updated = userBalanceRepository.saveAndFlush(
-            balance.copy(
-                availableAmount = balance.availableAmount.subtract(amount),
-                pendingAmount = balance.pendingAmount.add(amount),
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(
+                    availableAmount = balance.availableAmount.subtract(amount),
+                    pendingAmount = balance.pendingAmount.add(amount),
+                ),
             )
-        )
 
         record(user, BalanceTxType.GAME_RESERVE, amount.negate(), updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
     }
@@ -77,9 +87,10 @@ class MoneyService(
 
         if (charge <= BigDecimal.ZERO) return
 
-        val updated = userBalanceRepository.saveAndFlush(
-            balance.copy(availableAmount = balance.availableAmount.subtract(charge))
-        )
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(availableAmount = balance.availableAmount.subtract(charge)),
+            )
 
         record(user, BalanceTxType.COMMISSION, charge.negate(), updated.availableAmount, null, null)
     }
@@ -145,11 +156,75 @@ class MoneyService(
         referenceId: String?,
     ) {
         val balance = getOrCreate(user)
-        val updated = userBalanceRepository.saveAndFlush(
-            balance.copy(availableAmount = balance.availableAmount.add(amount))
-        )
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(availableAmount = balance.availableAmount.add(amount)),
+            )
 
         record(user, type, amount, updated.availableAmount, referenceType, referenceId)
+    }
+
+    /**
+     * Holds funds for a pending withdrawal: available → pending. No ledger row —
+     * pending is a hold, not a settled move (mirrors a game reserve's economics,
+     * finalised only on completion). Throws if the balance can't cover it. Not
+     * enforce-gated: a user withdraws their own real balance.
+     */
+    @Transactional
+    fun reserveForWithdrawal(
+        user: User,
+        totalChargeUsd: BigDecimal,
+    ) {
+        val balance = getOrCreate(user)
+
+        if (balance.availableAmount < totalChargeUsd) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
+        }
+
+        userBalanceRepository.saveAndFlush(
+            balance.copy(
+                availableAmount = balance.availableAmount.subtract(totalChargeUsd),
+                pendingAmount = balance.pendingAmount.add(totalChargeUsd),
+            ),
+        )
+    }
+
+    /** Returns a held-but-not-sent withdrawal to available (reject / provably-failed tx). */
+    @Transactional
+    fun releaseWithdrawal(
+        user: User,
+        totalChargeUsd: BigDecimal,
+    ) {
+        val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD) ?: return
+
+        userBalanceRepository.saveAndFlush(
+            balance.copy(
+                availableAmount = balance.availableAmount.add(totalChargeUsd),
+                pendingAmount = balance.pendingAmount.subtract(totalChargeUsd),
+            ),
+        )
+    }
+
+    /**
+     * Finalises a completed withdrawal: the held funds leave the platform. Clears
+     * the pending hold and writes the one CRYPTO_WITHDRAWAL row (−totalCharge);
+     * available was already reduced at reserve time, so the row's balanceAfter is
+     * the current available.
+     */
+    @Transactional
+    fun settleWithdrawal(
+        user: User,
+        totalChargeUsd: BigDecimal,
+        referenceId: String,
+    ) {
+        val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD) ?: return
+
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(pendingAmount = balance.pendingAmount.subtract(totalChargeUsd)),
+            )
+
+        record(user, BalanceTxType.CRYPTO_WITHDRAWAL, totalChargeUsd.negate(), updated.availableAmount, "CryptoWithdrawal", referenceId)
     }
 
     /**
@@ -164,25 +239,36 @@ class MoneyService(
             .groupBy { it.user.id!! }
             .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.subtract(row.amount) } }
 
-    private fun releaseReserve(userId: Long, lobbyGameId: String, amount: BigDecimal) {
+    private fun releaseReserve(
+        userId: Long,
+        lobbyGameId: String,
+        amount: BigDecimal,
+    ) {
         val balance = userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: return
 
-        val updated = userBalanceRepository.saveAndFlush(
-            balance.copy(
-                availableAmount = balance.availableAmount.add(amount),
-                pendingAmount = balance.pendingAmount.subtract(amount),
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(
+                    availableAmount = balance.availableAmount.add(amount),
+                    pendingAmount = balance.pendingAmount.subtract(amount),
+                ),
             )
-        )
 
         record(balance.user, BalanceTxType.GAME_RESERVE_RELEASE, amount, updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
     }
 
-    private fun applyToAvailable(userId: Long, delta: BigDecimal, type: BalanceTxType, lobbyGameId: String) {
+    private fun applyToAvailable(
+        userId: Long,
+        delta: BigDecimal,
+        type: BalanceTxType,
+        lobbyGameId: String,
+    ) {
         val balance = userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: return
 
-        val updated = userBalanceRepository.saveAndFlush(
-            balance.copy(availableAmount = balance.availableAmount.add(delta))
-        )
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(availableAmount = balance.availableAmount.add(delta)),
+            )
 
         record(balance.user, type, delta, updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
     }
@@ -213,7 +299,7 @@ class MoneyService(
                 balanceAfter = balanceAfter,
                 referenceType = referenceType,
                 referenceId = referenceId,
-            )
+            ),
         )
     }
 

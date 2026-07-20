@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.crypto
 
 import org.springframework.data.jpa.repository.JpaRepository
-
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
 
 interface CryptoDepositRepository : JpaRepository<CryptoDeposit, Long> {
     fun findByNetworkAndTxHashAndLogIndex(
@@ -18,4 +20,9 @@ interface CryptoDepositRepository : JpaRepository<CryptoDeposit, Long> {
     ): List<CryptoDeposit>
 
     fun countByStatusIn(statuses: Collection<CryptoDepositStatus>): Long
+
+    @Query("select coalesce(sum(d.amountUsd), 0) from CryptoDeposit d where d.status in :statuses")
+    fun sumAmountUsdByStatusIn(
+        @Param("statuses") statuses: Collection<CryptoDepositStatus>,
+    ): BigDecimal
 }

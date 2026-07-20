@@ -1,0 +1,53 @@
+package com.playchess2earn.chess.crypto
+
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRejectDto
+import com.playchess2earn.chess.crypto.dto.toDto
+import com.playchess2earn.chess.user.UserService
+import jakarta.validation.Valid
+import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+
+/**
+ * Admin withdrawal review. Authorised by the ADMIN-authority URL rules in
+ * WebSecurityConfig (the same pattern as /admin/games/cleanup), so no method
+ * security here — [approve]/[reject] record the acting admin's id.
+ */
+@RestController
+@RequestMapping("/admin/withdrawals")
+class CryptoAdminController(
+    private val cryptoWithdrawalService: CryptoWithdrawalService,
+    private val userService: UserService,
+) {
+    @GetMapping
+    fun list(
+        @RequestParam(required = false) status: CryptoWithdrawalStatus?,
+    ): List<CryptoWithdrawalDto> = cryptoWithdrawalService.pending(status ?: CryptoWithdrawalStatus.REQUESTED).map { it.toDto() }
+
+    @PostMapping("/{id}/approve")
+    fun approve(
+        authentication: Authentication,
+        @PathVariable id: Long,
+    ): CryptoWithdrawalDto {
+        val adminId = userService.getAuthenticatedUser(authentication).id!!
+
+        return cryptoWithdrawalService.approve(id, adminId).toDto()
+    }
+
+    @PostMapping("/{id}/reject")
+    fun reject(
+        authentication: Authentication,
+        @PathVariable id: Long,
+        @Valid @RequestBody dto: CryptoWithdrawalRejectDto,
+    ): CryptoWithdrawalDto {
+        val adminId = userService.getAuthenticatedUser(authentication).id!!
+
+        return cryptoWithdrawalService.reject(id, adminId, dto.reason).toDto()
+    }
+}

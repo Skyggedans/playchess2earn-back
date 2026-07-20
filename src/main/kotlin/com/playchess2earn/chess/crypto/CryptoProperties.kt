@@ -3,7 +3,6 @@ package com.playchess2earn.chess.crypto
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.math.BigDecimal
 
-
 /**
  * All crypto-wallet configuration, bound from the `crypto:` block.
  *
@@ -20,10 +19,11 @@ data class CryptoProperties(
     val networks: Networks = Networks(),
     val withdrawal: Withdrawal = Withdrawal(),
 ) {
-    fun network(network: CryptoNetwork): Network = when (network) {
-        CryptoNetwork.ETH -> networks.eth
-        CryptoNetwork.TRX -> networks.trx
-    }
+    fun network(network: CryptoNetwork): Network =
+        when (network) {
+            CryptoNetwork.ETH -> networks.eth
+            CryptoNetwork.TRX -> networks.trx
+        }
 
     data class Networks(
         val eth: Network = Network(),
@@ -55,10 +55,11 @@ data class CryptoProperties(
         val usdt: TokenSpec = TokenSpec(),
         val usdc: TokenSpec = TokenSpec(),
     ) {
-        fun spec(token: CryptoToken): TokenSpec = when (token) {
-            CryptoToken.USDT -> usdt
-            CryptoToken.USDC -> usdc
-        }
+        fun spec(token: CryptoToken): TokenSpec =
+            when (token) {
+                CryptoToken.USDT -> usdt
+                CryptoToken.USDC -> usdc
+            }
     }
 
     data class TokenSpec(
@@ -67,8 +68,14 @@ data class CryptoProperties(
     )
 
     data class Withdrawal(
+        val enabled: Boolean = true,
         /** 0 = every withdrawal needs manual admin approval. */
         val autoApproveThresholdUsd: BigDecimal = BigDecimal.ZERO,
+        /** Above this, a withdrawal always needs manual approval regardless of the auto threshold. */
+        val manualApprovalCeilingUsd: BigDecimal = BigDecimal("10000.00"),
+        /** Per-user rolling 24h cap. */
         val dailyLimitUsd: BigDecimal = BigDecimal("1000.00"),
+        /** Flat USD fee charged on top of the withdrawn amount (covers the network fee). */
+        val feeUsd: BigDecimal = BigDecimal("1.00"),
     )
 }

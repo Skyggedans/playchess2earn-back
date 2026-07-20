@@ -32,7 +32,6 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 
-
 @Configuration
 @EnableWebSecurity
 @EnableWebSocketSecurity
@@ -42,7 +41,7 @@ class WebSecurityConfig(
     private val authSuccessHandler: OAuth2AuthenticationSuccessHandler,
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
     private val entryPoint: JwtAuthenticationEntryPoint,
-    private val resolver: GoogleOAuthResolver
+    private val resolver: GoogleOAuthResolver,
 ) {
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
@@ -116,11 +115,29 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive/{caseId}"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/count"), permitAll)
-                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/tribunal/cases/{caseId}/vote"), hasAuthority(UserRole.MODERATOR.name))
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/tribunal/cases/{caseId}/vote"),
+                    hasAuthority(UserRole.MODERATOR.name),
+                )
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user/password/change"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/user"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/complaint"), hasAuthority(UserRole.ADMIN.name))
-                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/games/cleanup"), hasAuthority(UserRole.ADMIN.name))
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/games/cleanup"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/withdrawals"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/withdrawals/{id}/approve"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/withdrawals/{id}/reject"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)
@@ -146,8 +163,8 @@ class WebSecurityConfig(
     }
 
     @Bean
-    fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> {
-        return messages
+    fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> =
+        messages
             // Public topics use trailing wildcards so they also cover the
             // frontend client's companion error queue (<topic>/errors) — an
             // anonymous SUBSCRIBE to a non-permitted destination gets an
@@ -155,36 +172,45 @@ class WebSecurityConfig(
             // The in-game chat rooms (players and spectators) live under
             // /topic/game/** so they are covered here; sending to /app/game/**
             // falls through to the USER-authority rule below.
-            .simpDestMatchers("/topic/game/**").permitAll()
-            .simpDestMatchers("/topic/games/live/**").permitAll()
-            .simpDestMatchers("/topic/lobby/**").permitAll()
-            .simpDestMatchers("/topic/notification/**").permitAll()
-            .simpDestMatchers("/topic/event/**").permitAll()
-            .simpDestMatchers("/user/queue/errors").permitAll()
-            .simpDestMatchers("/app/connect").permitAll()
-            .simpDestMatchers("/app/message/event").hasAuthority("ADMIN")
+            .simpDestMatchers("/topic/game/**")
+            .permitAll()
+            .simpDestMatchers("/topic/games/live/**")
+            .permitAll()
+            .simpDestMatchers("/topic/lobby/**")
+            .permitAll()
+            .simpDestMatchers("/topic/notification/**")
+            .permitAll()
+            .simpDestMatchers("/topic/event/**")
+            .permitAll()
+            .simpDestMatchers("/user/queue/errors")
+            .permitAll()
+            .simpDestMatchers("/app/connect")
+            .permitAll()
+            .simpDestMatchers("/app/message/event")
+            .hasAuthority("ADMIN")
             // Per-user channels (running games, notifications) carry private data
             // and are plain topics, so without this any authenticated user could
             // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
             // only when {userId} matches the subscriber's own id.
-            .simpDestMatchers("/topic/user/{userId}/**").access(ownUserDestination())
+            .simpDestMatchers("/topic/user/{userId}/**")
+            .access(ownUserDestination())
             // Private 1:1 chat is broadcast per recipient on this topic; without a
             // rule any USER could subscribe to another user's and eavesdrop. Allow
             // only the owner — match either email or nickname, since the recipient
             // key convention isn't fixed (the topic is server-broadcast only).
-            .simpDestMatchers("/topic/message/chat/private/{username}").access(ownChatDestination())
+            .simpDestMatchers("/topic/message/chat/private/{username}")
+            .access(ownChatDestination())
             .simpTypeMatchers(
                 SimpMessageType.SUBSCRIBE,
-                SimpMessageType.MESSAGE
+                SimpMessageType.MESSAGE,
             ).hasAuthority("USER")
             .simpTypeMatchers(
                 SimpMessageType.CONNECT,
                 SimpMessageType.UNSUBSCRIBE,
                 SimpMessageType.DISCONNECT,
-                SimpMessageType.HEARTBEAT
+                SimpMessageType.HEARTBEAT,
             ).permitAll()
             .build()
-    }
 
     /**
      * Grants access to a per-user topic destination only when the `{userId}` path
@@ -208,7 +234,7 @@ class WebSecurityConfig(
             val principal = authentication.get()?.principal as? UserPrincipal
             val name = context.variables["username"]
             val ok = principal != null && (name == principal.username || name == principal.user.nickname)
-            
+
             AuthorizationDecision(ok)
         }
 
@@ -217,21 +243,22 @@ class WebSecurityConfig(
 
     @Bean
     fun corsConfigurationSource(): CorsConfigurationSource {
-        val corsConfiguration = CorsConfiguration().apply {
-            allowedOrigins = corsProps.subdomains
-            allowedMethods = listOf("*")
-            allowedHeaders = listOf("*")
-            allowCredentials = true
-        }
+        val corsConfiguration =
+            CorsConfiguration().apply {
+                allowedOrigins = corsProps.subdomains
+                allowedMethods = listOf("*")
+                allowedHeaders = listOf("*")
+                allowCredentials = true
+            }
 
-        val source = UrlBasedCorsConfigurationSource().apply {
-            registerCorsConfiguration("/**", corsConfiguration)
-        }
+        val source =
+            UrlBasedCorsConfigurationSource().apply {
+                registerCorsConfiguration("/**", corsConfiguration)
+            }
 
         return source
     }
 
     @Bean
-    fun authenticationManager(configuration: AuthenticationConfiguration): AuthenticationManager =
-        configuration.authenticationManager
+    fun authenticationManager(configuration: AuthenticationConfiguration): AuthenticationManager = configuration.authenticationManager
 }

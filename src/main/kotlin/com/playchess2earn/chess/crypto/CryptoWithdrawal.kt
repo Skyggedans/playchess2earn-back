@@ -1,0 +1,116 @@
+package com.playchess2earn.chess.crypto
+
+import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import com.playchess2earn.chess.user.User
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.Index
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
+import jakarta.persistence.Table
+import java.math.BigDecimal
+import java.util.Date
+
+/**
+ * A user's request to withdraw to an external address. Funds are held in
+ * [UserBalance.pendingAmount] from REQUESTED and only leave the ledger on
+ * COMPLETED; REJECTED/FAILED return the hold.
+ *
+ * [approvedBy] is the admin id as a scalar (no FK, matching the repo's
+ * cross-module id style). [totalChargeUsd] = [amountUsd] + [feeUsd] is what is
+ * held. [replacementTxHash] and [nonce] support replace-by-fee on a stuck tx.
+ */
+@Entity
+@Table(
+    name = "crypto_withdrawals",
+    indexes = [
+        Index(name = "idx_crypto_withdrawals_status", columnList = "status"),
+        Index(name = "idx_crypto_withdrawals_user", columnList = "user_id, created_at"),
+    ],
+)
+class CryptoWithdrawal(
+    @Id
+    @GeneratedValue(strategy = GenerationType.AUTO)
+    val id: Long? = null,
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
+    val user: User,
+    @Column(nullable = false)
+    @Enumerated(EnumType.STRING)
+    val network: CryptoNetwork,
+    @Column(nullable = false)
+    @Enumerated(EnumType.STRING)
+    val token: CryptoToken,
+    @Column(name = "to_address", nullable = false)
+    val toAddress: String,
+    @Column(nullable = false, precision = 36, scale = 18)
+    val amount: BigDecimal,
+    @Column(name = "amount_usd", nullable = false, precision = 18, scale = 4)
+    val amountUsd: BigDecimal,
+    @Column(name = "fee_usd", nullable = false, precision = 18, scale = 4)
+    val feeUsd: BigDecimal,
+    @Column(name = "total_charge_usd", nullable = false, precision = 18, scale = 4)
+    val totalChargeUsd: BigDecimal,
+    @Column(nullable = false)
+    @Enumerated(EnumType.STRING)
+    val status: CryptoWithdrawalStatus = CryptoWithdrawalStatus.REQUESTED,
+    @Column(name = "approved_by")
+    val approvedBy: Long? = null,
+    @Column(name = "rejection_reason")
+    val rejectionReason: String? = null,
+    @Column(name = "failure_reason")
+    val failureReason: String? = null,
+    @Column(name = "tx_hash")
+    val txHash: String? = null,
+    @Column(name = "replacement_tx_hash")
+    val replacementTxHash: String? = null,
+    @Column
+    val nonce: Long? = null,
+    @Column(name = "network_fee", precision = 36, scale = 18)
+    val networkFee: BigDecimal? = null,
+    @Column(name = "submitted_at")
+    val submittedAt: Date? = null,
+) : AbstractEntity()
+
+fun CryptoWithdrawal.copy(
+    status: CryptoWithdrawalStatus = this.status,
+    approvedBy: Long? = this.approvedBy,
+    rejectionReason: String? = this.rejectionReason,
+    failureReason: String? = this.failureReason,
+    txHash: String? = this.txHash,
+    replacementTxHash: String? = this.replacementTxHash,
+    nonce: Long? = this.nonce,
+    networkFee: BigDecimal? = this.networkFee,
+    submittedAt: Date? = this.submittedAt,
+    createdAt: Date? = this.createdAt,
+    updatedAt: Date? = this.updatedAt,
+): CryptoWithdrawal =
+    CryptoWithdrawal(
+        id = this.id,
+        user = this.user,
+        network = this.network,
+        token = this.token,
+        toAddress = this.toAddress,
+        amount = this.amount,
+        amountUsd = this.amountUsd,
+        feeUsd = this.feeUsd,
+        totalChargeUsd = this.totalChargeUsd,
+        status = status,
+        approvedBy = approvedBy,
+        rejectionReason = rejectionReason,
+        failureReason = failureReason,
+        txHash = txHash,
+        replacementTxHash = replacementTxHash,
+        nonce = nonce,
+        networkFee = networkFee,
+        submittedAt = submittedAt,
+    ).apply {
+        this.createdAt = createdAt
+        this.updatedAt = updatedAt
+    }

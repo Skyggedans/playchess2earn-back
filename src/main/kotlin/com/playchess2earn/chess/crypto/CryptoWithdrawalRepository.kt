@@ -1,0 +1,37 @@
+package com.playchess2earn.chess.crypto
+
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
+import java.util.Date
+
+interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
+    fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
+
+    fun findAllByStatusIn(statuses: Collection<CryptoWithdrawalStatus>): List<CryptoWithdrawal>
+
+    fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<CryptoWithdrawal>
+
+    /** Total USD requested by a user since [since] in the states that count toward the daily limit. */
+    @Query(
+        """
+        select coalesce(sum(w.amountUsd), 0)
+        from CryptoWithdrawal w
+        where w.user.id = :userId
+          and w.status in :statuses
+          and w.createdAt >= :since
+        """,
+    )
+    fun sumAmountUsdSince(
+        @Param("userId") userId: Long,
+        @Param("statuses") statuses: Collection<CryptoWithdrawalStatus>,
+        @Param("since") since: Date,
+    ): BigDecimal
+
+    /** Total USD currently held for in-flight withdrawals (for reconciliation). */
+    @Query("select coalesce(sum(w.totalChargeUsd), 0) from CryptoWithdrawal w where w.status in :statuses")
+    fun sumTotalChargeByStatusIn(
+        @Param("statuses") statuses: Collection<CryptoWithdrawalStatus>,
+    ): BigDecimal
+}
