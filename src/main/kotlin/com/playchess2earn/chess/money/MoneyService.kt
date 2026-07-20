@@ -130,6 +130,29 @@ class MoneyService(
     }
 
     /**
+     * Credits an external inflow (a confirmed crypto deposit) to a user's
+     * available balance and records it. Deliberately NOT gated by
+     * [MoneyProperties.enforce]: deposits must fund balances so game enforcement
+     * can be switched on later. Idempotency is the caller's responsibility (the
+     * deposit's own lifecycle status), so this just adds and records once.
+     */
+    @Transactional
+    fun credit(
+        user: User,
+        amount: BigDecimal,
+        type: BalanceTxType,
+        referenceType: String?,
+        referenceId: String?,
+    ) {
+        val balance = getOrCreate(user)
+        val updated = userBalanceRepository.saveAndFlush(
+            balance.copy(availableAmount = balance.availableAmount.add(amount))
+        )
+
+        record(user, type, amount, updated.availableAmount, referenceType, referenceId)
+    }
+
+    /**
      * Amount still escrowed under [lobbyGameId] per user: the sum of −amount over
      * this lobby's reserve and release rows (reserves are negative, releases
      * positive), so a fully-released or over-released lobby is ≤ 0.

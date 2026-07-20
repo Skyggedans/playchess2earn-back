@@ -9,4 +9,6 @@ interface CryptoAddressRepository : JpaRepository<CryptoAddress, Long> {
     fun findByNetworkAndAddress(network: CryptoNetwork, address: String): CryptoAddress?
 
     fun findAllByUserId(userId: Long): List<CryptoAddress>
+
+    fun findAllByNetwork(network: CryptoNetwork): List<CryptoAddress>
 }

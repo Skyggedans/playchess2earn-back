@@ -1,0 +1,87 @@
+package com.playchess2earn.chess.crypto
+
+import com.playchess2earn.chess.money.BalanceTxType
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import java.math.BigDecimal
+
+
+class CryptoBalanceServiceTest {
+
+    private val moneyService = mock(MoneyService::class.java)
+    private val cryptoDepositRepository = mock(CryptoDepositRepository::class.java)
+    private val service = CryptoBalanceService(moneyService, cryptoDepositRepository)
+
+    private fun <T> nn(value: T?): T = value as T
+
+    private val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+    private val address = CryptoAddress(
+        user = user,
+        network = CryptoNetwork.ETH,
+        address = "0xabc",
+        derivationIndex = 1L,
+        derivationPath = "m/44'/60'/0'/0/1",
+    )
+
+    private fun deposit(status: CryptoDepositStatus, amountUsd: String) = CryptoDeposit(
+        id = 42L,
+        user = user,
+        address = address,
+        network = CryptoNetwork.ETH,
+        token = CryptoToken.USDT,
+        txHash = "0xtx",
+        logIndex = 0,
+        amount = BigDecimal("10.123456"),
+        amountUsd = BigDecimal(amountUsd),
+        status = status,
+    )
+
+    @Test
+    fun `credits a confirmed deposit once, flooring to the ledger's two decimals`() {
+        given(cryptoDepositRepository.save(nn(any(CryptoDeposit::class.java))))
+            .willAnswer { inv -> inv.getArgument<CryptoDeposit>(0) }
+
+        service.creditDeposit(deposit(CryptoDepositStatus.CONFIRMED, "10.1299"))
+
+        val amount = ArgumentCaptor.forClass(BigDecimal::class.java)
+        verify(moneyService).credit(
+            nn(any(User::class.java)),
+            nn(amount.capture()),
+            nn(eq(BalanceTxType.CRYPTO_DEPOSIT)),
+            nn(eq("CryptoDeposit")),
+            nn(eq("42")),
+        )
+        assertThat(amount.value).isEqualByComparingTo("10.12")
+
+        val saved = ArgumentCaptor.forClass(CryptoDeposit::class.java)
+        verify(cryptoDepositRepository).save(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(CryptoDepositStatus.CREDITED)
+    }
+
+    @Test
+    fun `does nothing for a deposit that is not confirmed`() {
+        listOf(
+            CryptoDepositStatus.DETECTED,
+            CryptoDepositStatus.CREDITED,
+            CryptoDepositStatus.SWEPT,
+        ).forEach { status ->
+            service.creditDeposit(deposit(status, "10.00"))
+        }
+
+        verify(moneyService, never()).credit(
+            nn(any(User::class.java)), nn(any(BigDecimal::class.java)),
+            nn(any(BalanceTxType::class.java)), nn(any(String::class.java)), nn(any(String::class.java)),
+        )
+        verify(cryptoDepositRepository, never()).save(nn(any(CryptoDeposit::class.java)))
+    }
+}
