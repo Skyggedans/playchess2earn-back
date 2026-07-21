@@ -14,9 +14,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.*
 
-
 class ReferralQueryServiceTest {
-
     private val userRepository = mock(UserRepository::class.java)
     private val referralService = mock(ReferralService::class.java)
     private val referralCodeRepository = mock(ReferralCodeRepository::class.java)
@@ -24,19 +22,24 @@ class ReferralQueryServiceTest {
     private val referralVisitRepository = mock(ReferralVisitRepository::class.java)
     private val properties = ReferralProperties(leaderboardSize = 3, publicBaseUrl = "https://playchess2earn.com")
 
-    private val service = ReferralQueryService(
-        userRepository,
-        referralService,
-        referralCodeRepository,
-        referralRepository,
-        referralVisitRepository,
-        properties,
-    )
+    private val service =
+        ReferralQueryService(
+            userRepository,
+            referralService,
+            referralCodeRepository,
+            referralRepository,
+            referralVisitRepository,
+            properties,
+        )
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
-    private fun user(id: Long, nickname: String, country: String? = "GE") = User(
+    private fun user(
+        id: Long,
+        nickname: String,
+        country: String? = "GE",
+    ) = User(
         id = id,
         email = "$nickname@example.com",
         nickname = nickname,
@@ -52,6 +55,7 @@ class ReferralQueryServiceTest {
         status: ReferralStatus,
         availableIn: Duration? = null,
         reward: String? = null,
+        credited: Boolean = false,
     ) = Referral(
         referrer = me,
         invitee = user(inviteeId, nickname),
@@ -60,6 +64,7 @@ class ReferralQueryServiceTest {
         rewardAmount = reward?.let { BigDecimal(it) },
         activatedAt = if (status == ReferralStatus.ACTIVE) Date.from(Instant.now()) else null,
         availableAt = availableIn?.let { Date.from(Instant.now().plus(it)) },
+        creditedAt = if (credited) Date.from(Instant.now()) else null,
     ).apply {
         createdAt = Date.from(Instant.now())
     }
@@ -69,7 +74,11 @@ class ReferralQueryServiceTest {
             .willReturn(ReferralCode(user = me, code = "WINGED004", leaderboardPrivacy = privacy))
     }
 
-    private fun row(referrerId: Long, activeCount: Long, earned: String) = object : ReferralLeaderboardRow {
+    private fun row(
+        referrerId: Long,
+        activeCount: Long,
+        earned: String,
+    ) = object : ReferralLeaderboardRow {
         override val referrerId = referrerId
         override val activeCount = activeCount
         override val earned: BigDecimal = BigDecimal(earned)
@@ -88,13 +97,13 @@ class ReferralQueryServiceTest {
         stubCode()
         given(referralRepository.findAllByReferrerIdOrderByCreatedAtDesc(1L)).willReturn(
             listOf(
-                // Cleared an hour ago.
-                referral(2L, "a", ReferralStatus.ACTIVE, availableIn = Duration.ofHours(-1), reward = "5.00"),
-                // Still clearing.
+                // Cleared and paid into the wallet.
+                referral(2L, "a", ReferralStatus.ACTIVE, reward = "5.00", credited = true),
+                // Still clearing (not yet paid).
                 referral(3L, "b", ReferralStatus.ACTIVE, availableIn = Duration.ofDays(3), reward = "5.00"),
                 // Joined but never played — no reward at all.
                 referral(4L, "c", ReferralStatus.JOINED),
-            )
+            ),
         )
 
         val summary = service.getSummary(me)
@@ -130,10 +139,10 @@ class ReferralQueryServiceTest {
     fun historyMarksClearingAndPaidAndSkipsUnactivatedReferrals() {
         given(referralRepository.findAllByReferrerIdOrderByCreatedAtDesc(1L)).willReturn(
             listOf(
-                referral(2L, "cleared", ReferralStatus.ACTIVE, availableIn = Duration.ofHours(-1), reward = "5.00"),
+                referral(2L, "cleared", ReferralStatus.ACTIVE, reward = "5.00", credited = true),
                 referral(3L, "holding", ReferralStatus.ACTIVE, availableIn = Duration.ofDays(3), reward = "5.00"),
                 referral(4L, "joined_only", ReferralStatus.JOINED),
-            )
+            ),
         )
 
         val history = service.getHistory(me)
@@ -150,7 +159,7 @@ class ReferralQueryServiceTest {
             listOf(
                 referral(2L, "active_one", ReferralStatus.ACTIVE, availableIn = Duration.ofHours(-1), reward = "5.00"),
                 referral(3L, "joined_one", ReferralStatus.JOINED),
-            )
+            ),
         )
 
         val invites = service.getInvites(me)
@@ -176,7 +185,7 @@ class ReferralQueryServiceTest {
                 ReferralCode(user = hidden, code = "SHY", leaderboardPrivacy = LeaderboardPrivacy.HIDDEN),
                 ReferralCode(user = top, code = "OPEN", leaderboardPrivacy = LeaderboardPrivacy.OPTED),
                 ReferralCode(user = me, code = "WINGED004", leaderboardPrivacy = LeaderboardPrivacy.OPTED),
-            )
+            ),
         )
 
         val board = service.getLeaderboard(me)
@@ -198,7 +207,7 @@ class ReferralQueryServiceTest {
             listOf(
                 ReferralCode(user = other, code = "ZOE", leaderboardPrivacy = LeaderboardPrivacy.ANON),
                 ReferralCode(user = me, code = "WINGED004", leaderboardPrivacy = LeaderboardPrivacy.ANON),
-            )
+            ),
         )
 
         val board = service.getLeaderboard(me)
@@ -217,11 +226,11 @@ class ReferralQueryServiceTest {
 
         given(referralRepository.leaderboardSince(nn(any(Date::class.java))))
             .willReturn(
-                listOf(row(11L, 38, "190"), row(12L, 29, "145"), row(13L, 24, "120"), row(1L, 7, "35"))
+                listOf(row(11L, 38, "190"), row(12L, 29, "145"), row(13L, 24, "120"), row(1L, 7, "35")),
             )
         given(userRepository.findAllById(nn(anyList()))).willReturn(others + me)
         given(referralCodeRepository.findAllByUserIdIn(nn(anyList()))).willReturn(
-            (others + me).map { ReferralCode(user = it, code = "C${it.id}", leaderboardPrivacy = LeaderboardPrivacy.OPTED) }
+            (others + me).map { ReferralCode(user = it, code = "C${it.id}", leaderboardPrivacy = LeaderboardPrivacy.OPTED) },
         )
 
         val board = service.getLeaderboard(me)
@@ -241,7 +250,7 @@ class ReferralQueryServiceTest {
             .willReturn(listOf(row(1L, 38, "190")))
         given(userRepository.findAllById(nn(anyList()))).willReturn(listOf(me))
         given(referralCodeRepository.findAllByUserIdIn(nn(anyList()))).willReturn(
-            listOf(ReferralCode(user = me, code = "WINGED004", leaderboardPrivacy = LeaderboardPrivacy.OPTED))
+            listOf(ReferralCode(user = me, code = "WINGED004", leaderboardPrivacy = LeaderboardPrivacy.OPTED)),
         )
 
         val board = service.getLeaderboard(me)

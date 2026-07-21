@@ -1,6 +1,5 @@
 package com.playchess2earn.chess.money
 
-
 /**
  * Every kind of movement the balance ledger records. One shared enum across
  * crypto, fiat, game play and manual corrections so a single
@@ -21,5 +20,6 @@ enum class BalanceTxType {
     GAME_WIN,
     GAME_LOSS,
     COMMISSION,
+    REFERRAL_BONUS,
     ADJUSTMENT,
 }

@@ -10,7 +10,6 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.util.*
 
-
 /**
  * Write side of the referral programme: issuing codes, attributing invitees,
  * and accruing the referrer's reward once an invitee plays for real.
@@ -30,8 +29,9 @@ class ReferralService(
      */
     @Transactional
     fun codeFor(user: User): ReferralCode {
-        val userId = user.id
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
+        val userId =
+            user.id
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
 
         return referralCodeRepository.findByUserId(userId) ?: issueCode(user)
     }
@@ -47,12 +47,17 @@ class ReferralService(
      *    long-established account from retroactively crediting a friend.
      */
     @Transactional
-    fun attribute(invitee: User, code: String) {
-        val inviteeId = invitee.id
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
+    fun attribute(
+        invitee: User,
+        code: String,
+    ) {
+        val inviteeId =
+            invitee.id
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
 
-        val referralCode = referralCodeRepository.findByCode(code)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such referral code")
+        val referralCode =
+            referralCodeRepository.findByCode(code)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "No such referral code")
 
         val referrerId = referralCode.user.id
 
@@ -74,7 +79,7 @@ class ReferralService(
                 invitee = invitee,
                 code = referralCode.code,
                 status = ReferralStatus.JOINED,
-            )
+            ),
         )
     }
 
@@ -101,15 +106,18 @@ class ReferralService(
             referral.copy(
                 status = ReferralStatus.ACTIVE,
                 rewardAmount = properties.referrerReward,
+                friendBonusAmount = properties.friendBonus,
                 activatedAt = Date.from(now),
                 availableAt = Date.from(now.plus(properties.clearingWindow)),
-            )
+            ),
         )
     }
 
     @Transactional
-    fun setLeaderboardPrivacy(user: User, privacy: LeaderboardPrivacy): ReferralCode =
-        referralCodeRepository.save(codeFor(user).copy(leaderboardPrivacy = privacy))
+    fun setLeaderboardPrivacy(
+        user: User,
+        privacy: LeaderboardPrivacy,
+    ): ReferralCode = referralCodeRepository.save(codeFor(user).copy(leaderboardPrivacy = privacy))
 
     /**
      * Record a link open. Unknown codes are dropped silently — this is a public
@@ -117,7 +125,11 @@ class ReferralService(
      * the only thing a 404 here achieved.
      */
     @Transactional
-    fun recordVisit(code: String, ip: String?, userAgent: String?) {
+    fun recordVisit(
+        code: String,
+        ip: String?,
+        userAgent: String?,
+    ) {
         if (!referralCodeRepository.existsByCode(code)) {
             return
         }
@@ -154,10 +166,11 @@ class ReferralService(
     private fun issueCode(user: User): ReferralCode {
         val preferred = ReferralCodeGenerator.derive(user.nickname, properties.codeMinLength)
 
-        val code = generateSequence(preferred) { ReferralCodeGenerator.withSuffix(preferred) }
-            .take(MAX_CODE_ATTEMPTS)
-            .firstOrNull { !referralCodeRepository.existsByCode(it) }
-            ?: throw ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not issue a referral code")
+        val code =
+            generateSequence(preferred) { ReferralCodeGenerator.withSuffix(preferred) }
+                .take(MAX_CODE_ATTEMPTS)
+                .firstOrNull { !referralCodeRepository.existsByCode(it) }
+                ?: throw ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not issue a referral code")
 
         return referralCodeRepository.save(ReferralCode(user = user, code = code))
     }
@@ -174,10 +187,14 @@ class ReferralService(
      * behind one NAT share a key, and that is the intended trade for a counter
      * that gates nothing.
      */
-    private fun visitorKey(ip: String?, userAgent: String?): String {
+    private fun visitorKey(
+        ip: String?,
+        userAgent: String?,
+    ): String {
         val raw = "${properties.visitorKeySalt}|${ip.orEmpty()}|${userAgent.orEmpty()}"
 
-        return MessageDigest.getInstance("SHA-256")
+        return MessageDigest
+            .getInstance("SHA-256")
             .digest(raw.toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
