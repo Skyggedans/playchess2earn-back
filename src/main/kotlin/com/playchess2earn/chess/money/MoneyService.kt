@@ -36,6 +36,13 @@ class MoneyService(
     /** Total USD held across all balances (available + pending) — the ledger side of reconciliation. */
     fun totalCustodyUsd(): BigDecimal = userBalanceRepository.totalCustodyUsd()
 
+    /** The user's USD balance row, or null if they have never had a balance. */
+    fun findBalance(user: User): UserBalance? = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)
+
+    /** The user's ledger movements, newest first (for the Balance tab). */
+    fun recentTransactions(user: User): List<BalanceTransaction> =
+        balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
+
     fun hasMoneyOnBalance(
         user: User,
         amount: BigDecimal,

@@ -1,9 +1,14 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoBalanceDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositAddressDto
+import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
+import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.crypto.dto.toDto
+import com.playchess2earn.chess.crypto.dto.toWalletDto
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
@@ -13,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.math.BigDecimal
 
 /**
  * User-facing wallet endpoints. Both require authentication (covered by the
@@ -24,9 +30,40 @@ import org.springframework.web.bind.annotation.RestController
 class CryptoWalletController(
     private val cryptoAddressService: CryptoAddressService,
     private val cryptoWithdrawalService: CryptoWithdrawalService,
+    private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoProperties: CryptoProperties,
+    private val moneyService: MoneyService,
     private val userService: UserService,
 ) {
+    /** The caller's off-chain USD balance (available + held). */
+    @GetMapping("/balance")
+    fun balance(authentication: Authentication): CryptoBalanceDto {
+        val user = userService.getAuthenticatedUser(authentication)
+        val balance = moneyService.findBalance(user)
+
+        return CryptoBalanceDto(
+            availableUsd = balance?.availableAmount ?: BigDecimal.ZERO,
+            pendingUsd = balance?.pendingAmount ?: BigDecimal.ZERO,
+            currency = balance?.currency ?: "USD",
+        )
+    }
+
+    /** The caller's ledger movements, newest first. */
+    @GetMapping("/transactions")
+    fun transactions(authentication: Authentication): List<CryptoTransactionDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return moneyService.recentTransactions(user).map { it.toWalletDto() }
+    }
+
+    /** The caller's inbound deposits, newest first. */
+    @GetMapping("/deposits")
+    fun deposits(authentication: Authentication): List<CryptoDepositDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoDepositRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!).map { it.toWalletDto() }
+    }
+
     /** Returns the caller's address for [network], deriving it on first request. */
     @GetMapping("/deposit-address")
     fun depositAddress(

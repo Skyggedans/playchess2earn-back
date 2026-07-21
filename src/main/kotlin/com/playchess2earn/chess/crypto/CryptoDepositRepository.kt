@@ -14,6 +14,8 @@ interface CryptoDepositRepository : JpaRepository<CryptoDeposit, Long> {
 
     fun findAllByStatus(status: CryptoDepositStatus): List<CryptoDeposit>
 
+    fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<CryptoDeposit>
+
     fun findAllByNetworkAndStatusIn(
         network: CryptoNetwork,
         statuses: Collection<CryptoDepositStatus>,
