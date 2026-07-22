@@ -1,0 +1,38 @@
+# Local money/crypto sandbox. Activated with SPRING_PROFILES_ACTIVE=dev.
+#
+# Turns the off-chain ledger AND the on-chain ETH path ON, pointed at a local
+# Anvil node (see scripts/local-crypto/README.md). Every key/mnemonic below is
+# Anvil's PUBLIC default — throwaway, safe only against a local test chain.
+# NEVER reuse these anywhere real.
+money:
+  # Game stakes actually move balances (reserve/settle/rake) under this profile.
+  enforce: true
+
+crypto:
+  # Anvil's well-known dev mnemonic. Deposit addresses derive at
+  # m/44'/60'/0'/0/{userId} — i.e. Anvil account #userId — so every user's
+  # deposit address is a funded account with a known key, and sweeps sign too.
+  master-mnemonic: "test test test test test test test test test test test junk"
+  networks:
+    eth:
+      enabled: true
+      rpc-url: ${ETH_RPC_URL:http://localhost:8545}
+      chain-id: 31337
+      # Credit fast locally; Anvil's --block-time keeps blocks flowing.
+      confirmations-required: 1
+      poll-interval-seconds: 5
+      # Anvil account #0 — the hot wallet (10000 ETH for gas), also the deployer
+      # of the mock tokens below.
+      hot-wallet-address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+      hot-wallet-private-key: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+      tokens:
+        # Deterministic CREATE addresses of account #0's first two deployments on
+        # a fresh chain (nonce 0 and 1). scripts/local-crypto/setup.sh produces
+        # exactly these; override the env vars if your chain wasn't fresh.
+        usdc:
+          contract-address: ${ETH_USDC_CONTRACT:0x5FbDB2315678afecb367f032d93F642f64180aa3}
+        usdt:
+          contract-address: ${ETH_USDT_CONTRACT:0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512}
+  withdrawal:
+    # Auto-approve any dev withdrawal so it sends on-chain without an admin step.
+    auto-approve-threshold-usd: 1000000

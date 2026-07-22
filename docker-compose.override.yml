@@ -11,6 +11,29 @@ services:
     ports:
       - "6379:6379"
 
+  # Local Ethereum node for exercising the crypto deposit/withdraw flow end to
+  # end. See scripts/local-crypto/README.md. The mnemonic and accounts are
+  # Anvil's PUBLIC defaults — throwaway, never fund with anything real. Reachable
+  # as http://localhost:8545 from a host-run backend and http://anvil:8545 from
+  # inside the compose network.
+  anvil:
+    image: ghcr.io/foundry-rs/foundry:latest
+    entrypoint: [ "anvil" ]
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--chain-id"
+      - "31337"
+      - "--block-time"
+      - "2"
+      - "--mnemonic"
+      - "test test test test test test test test test test test junk"
+    ports:
+      - "8545:8545"
+    volumes:
+      - ./scripts/local-crypto:/work
+    working_dir: /work
+
   # Wire the app into Traefik's local *.pc2e.localhost routing,
   # and point it at the local LiveKit instance.
   pc2e:

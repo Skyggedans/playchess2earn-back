@@ -1,0 +1,4 @@
+# Foundry build artifacts (written by setup.sh via forge inside the container).
+out/
+cache/
+broadcast/
