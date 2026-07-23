@@ -27,7 +27,7 @@ class CryptoSweepService(
         val threshold = cryptoProperties.network(network).sweepThresholdUsd
 
         cryptoDepositRepository
-            .findAllByNetworkAndStatusIn(network, listOf(CryptoDepositStatus.CREDITED, CryptoDepositStatus.SWEEPING))
+            .findAllForSweep(network, listOf(CryptoDepositStatus.CREDITED, CryptoDepositStatus.SWEEPING))
             .forEach { deposit ->
                 try {
                     when {

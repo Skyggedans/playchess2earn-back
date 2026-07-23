@@ -9,6 +9,10 @@ money:
   enforce: true
 
 crypto:
+  # Snappier than the 60s prod default so deposit -> sweep -> withdraw is
+  # observable within a couple of minutes locally.
+  sweep:
+    interval-ms: 10000
   # Anvil's well-known dev mnemonic. Deposit addresses derive at
   # m/44'/60'/0'/0/{userId} — i.e. Anvil account #userId — so every user's
   # deposit address is a funded account with a known key, and sweeps sign too.

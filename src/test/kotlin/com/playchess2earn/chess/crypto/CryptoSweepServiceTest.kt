@@ -58,8 +58,10 @@ class CryptoSweepServiceTest {
     }
 
     private fun givenDeposits(vararg deposits: CryptoDeposit) {
+        // The sweep loads via the fetch-join finder (address eagerly initialised)
+        // so the scheduler thread can read it without an open session.
         given(
-            cryptoDepositRepository.findAllByNetworkAndStatusIn(
+            cryptoDepositRepository.findAllForSweep(
                 nn(any(CryptoNetwork::class.java)),
                 nn(any()),
             ),
