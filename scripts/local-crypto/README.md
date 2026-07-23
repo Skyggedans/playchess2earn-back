@@ -31,6 +31,10 @@ This starts Postgres, Redis and:
   and the ETH crypto path pointed at `http://anvil:8545`. It waits for the
   deployer to finish.
 
+A block explorer (**Otterscan**) comes up with the stack — browse blocks,
+transactions, ERC-20 transfers and traces at **http://localhost:5100** (or
+http://explorer.pc2e.localhost).
+
 Then either seed a balance directly (no chain) or run a real deposit:
 
 ```bash

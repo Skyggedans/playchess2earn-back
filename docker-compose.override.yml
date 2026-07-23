@@ -49,6 +49,26 @@ services:
       - ./scripts/local-crypto:/work
     restart: "no"
 
+  # Block explorer for the local Anvil chain — browse blocks, transactions,
+  # ERC-20 transfers and traces. Otterscan is a browser SPA, so ERIGON_URL is the
+  # node URL the *browser* hits: Anvil's host-published port, not anvil:8545.
+  # Anvil serves CORS `*` and the ots_* API, so it works out of the box.
+  # Open http://explorer.pc2e.localhost or http://localhost:5100.
+  otterscan:
+    image: otterscan/otterscan:latest
+    depends_on:
+      anvil:
+        condition: service_started
+    environment:
+      - ERIGON_URL=http://localhost:8545
+    ports:
+      - "5100:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.otterscan.rule=Host(`explorer.pc2e.localhost`)"
+      - "traefik.http.services.otterscan.loadbalancer.server.port=80"
+    restart: unless-stopped
+
   # Wire the app into Traefik's local *.pc2e.localhost routing, point it at the
   # local LiveKit instance, and — via the `dev` profile — turn the money + crypto
   # stack ON against the local Anvil node (see scripts/local-crypto/README.md).
