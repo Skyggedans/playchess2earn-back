@@ -12,6 +12,8 @@ if [ "$#" -lt 2 ]; then
   exit 1
 fi
 
+cd "$(dirname "$0")/../.."
+
 ADDR="$1"
 AMOUNT_USD="$2"
 TOKEN="${3:-usdc}"

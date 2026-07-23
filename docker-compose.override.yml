@@ -34,13 +34,32 @@ services:
       - ./scripts/local-crypto:/work
     working_dir: /work
 
-  # Wire the app into Traefik's local *.pc2e.localhost routing,
-  # and point it at the local LiveKit instance.
+  # One-shot: waits for Anvil, deploys the two mock tokens at the deterministic
+  # addresses application-dev.yml expects, then exits. Idempotent, so a re-`up`
+  # is a no-op. `pc2e` waits for this to finish before starting.
+  anvil-deployer:
+    image: ghcr.io/foundry-rs/foundry:latest
+    depends_on:
+      anvil:
+        condition: service_started
+    entrypoint: [ "bash", "/work/deploy.sh" ]
+    environment:
+      - RPC=http://anvil:8545
+    volumes:
+      - ./scripts/local-crypto:/work
+    restart: "no"
+
+  # Wire the app into Traefik's local *.pc2e.localhost routing, point it at the
+  # local LiveKit instance, and — via the `dev` profile — turn the money + crypto
+  # stack ON against the local Anvil node (see scripts/local-crypto/README.md).
   pc2e:
     # The base stack defaults to Hetzner-internal DNS for production.
     # Locally, use Docker's host-backed resolver for external APIs such as Google OAuth.
     dns: !reset []
     environment:
+      # Turn on money.enforce + the ETH crypto path (application-dev.yml).
+      - SPRING_PROFILES_ACTIVE=dev
+      - ETH_RPC_URL=http://anvil:8545
       - LIVEKIT_URL=http://livekit:7880
       - LIVEKIT_KEY=devkey
       - LIVEKIT_SECRET=devsecret-pc2e-local-only-do-not-use-in-prod
@@ -58,6 +77,8 @@ services:
     depends_on:
       livekit:
         condition: service_started
+      anvil-deployer:
+        condition: service_completed_successfully
 
   # Expose the engine to the host through its load balancer (not the engine
   # service directly) so the engine has no fixed host port and stays scalable
