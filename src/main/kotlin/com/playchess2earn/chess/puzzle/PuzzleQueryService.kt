@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.puzzle
 
 import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.puzzle.dto.PuzzleDemoDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleHubDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardRowDto
@@ -27,6 +28,7 @@ class PuzzleQueryService(
     private val playerRepository: PuzzleSessionPlayerRepository,
     private val attemptRepository: PuzzleAttemptRepository,
     private val leaderboardRepository: PuzzleLeaderboardRepository,
+    private val puzzleRepository: PuzzleRepository,
     private val queueService: PuzzleQueueService,
     private val broadcaster: PuzzleBroadcaster,
     private val ratingService: PuzzleRatingService,
@@ -181,6 +183,29 @@ class PuzzleQueryService(
             }
     }
 
+    /**
+     * One easy puzzle for the landing page, solution included.
+     *
+     * Safe precisely because it is separate: this bypasses sessions, rating and
+     * money entirely, so handing over the answer costs nothing. Cached, since
+     * every anonymous visitor hits it and none of them need a different one.
+     */
+    @Cacheable(value = [CACHE_DEMO], key = "'demo'")
+    fun getDemoPuzzle(): PuzzleDemoDto? {
+        val puzzle = puzzleRepository
+            .findCandidates(DEMO_MIN_RATING, DEMO_MAX_RATING, 0.0, 1)
+            .firstOrNull()
+            ?: return null
+
+        return PuzzleDemoDto(
+            fen = puzzle.fen,
+            sideToMove = if (puzzle.fen.split(' ').getOrNull(1) == "b") "black" else "white",
+            solutionUci = puzzle.solution,
+            rating = puzzle.rating,
+            theme = puzzle.primaryTheme,
+        )
+    }
+
     private fun findOwnRow(userId: Long): PuzzleLeaderboardRowDto? {
         val row = leaderboardRepository.findEarnerRow(LEADERBOARD_DAYS, userId) ?: return null
 
@@ -202,6 +227,11 @@ class PuzzleQueryService(
 
     companion object {
         private const val CACHE_LEADERBOARD = "puzzle_leaderboard_cache"
+        private const val CACHE_DEMO = "puzzle_demo_cache"
+
+        /** Easy enough that a visitor solves it, hard enough to be a tactic. */
+        private const val DEMO_MIN_RATING = 600
+        private const val DEMO_MAX_RATING = 1100
 
         private const val LEADERBOARD_DAYS = 7
         private const val LEADERBOARD_SIZE = 5

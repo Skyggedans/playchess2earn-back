@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.puzzle.dto.PuzzleDemoDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleHintDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleHintResultDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleHubDto
@@ -10,9 +11,11 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleMoveResultDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionCreateDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -47,6 +50,18 @@ class PuzzleController(
 
     @GetMapping("/leaderboard")
     fun leaderboard(authentication: Authentication?): PuzzleLeaderboardDto = puzzleQueryService.getLeaderboard(viewerId(authentication))
+
+    /**
+     * One easy puzzle *with* its solution, for the landing page.
+     *
+     * Public and deliberately separate from the serve path: nothing here is
+     * rated, scored or paid, so handing over the answer costs nothing — and the
+     * paid path keeps its rule that a solution never leaves the server.
+     */
+    @GetMapping("/demo")
+    fun demo(): PuzzleDemoDto =
+        puzzleQueryService.getDemoPuzzle()
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No demo puzzle available")
 
     @GetMapping("/hub")
     fun hub(authentication: Authentication): PuzzleHubDto = puzzleQueryService.getHub(userService.getAuthenticatedUser(authentication))

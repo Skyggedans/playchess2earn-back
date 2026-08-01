@@ -204,6 +204,22 @@ data class PuzzleSessionStompDto(
     )
 }
 
+/**
+ * One easy puzzle for the marketing page, solution included.
+ *
+ * The only DTO that ever carries a solution, and deliberately its own endpoint
+ * rather than a flag on the serve path — so "the solution never leaves the
+ * server" holds without exception everywhere money is involved. Nothing here is
+ * rated, scored or paid.
+ */
+data class PuzzleDemoDto(
+    val fen: String,
+    val sideToMove: String,
+    val solutionUci: List<String>,
+    val rating: Int,
+    val theme: String?,
+)
+
 /** One open table in the live-now strip. */
 data class PuzzleOpenSeatDto(
     val mode: PuzzleMode,

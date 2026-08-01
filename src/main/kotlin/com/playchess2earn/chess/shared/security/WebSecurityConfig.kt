@@ -125,6 +125,7 @@ class WebSecurityConfig(
                 // other /puzzles path is covered by the authenticated catch-all,
                 // including /puzzles/stats/@me, so the literal-`@me` matcher trap
                 // documented above does not apply here.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/demo"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/modes"), permitAll)
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/leaderboard"),
