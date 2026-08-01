@@ -7,6 +7,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleModeDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveResultDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleSessionCreateDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
 import com.playchess2earn.chess.shared.security.UserPrincipal
@@ -53,6 +54,18 @@ class PuzzleController(
     @GetMapping("/stats/@me")
     fun stats(authentication: Authentication): PuzzleStatsDto =
         puzzleQueryService.getStats(userService.getAuthenticatedUser(authentication))
+
+    @PostMapping("/sessions")
+    fun startSession(
+        authentication: Authentication,
+        @Valid @RequestBody dto: PuzzleSessionCreateDto,
+    ): PuzzleSessionDto = puzzleService.startSession(userService.getAuthenticatedUser(authentication), dto)
+
+    @PostMapping("/sessions/{sessionId}/cashout")
+    fun cashOut(
+        authentication: Authentication,
+        @PathVariable sessionId: String,
+    ): PuzzleSessionDto = puzzleService.cashOut(userService.getAuthenticatedUser(authentication), sessionId)
 
     @PostMapping("/free")
     fun startFree(authentication: Authentication): PuzzleSessionDto =

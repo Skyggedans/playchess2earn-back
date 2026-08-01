@@ -1,6 +1,9 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
+import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -27,6 +30,10 @@ class PuzzleServiceMoveTest {
     private val selector = mock(PuzzleSelector::class.java)
     private val ratingService = mock(PuzzleRatingService::class.java)
     private val statsService = mock(PuzzleStatsService::class.java)
+    private val settlementService = mock(PuzzleSettlementService::class.java)
+    private val guard = mock(PuzzleGuard::class.java)
+    private val moneyService = mock(MoneyService::class.java)
+    private val accountLockProvider = mock(AccountLockProvider::class.java)
 
     private val properties = PuzzleProperties()
     private val mapper = PuzzleMapper(properties)
@@ -40,8 +47,13 @@ class PuzzleServiceMoveTest {
             PuzzleValidator(),
             ratingService,
             statsService,
+            settlementService,
+            guard,
+            moneyService,
+            accountLockProvider,
             mapper,
             properties,
+            MoneyProperties(enforce = true),
         )
 
     private val user = user(1L)
@@ -63,6 +75,7 @@ class PuzzleServiceMoveTest {
     private lateinit var session: PuzzleSession
     private lateinit var player: PuzzleSessionPlayer
     private lateinit var attempt: PuzzleAttempt
+    private lateinit var stored: PuzzleSession
 
     @BeforeEach
     fun setUp() {
@@ -84,12 +97,22 @@ class PuzzleServiceMoveTest {
                 servedAt = Instant.now(),
             )
 
-        given(sessionRepository.findById("s1")).willReturn(Optional.of(session))
+        stored = session
+
         given(playerRepository.findBySessionIdAndUserId("s1", 1L)).willReturn(player)
         given(attemptRepository.findByPlayerIdAndOrdinal(3L, 0)).willReturn(attempt)
-        given(sessionRepository.save(nn(any(PuzzleSession::class.java)))).willAnswer { it.arguments[0] }
-        given(playerRepository.save(nn(any(PuzzleSessionPlayer::class.java)))).willAnswer { it.arguments[0] }
+        given(playerRepository.findBySessionId("s1")).willAnswer { listOf(player) }
         given(attemptRepository.save(nn(any(PuzzleAttempt::class.java)))).willAnswer { it.arguments[0] }
+        given(playerRepository.save(nn(any(PuzzleSessionPlayer::class.java)))).willAnswer { it.arguments[0] }
+
+        // Model the repository rather than pinning a fixed row: the service
+        // re-reads a session after settling it, exactly as JPA would inside the
+        // transaction, and a frozen stub would hide that.
+        given(sessionRepository.save(nn(any(PuzzleSession::class.java)))).willAnswer {
+            stored = it.arguments[0] as PuzzleSession
+            stored
+        }
+        given(sessionRepository.findById("s1")).willAnswer { Optional.of(stored) }
     }
 
     @Test
@@ -175,8 +198,7 @@ class PuzzleServiceMoveTest {
 
     @Test
     fun refusesAMoveOnASessionThatIsNotRunning() {
-        given(sessionRepository.findById("s1"))
-            .willReturn(Optional.of(session.copy(status = PuzzleSessionStatus.FINISHED)))
+        stored = session.copy(status = PuzzleSessionStatus.FINISHED)
 
         assertThatThrownBy { service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8")) }
             .isInstanceOf(ResponseStatusException::class.java)
@@ -194,13 +216,9 @@ class PuzzleServiceMoveTest {
 
     @Test
     fun endsTheSessionWhenTheClockHasRunOutBeyondTheGracePeriod() {
-        given(sessionRepository.findById("s1")).willReturn(
-            Optional.of(
-                session.copy(
-                    status = PuzzleSessionStatus.RUNNING,
-                    deadlineAt = Instant.now().minusSeconds(30),
-                ),
-            ),
+        stored = session.copy(
+            status = PuzzleSessionStatus.RUNNING,
+            deadlineAt = Instant.now().minusSeconds(30),
         )
         given(attemptRepository.findByPlayerIdOrderByOrdinalAsc(3L)).willReturn(listOf(attempt))
 
@@ -213,13 +231,9 @@ class PuzzleServiceMoveTest {
     @Test
     fun stillAcceptsAMoveThatArrivesInsideTheGracePeriod() {
         // Network jitter must not cost a player the puzzle they solved in time.
-        given(sessionRepository.findById("s1")).willReturn(
-            Optional.of(
-                session.copy(
-                    status = PuzzleSessionStatus.RUNNING,
-                    deadlineAt = Instant.now().minusMillis(200),
-                ),
-            ),
+        stored = session.copy(
+            status = PuzzleSessionStatus.RUNNING,
+            deadlineAt = Instant.now().minusMillis(200),
         )
 
         val result = service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8"))
@@ -262,7 +276,7 @@ class PuzzleServiceMoveTest {
     }
 
     private fun stakedSession() {
-        val staked =
+        stored =
             PuzzleSession(
                 id = "s1",
                 mode = PuzzleMode.RUSH,
@@ -270,8 +284,6 @@ class PuzzleServiceMoveTest {
                 stake = java.math.BigDecimal("10"),
                 startedAt = Instant.now(),
             )
-
-        given(sessionRepository.findById("s1")).willReturn(Optional.of(staked))
     }
 
     private fun user(id: Long) =

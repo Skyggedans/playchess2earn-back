@@ -1,16 +1,21 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.puzzle.dto.PuzzleHintResultDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveResultDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleSessionCreateDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import kotlin.math.abs
 
@@ -39,8 +44,13 @@ class PuzzleService(
     private val validator: PuzzleValidator,
     private val ratingService: PuzzleRatingService,
     private val statsService: PuzzleStatsService,
+    private val settlementService: PuzzleSettlementService,
+    private val guard: PuzzleGuard,
+    private val moneyService: MoneyService,
+    private val accountLockProvider: AccountLockProvider,
     private val mapper: PuzzleMapper,
     private val properties: PuzzleProperties,
+    private val moneyProperties: MoneyProperties,
 ) {
     /**
      * Opens today's free puzzle. Unstaked, one puzzle, no clock — the warm-up
@@ -71,6 +81,146 @@ class PuzzleService(
     }
 
     /**
+     * Opens a staked session.
+     *
+     * Order matters: refuse the mode, then the stake, then the account, then the
+     * concurrency claim, and only then take the money. Every check that can
+     * reject the request happens before a single cent moves, so a rejection
+     * never leaves an orphaned escrow.
+     */
+    @Transactional
+    fun startSession(user: User, dto: PuzzleSessionCreateDto): PuzzleSessionDto {
+        val userId = requireUserId(user)
+        val terms = requirePlayableMode(dto.mode)
+
+        requireStake(terms, dto.stake)
+        requireUnlocked(user)
+
+        if (!moneyService.hasMoneyOnBalance(user, dto.stake)) {
+            throw ApiException(HttpStatus.PAYMENT_REQUIRED, "Not enough balance")
+        }
+
+        val now = Instant.now()
+        val deadline = terms.durationSecs?.let { now.plusSeconds(it.toLong()) }
+
+        val session = sessionRepository.save(
+            PuzzleSession(
+                mode = dto.mode,
+                status = PuzzleSessionStatus.RUNNING,
+                stake = dto.stake,
+                rakeBps = terms.rakeBps,
+                // The terms are copied onto the row at start, so changing
+                // configuration later cannot alter what a running session pays.
+                pot = potFor(dto.mode, terms, dto.stake),
+                seats = terms.seats,
+                durationSecs = terms.durationSecs,
+                targetSolves = terms.targetSolves,
+                multiplierBps = terms.multiplierBps,
+                startedAt = now,
+                deadlineAt = deadline,
+            ),
+        )
+
+        guard.claimActiveSession(userId, session.id)
+        moneyService.reserve(user, MoneyService.REF_PUZZLE_SESSION, session.id, dto.stake)
+
+        val player = playerRepository.save(PuzzleSessionPlayer(session = session, user = user))
+        val attempt = serveNext(player, userId, ordinal = 0)
+
+        if (attempt == null) {
+            // Nothing to play means nothing to charge for.
+            moneyService.cancelReserve(MoneyService.REF_PUZZLE_SESSION, session.id)
+            guard.releaseActiveSession(userId)
+
+            throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
+        }
+
+        deadline?.let { guard.scheduleDeadline(session.id, it) }
+
+        return mapper.toSessionDto(session, listOf(player), user, attempt)
+    }
+
+    /**
+     * Takes the money and stops, once the target is reached.
+     *
+     * Refused below the target: cashing out early would turn a bet against a
+     * target into a bet with no downside.
+     */
+    @Transactional
+    fun cashOut(user: User, sessionId: String): PuzzleSessionDto {
+        val userId = requireUserId(user)
+        val session = loadSession(sessionId)
+        val player = participantOrThrow(sessionId, userId)
+
+        if (session.status != PuzzleSessionStatus.RUNNING) {
+            throw ApiException(HttpStatus.CONFLICT, "Session is not running")
+        }
+
+        val target = session.targetSolves
+
+        if (target != null && player.solved < target) {
+            throw ApiException(HttpStatus.CONFLICT, "Target not reached yet")
+        }
+
+        finishAndSettle(session, player)
+
+        return reload(session.id, user)
+    }
+
+    /** Expires a session whose clock has run out. Called by the sweeper. */
+    @Transactional
+    fun expire(sessionId: String) {
+        val session = sessionRepository.findById(sessionId).orElse(null) ?: return
+
+        if (!session.status.isLive) {
+            guard.clearDeadline(sessionId)
+
+            return
+        }
+
+        val players = playerRepository.findBySessionId(sessionId)
+        val now = Instant.now()
+
+        players.forEach { player ->
+            player.id
+                ?.let(attemptRepository::findByPlayerIdOrderByOrdinalAsc)
+                ?.lastOrNull { it.result == PuzzleAttemptResult.PENDING }
+                ?.let { attemptRepository.save(it.copy(result = PuzzleAttemptResult.TIMED_OUT, settledAt = now)) }
+
+            playerRepository.save(player.copy(finishedAt = player.finishedAt ?: now))
+        }
+
+        sessionRepository.save(
+            session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now),
+        )
+
+        settlementService.settle(sessionId)
+
+        guard.clearDeadline(sessionId)
+        players.forEach { it.user.id?.let(guard::releaseActiveSession) }
+    }
+
+    /**
+     * Abandons a session that never filled its seats. The escrow always comes
+     * back — `game`'s stale-abandon path leaks it, and that gap must not be
+     * copied here.
+     */
+    @Transactional
+    fun abandon(sessionId: String, status: PuzzleSessionStatus) {
+        val session = sessionRepository.findById(sessionId).orElse(null) ?: return
+
+        if (!session.status.isLive) return
+
+        sessionRepository.save(session.copy(status = status, finishedAt = Instant.now()))
+        settlementService.settle(sessionId)
+
+        guard.clearDeadline(sessionId)
+        playerRepository.findBySessionId(sessionId).forEach {
+            it.user.id?.let(guard::releaseActiveSession)
+        }
+    }
+
+    /**
      * Takes one solver move.
      *
      * Every early return here is a guard rather than a scoring branch — by the
@@ -90,6 +240,8 @@ class PuzzleService(
         if (session.status != PuzzleSessionStatus.RUNNING) {
             throw ApiException(HttpStatus.CONFLICT, "Session is not running")
         }
+
+        guard.requireSubmitAllowance(sessionId, userId)
 
         val now = Instant.now()
 
@@ -310,28 +462,16 @@ class PuzzleService(
         val isOutOfLives = maxMisses != null && player.misses >= maxMisses
 
         if (session.mode == PuzzleMode.FREE || isOutOfLives) {
-            val now = Instant.now()
-            val finished =
-                sessionRepository.save(
-                    session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now, settledAt = now),
-                )
-
-            val closed =
-                playerRepository.save(
-                    player.copy(
-                        outcome = if (player.solved > 0) PuzzlePlayerOutcome.WON else PuzzlePlayerOutcome.LOST,
-                        finishedAt = now,
-                    ),
-                )
+            finishAndSettle(session, player)
 
             return mapper.toMoveResult(
                 isCorrect = isCorrect,
                 attempt = attempt,
-                player = closed,
+                player = playerRepository.findBySessionIdAndUserId(session.id, userId) ?: player,
                 fen = fen,
                 replyUci = replyUci,
                 next = null,
-                session = mapper.toSessionDto(finished, listOf(closed), user, current = null),
+                session = reload(session.id, user),
             )
         }
 
@@ -459,6 +599,88 @@ class PuzzleService(
             )
         }
     }
+
+    /**
+     * Closes a session and hands it to settlement.
+     *
+     * Marking finished and paying out are one step on purpose: a session that is
+     * over but unsettled is escrow nobody owns, and the sweeper would only find
+     * it on its next tick.
+     */
+    private fun finishAndSettle(session: PuzzleSession, player: PuzzleSessionPlayer) {
+        val now = Instant.now()
+
+        sessionRepository.save(session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now))
+        playerRepository.save(player.copy(finishedAt = player.finishedAt ?: now))
+
+        settlementService.settle(session.id)
+
+        guard.clearDeadline(session.id)
+        player.user.id?.let(guard::releaseActiveSession)
+    }
+
+    /** The session as the caller should now see it, straight from the database. */
+    private fun reload(sessionId: String, user: User): PuzzleSessionDto {
+        val session = loadSession(sessionId)
+        val players = playerRepository.findBySessionId(sessionId)
+
+        return mapper.toSessionDto(session, players, user, current = null)
+    }
+
+    /**
+     * The mode's terms, or a refusal.
+     *
+     * A staked mode needs the product switch AND money enforcement: with
+     * enforcement off every reserve and settle is a no-op, so accepting a stake
+     * would take an entry fee that never existed and promise a payout that never
+     * arrives.
+     */
+    private fun requirePlayableMode(mode: PuzzleMode): PuzzleModeProperties {
+        val terms = properties.modeOrNull(mode)
+            ?: throw ApiException(HttpStatus.BAD_REQUEST, "Unknown mode")
+
+        if (mode.isPaid && !(properties.paidModesEnabled && moneyProperties.enforce)) {
+            throw ApiException(HttpStatus.CONFLICT, "This mode is not available yet")
+        }
+
+        if (mode.isMatched) {
+            throw ApiException(HttpStatus.CONFLICT, "This mode is not available yet")
+        }
+
+        return terms
+    }
+
+    /** Only the published stakes are accepted — never an amount the client picked. */
+    private fun requireStake(terms: PuzzleModeProperties, stake: BigDecimal) {
+        if (terms.stakes.none { it.compareTo(stake) == 0 }) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Unsupported stake")
+        }
+    }
+
+    /**
+     * A locked account may not put money in. Deliberately not applied to leaving
+     * or cancelling: a locked player must always be able to exit and recover
+     * their escrow, which is the same call `lobby` makes.
+     */
+    private fun requireUnlocked(user: User) {
+        val userId = user.id ?: return
+
+        accountLockProvider.lockFor(userId) ?: return
+
+        throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+    }
+
+    /** The gross prize before rake, recorded on the session at start. */
+    private fun potFor(mode: PuzzleMode, terms: PuzzleModeProperties, stake: BigDecimal): BigDecimal =
+        when (mode) {
+            PuzzleMode.FREE -> BigDecimal.ZERO
+            PuzzleMode.RUSH ->
+                stake
+                    .multiply(BigDecimal(terms.multiplierBps ?: 0))
+                    .divide(BigDecimal(10000), 2, RoundingMode.DOWN)
+
+            else -> stake.multiply(BigDecimal(terms.seats))
+        }
 
     private fun loadSession(sessionId: String): PuzzleSession =
         sessionRepository.findById(sessionId).orElseThrow {
