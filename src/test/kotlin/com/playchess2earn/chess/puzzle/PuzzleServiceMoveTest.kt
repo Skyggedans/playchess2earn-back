@@ -38,22 +38,26 @@ class PuzzleServiceMoveTest {
     private val properties = PuzzleProperties()
     private val mapper = PuzzleMapper(properties)
 
+    // Named rather than positional: this constructor grows with every mode, and
+    // a silent reorder would be a test that passes while wiring the wrong thing.
     private val service =
         PuzzleService(
-            sessionRepository,
-            playerRepository,
-            attemptRepository,
-            selector,
-            PuzzleValidator(),
-            ratingService,
-            statsService,
-            settlementService,
-            guard,
-            moneyService,
-            accountLockProvider,
-            mapper,
-            properties,
-            MoneyProperties(enforce = true),
+            sessionRepository = sessionRepository,
+            playerRepository = playerRepository,
+            attemptRepository = attemptRepository,
+            selector = selector,
+            validator = PuzzleValidator(),
+            ratingService = ratingService,
+            statsService = statsService,
+            settlementService = settlementService,
+            queueService = mock(PuzzleQueueService::class.java),
+            broadcaster = mock(PuzzleBroadcaster::class.java),
+            guard = guard,
+            moneyService = moneyService,
+            accountLockProvider = accountLockProvider,
+            mapper = mapper,
+            properties = properties,
+            moneyProperties = MoneyProperties(enforce = true),
         )
 
     private val user = user(1L)

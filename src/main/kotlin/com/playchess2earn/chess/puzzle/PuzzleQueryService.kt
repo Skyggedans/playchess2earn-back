@@ -5,6 +5,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleHubDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardRowDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleModeDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -26,6 +27,8 @@ class PuzzleQueryService(
     private val playerRepository: PuzzleSessionPlayerRepository,
     private val attemptRepository: PuzzleAttemptRepository,
     private val leaderboardRepository: PuzzleLeaderboardRepository,
+    private val queueService: PuzzleQueueService,
+    private val broadcaster: PuzzleBroadcaster,
     private val ratingService: PuzzleRatingService,
     private val statsService: PuzzleStatsService,
     private val mapper: PuzzleMapper,
@@ -62,6 +65,7 @@ class PuzzleQueryService(
             stats = stats,
             leaderboard = getLeaderboard(userId),
             resumableSessionId = findResumable(userId),
+            openSeats = getOpenSeats(),
         )
     }
 
@@ -133,6 +137,48 @@ class PuzzleQueryService(
                 ?.lastOrNull { it.result == PuzzleAttemptResult.PENDING }
 
         return mapper.toSessionDto(session, players, user, current)
+    }
+
+    /**
+     * Re-publishes a session's scoreboard, for a client that has just
+     * subscribed. Carries no position, so it is safe to push to the whole topic.
+     */
+    fun publishSessionSnapshot(sessionId: String) {
+        val session = sessionRepository.findById(sessionId).orElse(null) ?: return
+
+        broadcaster.publishSession(session, playerRepository.findBySessionId(sessionId))
+    }
+
+    /**
+     * Tables waiting for a field right now, per mode and stake — the "live now"
+     * strip.
+     *
+     * Real open seats, not the mockup's fabricated feed: a page that takes
+     * deposits must not invent activity.
+     */
+    fun getOpenSeats(): List<PuzzleOpenSeatDto> {
+        if (!isPaidEnabled()) return emptyList()
+
+        return PuzzleMode.entries
+            .filter { it.isMatched }
+            .flatMap { mode ->
+                val terms = properties.modeOrNull(mode) ?: return@flatMap emptyList()
+
+                terms.stakes.mapNotNull { stake ->
+                    val open = queueService.openSeatCount(mode, stake)
+
+                    if (open == 0L) return@mapNotNull null
+
+                    PuzzleOpenSeatDto(
+                        mode = mode,
+                        stake = stake,
+                        pot = stake.multiply(java.math.BigDecimal(terms.seats)),
+                        seats = terms.seats,
+                        seatsTaken = 1,
+                        openTables = open,
+                    )
+                }
+            }
     }
 
     private fun findOwnRow(userId: Long): PuzzleLeaderboardRowDto? {

@@ -13,6 +13,25 @@ interface PuzzleAttemptRepository : JpaRepository<PuzzleAttempt, Long> {
     fun findByPlayerIdOrderByOrdinalAsc(playerId: Long): List<PuzzleAttempt>
 
     /**
+     * The puzzle already served at [ordinal] in this session, whoever it was
+     * served to.
+     *
+     * A race is only a race if everyone solves the same stream, so the first
+     * player to reach a position picks it and the rest inherit it — no separate
+     * sequence table needed.
+     */
+    @Query(
+        """
+            select a.puzzle from PuzzleAttempt a
+            where a.player.session.id = :sessionId and a.ordinal = :ordinal
+        """,
+    )
+    fun findSharedPuzzle(
+        @Param("sessionId") sessionId: String,
+        @Param("ordinal") ordinal: Int,
+    ): List<Puzzle>
+
+    /**
      * Which of [puzzleIds] this user has already been served. Authoritative
      * answer to "never re-serve a puzzle" — the Redis seen-set in front of it is
      * only a freshness heuristic and a flush must not let a known position come

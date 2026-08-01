@@ -79,6 +79,12 @@ data class PuzzleSessionDto(
     val targetSolves: Int?,
     val maxMisses: Int?,
     val deadlineAt: Long?,
+    /**
+     * When play actually begins. A matched session is created a few seconds
+     * ahead so both clients can run the same countdown; a move before this is
+     * refused.
+     */
+    val startsAt: Long?,
     val serverNow: Long,
     val players: List<PuzzlePlayerDto>,
     /** The puzzle to solve now; null once the session is over. */
@@ -169,6 +175,45 @@ data class PuzzleLeaderboardDto(
     val you: PuzzleLeaderboardRowDto?,
 )
 
+/**
+ * The shared scoreboard pushed over STOMP.
+ *
+ * Carries no fen and no solution on purpose: a duel opponent subscribes to the
+ * same topic, and handing them the position would hand them the puzzle they are
+ * racing to solve. The position only ever travels over the solver's own REST
+ * response.
+ */
+data class PuzzleSessionStompDto(
+    val id: String,
+    val mode: PuzzleMode,
+    val status: PuzzleSessionStatus,
+    val seats: Int,
+    val seatsTaken: Int,
+    val startsAt: Long?,
+    val deadlineAt: Long?,
+    val serverNow: Long,
+    val players: List<Player>,
+) {
+    data class Player(
+        val nickname: String,
+        val avatarUrl: String?,
+        val score: Int,
+        val solved: Int,
+        val misses: Int,
+        val isDone: Boolean,
+    )
+}
+
+/** One open table in the live-now strip. */
+data class PuzzleOpenSeatDto(
+    val mode: PuzzleMode,
+    val stake: BigDecimal,
+    val pot: BigDecimal,
+    val seats: Int,
+    val seatsTaken: Int,
+    val openTables: Long,
+)
+
 /** Everything the hub screen needs, in one round trip. */
 data class PuzzleHubDto(
     val rating: Int,
@@ -180,4 +225,6 @@ data class PuzzleHubDto(
     val leaderboard: PuzzleLeaderboardDto,
     /** A session the user walked away from and can rejoin. */
     val resumableSessionId: String?,
+    /** Tables waiting for a field right now. Empty until matched modes are on. */
+    val openSeats: List<PuzzleOpenSeatDto> = emptyList(),
 )

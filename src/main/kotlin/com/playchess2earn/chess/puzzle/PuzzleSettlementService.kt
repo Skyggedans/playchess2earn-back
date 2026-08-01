@@ -208,7 +208,24 @@ class PuzzleSettlementService(
         session: PuzzleSession,
         players: List<PuzzleSessionPlayer>,
     ): List<PuzzlePayout> {
-        val winnerId = ranked(players).firstOrNull()?.id
+        val leader = ranked(players).firstOrNull()
+
+        // Nobody solved it: there is no winner to crown, and handing the pot to
+        // whoever failed first would be arbitrary. Everyone gets their stake
+        // back.
+        if (leader == null || leader.score == 0) {
+            return players.map { player ->
+                PuzzlePayout(
+                    playerId = player.id ?: 0,
+                    userId = player.user.id ?: 0,
+                    amount = session.stake,
+                    place = null,
+                    outcome = PuzzlePlayerOutcome.REFUNDED,
+                )
+            }
+        }
+
+        val winnerId = leader.id
 
         return players.map { player ->
             val playerId = player.id

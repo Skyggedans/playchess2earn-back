@@ -58,6 +58,29 @@ class PuzzleSelector(
             .take(count)
     }
 
+    /**
+     * One puzzle nobody in [userIds] has seen.
+     *
+     * A duel or a race is only fair if everyone gets the *same* position, and
+     * only honest if it is new to all of them — a player who has solved it
+     * before would win on recall rather than on tactics.
+     */
+    fun pickShared(userIds: List<Long>, rating: Int, attempts: Int = 5): Puzzle? {
+        require(userIds.isNotEmpty()) { "A shared pick needs at least one player" }
+
+        val band = band(rating)
+
+        return (0 until attempts)
+            .asSequence()
+            .flatMap { fetch(band, properties.overfetchFactor).asSequence() }
+            .distinctBy { it.id }
+            .firstOrNull { puzzle ->
+                val id = puzzle.id ?: return@firstOrNull false
+
+                userIds.none { attemptRepository.findSeenPuzzleIds(it, listOf(id)).isNotEmpty() }
+            }
+    }
+
     /** Records that [puzzle] was served, so the fast path skips it next time. */
     fun markServed(
         userId: Long,

@@ -64,6 +64,7 @@ class PuzzleMapper(
             targetSolves = session.targetSolves,
             maxMisses = properties.modeOrNull(session.mode)?.maxMisses,
             deadlineAt = session.deadlineAt?.toEpochMilli(),
+            startsAt = session.startedAt?.toEpochMilli(),
             serverNow = Instant.now().toEpochMilli(),
             players = players.map { toPlayerDto(it, viewer) },
             current = current?.let { toServeDto(it, session) },
