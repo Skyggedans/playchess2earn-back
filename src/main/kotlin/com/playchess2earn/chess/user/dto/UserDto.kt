@@ -1,89 +1,72 @@
 package com.playchess2earn.chess.user.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonTypeName
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.user.UserRole
 import java.util.Date
-
 
 @JsonTypeName("UserDto")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class UserDto(
     @param:JsonProperty("id")
     val id: Long? = null,
-
     @param:JsonProperty("email")
     val email: String,
-
     @param:JsonProperty("nickname")
     val nickname: String,
-
     @param:JsonProperty("roles")
     val roles: List<UserRole>,
-
     @param:JsonProperty("country")
     val country: String? = null,
-
     @param:JsonProperty("bio")
     val bio: String? = null,
-
     @param:JsonProperty("firstName")
     val firstName: String? = null,
-
     @param:JsonProperty("lastName")
     val lastName: String? = null,
-
     @param:JsonProperty("fide")
     val fide: String? = null,
-
     @param:JsonProperty("uscf")
     val uscf: String? = null,
-
     @param:JsonProperty("ecf")
     val ecf: String? = null,
-
     @param:JsonProperty("twitch")
     val twitch: String? = null,
-
     @param:JsonProperty("youtube")
     val youtube: String? = null,
-
     @param:JsonProperty("x")
     val x: String? = null,
-
     @param:JsonProperty("discord")
     val discord: String? = null,
-
+    @param:JsonProperty("lichess")
+    val lichess: String? = null,
+    @param:JsonProperty("chessdotcom")
+    val chessdotcom: String? = null,
     @param:JsonProperty("enabled")
     val enabled: Boolean = false,
-
     @param:JsonProperty("avatarUrl")
     val avatarUrl: String? = null,
-
     @param:JsonProperty("rating")
     val rating: Int = 1500,
-
     /** Public 0–100 trust score; starts at 80. Mapped straight from the users row. */
     @param:JsonProperty("reputation")
     val reputation: Int = 80,
-
     @param:JsonProperty("createdAt")
     val createdAt: Date? = null,
-
+    /** Null until the user finishes/skips onboarding; the client's router gates the wizard on it. */
+    @param:JsonProperty("onboardingCompletedAt")
+    val onboardingCompletedAt: Date? = null,
     /** Total engaged play time across finished games, in milliseconds. */
     @param:JsonProperty("timePlayedMs")
     val timePlayedMs: Long = 0,
-
     /** Games that reached a real conclusion. */
     @param:JsonProperty("gamesCompleted")
     val gamesCompleted: Int = 0,
-
     /** Games that had an opponent and ended (concluded or aborted); the completion denominator. */
     @param:JsonProperty("gamesStarted")
     val gamesStarted: Int = 0,
-
     /**
      * Who may challenge this user (their privacy setting); gates the Challenge
      * button. Nullable so the MapStruct `User -> UserDto` mapping can leave it
@@ -91,7 +74,6 @@ data class UserDto(
      */
     @param:JsonProperty("challengePolicy")
     val challengePolicy: AudiencePolicy? = null,
-
     /**
      * The caller's OWN standing account lock. Filled in by
      * [com.playchess2earn.chess.user.UserService.getCurrentUser] ONLY — a

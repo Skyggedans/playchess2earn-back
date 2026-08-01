@@ -1,18 +1,20 @@
 package com.playchess2earn.chess
 
-import com.playchess2earn.chess.shared.web.CorsProperties
-import com.playchess2earn.chess.shared.web.StompRelayProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
 import com.playchess2earn.chess.crypto.CryptoProperties
-import com.playchess2earn.chess.shared.security.DeviceAuthProperties
-import com.playchess2earn.chess.shared.security.JwtProperties
+import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
-import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.onboarding.ChessComProperties
+import com.playchess2earn.chess.onboarding.LichessProperties
 import com.playchess2earn.chess.referral.ReferralProperties
+import com.playchess2earn.chess.shared.security.DeviceAuthProperties
+import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.storage.S3Properties
+import com.playchess2earn.chess.shared.web.CorsProperties
+import com.playchess2earn.chess.shared.web.StompRelayProperties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
 import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
 import com.playchess2earn.chess.tribunal.TribunalProperties
@@ -24,7 +26,7 @@ import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 
-
+// @EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 @EnableMethodSecurity
 @SpringBootApplication
 @EnableScheduling
@@ -39,6 +41,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     LiveKitProperties::class,
     MailProperties::class,
     MoneyProperties::class,
+    LichessProperties::class,
+    ChessComProperties::class,
     ReferralProperties::class,
     StaleGameProperties::class,
     S3Properties::class,
@@ -46,9 +50,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     TribunalProperties::class,
     TribunalModeratorProperties::class,
     TribunalAutoDetectProperties::class,
-    TrophyProperties::class
+    TrophyProperties::class,
 )
-//@EnableSpringDataWebSupport(pageSerializationMode = EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO)
 class ChessApplication
 
 fun main(args: Array<String>) {

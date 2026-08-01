@@ -14,16 +14,13 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 
-
 class RatingServiceTest {
-
     private val userRatingRepository = mock(UserRatingRepository::class.java)
     private val ratingHistoryRepository = mock(RatingHistoryRepository::class.java)
     private val userService = mock(UserService::class.java)
     private val service = RatingService(userRatingRepository, ratingHistoryRepository, userService)
 
-    private fun user(id: Long) =
-        User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
+    private fun user(id: Long) = User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type so
     // the Kotlin compiler does not insert a null check at the mocked call site.
@@ -72,5 +69,51 @@ class RatingServiceTest {
 
         verify(userService).updateHeadlineRating(white, 1530)
         verify(userService).updateHeadlineRating(black, 1470)
+    }
+
+    @Test
+    fun seedCreatesStandardVariantRowsAtMaxUncertainty() {
+        val u = user(1)
+
+        service.seed(u, mapOf(Speed.BLITZ to 1700, Speed.RAPID to 1650), headline = 1700)
+
+        val saved = ArgumentCaptor.forClass(UserRating::class.java)
+        verify(userRatingRepository, times(2)).save(nn(saved.capture()))
+
+        val blitzRow = saved.allValues.first { it.speed == Speed.BLITZ }
+        assertThat(blitzRow.variant).isEqualTo(GameVariant.CLASSIC)
+        assertThat(blitzRow.rating).isEqualTo(1700.0)
+        assertThat(blitzRow.rd).isEqualTo(350.0)
+        assertThat(blitzRow.volatility).isEqualTo(0.06)
+        assertThat(blitzRow.gamesCount).isEqualTo(0)
+        assertThat(blitzRow.peak).isEqualTo(1700.0)
+        assertThat(blitzRow.lowest).isEqualTo(1700.0)
+
+        verify(userService).updateHeadlineRating(u, 1700)
+    }
+
+    @Test
+    fun seedNeverOverwritesACategoryThePlayerHasAlreadyEarned() {
+        val u = user(1)
+        val earned =
+            UserRating(
+                user = u,
+                variant = GameVariant.CLASSIC,
+                speed = Speed.BLITZ,
+                rating = 1400.0,
+                gamesCount = 5,
+            )
+
+        given(userRatingRepository.findByUserIdAndVariantAndSpeed(1L, GameVariant.CLASSIC, Speed.BLITZ))
+            .willReturn(earned)
+
+        service.seed(u, mapOf(Speed.BLITZ to 1700, Speed.RAPID to 1650), headline = 1700)
+
+        // BLITZ (gamesCount > 0) is preserved; only the untouched RAPID row is seeded.
+        val saved = ArgumentCaptor.forClass(UserRating::class.java)
+        verify(userRatingRepository, times(1)).save(nn(saved.capture()))
+        assertThat(saved.value.speed).isEqualTo(Speed.RAPID)
+
+        verify(userService).updateHeadlineRating(u, 1700)
     }
 }

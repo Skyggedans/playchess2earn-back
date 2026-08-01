@@ -15,10 +15,9 @@ import org.springframework.web.context.request.WebRequest
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import java.util.function.Consumer
 
-
 @ControllerAdvice
 class ControllerAdvice(
-    private val socket: SimpMessagingTemplate
+    private val socket: SimpMessagingTemplate,
 ) : ResponseEntityExceptionHandler() {
     override fun handleMethodArgumentNotValid(
         ex: MethodArgumentNotValidException,
@@ -28,9 +27,11 @@ class ControllerAdvice(
     ): ResponseEntity<Any>? {
         val fieldsErrors: MutableList<String> = ArrayList()
 
-        ex.fieldErrors.forEach(Consumer { error ->
-            fieldsErrors.add(error.field + "." + error.defaultMessage)
-        })
+        ex.fieldErrors.forEach(
+            Consumer { error ->
+                fieldsErrors.add(error.field + "." + error.defaultMessage)
+            },
+        )
 
         val apiExceptionDto =
             ApiExceptionDto(HttpStatus.BAD_REQUEST.value(), "Bad request", fieldsErrors)
@@ -43,9 +44,11 @@ class ControllerAdvice(
 
     @ExceptionHandler(ApiException::class)
     fun handleRestException(exception: ApiException): ResponseEntity<Any> {
-        val apiExceptionDto = ApiExceptionDto(
-            exception.statusCode.value(), exception.message
-        )
+        val apiExceptionDto =
+            ApiExceptionDto(
+                exception.statusCode.value(),
+                exception.message,
+            )
 
         return ResponseEntity
             .status(exception.statusCode)
@@ -53,11 +56,32 @@ class ControllerAdvice(
             .body(apiExceptionDto)
     }
 
+    /**
+     * A failed `require(...)`/`IllegalArgumentException` is a rejected input, not
+     * a server fault — answer 400 rather than letting it fall through to the
+     * ERROR dispatch, where it used to come back to the client as a 401.
+     */
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun handleIllegalArgumentException(exception: IllegalArgumentException): ResponseEntity<Any> {
+        val apiExceptionDto =
+            ApiExceptionDto(
+                HttpStatus.BAD_REQUEST.value(),
+                exception.message ?: "Bad request",
+            )
+
+        return ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(apiExceptionDto)
+    }
+
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun handleDataIntegrityViolationException(exception: DataIntegrityViolationException): ResponseEntity<Any> {
-        val apiExceptionDto = ApiExceptionDto(
-            HttpStatus.BAD_REQUEST.value(), exception.message!!
-        )
+        val apiExceptionDto =
+            ApiExceptionDto(
+                HttpStatus.BAD_REQUEST.value(),
+                exception.message!!,
+            )
 
         return ResponseEntity
             .status(HttpStatus.BAD_REQUEST.value())
@@ -69,11 +93,11 @@ class ControllerAdvice(
     fun handleMessageException(
         exception: StompException,
         headerAccessor: SimpMessageHeaderAccessor,
-        source: Message<*>
+        source: Message<*>,
     ) {
         socket.convertAndSend(
             "${exception.destination}/errors",
-            StompExceptionDto(exception.code.name, exception.message)
+            StompExceptionDto(exception.code.name, exception.message),
         )
     }
 

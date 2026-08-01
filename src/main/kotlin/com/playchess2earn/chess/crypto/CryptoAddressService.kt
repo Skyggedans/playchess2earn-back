@@ -1,10 +1,11 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-
 
 /**
  * The address API for the rest of the code. [getOrCreate] is idempotent: the
@@ -25,21 +26,31 @@ class CryptoAddressService(
     private val generatorsByNetwork = generators.associateBy { it.network }
 
     @Transactional
-    fun getOrCreate(user: User, network: CryptoNetwork): CryptoAddress {
+    fun getOrCreate(
+        user: User,
+        network: CryptoNetwork,
+    ): CryptoAddress {
         val userId = user.id!!
 
         cryptoAddressRepository.findByUserIdAndNetwork(userId, network)?.let { return it }
 
-        require(cryptoProperties.network(network).enabled) { "Network $network is not enabled" }
+        // A client asking for a network we haven't turned on is a bad request,
+        // not a server fault: an unhandled exception here re-dispatches to
+        // /error, which the catch-all `authenticated` rule answers with 401 —
+        // and the frontend reads that as a dead session and signs the user out.
+        if (!cryptoProperties.network(network).enabled) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
+        }
 
         val generator = generatorsByNetwork.getValue(network)
-        val address = CryptoAddress(
-            user = user,
-            network = network,
-            address = generator.generate(userId),
-            derivationIndex = userId,
-            derivationPath = cryptoMasterSeedService.derivationPath(network, userId),
-        )
+        val address =
+            CryptoAddress(
+                user = user,
+                network = network,
+                address = generator.generate(userId),
+                derivationIndex = userId,
+                derivationPath = cryptoMasterSeedService.derivationPath(network, userId),
+            )
 
         return try {
             cryptoAddressRepository.saveAndFlush(address)
@@ -48,9 +59,10 @@ class CryptoAddressService(
         }
     }
 
-    fun getUserAddresses(user: User): List<CryptoAddress> =
-        cryptoAddressRepository.findAllByUserId(user.id!!)
+    fun getUserAddresses(user: User): List<CryptoAddress> = cryptoAddressRepository.findAllByUserId(user.id!!)
 
-    fun findByAddress(network: CryptoNetwork, address: String): CryptoAddress? =
-        cryptoAddressRepository.findByNetworkAndAddress(network, address)
+    fun findByAddress(
+        network: CryptoNetwork,
+        address: String,
+    ): CryptoAddress? = cryptoAddressRepository.findByNetworkAndAddress(network, address)
 }

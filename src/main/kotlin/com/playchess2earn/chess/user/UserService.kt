@@ -3,9 +3,9 @@ package com.playchess2earn.chess.user
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.session.SessionService
-import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
@@ -24,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import java.util.*
 
-
 @Service
 class UserService(
     private val userRepository: UserRepository,
@@ -38,7 +37,7 @@ class UserService(
     private val userChallengePolicyProvider: UserChallengePolicyProvider,
     private val sessionService: SessionService,
     private val accountLockProvider: AccountLockProvider,
-)  {
+) {
     /**
      * Overlays the caller's OWN standing account lock. Called from
      * [getCurrentUser] only: [getUser] must never carry it, so a visitor
@@ -50,12 +49,13 @@ class UserService(
         val lock = accountLockProvider.lockFor(userId) ?: return dto
 
         return dto.copy(
-            lock = AccountLockDto(
-                reason = lock.reason,
-                lockedAt = lock.lockedAt.time,
-                lockedUntil = lock.lockedUntil?.time,
-                caseId = lock.caseId,
-            ),
+            lock =
+                AccountLockDto(
+                    reason = lock.reason,
+                    lockedAt = lock.lockedAt.time,
+                    lockedUntil = lock.lockedUntil?.time,
+                    caseId = lock.caseId,
+                ),
         )
     }
 
@@ -72,11 +72,10 @@ class UserService(
         )
     }
 
-    fun loadUserByEmail(email: String): User {
-        return userRepository
+    fun loadUserByEmail(email: String): User =
+        userRepository
             .findByEmail(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
-    }
 
     /**
      * Sets the denormalized headline rating shown on cards and used by the lobby
@@ -85,7 +84,10 @@ class UserService(
      */
     @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
-    fun updateHeadlineRating(user: User, rating: Int): User {
+    fun updateHeadlineRating(
+        user: User,
+        rating: Int,
+    ): User {
         if (user.rating == rating) {
             return user
         }
@@ -93,35 +95,64 @@ class UserService(
         return userRepository.save(user.copy(rating = rating))
     }
 
+    /** Store a verified lichess handle on the user (profile badge). */
+    @CacheEvict(value = ["users_cache"], allEntries = true)
+    @Transactional
+    fun linkLichess(
+        user: User,
+        handle: String,
+    ): User = userRepository.save(user.copy(lichess = handle))
+
+    /** Store a verified chess.com handle on the user (profile badge). */
+    @CacheEvict(value = ["users_cache"], allEntries = true)
+    @Transactional
+    fun linkChessDotCom(
+        user: User,
+        handle: String,
+    ): User = userRepository.save(user.copy(chessdotcom = handle))
+
+    /** Stamp onboarding as done so the router stops gating the wizard. Idempotent per caller. */
+    @CacheEvict(value = ["users_cache"], allEntries = true)
+    @Transactional
+    fun markOnboarded(
+        user: User,
+        at: Date,
+    ): User = userRepository.save(user.copy(onboardingCompletedAt = at))
+
     @Cacheable(value = ["users_cache"], key = "#email")
     fun getByEmail(email: String): UserDto =
         userMapper.mapToDto(
             userRepository
                 .findByEmail(email)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found"),
         )
 
     fun getUser(nickname: String): UserDto {
-        val user = userRepository.findByNickname(nickname)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+        val user =
+            userRepository.findByNickname(nickname)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
-        val challengePolicy = user.id
-            ?.let { userChallengePolicyProvider.challengePolicyFor(it) }
-            ?: AudiencePolicy.EVERYONE
+        val challengePolicy =
+            user.id
+                ?.let { userChallengePolicyProvider.challengePolicyFor(it) }
+                ?: AudiencePolicy.EVERYONE
 
         return withGameStats(
-            userMapper.mapToDto(user).copy(challengePolicy = challengePolicy)
+            userMapper.mapToDto(user).copy(challengePolicy = challengePolicy),
         )
     }
 
     fun getCurrentUser(authentication: Authentication): UserDto {
         if (authentication.principal is String) {
-            return UserDto(email = authentication.principal as String,
+            return UserDto(
+                email = authentication.principal as String,
                 nickname = authentication.principal as String,
                 enabled = true,
-                roles = authentication.authorities.map { grantedAuthority ->
-                    UserRole.valueOf(grantedAuthority.authority)
-                })
+                roles =
+                    authentication.authorities.map { grantedAuthority ->
+                        UserRole.valueOf(grantedAuthority.authority)
+                    },
+            )
         }
 
         val user = getAuthenticatedUser(authentication)
@@ -138,37 +169,37 @@ class UserService(
             email = oAuth2UserInfo.email,
             nickname = oAuth2UserInfo.name!!,
             provider = AuthProvider.GOOGLE,
-            roles = listOf(UserRole.USER)
-        )
-            .let {
-                if (attributes.containsKey("picture")) {
-                    it.copy(
-                        avatarUrl = attributes["picture"] as? String
-                    )
-                } else {
-                    it
-                }
+            roles = listOf(UserRole.USER),
+        ).let {
+            if (attributes.containsKey("picture")) {
+                it.copy(
+                    avatarUrl = attributes["picture"] as? String,
+                )
+            } else {
+                it
             }
-            .let {
-                userRepository.save(it)
-            }
+        }.let {
+            userRepository.save(it)
+        }
     }
 
     @Transactional
-    fun updateOauth2User(user: User, oAuth2UserInfo: OAuth2UserInfo): User =
-        userRepository.save(user)
+    fun updateOauth2User(
+        user: User,
+        oAuth2UserInfo: OAuth2UserInfo,
+    ): User = userRepository.save(user)
 
     @Transactional
     fun create(createDto: UserCreateDto) {
-        val user = User(
-            email = createDto.email,
-            nickname = createDto.nickname,
-            password = passwordEncoder.encode(createDto.password),
-            provider = AuthProvider.LOCAL,
-            roles = listOf(UserRole.USER),
-            enabled = true // TODO: remove before commit
-        )
-            .let {
+        val user =
+            User(
+                email = createDto.email,
+                nickname = createDto.nickname,
+                password = passwordEncoder.encode(createDto.password),
+                provider = AuthProvider.LOCAL,
+                roles = listOf(UserRole.USER),
+                enabled = true, // TODO: remove before commit
+            ).let {
                 userRepository.save(it)
             }
 
@@ -178,15 +209,17 @@ class UserService(
             recipient = user.email,
             subject = "Confirm your account on PlayChess2earn",
             url = "/emailconfirm/" + token.token,
-            templateName = "registration"
-        )
-            .also {
-                eventPublisher.publishEvent(SendEmailEvent(it))
-            }
+            templateName = "registration",
+        ).also {
+            eventPublisher.publishEvent(SendEmailEvent(it))
+        }
     }
 
     @Transactional
-    fun update(authentication: Authentication, updateDto: UserUpdateDto): UserDto {
+    fun update(
+        authentication: Authentication,
+        updateDto: UserUpdateDto,
+    ): UserDto {
         val authenticatedUser = getAuthenticatedUser(authentication)
 
         return authenticatedUser
@@ -195,12 +228,10 @@ class UserService(
                 country = updateDto.country,
                 bio = updateDto.bio,
                 firstName = updateDto.firstName,
-                lastName = updateDto.lastName
-            )
-            .let {
+                lastName = updateDto.lastName,
+            ).let {
                 userRepository.save(it)
-            }
-            .let {
+            }.let {
                 userMapper.mapToDto(it)
             }
     }
@@ -211,8 +242,8 @@ class UserService(
 
         userRepository.save(
             authenticatedUser.copy(
-                enabled = false
-            )
+                enabled = false,
+            ),
         )
 
         SecurityContextHolder.getContext().authentication.isAuthenticated = false
@@ -220,18 +251,20 @@ class UserService(
 
     @Transactional
     fun confirm(token: String) {
-        val existsToken = tokenRepository.findByToken(token).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Token not found")
-        }
+        val existsToken =
+            tokenRepository.findByToken(token).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Token not found")
+            }
 
-        val user = userRepository.findById(existsToken.userId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User not found")
-        }
+        val user =
+            userRepository.findById(existsToken.userId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User not found")
+            }
 
         userRepository.save(
             user.copy(
-                enabled = true
-            )
+                enabled = true,
+            ),
         )
 
         tokenRepository.deleteById(existsToken.id!!)
@@ -239,9 +272,10 @@ class UserService(
 
     @Transactional
     fun resendConfirmation(email: String) {
-        val user = userRepository
-            .findByEmail(email)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+        val user =
+            userRepository
+                .findByEmail(email)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
         val token = tokenRepository.save(Token(user))
 
@@ -249,18 +283,18 @@ class UserService(
             recipient = user.email,
             subject = "Confirm your account on PlayChess2earn",
             url = "/emailconfirm/" + token.token,
-            templateName = "registration"
-        )
-            .also {
-                eventPublisher.publishEvent(SendEmailEvent(it))
-            }
+            templateName = "registration",
+        ).also {
+            eventPublisher.publishEvent(SendEmailEvent(it))
+        }
     }
 
     @Transactional
     fun resetPassword(email: String) {
-        val user = userRepository
-            .findByEmail(email)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+        val user =
+            userRepository
+                .findByEmail(email)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
         val token = tokenRepository.save(Token(user))
 
@@ -268,31 +302,35 @@ class UserService(
             recipient = user.email,
             subject = "Change password your account on PlayChess2earn",
             url = "/user/password/change?token=" + token.token,
-            templateName = "reset-password"
-        )
-            .also {
-                eventPublisher.publishEvent(SendEmailEvent(it))
-            }
+            templateName = "reset-password",
+        ).also {
+            eventPublisher.publishEvent(SendEmailEvent(it))
+        }
     }
 
     @Transactional
-    fun changePassword(token: String, changePasswordDto: UserChangePasswordDto) {
-        val token = tokenRepository.findByToken(token).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Token not found")
-        }
+    fun changePassword(
+        token: String,
+        changePasswordDto: UserChangePasswordDto,
+    ) {
+        val token =
+            tokenRepository.findByToken(token).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Token not found")
+            }
 
         if (!Date(System.currentTimeMillis() - 3600 * 1000).before(token.createdAt)) {
             throw ApiException(HttpStatus.NOT_FOUND, "Token expired")
         }
 
-        val user = userRepository.findById(token.userId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User not found")
-        }
+        val user =
+            userRepository.findById(token.userId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User not found")
+            }
 
         userRepository.save(
             user.copy(
-                password = passwordEncoder.encode(changePasswordDto.password)
-            )
+                password = passwordEncoder.encode(changePasswordDto.password),
+            ),
         )
 
         tokenRepository.deleteById(token.id!!)
@@ -302,30 +340,33 @@ class UserService(
         userMapper
             .mapToDto(
                 userRepository.findByNickname(nickname) ?: throw ApiException(
-                    HttpStatus.NOT_FOUND, "User not found"
-                )
-            )
-            .let {
+                    HttpStatus.NOT_FOUND,
+                    "User not found",
+                ),
+            ).let {
                 UserAvatarDto(it.avatarUrl)
             }
 
-    fun getCurrentAvatar(authentication: Authentication): UserAvatarDto =
-        UserAvatarDto(getAuthenticatedUser(authentication).avatarUrl)
+    fun getCurrentAvatar(authentication: Authentication): UserAvatarDto = UserAvatarDto(getAuthenticatedUser(authentication).avatarUrl)
 
-    fun uploadAvatar(authentication: Authentication, file: MultipartFile): UserAvatarDto {
+    fun uploadAvatar(
+        authentication: Authentication,
+        file: MultipartFile,
+    ): UserAvatarDto {
         val user = getAuthenticatedUser(authentication)
         val oldFileName = user.avatarUrl?.let { FileUtil.fileNameFromUrl(it) }
 
-        val fileUrl = fileService
-            .uploadFile(file)
-            .let { fileName ->
-                fileService.getFileUrl(fileName)
-            }
+        val fileUrl =
+            fileService
+                .uploadFile(file)
+                .let { fileName ->
+                    fileService.getFileUrl(fileName)
+                }
 
         userRepository.save(
             user.copy(
-                avatarUrl = fileUrl
-            )
+                avatarUrl = fileUrl,
+            ),
         )
 
         oldFileName?.let { fileService.deleteFile(it) }
@@ -339,8 +380,8 @@ class UserService(
 
         userRepository.save(
             user.copy(
-                avatarUrl = null
-            )
+                avatarUrl = null,
+            ),
         )
 
         fileName?.let { fileService.deleteFile(it) }
@@ -352,22 +393,32 @@ class UserService(
         }
 
         return when (val principal = authentication.principal) {
-            is String -> User(
-                email = principal,
-                nickname = principal,
-                provider = AuthProvider.LOCAL,
-                roles = authentication.authorities.map { grantedAuthority ->
-                    UserRole.valueOf(grantedAuthority.authority)
-                }
-            )
+            is String -> {
+                User(
+                    email = principal,
+                    nickname = principal,
+                    provider = AuthProvider.LOCAL,
+                    roles =
+                        authentication.authorities.map { grantedAuthority ->
+                            UserRole.valueOf(grantedAuthority.authority)
+                        },
+                )
+            }
 
-            is UserPrincipal -> principal.user
+            is UserPrincipal -> {
+                principal.user
+            }
 
-            else -> throw ApiException(HttpStatus.FORBIDDEN, "Invalid principal")
+            else -> {
+                throw ApiException(HttpStatus.FORBIDDEN, "Invalid principal")
+            }
         }
     }
 
-    fun updateRefreshToken(tokenDto: TokenDto, request: HttpServletRequest): TokenDto {
+    fun updateRefreshToken(
+        tokenDto: TokenDto,
+        request: HttpServletRequest,
+    ): TokenDto {
         val oldAccessToken = tokenDto.accessToken
         val oldRefreshToken = tokenDto.refreshToken
 
@@ -384,8 +435,9 @@ class UserService(
         }
 
         val authentication = jwtProvider.getAuthenticationExpiredToken(oldAccessToken)
-        val userId = (authentication.principal as UserPrincipal).id
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
+        val userId =
+            (authentication.principal as UserPrincipal).id
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
 
         // Durable revoke gate: a missing/revoked session row rejects the refresh,
         // keeping a revoked device dead past its access token's lifetime. A token

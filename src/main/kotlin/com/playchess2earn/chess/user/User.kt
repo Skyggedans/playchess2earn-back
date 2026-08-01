@@ -4,77 +4,65 @@ import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import jakarta.persistence.*
 import java.util.*
 
-
 @Entity
 @Table(name = "users")
 class User(
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     val id: Long? = null,
-
     @Column(unique = true)
     val email: String,
-
     @Column(unique = true)
     val nickname: String,
-
     @Column
     val password: String? = null,
-
     @Column
     @Enumerated(EnumType.STRING)
     val provider: AuthProvider? = null,
-
     @Column
     @ElementCollection(fetch = FetchType.EAGER)
     @Enumerated(EnumType.STRING)
     val roles: List<UserRole>,
-
     @Column
     val country: String? = null,
-
     @Column
     val bio: String? = null,
-
     @Column
     val firstName: String? = null,
-
     @Column
     val lastName: String? = null,
-
     @Column
     val fide: String? = null,
-
     @Column
     val uscf: String? = null,
-
     @Column
     val ecf: String? = null,
-
     @Column
     val twitch: String? = null,
-
     @Column
     val youtube: String? = null,
-
     @Column
     val x: String? = null,
-
     @Column
     val discord: String? = null,
-
+    /** Verified lichess.org handle (proven via OAuth in onboarding); profile badge. */
+    @Column
+    val lichess: String? = null,
+    /** Verified chess.com handle (proven via profile-code challenge); profile badge. */
+    @Column
+    val chessdotcom: String? = null,
     @Column
     val enabled: Boolean = false,
-
     @Column
     val avatarUrl: String? = null,
-
     @Column
     val rating: Int = 1500,
-
     /** Public 0–100 trust score; starts at 80. See the `reputation` module. */
     @Column
     val reputation: Int = 80,
+    /** Null until the player finishes (or skips) the post-signup onboarding wizard; the router gates on it. */
+    @Column
+    val onboardingCompletedAt: Date? = null,
 ) : AbstractEntity()
 
 fun User.copy(
@@ -94,35 +82,42 @@ fun User.copy(
     youtube: String? = this.youtube,
     x: String? = this.x,
     discord: String? = this.discord,
+    lichess: String? = this.lichess,
+    chessdotcom: String? = this.chessdotcom,
     enabled: Boolean = this.enabled,
     avatarUrl: String? = this.avatarUrl,
     rating: Int = this.rating,
     reputation: Int = this.reputation,
+    onboardingCompletedAt: Date? = this.onboardingCompletedAt,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
-): User = User(
-    id = this.id,
-    email = email,
-    nickname = nickname,
-    password = password,
-    provider = provider,
-    roles = roles,
-    country = country,
-    bio = bio,
-    firstName = firstName,
-    lastName = lastName,
-    fide = fide,
-    uscf = uscf,
-    ecf = ecf,
-    twitch = twitch,
-    youtube = youtube,
-    x = x,
-    discord = discord,
-    enabled = enabled,
-    avatarUrl = avatarUrl,
-    rating = rating,
-    reputation = reputation
-).apply {
-    this.createdAt = createdAt
-    this.updatedAt = updatedAt
-}
+): User =
+    User(
+        id = this.id,
+        email = email,
+        nickname = nickname,
+        password = password,
+        provider = provider,
+        roles = roles,
+        country = country,
+        bio = bio,
+        firstName = firstName,
+        lastName = lastName,
+        fide = fide,
+        uscf = uscf,
+        ecf = ecf,
+        twitch = twitch,
+        youtube = youtube,
+        x = x,
+        discord = discord,
+        lichess = lichess,
+        chessdotcom = chessdotcom,
+        enabled = enabled,
+        avatarUrl = avatarUrl,
+        rating = rating,
+        reputation = reputation,
+        onboardingCompletedAt = onboardingCompletedAt,
+    ).apply {
+        this.createdAt = createdAt
+        this.updatedAt = updatedAt
+    }

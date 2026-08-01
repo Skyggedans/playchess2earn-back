@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.security.oauth2.GoogleOAuthResolver
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationSuccessHandler
 import com.playchess2earn.chess.shared.web.CorsProperties
 import com.playchess2earn.chess.user.UserRole
+import jakarta.servlet.DispatcherType
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
@@ -28,6 +29,7 @@ import org.springframework.security.messaging.access.intercept.MessageMatcherDel
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
@@ -53,6 +55,13 @@ class WebSecurityConfig(
                 sessionCreationPolicy = SessionCreationPolicy.STATELESS
             }
             authorizeHttpRequests {
+                // Boot runs the security chain on the ERROR dispatch too, so an
+                // unhandled exception re-enters here as an unauthenticated
+                // request for /error and the catch-all `authenticated` rule below
+                // turns any 500 into a 401. Clients then read that as an expired
+                // session and sign the user out. Let the error dispatch through
+                // so failures keep their real status.
+                authorize(DispatcherTypeRequestMatcher(DispatcherType.ERROR), permitAll)
                 authorize("/", permitAll)
                 // Actuator (health probes + Prometheus scrape). NB: keep /actuator
                 // off the public Traefik routes / firewall it — it's for internal

@@ -149,6 +149,17 @@ device-auth:
     - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
+# Origins (scheme+host, port ignored) the onboarding lichess-import OAuth flow may
+# use as its redirect_uri. Empty => every redirect is rejected, so the flow is off
+# until this is set. Mirrors device-auth.allowed-origins; the web client redirects
+# to "<origin>/auth.html".
+lichess:
+  allowed-redirect-uris:
+    - "http://localhost"
+    - "https://localdev.playchess2earn.com"
+    - "https://dev.playchess2earn.com"
+    - "https://playchess2earn.com"
+
 server:
   # Trust X-Forwarded-Proto/Host/Port from the upstream TLS terminator so that
   # baseUrl reconstruction (used by Spring Security OAuth2 to build the

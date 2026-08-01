@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.rating
 
 import com.playchess2earn.chess.shared.chess.GameCategory
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import org.springframework.stereotype.Service
@@ -9,7 +11,6 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToInt
 
-
 @Service
 class RatingService(
     private val userRatingRepository: UserRatingRepository,
@@ -17,7 +18,10 @@ class RatingService(
     private val userService: UserService,
 ) {
     /** Per-game integer rating change for each side of a finished rated game. */
-    data class Settlement(val whiteDelta: Int, val blackDelta: Int)
+    data class Settlement(
+        val whiteDelta: Int,
+        val blackDelta: Int,
+    )
 
     /**
      * Runs a per-game Glicko-2 update for both players in [category] and persists
@@ -71,30 +75,91 @@ class RatingService(
         return Settlement(whiteDelta, blackDelta)
     }
 
-    private fun loadOrDefault(user: User, category: GameCategory): UserRating =
+    /**
+     * One-time onboarding seed: create the standard-variant (`CLASSIC`) rating rows
+     * at the given per-speed values with maximum uncertainty (`rd = DEFAULT_RD`) and
+     * default volatility, so the seed converges within a handful of games. Never
+     * overwrites a category the player has already earned games in (`gamesCount > 0`)
+     * — that bounds any sandbagging via a tanked fresh external account. Sets the
+     * denormalized headline. The one-shot guard (onboarding not already completed)
+     * is the caller's responsibility.
+     */
+    @Transactional
+    fun seed(
+        user: User,
+        ratingsBySpeed: Map<Speed, Int>,
+        headline: Int,
+    ) {
+        ratingsBySpeed.forEach { (speed, value) ->
+            val existing = userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, GameVariant.CLASSIC, speed)
+
+            if (existing != null && existing.gamesCount > 0) {
+                return@forEach
+            }
+
+            val seededRating = value.toDouble()
+
+            val row =
+                existing?.copy(
+                    rating = seededRating,
+                    rd = Glicko2.DEFAULT_RD,
+                    volatility = Glicko2.DEFAULT_VOLATILITY,
+                    peak = seededRating,
+                    lowest = seededRating,
+                ) ?: UserRating(
+                    user = user,
+                    variant = GameVariant.CLASSIC,
+                    speed = speed,
+                    rating = seededRating,
+                    rd = Glicko2.DEFAULT_RD,
+                    volatility = Glicko2.DEFAULT_VOLATILITY,
+                    gamesCount = 0,
+                    peak = seededRating,
+                    lowest = seededRating,
+                )
+
+            userRatingRepository.save(row)
+        }
+
+        userService.updateHeadlineRating(user, headline)
+    }
+
+    private fun loadOrDefault(
+        user: User,
+        category: GameCategory,
+    ): UserRating =
         userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, category.variant, category.speed)
             ?: UserRating(user = user, variant = category.variant, speed = category.speed)
 
     /** Whole days since the player's last game in this category (Glicko periods). */
-    private fun elapsedPeriods(last: Instant?, now: Instant): Double =
+    private fun elapsedPeriods(
+        last: Instant?,
+        now: Instant,
+    ): Double =
         if (last == null) {
             0.0
         } else {
             (Duration.between(last, now).toHours() / 24.0).coerceAtLeast(0.0)
         }
 
-    private fun persist(row: UserRating, new: Glicko2Rating, now: Instant, gameId: String) {
+    private fun persist(
+        row: UserRating,
+        new: Glicko2Rating,
+        now: Instant,
+        gameId: String,
+    ) {
         val isFirst = row.gamesCount == 0
 
-        val updated = row.copy(
-            rating = new.rating,
-            rd = new.rd,
-            volatility = new.volatility,
-            gamesCount = row.gamesCount + 1,
-            peak = maxOf(row.peak, new.rating),
-            lowest = if (isFirst) new.rating else minOf(row.lowest, new.rating),
-            lastPlayedAt = now,
-        )
+        val updated =
+            row.copy(
+                rating = new.rating,
+                rd = new.rd,
+                volatility = new.volatility,
+                gamesCount = row.gamesCount + 1,
+                peak = maxOf(row.peak, new.rating),
+                lowest = if (isFirst) new.rating else minOf(row.lowest, new.rating),
+                lastPlayedAt = now,
+            )
 
         userRatingRepository.save(updated)
         ratingHistoryRepository.save(
@@ -106,7 +171,7 @@ class RatingService(
                 rd = new.rd,
                 volatility = new.volatility,
                 gameId = gameId,
-            )
+            ),
         )
     }
 

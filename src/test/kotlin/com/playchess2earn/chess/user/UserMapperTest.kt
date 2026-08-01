@@ -2,7 +2,7 @@ package com.playchess2earn.chess.user
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-
+import java.util.Date
 
 /**
  * Locks the profile "About me" identity fields onto the DTO contract. Both
@@ -12,26 +12,28 @@ import org.junit.jupiter.api.Test
  * the profile card.
  */
 class UserMapperTest {
-
     private val mapper = UserMapperImpl()
 
     @Test
     fun mapToDtoCarriesIdentityLinks() {
-        val user = User(
-            email = "winged@example.com",
-            nickname = "winged004",
-            roles = emptyList(),
-            firstName = "Lucas",
-            lastName = "Anderson",
-            bio = "Passionate chess enthusiast.",
-            fide = "12803084",
-            uscf = "30123456",
-            ecf = "123456K",
-            twitch = "winged_chess",
-            youtube = "Winged Chess",
-            x = "@winged004",
-            discord = "winged004",
-        )
+        val user =
+            User(
+                email = "winged@example.com",
+                nickname = "winged004",
+                roles = emptyList(),
+                firstName = "Lucas",
+                lastName = "Anderson",
+                bio = "Passionate chess enthusiast.",
+                fide = "12803084",
+                uscf = "30123456",
+                ecf = "123456K",
+                twitch = "winged_chess",
+                youtube = "Winged Chess",
+                x = "@winged004",
+                discord = "winged004",
+                lichess = "winged004",
+                chessdotcom = "winged_004",
+            )
 
         val dto = mapper.mapToDto(user)
 
@@ -45,5 +47,28 @@ class UserMapperTest {
         assertThat(dto.youtube).isEqualTo("Winged Chess")
         assertThat(dto.x).isEqualTo("@winged004")
         assertThat(dto.discord).isEqualTo("winged004")
+        assertThat(dto.lichess).isEqualTo("winged004")
+        assertThat(dto.chessdotcom).isEqualTo("winged_004")
+    }
+
+    /**
+     * The onboarding completion timestamp gates the client's wizard, so it must
+     * survive the entity → DTO mapping that `GET /user/@me` returns.
+     */
+    @Test
+    fun mapToDtoCarriesOnboardingState() {
+        val completedAt = Date(1_700_000_000_000)
+
+        val user =
+            User(
+                email = "onboarded@example.com",
+                nickname = "onboarded",
+                roles = emptyList(),
+                onboardingCompletedAt = completedAt,
+            )
+
+        val dto = mapper.mapToDto(user)
+
+        assertThat(dto.onboardingCompletedAt).isEqualTo(completedAt)
     }
 }

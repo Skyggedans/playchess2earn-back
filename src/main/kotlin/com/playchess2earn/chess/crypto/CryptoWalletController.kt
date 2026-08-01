@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto
 import com.playchess2earn.chess.crypto.dto.CryptoBalanceDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositAddressDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
+import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
@@ -63,6 +64,22 @@ class CryptoWalletController(
 
         return cryptoDepositRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!).map { it.toWalletDto() }
     }
+
+    /**
+     * The networks this deployment currently accepts. The client offers only
+     * these, so it never asks for a disabled chain (which is a 400).
+     */
+    @GetMapping("/networks")
+    fun networks(): List<CryptoNetworkDto> =
+        CryptoNetwork.entries
+            .filter { cryptoProperties.network(it).enabled }
+            .map {
+                CryptoNetworkDto(
+                    network = it,
+                    supportedTokens = listOf(CryptoToken.USDT, CryptoToken.USDC),
+                    confirmationsRequired = cryptoProperties.network(it).confirmationsRequired,
+                )
+            }
 
     /** Returns the caller's address for [network], deriving it on first request. */
     @GetMapping("/deposit-address")
