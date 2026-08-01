@@ -89,6 +89,20 @@ money:
   cancel-penalty: ${MONEY_CANCEL_PENALTY:1.00}
   settlement-rake: ${MONEY_SETTLEMENT_RAKE:0.05}
 
+puzzle:
+  # Product-side switch for staked puzzle modes, ANDed with money.enforce above.
+  # Both must be on before a paid mode is offered: with enforcement off every
+  # reserve and settle is a no-op, and showing "escrowed stake · instant payout"
+  # over nothing happening would be a lie in the interface.
+  paid-modes-enabled: ${PUZZLE_PAID_MODES:false}
+  import:
+    # Bulk load of the Lichess open puzzle database (CC0 1.0). Off by default —
+    # the bank is otherwise the ~200-puzzle seed migration, which is enough for
+    # dev, CI and a fresh deploy to never be empty. Point `source` at a
+    # decompressed lichess_db_puzzle.csv to run it.
+    enabled: ${PUZZLE_IMPORT_ENABLED:false}
+    source: ${PUZZLE_IMPORT_SOURCE:}
+
 crypto:
   master-mnemonic: ${CRYPTO_MASTER_MNEMONIC:}
   mnemonic-passphrase: ${CRYPTO_MNEMONIC_PASSPHRASE:}

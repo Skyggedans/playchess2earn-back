@@ -8,6 +8,10 @@ money:
   # Game stakes actually move balances (reserve/settle/rake) under this profile.
   enforce: true
 
+puzzle:
+  # money.enforce is on above, so staked puzzle modes are playable locally.
+  paid-modes-enabled: true
+
 crypto:
   # Snappier than the 60s prod default so deposit -> sweep -> withdraw is
   # observable within a couple of minutes locally.

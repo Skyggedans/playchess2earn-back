@@ -120,6 +120,16 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/referral/leaderboard"), authenticated)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/referral/{code}"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/referral/{code}/visit"), permitAll)
+                // The mode catalog and the top-earners board are the only public
+                // puzzle reads — the landing page shows both to guests. Every
+                // other /puzzles path is covered by the authenticated catch-all,
+                // including /puzzles/stats/@me, so the literal-`@me` matcher trap
+                // documented above does not apply here.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/modes"), permitAll)
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/leaderboard"),
+                    permitAll,
+                )
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive/{caseId}"), permitAll)

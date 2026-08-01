@@ -1,0 +1,484 @@
+package com.playchess2earn.chess.puzzle
+
+import com.playchess2earn.chess.puzzle.dto.PuzzleHintResultDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleMoveResultDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.User
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
+import java.time.Instant
+import kotlin.math.abs
+
+/**
+ * The write side of puzzles: starting a session, taking a move, handing out a
+ * hint, and ending the session.
+ *
+ * The integrity rules all live here, and they share one idea — **the client's
+ * whole vocabulary is `(sessionId, ordinal, ply, uci)`**. It cannot assert a
+ * score, an outcome or a payout, because none of those are inputs. Concretely:
+ *
+ * - the solution never leaves the server ([PuzzleValidator] is the only reader);
+ * - a submit asserts `result == PENDING` *and* the caller's ply against the
+ *   attempt row, so a replay or a double-submit finds an already-advanced ply;
+ * - an illegal move is a 400, not a miss — the board that rendered it already
+ *   proved legality, so an illegal submission means a tampered client;
+ * - timing is server-side from [PuzzleAttempt.servedAt] and the session
+ *   deadline; a client-reported elapsed time is logged, never scored.
+ */
+@Service
+class PuzzleService(
+    private val sessionRepository: PuzzleSessionRepository,
+    private val playerRepository: PuzzleSessionPlayerRepository,
+    private val attemptRepository: PuzzleAttemptRepository,
+    private val selector: PuzzleSelector,
+    private val validator: PuzzleValidator,
+    private val ratingService: PuzzleRatingService,
+    private val statsService: PuzzleStatsService,
+    private val mapper: PuzzleMapper,
+    private val properties: PuzzleProperties,
+) {
+    /**
+     * Opens today's free puzzle. Unstaked, one puzzle, no clock — the warm-up
+     * that keeps a streak alive.
+     */
+    @Transactional
+    fun startFree(user: User): PuzzleSessionDto {
+        val userId = requireUserId(user)
+        val session =
+            sessionRepository.save(
+                PuzzleSession(
+                    mode = PuzzleMode.FREE,
+                    status = PuzzleSessionStatus.RUNNING,
+                    stake = BigDecimal.ZERO,
+                    seats = 1,
+                    startedAt = Instant.now(),
+                ),
+            )
+
+        val player = playerRepository.save(PuzzleSessionPlayer(session = session, user = user))
+        val attempt =
+            serveNext(player, userId, ordinal = 0)
+                ?: throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
+
+        statsService.markFreeTaken(user)
+
+        return mapper.toSessionDto(session, listOf(player), user, attempt)
+    }
+
+    /**
+     * Takes one solver move.
+     *
+     * Every early return here is a guard rather than a scoring branch — by the
+     * time a move is actually validated, the session is running, in time, and the
+     * attempt is the one the caller thinks it is.
+     */
+    @Transactional
+    fun move(
+        user: User,
+        sessionId: String,
+        dto: PuzzleMoveDto,
+    ): PuzzleMoveResultDto {
+        val userId = requireUserId(user)
+        val session = loadSession(sessionId)
+        val player = participantOrThrow(sessionId, userId)
+
+        if (session.status != PuzzleSessionStatus.RUNNING) {
+            throw ApiException(HttpStatus.CONFLICT, "Session is not running")
+        }
+
+        val now = Instant.now()
+
+        if (isPastDeadline(session, now)) {
+            return timeOut(session, player, user, now)
+        }
+
+        val attempt =
+            attemptRepository.findByPlayerIdAndOrdinal(requireId(player.id), dto.ordinal)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "No such puzzle in this session")
+
+        if (attempt.result != PuzzleAttemptResult.PENDING) {
+            throw ApiException(HttpStatus.CONFLICT, "This puzzle is already finished")
+        }
+
+        if (attempt.ply != dto.ply) {
+            // A resent or replayed request: the server has already moved past
+            // this ply, so accepting it would score the same move twice.
+            throw ApiException(HttpStatus.CONFLICT, "Stale move")
+        }
+
+        logClockDrift(attempt, dto, now)
+
+        val puzzle = attempt.puzzle
+        val verdict = validator.validate(puzzle.fen, puzzle.solution, attempt.ply, dto.uci)
+
+        return when (verdict) {
+            is PuzzleMoveVerdict.Wrong -> onWrongMove(session, player, user, attempt, now)
+            is PuzzleMoveVerdict.Correct -> onCorrectMove(session, player, user, attempt, verdict, now)
+        }
+    }
+
+    /**
+     * Reveals the from-square of the next solver move — never the destination,
+     * and never the rest of the line.
+     *
+     * Free, by design: charging a losing player mid-session is an in-play upsell,
+     * and it would move money outside the session's escrow. The hint is paid for
+     * in score instead, and a hinted attempt earns no rating at all.
+     */
+    @Transactional
+    fun hint(
+        user: User,
+        sessionId: String,
+        ordinal: Int,
+    ): PuzzleHintResultDto {
+        val userId = requireUserId(user)
+        val session = loadSession(sessionId)
+
+        if (session.status != PuzzleSessionStatus.RUNNING) {
+            throw ApiException(HttpStatus.CONFLICT, "Session is not running")
+        }
+
+        val player = participantOrThrow(sessionId, userId)
+        val attempt =
+            attemptRepository.findByPlayerIdAndOrdinal(requireId(player.id), ordinal)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "No such puzzle in this session")
+
+        if (attempt.result != PuzzleAttemptResult.PENDING) {
+            throw ApiException(HttpStatus.CONFLICT, "This puzzle is already finished")
+        }
+
+        if (!attempt.hintUsed) {
+            attemptRepository.save(attempt.copy(hintUsed = true))
+            playerRepository.save(player.copy(hintsUsed = player.hintsUsed + 1))
+        }
+
+        return PuzzleHintResultDto(
+            fromSquare = validator.hintSquare(attempt.puzzle.solution, attempt.ply),
+            pointsFactorBps = properties.hintPointsFactor,
+        )
+    }
+
+    /** Ends a session the caller walked away from. */
+    @Transactional
+    fun leave(
+        user: User,
+        sessionId: String,
+    ): PuzzleSessionDto {
+        val userId = requireUserId(user)
+        val session = loadSession(sessionId)
+        val player = participantOrThrow(sessionId, userId)
+        val now = Instant.now()
+
+        val finished =
+            sessionRepository.save(
+                session.copy(
+                    status = PuzzleSessionStatus.ABANDONED,
+                    finishedAt = now,
+                    settledAt = now,
+                ),
+            )
+
+        val settled =
+            playerRepository.save(
+                player.copy(outcome = PuzzlePlayerOutcome.FORFEITED, finishedAt = now),
+            )
+
+        return mapper.toSessionDto(finished, listOf(settled), user, current = null)
+    }
+
+    private fun onCorrectMove(
+        session: PuzzleSession,
+        player: PuzzleSessionPlayer,
+        user: User,
+        attempt: PuzzleAttempt,
+        verdict: PuzzleMoveVerdict.Correct,
+        now: Instant,
+    ): PuzzleMoveResultDto {
+        if (!verdict.isSolved) {
+            // Mid-line: the server has applied the solver's move and the scripted
+            // reply, and hands back the position it computed itself.
+            val advanced = attemptRepository.save(attempt.copy(ply = attempt.ply + 2))
+
+            return mapper.toMoveResult(
+                isCorrect = true,
+                attempt = advanced,
+                player = player,
+                fen = verdict.fen,
+                replyUci = verdict.replyUci,
+                next = null,
+                session = null,
+            )
+        }
+
+        val points = pointsFor(attempt, player)
+        val solvedAttempt =
+            attemptRepository.save(
+                attempt.copy(
+                    ply = attempt.ply + 1,
+                    result = PuzzleAttemptResult.SOLVED,
+                    points = points,
+                    settledAt = now,
+                    elapsedMs = elapsedMillis(attempt, now),
+                ),
+            )
+
+        val scored =
+            playerRepository.save(
+                player.copy(
+                    score = player.score + points,
+                    solved = player.solved + 1,
+                    combo = player.combo + 1,
+                ),
+            )
+
+        statsService.recordAttempt(user, isSolved = true)
+        ratingService.applyAttempt(user, attempt.puzzle, solvedAttempt, session.id)
+
+        return finishOrContinue(session, scored, user, solvedAttempt, verdict.fen, verdict.replyUci, isCorrect = true)
+    }
+
+    private fun onWrongMove(
+        session: PuzzleSession,
+        player: PuzzleSessionPlayer,
+        user: User,
+        attempt: PuzzleAttempt,
+        now: Instant,
+    ): PuzzleMoveResultDto {
+        val isRetryable = !session.mode.isPaid
+        val wrong = attempt.copy(wrongMoves = attempt.wrongMoves + 1)
+
+        // Free play forgives a wrong move so a beginner can keep working at the
+        // position; a staked attempt is single-strike, which is also what stops a
+        // player brute-forcing every legal move for the pot.
+        val updatedAttempt =
+            attemptRepository.save(
+                if (isRetryable) {
+                    wrong
+                } else {
+                    wrong.copy(result = PuzzleAttemptResult.FAILED, settledAt = now, elapsedMs = elapsedMillis(attempt, now))
+                },
+            )
+
+        val updatedPlayer =
+            playerRepository.save(
+                player.copy(
+                    combo = 0,
+                    misses = if (isRetryable) player.misses else player.misses + 1,
+                ),
+            )
+
+        if (isRetryable) {
+            return mapper.toMoveResult(
+                isCorrect = false,
+                attempt = updatedAttempt,
+                player = updatedPlayer,
+                fen = null,
+                replyUci = null,
+                next = null,
+                session = null,
+            )
+        }
+
+        statsService.recordAttempt(user, isSolved = false)
+        ratingService.applyAttempt(user, attempt.puzzle, updatedAttempt, session.id)
+
+        return finishOrContinue(session, updatedPlayer, user, updatedAttempt, null, null, isCorrect = false)
+    }
+
+    /**
+     * After a puzzle ends: either serve the next one or close the session.
+     *
+     * Free mode is a single puzzle, so it always closes here. Timed modes keep
+     * going until the clock, the target or the miss limit says otherwise.
+     */
+    private fun finishOrContinue(
+        session: PuzzleSession,
+        player: PuzzleSessionPlayer,
+        user: User,
+        attempt: PuzzleAttempt,
+        fen: String?,
+        replyUci: String?,
+        isCorrect: Boolean,
+    ): PuzzleMoveResultDto {
+        val userId = requireUserId(user)
+        val maxMisses = properties.modeOrNull(session.mode)?.maxMisses
+        val isOutOfLives = maxMisses != null && player.misses >= maxMisses
+
+        if (session.mode == PuzzleMode.FREE || isOutOfLives) {
+            val now = Instant.now()
+            val finished =
+                sessionRepository.save(
+                    session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now, settledAt = now),
+                )
+
+            val closed =
+                playerRepository.save(
+                    player.copy(
+                        outcome = if (player.solved > 0) PuzzlePlayerOutcome.WON else PuzzlePlayerOutcome.LOST,
+                        finishedAt = now,
+                    ),
+                )
+
+            return mapper.toMoveResult(
+                isCorrect = isCorrect,
+                attempt = attempt,
+                player = closed,
+                fen = fen,
+                replyUci = replyUci,
+                next = null,
+                session = mapper.toSessionDto(finished, listOf(closed), user, current = null),
+            )
+        }
+
+        val next = serveNext(player, userId, ordinal = attempt.ordinal + 1)
+
+        return mapper.toMoveResult(
+            isCorrect = isCorrect,
+            attempt = attempt,
+            player = player,
+            fen = fen,
+            replyUci = replyUci,
+            next = next?.let { mapper.toServeDto(it, session) },
+            session = null,
+        )
+    }
+
+    private fun timeOut(
+        session: PuzzleSession,
+        player: PuzzleSessionPlayer,
+        user: User,
+        now: Instant,
+    ): PuzzleMoveResultDto {
+        val pending =
+            attemptRepository
+                .findByPlayerIdOrderByOrdinalAsc(requireId(player.id))
+                .lastOrNull { it.result == PuzzleAttemptResult.PENDING }
+
+        val timedOut =
+            pending?.let {
+                attemptRepository.save(it.copy(result = PuzzleAttemptResult.TIMED_OUT, settledAt = now))
+            }
+
+        val finished =
+            sessionRepository.save(
+                session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now),
+            )
+
+        val closed = playerRepository.save(player.copy(finishedAt = now))
+
+        return mapper.toMoveResult(
+            isCorrect = false,
+            attempt = timedOut,
+            player = closed,
+            fen = null,
+            replyUci = null,
+            next = null,
+            session = mapper.toSessionDto(finished, listOf(closed), user, current = null),
+        )
+    }
+
+    /** Draws and records the next puzzle, or null when the bank is exhausted. */
+    private fun serveNext(
+        player: PuzzleSessionPlayer,
+        userId: Long,
+        ordinal: Int,
+    ): PuzzleAttempt? {
+        val rating = ratingService.ratingOf(userId)
+        val puzzle = selector.pick(userId, rating, count = 1).firstOrNull() ?: return null
+        val servedAt = Instant.now()
+
+        val attempt =
+            attemptRepository.save(
+                PuzzleAttempt(
+                    player = player,
+                    puzzle = puzzle,
+                    user = player.user,
+                    ordinal = ordinal,
+                    servedAt = servedAt,
+                ),
+            )
+
+        selector.markServed(userId, puzzle, servedAt.toEpochMilli())
+
+        return attempt
+    }
+
+    /**
+     * Base points times the combo multiplier, halved when a hint was taken.
+     * Computed here rather than trusted from the client — this is the number the
+     * pot is eventually split by.
+     */
+    private fun pointsFor(
+        attempt: PuzzleAttempt,
+        player: PuzzleSessionPlayer,
+    ): Int {
+        val multiplier = 1 + minOf(player.combo, properties.maxComboBonus)
+        val full = properties.basePoints * multiplier
+
+        return if (attempt.hintUsed) full * properties.hintPointsFactor / 10000 else full
+    }
+
+    private fun isPastDeadline(
+        session: PuzzleSession,
+        now: Instant,
+    ): Boolean {
+        val deadline = session.deadlineAt ?: return false
+
+        // Network jitter must not cost a player the puzzle they solved in time.
+        return now.isAfter(deadline.plus(properties.grace))
+    }
+
+    private fun elapsedMillis(
+        attempt: PuzzleAttempt,
+        now: Instant,
+    ): Long = now.toEpochMilli() - attempt.servedAt.toEpochMilli()
+
+    /**
+     * The client's own stopwatch is telemetry. A large divergence from the
+     * server's delta is a cheap tamper signal worth a log line, and nothing more.
+     */
+    private fun logClockDrift(
+        attempt: PuzzleAttempt,
+        dto: PuzzleMoveDto,
+        now: Instant,
+    ) {
+        val reported = dto.clientElapsedMs ?: return
+        val actual = elapsedMillis(attempt, now)
+
+        if (abs(actual - reported) > CLOCK_DRIFT_LOG_THRESHOLD_MS) {
+            log.warn(
+                "Puzzle clock drift on attempt {}: client reported {}ms, server measured {}ms",
+                attempt.id,
+                reported,
+                actual,
+            )
+        }
+    }
+
+    private fun loadSession(sessionId: String): PuzzleSession =
+        sessionRepository.findById(sessionId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "No such session")
+        }
+
+    private fun participantOrThrow(
+        sessionId: String,
+        userId: Long,
+    ): PuzzleSessionPlayer =
+        playerRepository.findBySessionIdAndUserId(sessionId, userId)
+            ?: throw ApiException(HttpStatus.FORBIDDEN, "Not a participant of this session")
+
+    private fun requireUserId(user: User): Long = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Unknown user")
+
+    private fun requireId(id: Long?): Long = id ?: throw ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Unsaved entity")
+
+    companion object {
+        private val log = LoggerFactory.getLogger(PuzzleService::class.java)
+
+        private const val CLOCK_DRIFT_LOG_THRESHOLD_MS = 5000L
+    }
+}
