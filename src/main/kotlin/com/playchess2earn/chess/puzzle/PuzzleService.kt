@@ -91,7 +91,10 @@ class PuzzleService(
      * never leaves an orphaned escrow.
      */
     @Transactional
-    fun startSession(user: User, dto: PuzzleSessionCreateDto): PuzzleSessionDto {
+    fun startSession(
+        user: User,
+        dto: PuzzleSessionCreateDto,
+    ): PuzzleSessionDto {
         val userId = requireUserId(user)
         val terms = requirePlayableMode(dto.mode)
 
@@ -102,26 +105,33 @@ class PuzzleService(
             throw ApiException(HttpStatus.PAYMENT_REQUIRED, "Not enough balance")
         }
 
+        // Duel, race and tournament fill seats before they start, so they go
+        // through matchmaking instead of opening a session outright.
+        if (dto.mode.isMatched) {
+            return startMatched(user, userId, dto, terms)
+        }
+
         val now = Instant.now()
         val deadline = terms.durationSecs?.let { now.plusSeconds(it.toLong()) }
 
-        val session = sessionRepository.save(
-            PuzzleSession(
-                mode = dto.mode,
-                status = PuzzleSessionStatus.RUNNING,
-                stake = dto.stake,
-                rakeBps = terms.rakeBps,
-                // The terms are copied onto the row at start, so changing
-                // configuration later cannot alter what a running session pays.
-                pot = potFor(dto.mode, terms, dto.stake),
-                seats = terms.seats,
-                durationSecs = terms.durationSecs,
-                targetSolves = terms.targetSolves,
-                multiplierBps = terms.multiplierBps,
-                startedAt = now,
-                deadlineAt = deadline,
-            ),
-        )
+        val session =
+            sessionRepository.save(
+                PuzzleSession(
+                    mode = dto.mode,
+                    status = PuzzleSessionStatus.RUNNING,
+                    stake = dto.stake,
+                    rakeBps = terms.rakeBps,
+                    // The terms are copied onto the row at start, so changing
+                    // configuration later cannot alter what a running session pays.
+                    pot = potFor(dto.mode, terms, dto.stake),
+                    seats = terms.seats,
+                    durationSecs = terms.durationSecs,
+                    targetSolves = terms.targetSolves,
+                    multiplierBps = terms.multiplierBps,
+                    startedAt = now,
+                    deadlineAt = deadline,
+                ),
+            )
 
         guard.claimActiveSession(userId, session.id)
         moneyService.reserve(user, MoneyService.REF_PUZZLE_SESSION, session.id, dto.stake)
@@ -158,28 +168,31 @@ class PuzzleService(
     ): PuzzleSessionDto {
         val rating = ratingService.ratingOf(userId)
 
-        val seated = queueService.withOpenTable(dto.mode, dto.stake, rating, properties.ratingBand) { open ->
-            val joinable = open?.sessionId
-                ?.let { sessionRepository.findById(it).orElse(null) }
-                ?.takeIf { it.status == PuzzleSessionStatus.MATCHING }
-                // Never seat somebody opposite themselves, however many tabs
-                // they opened.
-                ?.takeIf { playerRepository.findBySessionIdAndUserId(it.id, userId) == null }
+        val seated =
+            queueService.withOpenTable(dto.mode, dto.stake, rating, properties.ratingBand) { open ->
+                val joinable =
+                    open
+                        ?.sessionId
+                        ?.let { sessionRepository.findById(it).orElse(null) }
+                        ?.takeIf { it.status == PuzzleSessionStatus.MATCHING }
+                        // Never seat somebody opposite themselves, however many tabs
+                        // they opened.
+                        ?.takeIf { playerRepository.findBySessionIdAndUserId(it.id, userId) == null }
 
-            if (joinable == null) {
-                val opened = openTable(user, userId, dto, terms)
+                if (joinable == null) {
+                    val opened = openTable(user, userId, dto, terms)
 
-                PuzzleSeatOutcome(value = opened.first, openedSessionId = opened.second.id)
-            } else {
-                val (view, isFull) = joinTable(user, userId, joinable, terms)
+                    PuzzleSeatOutcome(value = opened.first, openedSessionId = opened.second.id)
+                } else {
+                    val (view, isFull) = joinTable(user, userId, joinable, terms)
 
-                PuzzleSeatOutcome(
-                    value = view,
-                    claimedSessionId = if (isFull) joinable.id else null,
-                    openedSessionId = if (isFull) null else joinable.id,
-                )
+                    PuzzleSeatOutcome(
+                        value = view,
+                        claimedSessionId = if (isFull) joinable.id else null,
+                        openedSessionId = if (isFull) null else joinable.id,
+                    )
+                }
             }
-        }
 
         return seated ?: throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Matchmaking is busy, try again")
     }
@@ -190,19 +203,20 @@ class PuzzleService(
         dto: PuzzleSessionCreateDto,
         terms: PuzzleModeProperties,
     ): Pair<PuzzleSessionDto, PuzzleSession> {
-        val session = sessionRepository.save(
-            PuzzleSession(
-                mode = dto.mode,
-                status = PuzzleSessionStatus.MATCHING,
-                stake = dto.stake,
-                rakeBps = terms.rakeBps,
-                pot = potFor(dto.mode, terms, dto.stake),
-                seats = terms.seats,
-                durationSecs = terms.durationSecs,
-                targetSolves = terms.targetSolves,
-                multiplierBps = terms.multiplierBps,
-            ),
-        )
+        val session =
+            sessionRepository.save(
+                PuzzleSession(
+                    mode = dto.mode,
+                    status = PuzzleSessionStatus.MATCHING,
+                    stake = dto.stake,
+                    rakeBps = terms.rakeBps,
+                    pot = potFor(dto.mode, terms, dto.stake),
+                    seats = terms.seats,
+                    durationSecs = terms.durationSecs,
+                    targetSolves = terms.targetSolves,
+                    multiplierBps = terms.multiplierBps,
+                ),
+            )
 
         guard.claimActiveSession(userId, session.id)
         moneyService.reserve(user, MoneyService.REF_PUZZLE_SESSION, session.id, dto.stake)
@@ -242,10 +256,11 @@ class PuzzleService(
             started,
             playerRepository.findBySessionId(session.id),
             user,
-            current = playerRepository
-                .findBySessionIdAndUserId(session.id, userId)
-                ?.id
-                ?.let { attemptRepository.findByPlayerIdAndOrdinal(it, 0) },
+            current =
+                playerRepository
+                    .findBySessionIdAndUserId(session.id, userId)
+                    ?.id
+                    ?.let { attemptRepository.findByPlayerIdAndOrdinal(it, 0) },
         ) to true
     }
 
@@ -267,21 +282,24 @@ class PuzzleService(
     ): PuzzleSession {
         val userIds = players.mapNotNull { it.user.id }
         val rating = userIds.map(ratingService::ratingOf).average().toInt()
-        val puzzle = selector.pickShared(userIds, rating)
-            ?: throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
+        val puzzle =
+            selector.pickShared(userIds, rating)
+                ?: throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
 
         val startsAt = Instant.now().plusSeconds(COUNTDOWN_SECONDS)
-        val deadline = terms.durationSecs
-            ?.let { startsAt.plusSeconds(it.toLong()) }
-            ?: startsAt.plusSeconds(DUEL_WINDOW_SECONDS)
+        val deadline =
+            terms.durationSecs
+                ?.let { startsAt.plusSeconds(it.toLong()) }
+                ?: startsAt.plusSeconds(DUEL_WINDOW_SECONDS)
 
-        val started = sessionRepository.save(
-            session.copy(
-                status = PuzzleSessionStatus.RUNNING,
-                startedAt = startsAt,
-                deadlineAt = deadline,
-            ),
-        )
+        val started =
+            sessionRepository.save(
+                session.copy(
+                    status = PuzzleSessionStatus.RUNNING,
+                    startedAt = startsAt,
+                    deadlineAt = deadline,
+                ),
+            )
 
         players.forEach { player ->
             attemptRepository.save(
@@ -314,7 +332,10 @@ class PuzzleService(
      * target into a bet with no downside.
      */
     @Transactional
-    fun cashOut(user: User, sessionId: String): PuzzleSessionDto {
+    fun cashOut(
+        user: User,
+        sessionId: String,
+    ): PuzzleSessionDto {
         val userId = requireUserId(user)
         val session = loadSession(sessionId)
         val player = participantOrThrow(sessionId, userId)
@@ -340,6 +361,18 @@ class PuzzleService(
         val session = sessionRepository.findById(sessionId).orElse(null) ?: return
 
         if (!session.status.isLive) {
+            // Adopt an orphan rather than just forgetting it. A session that
+            // reached a terminal status without settling is escrow nobody owns,
+            // and this sweeper is the only thing that would ever look at it
+            // again. Settling twice is a no-op, so this is safe to run on every
+            // already-settled session it sweeps past.
+            if (session.settledAt == null) {
+                settlementService.settle(sessionId)
+                playerRepository.findBySessionId(sessionId).forEach {
+                    it.user.id?.let(guard::releaseActiveSession)
+                }
+            }
+
             guard.clearDeadline(sessionId)
 
             return
@@ -374,7 +407,10 @@ class PuzzleService(
      * copied here.
      */
     @Transactional
-    fun abandon(sessionId: String, status: PuzzleSessionStatus) {
+    fun abandon(
+        sessionId: String,
+        status: PuzzleSessionStatus,
+    ) {
         val session = sessionRepository.findById(sessionId).orElse(null) ?: return
 
         if (!session.status.isLive) return
@@ -514,11 +550,12 @@ class PuzzleService(
 
         playerRepository.save(player.copy(finishedAt = now))
 
-        val status = if (session.status == PuzzleSessionStatus.MATCHING) {
-            PuzzleSessionStatus.CANCELED
-        } else {
-            PuzzleSessionStatus.ABANDONED
-        }
+        val status =
+            if (session.status == PuzzleSessionStatus.MATCHING) {
+                PuzzleSessionStatus.CANCELED
+            } else {
+                PuzzleSessionStatus.ABANDONED
+            }
 
         sessionRepository.save(session.copy(status = status, finishedAt = now))
         settlementService.settle(session.id)
@@ -651,8 +688,9 @@ class PuzzleService(
 
         // First correct solution takes the duel, decided by the server's own
         // ordering rather than by whose message arrived first.
-        val isDuelDecided = session.mode == PuzzleMode.DUEL &&
-            (isCorrect || attempt.result == PuzzleAttemptResult.FAILED)
+        val isDuelDecided =
+            session.mode == PuzzleMode.DUEL &&
+                (isCorrect || attempt.result == PuzzleAttemptResult.FAILED)
 
         if (session.mode == PuzzleMode.FREE || isOutOfLives || isDuelDecided) {
             finishAndSettle(session, player)
@@ -697,21 +735,20 @@ class PuzzleService(
                 attemptRepository.save(it.copy(result = PuzzleAttemptResult.TIMED_OUT, settledAt = now))
             }
 
-        val finished =
-            sessionRepository.save(
-                session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now),
-            )
-
-        val closed = playerRepository.save(player.copy(finishedAt = now))
+        // Settle here rather than only marking the session finished. The
+        // deadline sweeper cannot rescue it — `expire` returns early on any
+        // non-live status — so a session parked FINISHED-but-unsettled would
+        // strand the player's escrow and their one-live-session claim forever.
+        finishAndSettle(session, player)
 
         return mapper.toMoveResult(
             isCorrect = false,
             attempt = timedOut,
-            player = closed,
+            player = playerRepository.findBySessionIdAndUserId(session.id, requireUserId(user)) ?: player,
             fen = null,
             replyUci = null,
             next = null,
-            session = mapper.toSessionDto(finished, listOf(closed), user, current = null),
+            session = reload(session.id, user),
         )
     }
 
@@ -722,9 +759,10 @@ class PuzzleService(
         ordinal: Int,
     ): PuzzleAttempt? {
         val rating = ratingService.ratingOf(userId)
-        val puzzle = sharedPuzzleAt(player.session, ordinal)
-            ?: selector.pick(userId, rating, count = 1).firstOrNull()
-            ?: return null
+        val puzzle =
+            sharedPuzzleAt(player.session, ordinal)
+                ?: selector.pick(userId, rating, count = 1).firstOrNull()
+                ?: return null
         val servedAt = Instant.now()
 
         val attempt =
@@ -750,7 +788,10 @@ class PuzzleService(
      * field inherits whatever the first player to reach the position was given —
      * otherwise a "race" would be several people solving different problems.
      */
-    private fun sharedPuzzleAt(session: PuzzleSession, ordinal: Int): Puzzle? {
+    private fun sharedPuzzleAt(
+        session: PuzzleSession,
+        ordinal: Int,
+    ): Puzzle? {
         if (!session.mode.isMatched) return null
 
         return attemptRepository.findSharedPuzzle(session.id, ordinal).firstOrNull()
@@ -815,7 +856,10 @@ class PuzzleService(
      * over but unsettled is escrow nobody owns, and the sweeper would only find
      * it on its next tick.
      */
-    private fun finishAndSettle(session: PuzzleSession, player: PuzzleSessionPlayer) {
+    private fun finishAndSettle(
+        session: PuzzleSession,
+        player: PuzzleSessionPlayer,
+    ) {
         val now = Instant.now()
 
         sessionRepository.save(session.copy(status = PuzzleSessionStatus.FINISHED, finishedAt = now))
@@ -840,7 +884,10 @@ class PuzzleService(
     }
 
     /** The session as the caller should now see it, straight from the database. */
-    private fun reload(sessionId: String, user: User): PuzzleSessionDto {
+    private fun reload(
+        sessionId: String,
+        user: User,
+    ): PuzzleSessionDto {
         val session = loadSession(sessionId)
         val players = playerRepository.findBySessionId(sessionId)
 
@@ -856,8 +903,9 @@ class PuzzleService(
      * arrives.
      */
     private fun requirePlayableMode(mode: PuzzleMode): PuzzleModeProperties {
-        val terms = properties.modeOrNull(mode)
-            ?: throw ApiException(HttpStatus.BAD_REQUEST, "Unknown mode")
+        val terms =
+            properties.modeOrNull(mode)
+                ?: throw ApiException(HttpStatus.BAD_REQUEST, "Unknown mode")
 
         if (mode.isPaid && !(properties.paidModesEnabled && moneyProperties.enforce)) {
             throw ApiException(HttpStatus.CONFLICT, "This mode is not available yet")
@@ -867,7 +915,10 @@ class PuzzleService(
     }
 
     /** Only the published stakes are accepted — never an amount the client picked. */
-    private fun requireStake(terms: PuzzleModeProperties, stake: BigDecimal) {
+    private fun requireStake(
+        terms: PuzzleModeProperties,
+        stake: BigDecimal,
+    ) {
         if (terms.stakes.none { it.compareTo(stake) == 0 }) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Unsupported stake")
         }
@@ -887,15 +938,25 @@ class PuzzleService(
     }
 
     /** The gross prize before rake, recorded on the session at start. */
-    private fun potFor(mode: PuzzleMode, terms: PuzzleModeProperties, stake: BigDecimal): BigDecimal =
+    private fun potFor(
+        mode: PuzzleMode,
+        terms: PuzzleModeProperties,
+        stake: BigDecimal,
+    ): BigDecimal =
         when (mode) {
-            PuzzleMode.FREE -> BigDecimal.ZERO
-            PuzzleMode.RUSH ->
+            PuzzleMode.FREE -> {
+                BigDecimal.ZERO
+            }
+
+            PuzzleMode.RUSH -> {
                 stake
                     .multiply(BigDecimal(terms.multiplierBps ?: 0))
                     .divide(BigDecimal(10000), 2, RoundingMode.DOWN)
+            }
 
-            else -> stake.multiply(BigDecimal(terms.seats))
+            else -> {
+                stake.multiply(BigDecimal(terms.seats))
+            }
         }
 
     private fun loadSession(sessionId: String): PuzzleSession =

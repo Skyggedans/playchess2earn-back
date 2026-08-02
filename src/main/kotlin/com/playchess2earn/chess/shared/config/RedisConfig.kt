@@ -13,13 +13,13 @@ import org.springframework.data.redis.repository.configuration.EnableRedisReposi
 import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer
 import org.springframework.data.redis.serializer.RedisSerializationContext.SerializationPair
 import org.springframework.data.redis.serializer.StringRedisSerializer
-
+import java.time.Duration
 
 @Configuration
 @EnableCaching
 @EnableRedisRepositories(
     basePackages = ["com.playchess2earn.chess.repository"],
-    keyspaceNotificationsConfigParameter = "keyspaceEventsEnabled=true"
+    keyspaceNotificationsConfigParameter = "keyspaceEventsEnabled=true",
 )
 class RedisConfig {
     @Bean
@@ -27,20 +27,34 @@ class RedisConfig {
         redisConnectionFactory: RedisConnectionFactory,
         @Qualifier("redisMapper") objectMapper: ObjectMapper,
     ): RedisCacheManager {
-        val cacheConfiguration = RedisCacheConfiguration
-            .defaultCacheConfig()
-            .disableCachingNullValues()
-            .serializeKeysWith(SerializationPair.fromSerializer(StringRedisSerializer()))
-            .serializeValuesWith(
-                SerializationPair.fromSerializer(
-                    Jackson2JsonRedisSerializer(objectMapper, Any::class.java)
+        val cacheConfiguration =
+            RedisCacheConfiguration
+                .defaultCacheConfig()
+                .disableCachingNullValues()
+                .serializeKeysWith(SerializationPair.fromSerializer(StringRedisSerializer()))
+                .serializeValuesWith(
+                    SerializationPair.fromSerializer(
+                        Jackson2JsonRedisSerializer(objectMapper, Any::class.java),
+                    ),
                 )
-            )
 
+        // Per-cache TTLs. The default config has none, which is right for caches
+        // that are invalidated explicitly — but a cache with neither a TTL nor a
+        // @CacheEvict never changes again, so anything read-through must say how
+        // stale it is allowed to get.
         return RedisCacheManager
             .builder(redisConnectionFactory)
             .cacheDefaults(cacheConfiguration)
-            .transactionAware()
+            .withInitialCacheConfigurations(
+                mapOf(
+                    // A rolling 7-day money board. Five minutes late is
+                    // invisible; frozen forever is a bug report.
+                    CACHE_PUZZLE_LEADERBOARD to cacheConfiguration.entryTtl(Duration.ofMinutes(5)),
+                    // One easy position for the landing page. Rotating it hourly
+                    // keeps a returning visitor from meeting the same puzzle.
+                    CACHE_PUZZLE_DEMO to cacheConfiguration.entryTtl(Duration.ofHours(1)),
+                ),
+            ).transactionAware()
             .build()
     }
 
@@ -63,5 +77,14 @@ class RedisConfig {
         }
 
         return redisTemplate
+    }
+
+    companion object {
+        /**
+         * Cache names owned by the puzzle module. Declared here because this is
+         * where their TTLs live; the module refers to the same strings.
+         */
+        const val CACHE_PUZZLE_LEADERBOARD = "puzzle_leaderboard_cache"
+        const val CACHE_PUZZLE_DEMO = "puzzle_demo_cache"
     }
 }

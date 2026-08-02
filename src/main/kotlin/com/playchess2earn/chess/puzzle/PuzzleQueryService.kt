@@ -9,18 +9,31 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleModeDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
+import com.playchess2earn.chess.shared.config.RedisConfig
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 
 /**
  * The read side of puzzles: the hub, a session snapshot, stats and the board.
  *
  * Kept apart from [PuzzleService] the way `trophy` and `referral` split theirs —
- * nothing here is transactional, and none of it may mutate a session.
+ * none of it may mutate a session.
+ *
+ * Every public method is `@Transactional(readOnly = true)`, and that is load
+ * bearing rather than decorative. `spring.jpa.open-in-view` is **false**, so a
+ * Hibernate session exists only inside a transaction, while every association in
+ * this module is `@ManyToOne(fetch = LAZY)`. A read method without a transaction
+ * therefore throws `LazyInitializationException` — a 500 — the instant it
+ * touches `player.user.nickname` or `attempt.puzzle.fen`. `getSession` shipped
+ * without one and failed on the first request a client made.
+ *
+ * `readOnly` on top of that keeps Hibernate from flushing state these paths only
+ * ever meant to look at. `PuzzleTransactionBoundaryTest` holds the rule.
  */
 @Service
 class PuzzleQueryService(
@@ -28,6 +41,7 @@ class PuzzleQueryService(
     private val playerRepository: PuzzleSessionPlayerRepository,
     private val attemptRepository: PuzzleAttemptRepository,
     private val leaderboardRepository: PuzzleLeaderboardRepository,
+    private val leaderboardCache: PuzzleLeaderboardCache,
     private val puzzleRepository: PuzzleRepository,
     private val queueService: PuzzleQueueService,
     private val broadcaster: PuzzleBroadcaster,
@@ -45,15 +59,18 @@ class PuzzleQueryService(
      * makes every reserve and settle a no-op — offering a staked mode then would
      * put "escrowed stake · instant payout" on screen over nothing happening.
      */
+    @Transactional(readOnly = true)
     fun isPaidEnabled(): Boolean = properties.paidModesEnabled && moneyProperties.enforce
 
     /** Every mode and its terms. Public, so the landing page can show it to guests. */
+    @Transactional(readOnly = true)
     fun getModes(): List<PuzzleModeDto> {
         val isPaidEnabled = isPaidEnabled()
 
         return PuzzleMode.entries.map { mapper.toModeDto(it, isPaidEnabled) }
     }
 
+    @Transactional(readOnly = true)
     fun getHub(user: User): PuzzleHubDto {
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Unknown user")
         val stats = getStats(user)
@@ -71,6 +88,7 @@ class PuzzleQueryService(
         )
     }
 
+    @Transactional(readOnly = true)
     fun getStats(user: User): PuzzleStatsDto {
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Unknown user")
         val stats = statsService.findOrNull(userId)
@@ -91,28 +109,15 @@ class PuzzleQueryService(
      * The top slice is cached for everyone; the caller's row is not, because it
      * is per-user and cheap.
      */
+    @Transactional(readOnly = true)
     fun getLeaderboard(userId: Long?): PuzzleLeaderboardDto =
         PuzzleLeaderboardDto(
-            top = getTopEarners(),
+            top = leaderboardCache.getTopEarners(),
             you = userId?.let(::findOwnRow),
         )
 
-    @Cacheable(value = [CACHE_LEADERBOARD], key = "'top'")
-    fun getTopEarners(): List<PuzzleLeaderboardRowDto> =
-        leaderboardRepository
-            .findTopEarners(LEADERBOARD_DAYS, LEADERBOARD_SIZE)
-            .mapIndexed { index, row ->
-                PuzzleLeaderboardRowDto(
-                    rank = index + 1,
-                    nickname = row.nickname,
-                    avatarUrl = row.avatarUrl,
-                    title = null,
-                    solved = row.solved,
-                    earned = row.earned,
-                )
-            }
-
     /** A session snapshot for reconnecting mid-solve. */
+    @Transactional(readOnly = true)
     fun getSession(
         user: User,
         sessionId: String,
@@ -145,6 +150,7 @@ class PuzzleQueryService(
      * Re-publishes a session's scoreboard, for a client that has just
      * subscribed. Carries no position, so it is safe to push to the whole topic.
      */
+    @Transactional(readOnly = true)
     fun publishSessionSnapshot(sessionId: String) {
         val session = sessionRepository.findById(sessionId).orElse(null) ?: return
 
@@ -158,6 +164,7 @@ class PuzzleQueryService(
      * Real open seats, not the mockup's fabricated feed: a page that takes
      * deposits must not invent activity.
      */
+    @Transactional(readOnly = true)
     fun getOpenSeats(): List<PuzzleOpenSeatDto> {
         if (!isPaidEnabled()) return emptyList()
 
@@ -189,13 +196,19 @@ class PuzzleQueryService(
      * Safe precisely because it is separate: this bypasses sessions, rating and
      * money entirely, so handing over the answer costs nothing. Cached, since
      * every anonymous visitor hits it and none of them need a different one.
+     *
+     * `unless` matters: the cache manager is built with
+     * `disableCachingNullValues`, so caching a null throws and turns an empty
+     * bank into a 500 on a public endpoint rather than an honest 404.
      */
-    @Cacheable(value = [CACHE_DEMO], key = "'demo'")
+    @Cacheable(value = [CACHE_DEMO], key = "'demo'", unless = "#result == null")
+    @Transactional(readOnly = true)
     fun getDemoPuzzle(): PuzzleDemoDto? {
-        val puzzle = puzzleRepository
-            .findCandidates(DEMO_MIN_RATING, DEMO_MAX_RATING, 0.0, 1)
-            .firstOrNull()
-            ?: return null
+        val puzzle =
+            puzzleRepository
+                .findCandidates(DEMO_MIN_RATING, DEMO_MAX_RATING, 0.0, 1)
+                .firstOrNull()
+                ?: return null
 
         return PuzzleDemoDto(
             fen = puzzle.fen,
@@ -226,14 +239,12 @@ class PuzzleQueryService(
             ?.id
 
     companion object {
-        private const val CACHE_LEADERBOARD = "puzzle_leaderboard_cache"
-        private const val CACHE_DEMO = "puzzle_demo_cache"
+        private const val CACHE_DEMO = RedisConfig.CACHE_PUZZLE_DEMO
 
         /** Easy enough that a visitor solves it, hard enough to be a tactic. */
         private const val DEMO_MIN_RATING = 600
         private const val DEMO_MAX_RATING = 1100
 
-        private const val LEADERBOARD_DAYS = 7
-        private const val LEADERBOARD_SIZE = 5
+        private const val LEADERBOARD_DAYS = PuzzleLeaderboardCache.LEADERBOARD_DAYS
     }
 }
