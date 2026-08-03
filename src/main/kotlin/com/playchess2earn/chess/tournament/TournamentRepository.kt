@@ -127,6 +127,14 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
         next: TournamentStatus,
     ): Int
 
+    /**
+     * Everything not yet finished.
+     *
+     * The sweep needs the live tail, not the archive — `findAll` here would load
+     * every tournament ever run to re-arm a handful of clocks.
+     */
+    fun findAllByStatusIn(statuses: Collection<TournamentStatus>): List<Tournament>
+
     /** How many tournaments [organizerId] has created since [since] — the per-day create cap. */
     @Query("select count(t) from Tournament t where t.organizer.id = :organizerId and t.createdAt >= :since")
     fun countByOrganizerSince(

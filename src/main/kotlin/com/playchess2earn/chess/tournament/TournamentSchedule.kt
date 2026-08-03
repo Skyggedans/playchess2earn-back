@@ -85,8 +85,7 @@ class TournamentSchedule(
     /** Re-arms the clocks for anything live that is not in the ZSETs. */
     private fun adoptOrphans(now: Instant) {
         tournamentRepository
-            .findAll()
-            .filter { !it.status.isTerminal }
+            .findAllByStatusIn(LIVE_STATUSES)
             .forEach { tournament ->
                 runCatching {
                     if (tournament.status == TournamentStatus.SCHEDULED) {
@@ -110,8 +109,7 @@ class TournamentSchedule(
      */
     private fun reconcileFinishedBoards() {
         tournamentRepository
-            .findAll()
-            .filter { it.status.isLive }
+            .findAllByStatusIn(RUNNING_STATUSES)
             .flatMap { pairingRepository.findAllByTournamentIdAndFinishedAtIsNull(it.id) }
             .forEach { pairing ->
                 val game = gameRepository.findById(pairing.gameId).orElse(null) ?: return@forEach
@@ -149,5 +147,17 @@ class TournamentSchedule(
 
         const val PAIRING_TICK_MS = 1000L
         const val LIFECYCLE_TICK_MS = 5000L
+
+        /** Anything the clocks still owe something to. */
+        val LIVE_STATUSES =
+            listOf(
+                TournamentStatus.SCHEDULED,
+                TournamentStatus.RUNNING,
+                TournamentStatus.FINISHING,
+            )
+
+        /** Anything that can still have a board open. */
+        val RUNNING_STATUSES =
+            listOf(TournamentStatus.RUNNING, TournamentStatus.FINISHING)
     }
 }
