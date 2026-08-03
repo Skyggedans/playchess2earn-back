@@ -36,6 +36,7 @@ class TournamentService(
     private val moneyProperties: MoneyProperties,
     private val properties: TournamentProperties,
     private val guard: TournamentGuard,
+    private val settlementService: TournamentSettlementService,
 ) {
     /**
      * Creates a tournament and, for a money model, escrows the organizer's
@@ -276,7 +277,9 @@ class TournamentService(
                 tournament.copy(status = TournamentStatus.CANCELED, canceledAt = Instant.now()),
             )
 
-        moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+        // Through settlement rather than a bare refund, so `settled_at` is
+        // stamped and a later sweep cannot refund the same escrow twice.
+        settlementService.settle(tournament.id)
 
         guard.clearTick(tournament.id)
         guard.clearLifecycle(tournament.id)

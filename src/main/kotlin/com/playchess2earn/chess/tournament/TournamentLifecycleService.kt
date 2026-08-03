@@ -1,6 +1,5 @@
 package com.playchess2earn.chess.tournament
 
-import com.playchess2earn.chess.money.MoneyService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -27,7 +26,7 @@ class TournamentLifecycleService(
     private val playerRepository: TournamentPlayerRepository,
     private val pairingRepository: TournamentPairingRepository,
     private val resultService: TournamentResultService,
-    private val moneyService: MoneyService,
+    private val settlementService: TournamentSettlementService,
     private val guard: TournamentGuard,
     private val properties: TournamentProperties,
 ) {
@@ -136,6 +135,11 @@ class TournamentLifecycleService(
             tournament.copy(status = TournamentStatus.COMPLETED, finishedAt = now),
         )
 
+        // Settled in the same transaction as the completion, so a tournament is
+        // never left COMPLETED with escrow nobody owns — the exact gap that
+        // stranded money in `game`'s stale-abandon path.
+        settlementService.settle(tournamentId)
+
         guard.clearTick(tournamentId)
         guard.clearLifecycle(tournamentId)
     }
@@ -159,7 +163,7 @@ class TournamentLifecycleService(
             tournament.copy(status = TournamentStatus.CANCELED, canceledAt = Instant.now()),
         )
 
-        moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+        settlementService.settle(tournament.id)
 
         guard.clearTick(tournament.id)
         guard.clearLifecycle(tournament.id)

@@ -31,6 +31,7 @@ class TournamentServiceTest {
     private val entrantResolver = mock(TournamentEntrantResolver::class.java)
     private val moneyService = mock(MoneyService::class.java)
     private val guard = mock(TournamentGuard::class.java)
+    private val settlementService = mock(TournamentSettlementService::class.java)
 
     private fun service(
         paidEnabled: Boolean = false,
@@ -43,6 +44,7 @@ class TournamentServiceTest {
         MoneyProperties(enforce = enforce),
         TournamentProperties(paidEnabled = paidEnabled),
         guard,
+        settlementService,
     )
 
     @Test
@@ -315,7 +317,9 @@ class TournamentServiceTest {
         val canceled = service().cancel(organizer(), tournament.id)
 
         assertThat(canceled.status).isEqualTo(TournamentStatus.CANCELED)
-        verify(moneyService).cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+        // Through settlement rather than a bare refund, so `settled_at` is
+        // stamped and a later sweep cannot refund the same escrow twice.
+        verify(settlementService).settle(tournament.id)
     }
 
     @Test
