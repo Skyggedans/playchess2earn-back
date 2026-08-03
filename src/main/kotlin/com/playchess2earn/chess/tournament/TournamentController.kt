@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tournament
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.tournament.dto.TournamentBoardDto
 import com.playchess2earn.chess.tournament.dto.TournamentByCodeDto
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.tournament.dto.TournamentDayDto
@@ -122,6 +123,12 @@ class TournamentController(
             page = page,
             size = size.coerceIn(1, MAX_PAGE_SIZE),
         )
+
+    /** The boards the arena has in play right now. Public, like the page. */
+    @GetMapping("/{tournamentId}/boards")
+    fun boards(
+        @PathVariable tournamentId: String,
+    ): List<TournamentBoardDto> = tournamentQueryService.getBoards(tournamentId)
 
     @GetMapping("/{tournamentId}/eligibility")
     fun eligibility(

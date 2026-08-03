@@ -47,6 +47,20 @@ class ChatController(
         )
     }
 
+    @MessageMapping("/tournament/{tournamentId}/chat")
+    fun tournamentChat(
+        authentication: Authentication,
+        @DestinationVariable("tournamentId") tournamentId: String,
+        @Payload message: ChatMessageDto
+    ) {
+        chatService.sendTournamentMessage(
+            authentication,
+            tournamentId,
+            message.message.orEmpty(),
+            message.replyToId
+        )
+    }
+
     @MessageMapping("/game/{gameId}/chat/spectators")
     fun spectatorChat(
         authentication: Authentication,

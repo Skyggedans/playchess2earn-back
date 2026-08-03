@@ -122,6 +122,61 @@ class ChatService(
         )
     }
 
+    /**
+     * Persist a message in a tournament's arena-wide room.
+     *
+     * Reuses the chat table rather than growing a second implementation: the
+     * room key column is already a plain string and the game association is
+     * already nullable, because SYSTEM messages have always been posted before
+     * a Game row exists. All a new room needed was a type.
+     *
+     * Membership is not checked. A tournament page is public and its chat is
+     * part of watching one; gating it on registration would silence the
+     * spectators the arena exists to attract.
+     */
+    @Transactional
+    fun sendTournamentMessage(
+        authentication: Authentication,
+        tournamentId: String,
+        content: String,
+        replyToId: String? = null,
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        val saved = chatRepository.saveAndFlush(
+            ChatMessage(
+                type = ChatMessageType.TOURNAMENT,
+                content = content,
+                lobbyGameId = tournamentId,
+                fromUser = user,
+                replyTo = resolveRoomReplyTo(replyToId, tournamentId),
+            )
+        )
+
+        eventPublisher.publishEvent(
+            StompSendEvent(tournamentChatTopic(tournamentId), listOf(chatMapper.mapToStompDto(saved)))
+        )
+    }
+
+    @Transactional(readOnly = true)
+    fun getTournamentHistory(tournamentId: String): List<StompChatMessageDto> =
+        getHistory(tournamentId, ChatMessageType.TOURNAMENT)
+
+    /**
+     * Load the quoted message, ignoring it unless it is in the same room.
+     *
+     * Keys on the room rather than the game association, which a tournament
+     * message does not have.
+     */
+    private fun resolveRoomReplyTo(replyToId: String?, roomKey: String): ChatMessage? {
+        if (replyToId == null) return null
+
+        return chatRepository
+            .findById(UUID.fromString(replyToId))
+            .orElse(null)
+            ?.takeIf { it.lobbyGameId == roomKey }
+    }
+
     /** Load the quoted message, ignoring it unless it belongs to the same game. */
     private fun resolveReplyTo(replyToId: String?, gameId: String): ChatMessage? {
         if (replyToId == null) return null
@@ -160,8 +215,12 @@ class ChatService(
     private fun spectatorChatTopic(gameId: String) =
         String.format(TOPIC_GAME_ID_CHAT_SPECTATORS, gameId)
 
+    private fun tournamentChatTopic(tournamentId: String) =
+        String.format(TOPIC_TOURNAMENT_CHAT, tournamentId)
+
     companion object {
         private const val TOPIC_GAME_ID_CHAT = "/topic/game/%s/chat"
         private const val TOPIC_GAME_ID_CHAT_SPECTATORS = "/topic/game/%s/chat/spectators"
+        private const val TOPIC_TOURNAMENT_CHAT = "/topic/tournament/%s/chat"
     }
 }

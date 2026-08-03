@@ -78,6 +78,7 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}/recording/token", permitAll)
                 authorize("/chat/game/{gameId}", permitAll)
                 authorize("/chat/game/{gameId}/spectators", permitAll)
+                authorize("/chat/tournament/{tournamentId}", permitAll)
                 authorize("/spectators/game/{gameId}", permitAll)
                 authorize("/webhooks/livekit", permitAll)
                 authorize("/lobby", permitAll)
@@ -145,6 +146,10 @@ class WebSecurityConfig(
                 )
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/standings"),
+                    permitAll,
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/boards"),
                     permitAll,
                 )
                 authorize(

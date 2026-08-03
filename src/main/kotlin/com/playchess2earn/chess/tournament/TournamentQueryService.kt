@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tournament.dto.TournamentBoardDto
 import com.playchess2earn.chess.tournament.dto.TournamentDayBucketDto
 import com.playchess2earn.chess.tournament.dto.TournamentDayDto
 import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
@@ -54,6 +56,7 @@ class TournamentQueryService(
     private val userRepository: UserRepository,
     private val mapper: TournamentMapper,
     private val broadcaster: TournamentBroadcaster,
+    private val gameRepository: GameRepository,
 ) {
     /**
      * Pushes the live scoreboard to everyone watching the tournament.
@@ -223,6 +226,69 @@ class TournamentQueryService(
             now = now,
         )
     }
+
+    /**
+     * The boards in play, lowest board number first.
+     *
+     * Board 1 is the top of the standings by construction — the allocator hands
+     * out the lowest free number — so the order is already the interesting one.
+     * The position comes from `game`, the standing from here; a spectator wants
+     * both in one place.
+     */
+    fun getBoards(tournamentId: String): List<TournamentBoardDto> {
+        val pairings = tournamentPairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+
+        if (pairings.isEmpty()) return emptyList()
+
+        val userIds = pairings.flatMap { listOf(it.whiteUserId, it.blackUserId) }.toSet()
+
+        val players =
+            tournamentPlayerRepository
+                .findAllByTournamentId(tournamentId)
+                .filter { it.user.id in userIds }
+                .associateBy { it.user.id }
+
+        val ranks = playerRanks(tournamentId)
+
+        return pairings
+            .sortedBy { it.boardNumber }
+            .mapNotNull { pairing ->
+                val white = players[pairing.whiteUserId] ?: return@mapNotNull null
+                val black = players[pairing.blackUserId] ?: return@mapNotNull null
+                val position = gameRepository.findById(pairing.gameId).orElse(null)?.fen
+
+                TournamentBoardDto(
+                    gameId = pairing.gameId,
+                    boardNumber = pairing.boardNumber,
+                    white = toBoardPlayer(white, ranks),
+                    black = toBoardPlayer(black, ranks),
+                    fen = position,
+                    startedAt = pairing.startedAt.toEpochMilli(),
+                    isFinished = pairing.finishedAt != null,
+                )
+            }
+    }
+
+    private fun toBoardPlayer(
+        player: TournamentPlayer,
+        ranks: Map<Long, Int>,
+    ) = TournamentBoardDto.Player(
+        userId = player.user.id ?: 0L,
+        nickname = player.user.nickname,
+        avatarUrl = player.user.avatarUrl,
+        rating = player.seedRating,
+        rank = ranks[player.user.id],
+        points = player.points,
+    )
+
+    /** One ordered pass over the field, rather than a rank query per board. */
+    private fun playerRanks(tournamentId: String): Map<Long, Int> =
+        tournamentPlayerRepository
+            .findRanked(tournamentId, PageRequest.of(0, SNAPSHOT_ROWS))
+            .content
+            .asSequence()
+            .mapIndexedNotNull { index, player -> player.user.id?.let { it to index + 1 } }
+            .toMap()
 
     fun resolveSlug(slug: String): Tournament =
         tournamentRepository.findBySlug(slug)

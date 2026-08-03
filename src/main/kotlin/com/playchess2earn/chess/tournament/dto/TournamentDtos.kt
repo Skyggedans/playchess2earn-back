@@ -219,6 +219,33 @@ data class TournamentEligibilityDto(
     val requirements: List<TournamentRequirementDto>,
 )
 
+/**
+ * One board the arena has in play.
+ *
+ * Carries the position and both players so the tournament page can render the
+ * boards without a round trip per game. Deliberately no bets and no odds: this
+ * is a spectator view of a chess game, not a market.
+ */
+data class TournamentBoardDto(
+    val gameId: String,
+    val boardNumber: Int,
+    val white: Player,
+    val black: Player,
+    val fen: String?,
+    val startedAt: Long,
+    val isFinished: Boolean,
+) {
+    data class Player(
+        val userId: Long,
+        val nickname: String,
+        val avatarUrl: String?,
+        val rating: Int,
+        /** Where they stand in this tournament, which is why anyone is watching. */
+        val rank: Int?,
+        val points: Int,
+    )
+}
+
 /** Resolution of a `/t/{slug}` invite link. */
 data class TournamentByCodeDto(
     val id: String,

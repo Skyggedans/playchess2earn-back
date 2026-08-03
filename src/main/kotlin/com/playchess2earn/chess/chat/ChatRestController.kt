@@ -19,4 +19,13 @@ class ChatRestController(
     @GetMapping("/game/{gameId}/spectators")
     fun getSpectatorHistory(@PathVariable gameId: String): List<StompChatMessageDto> =
         chatService.getSpectatorHistory(gameId)
+
+    /**
+     * The arena room's history — the reliable snapshot on load, before the live
+     * messages start arriving over STOMP. Public, like the tournament page it
+     * sits on.
+     */
+    @GetMapping("/tournament/{tournamentId}")
+    fun getTournamentHistory(@PathVariable tournamentId: String): List<StompChatMessageDto> =
+        chatService.getTournamentHistory(tournamentId)
 }
