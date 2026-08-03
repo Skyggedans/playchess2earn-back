@@ -32,6 +32,11 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      *
      * Private tournaments never appear here — they are reachable only by their
      * invite link.
+     *
+     * `joinedOnly` is checked before the viewer, not after. A guest has joined
+     * nothing, so asking for their registrations must return nothing; letting a
+     * missing viewer wave the filter through would hand them the whole schedule
+     * under a toggle that says "I joined".
      */
     @Query(
         """
@@ -50,12 +55,14 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
                 or lower(t.name) like lower(concat('%', cast(:query as String), '%'))
               )
           and (
-                :viewerId is null
-                or :joinedOnly = false
-                or exists (
-                    select 1 from TournamentPlayer p
-                    where p.tournament = t and p.user.id = :viewerId
-                )
+                :joinedOnly = false
+                or (
+                     :viewerId is not null
+                     and exists (
+                         select 1 from TournamentPlayer p
+                         where p.tournament = t and p.user.id = :viewerId
+                     )
+                   )
               )
         order by t.startsAt asc, t.id asc
         """,

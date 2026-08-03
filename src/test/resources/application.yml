@@ -1,0 +1,45 @@
+# Test-slice overrides for the Postgres-backed repository tests.
+#
+# Only the things a @DataJpaTest slice cannot supply for itself are changed
+# here. The dialect and the engine — the two things that decide whether a query
+# is valid — are deliberately the real ones, because that is the whole point of
+# these tests.
+spring:
+  jpa:
+    open-in-view: false
+    hibernate:
+      # The schema comes from the entities, and Flyway is off (below), so it has
+      # to be created rather than updated.
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        # The L2 cache needs Ehcache's JCache provider and a Redisson client the
+        # JPA slice never builds. Caching changes nothing about whether SQL is
+        # valid, so it is simply off here.
+        cache:
+          use_second_level_cache: false
+          use_query_cache: false
+  flyway:
+    # Off, and not by preference: the migration set cannot build a database from
+    # nothing. It starts at V10 and never creates `users`, `games` or the other
+    # base tables — those come from `ddl-auto: update`, which production runs
+    # alongside Flyway. Point Flyway at an empty database and V12 dies on
+    # `relation "users" does not exist`.
+    #
+    # So these tests verify queries against the schema the ENTITIES describe,
+    # which is the one the queries are written against. They do NOT verify the
+    # migrations; nothing does, and making the migration history self-sufficient
+    # is a separate piece of work worth doing.
+    enabled: false
+
+# The JPA slice still loads ChessApplication for its annotations, so every
+# @ConfigurationProperties the app declares is bound — including ones no
+# repository test will ever touch. These are the only two with a field that has
+# no default, so without them the context dies before a single query runs.
+# (device-auth's required `endpoint` sits inside a map that defaults to empty,
+# so it never binds here.)
+s3:
+  bucket: test-bucket
+cors:
+  subdomains:
+    - localhost

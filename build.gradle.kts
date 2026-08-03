@@ -115,6 +115,14 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok-mapstruct-binding:0.2.0")
     annotationProcessor("org.mapstruct:mapstruct-processor:1.5.5.Final")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    // Repository tests run against a real Postgres, not an in-memory stand-in.
+    // The bug that prompted these (an untyped null resolving to bytea inside
+    // `lower(... || ? || ...)`) is a Postgres type-inference behaviour; H2 or
+    // HSQL would have accepted the same query and reported all green.
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:postgresql")
+    testRuntimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
     testImplementation("org.springframework.modulith:spring-modulith-docs")
     kapt("org.mapstruct:mapstruct-processor:1.5.3.Final")
