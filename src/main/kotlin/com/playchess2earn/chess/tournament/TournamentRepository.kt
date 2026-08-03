@@ -24,6 +24,12 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      * column rather than a computed expression, which is why `speed`, `source`
      * and `duration_mins` are denormalised onto the row.
      *
+     * The `cast` on `:query` is load-bearing. Every other optional parameter is
+     * compared against a typed column, so Postgres infers its type from the
+     * other side; `:query` is the only one feeding a string function, and an
+     * untyped null there resolves to `bytea` — at which point `lower(bytea)`
+     * does not exist and EVERY schedule request fails, not just a search.
+     *
      * Private tournaments never appear here — they are reachable only by their
      * invite link.
      */
@@ -39,7 +45,10 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
           and (:prizeModel is null or t.prizeModel = :prizeModel)
           and (:minDuration is null or t.durationMins >= :minDuration)
           and (:maxDuration is null or t.durationMins <= :maxDuration)
-          and (:query is null or lower(t.name) like lower(concat('%', :query, '%')))
+          and (
+                :query is null
+                or lower(t.name) like lower(concat('%', cast(:query as String), '%'))
+              )
           and (
                 :viewerId is null
                 or :joinedOnly = false
