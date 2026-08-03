@@ -76,6 +76,7 @@ class TournamentMapper {
         boardsLive: Long,
         me: TournamentPlayer?,
         myRank: Int?,
+        pointsToPrizeZone: Int?,
         winnersByPlace: Map<Int, String>,
         viewerIsOrganizer: Boolean,
         now: Instant,
@@ -120,7 +121,7 @@ class TournamentMapper {
             sponsorLogoUrl = tournament.sponsorLogoUrl,
             sponsorAccent = tournament.sponsorAccent,
             inviteToken = tournament.inviteToken.takeIf { viewerIsOrganizer },
-            me = me?.let { toMeDto(it, myRank, playerCount) },
+            me = me?.let { toMeDto(it, myRank, pointsToPrizeZone) },
             serverNow = now.toEpochMilli(),
         )
     }
@@ -163,7 +164,7 @@ class TournamentMapper {
     fun toMeDto(
         player: TournamentPlayer,
         rank: Int?,
-        playerCount: Long,
+        pointsToPrizeZone: Int?,
     ): TournamentMeDto {
         val started = player.tournament.status != TournamentStatus.SCHEDULED
 
@@ -176,6 +177,7 @@ class TournamentMapper {
             gamesPlayed = player.gamesPlayed,
             onFire = player.onFire,
             prize = player.prize,
+            pointsToPrizeZone = pointsToPrizeZone,
         )
     }
 

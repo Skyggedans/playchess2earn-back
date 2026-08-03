@@ -127,6 +127,11 @@ data class TournamentMeDto(
     val gamesPlayed: Int,
     val onFire: Boolean,
     val prize: BigDecimal,
+    /**
+     * Points still needed to reach the last paying place. Null when the
+     * tournament pays nothing, or when the viewer is already in the zone.
+     */
+    val pointsToPrizeZone: Int?,
 )
 
 /** Everything the tournament page needs for its header, timeline and CTA. */

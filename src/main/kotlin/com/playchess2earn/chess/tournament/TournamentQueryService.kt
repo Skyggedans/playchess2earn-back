@@ -217,6 +217,7 @@ class TournamentQueryService(
             boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
             me = me,
             myRank = me?.let { rankOf(tournamentId, it) },
+            pointsToPrizeZone = me?.let { pointsToPrizeZone(tournament, it, playerCount) },
             winnersByPlace = winnersByPlace(tournamentId, tournament),
             viewerIsOrganizer = viewer?.id != null && viewer.id == tournament.organizer.id,
             now = now,
@@ -304,6 +305,36 @@ class TournamentQueryService(
         tournamentRepository.findById(tournamentId).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "No tournament with id $tournamentId")
         }
+
+    /**
+     * How many points the viewer needs to reach the last paying place.
+     *
+     * Read off the cut-off row rather than estimated: "one more point" is the
+     * kind of guess that turns a lost prize into a support ticket. Null when
+     * nothing pays, or when the viewer is already in the zone.
+     */
+    private fun pointsToPrizeZone(
+        tournament: Tournament,
+        me: TournamentPlayer,
+        playerCount: Long,
+    ): Int? {
+        val places = TournamentPrizes.placesFor(tournament, TournamentPrizes.poolFor(tournament, playerCount)).size
+
+        if (places == 0) return null
+
+        val cutoff =
+            tournamentPlayerRepository
+                .findRanked(tournament.id, PageRequest.of(0, places))
+                .content
+                .lastOrNull()
+                ?: return null
+
+        if (cutoff.id == me.id) return null
+
+        val gap = cutoff.points - me.points
+
+        return if (gap < 0) null else gap + 1
+    }
 
     private fun rankOf(
         tournamentId: String,
