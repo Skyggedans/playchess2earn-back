@@ -19,6 +19,8 @@ enum class BalanceTxType {
     GAME_RESERVE_RELEASE,
     GAME_WIN,
     GAME_LOSS,
+    PUZZLE_WIN,
+    PUZZLE_LOSS,
     COMMISSION,
     REFERRAL_BONUS,
     ADJUSTMENT,

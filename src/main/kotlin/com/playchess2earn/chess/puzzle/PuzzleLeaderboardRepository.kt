@@ -1,0 +1,110 @@
+package com.playchess2earn.chess.puzzle
+
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.Repository
+import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
+
+/** One row of the top-earners board. */
+interface PuzzleEarnerRow {
+    val userId: Long
+    val nickname: String
+    val avatarUrl: String?
+    val solved: Long
+    val earned: BigDecimal
+}
+
+/**
+ * Read-only aggregates over settled sessions.
+ *
+ * Direct SQL rather than a materialised read model: the window is seven days and
+ * the volume is small until the feature has traction. Promote to a `computed_at`
+ * read model (the `trophy` pattern) only once this shows up in the slow-query
+ * log — the caching layer in front of it buys a lot of headroom first.
+ *
+ * Aliases are quoted so Postgres preserves their case for the interface
+ * projection.
+ */
+interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
+    @Query(
+        value = """
+            SELECT p.user_id            AS "userId",
+                   u.nickname           AS "nickname",
+                   u.avatar_url         AS "avatarUrl",
+                   sum(p.solved)        AS "solved",
+                   sum(p.payout - s.stake) AS "earned"
+            FROM puzzle_session_players p
+            JOIN puzzle_sessions s ON s.id = p.session_id
+            JOIN users u ON u.id = p.user_id
+            WHERE s.settled_at > now() - make_interval(days => :days)
+              AND s.stake > 0
+            GROUP BY p.user_id, u.nickname, u.avatar_url
+            ORDER BY "earned" DESC, "solved" DESC
+            LIMIT :limit
+        """,
+        nativeQuery = true,
+    )
+    fun findTopEarners(
+        @Param("days") days: Int,
+        @Param("limit") limit: Int,
+    ): List<PuzzleEarnerRow>
+
+    @Query(
+        value = """
+            SELECT p.user_id            AS "userId",
+                   u.nickname           AS "nickname",
+                   u.avatar_url         AS "avatarUrl",
+                   sum(p.solved)        AS "solved",
+                   sum(p.payout - s.stake) AS "earned"
+            FROM puzzle_session_players p
+            JOIN puzzle_sessions s ON s.id = p.session_id
+            JOIN users u ON u.id = p.user_id
+            WHERE s.settled_at > now() - make_interval(days => :days)
+              AND s.stake > 0
+              AND p.user_id = :userId
+            GROUP BY p.user_id, u.nickname, u.avatar_url
+        """,
+        nativeQuery = true,
+    )
+    fun findEarnerRow(
+        @Param("days") days: Int,
+        @Param("userId") userId: Long,
+    ): PuzzleEarnerRow?
+
+    /** How many users out-earned [userId] — their rank, without listing everyone. */
+    @Query(
+        value = """
+            SELECT count(*) FROM (
+                SELECT p.user_id, sum(p.payout - s.stake) AS earned
+                FROM puzzle_session_players p
+                JOIN puzzle_sessions s ON s.id = p.session_id
+                WHERE s.settled_at > now() - make_interval(days => :days)
+                  AND s.stake > 0
+                GROUP BY p.user_id
+                HAVING sum(p.payout - s.stake) > :earned
+            ) ahead
+        """,
+        nativeQuery = true,
+    )
+    fun countAhead(
+        @Param("days") days: Int,
+        @Param("earned") earned: BigDecimal,
+    ): Long
+
+    /** Lifetime payouts minus stakes over the last [days] for one user. */
+    @Query(
+        value = """
+            SELECT coalesce(sum(p.payout - s.stake), 0)
+            FROM puzzle_session_players p
+            JOIN puzzle_sessions s ON s.id = p.session_id
+            WHERE s.settled_at > now() - make_interval(days => :days)
+              AND s.stake > 0
+              AND p.user_id = :userId
+        """,
+        nativeQuery = true,
+    )
+    fun sumEarned(
+        @Param("days") days: Int,
+        @Param("userId") userId: Long,
+    ): BigDecimal
+}

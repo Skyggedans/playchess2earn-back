@@ -1,0 +1,147 @@
+package com.playchess2earn.chess.puzzle
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+import java.math.BigDecimal
+import java.time.Duration
+
+/**
+ * Everything about how puzzles are selected, scored and paid for.
+ *
+ * The terms of a session are copied onto the session row when it starts, so
+ * changing anything here never retroactively alters what a running session pays.
+ */
+@ConfigurationProperties(prefix = "puzzle")
+data class PuzzleProperties(
+    /**
+     * Module-local kill switch for staked modes, ANDed with `money.enforce`.
+     * Both must be on before a paid mode is offered — the production default for
+     * `money.enforce` is false, and showing "escrowed stake · instant payout"
+     * while nothing actually moves would be a lie in the interface.
+     */
+    val paidModesEnabled: Boolean = false,
+    /** Half-width of the rating band puzzles are drawn from. */
+    val ratingBand: Int = 200,
+    /** Hard bounds of the bank, used to clamp the band at the extremes. */
+    val minRating: Int = 600,
+    val maxRating: Int = 2400,
+    /**
+     * How many candidates to over-fetch per puzzle wanted. The seen-set and the
+     * already-solved rule both thin the result, so asking for exactly what is
+     * needed would routinely come back short.
+     */
+    val overfetchFactor: Int = 4,
+    /** How many recently-served puzzle ids to remember per user in Redis. */
+    val seenCap: Long = 2000,
+    val seenTtl: Duration = Duration.ofDays(30),
+    /**
+     * Slack added to a session deadline before a submit is rejected as late.
+     * Network jitter must not cost a player the puzzle they solved in time.
+     */
+    val grace: Duration = Duration.ofMillis(1500),
+    /**
+     * What a hint costs. Zero on purpose: charging a losing player mid-session is
+     * an in-play upsell, and it would move money outside the session's escrow.
+     * A hint is paid for in score instead — see [hintPointsFactor].
+     */
+    val hintCost: BigDecimal = BigDecimal.ZERO,
+    /** Share of the points a hinted solve still earns, in basis points. */
+    val hintPointsFactor: Int = 5000,
+    /** Base points for a solve, before the combo multiplier. */
+    val basePoints: Int = 1,
+    /** Ceiling on the combo multiplier, so a long run cannot run away. */
+    val maxComboBonus: Int = 4,
+    /** Per-mode terms. Absent from the map means the mode is not offered. */
+    val modes: Map<PuzzleMode, PuzzleModeProperties> = defaultModes(),
+    val import: PuzzleImportProperties = PuzzleImportProperties(),
+) {
+    fun modeOrNull(mode: PuzzleMode): PuzzleModeProperties? = modes[mode]
+
+    companion object {
+        /**
+         * Stakes and rakes follow the design mockup, with two deliberate
+         * departures called out where they matter for a real-money product:
+         * Rush ships with a non-zero rake and a rating-scaled target rather than
+         * the mockup's flat "10 solves at 2.4x, rake 0", which a strong player
+         * sitting in a low band clears almost every time.
+         */
+        private fun defaultModes(): Map<PuzzleMode, PuzzleModeProperties> =
+            mapOf(
+                PuzzleMode.FREE to
+                    PuzzleModeProperties(
+                        seats = 1,
+                        stakes = emptyList(),
+                        rakeBps = 0,
+                    ),
+                PuzzleMode.RUSH to
+                    PuzzleModeProperties(
+                        seats = 1,
+                        stakes = listOf(BigDecimal("5"), BigDecimal("10"), BigDecimal("20")),
+                        rakeBps = 600,
+                        durationSecs = 180,
+                        targetSolves = 10,
+                        multiplierBps = 24000,
+                        maxMisses = 3,
+                        dailyPayoutCap = BigDecimal("200"),
+                    ),
+                PuzzleMode.DUEL to
+                    PuzzleModeProperties(
+                        seats = 2,
+                        stakes = listOf(BigDecimal("5"), BigDecimal("10"), BigDecimal("25"), BigDecimal("50")),
+                        rakeBps = 1000,
+                    ),
+                PuzzleMode.RACE to
+                    PuzzleModeProperties(
+                        seats = 6,
+                        stakes = listOf(BigDecimal("5"), BigDecimal("10"), BigDecimal("25")),
+                        rakeBps = 800,
+                        durationSecs = 90,
+                        splitBps = listOf(5000, 3000, 2000),
+                    ),
+                PuzzleMode.TOURNAMENT to
+                    PuzzleModeProperties(
+                        seats = 24,
+                        stakes = listOf(BigDecimal("3"), BigDecimal("5"), BigDecimal("10")),
+                        rakeBps = 1200,
+                        durationSecs = 180,
+                        splitBps = listOf(4000, 2500, 1500, 1000, 1000),
+                    ),
+            )
+    }
+}
+
+/** The terms of one mode. */
+data class PuzzleModeProperties(
+    val seats: Int = 1,
+    val stakes: List<BigDecimal> = emptyList(),
+    val rakeBps: Int = 0,
+    val durationSecs: Int? = null,
+    val targetSolves: Int? = null,
+    val multiplierBps: Int? = null,
+    val maxMisses: Int? = null,
+    /** How a ranked field's pot is split, in basis points, best rank first. */
+    val splitBps: List<Int> = emptyList(),
+    /** Per-user, per-day ceiling on payouts from this mode. */
+    val dailyPayoutCap: BigDecimal? = null,
+    /** How long a matched mode waits for its field before refunding. */
+    val matchTimeout: Duration = Duration.ofSeconds(45),
+)
+
+/**
+ * Bulk import of the Lichess open puzzle database. Inert unless [enabled] — the
+ * bank is otherwise the ~200-puzzle seed migration, which is enough for dev, CI
+ * and a fresh deploy to never be empty.
+ */
+data class PuzzleImportProperties(
+    val enabled: Boolean = false,
+    /** Path to the decompressed `lichess_db_puzzle.csv`. */
+    val source: String = "",
+    /**
+     * Filters applied while streaming. A curated ~300-400k subset beats all six
+     * million: ratings below these play counts are not well calibrated, and the
+     * tail buys nothing but a heavier index and seen-set.
+     */
+    val minNbPlays: Int = 500,
+    val minPopularity: Int = 90,
+    val maxRatingDev: Int = 100,
+    val batchSize: Int = 5000,
+)

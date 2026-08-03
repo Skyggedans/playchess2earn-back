@@ -5,6 +5,7 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.puzzle.PuzzleQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import org.slf4j.LoggerFactory
@@ -28,6 +29,7 @@ class WebSocketEventListener(
     private val runningGamesService: RunningGamesService,
     private val spectatorPresenceService: SpectatorPresenceService,
     private val onlinePresenceService: OnlinePresenceService,
+    private val puzzleQueryService: PuzzleQueryService,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -56,6 +58,21 @@ class WebSocketEventListener(
                     log.info("Unable to get game state: $e.message")
 
                     controllerAdvice.handleMessageException(e, stompAccessor, event.message)
+                }
+            }
+
+            if (areUrlsEqual(destination, TOPIC_PUZZLE_SESSION_PATTERN)) {
+                // A puzzle client that joins mid-session would otherwise sit on
+                // an empty scoreboard until the next move. The snapshot carries
+                // no position — only who is where — so pushing it on subscribe
+                // gives a participant their bearings without giving a rival the
+                // puzzle.
+                val puzzleSessionId = urlParts.last()
+
+                try {
+                    puzzleQueryService.publishSessionSnapshot(puzzleSessionId)
+                } catch (e: Exception) {
+                    log.info("Unable to publish puzzle session snapshot: {}", e.message)
                 }
             }
 
@@ -198,6 +215,7 @@ class WebSocketEventListener(
 
     companion object {
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
+private const val TOPIC_PUZZLE_SESSION_PATTERN = "^/topic/puzzle/session/[^/]+$"
         private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
         private const val USER_NOTIFICATIONS_PATTERN = "^/topic/user/\\d+/notifications$"
         private const val USER_RUNNING_PATTERN = "^/topic/user/\\d+/running$"

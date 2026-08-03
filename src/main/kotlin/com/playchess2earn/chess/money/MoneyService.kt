@@ -54,9 +54,25 @@ class MoneyService(
         return balance != null && balance.availableAmount >= amount
     }
 
+    /** Escrows a game stake. Shorthand for the lobby reference type. */
     fun reserve(
         user: User,
         lobbyGameId: String,
+        amount: BigDecimal,
+    ) = reserve(user, REF_LOBBY_GAME, lobbyGameId, amount)
+
+    /**
+     * Escrows [amount] against an arbitrary reference — a lobby game, a puzzle
+     * session, anything that later settles as one pot.
+     *
+     * [referenceType] is what keeps those escrows apart: releases and settlement
+     * replay the ledger for one (type, id) pair, so a puzzle session can never
+     * release a game's escrow or the other way round.
+     */
+    fun reserve(
+        user: User,
+        referenceType: String,
+        referenceId: String,
         amount: BigDecimal,
     ) {
         if (!moneyProperties.enforce) return
@@ -75,14 +91,20 @@ class MoneyService(
                 ),
             )
 
-        record(user, BalanceTxType.GAME_RESERVE, amount.negate(), updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
+        record(user, BalanceTxType.GAME_RESERVE, amount.negate(), updated.availableAmount, referenceType, referenceId)
     }
 
-    fun cancelReserve(lobbyGameId: String) {
+    fun cancelReserve(lobbyGameId: String) = cancelReserve(REF_LOBBY_GAME, lobbyGameId)
+
+    /** Refunds every escrow held under one reference, whoever holds it. */
+    fun cancelReserve(
+        referenceType: String,
+        referenceId: String,
+    ) {
         if (!moneyProperties.enforce) return
 
-        heldByUser(lobbyGameId).forEach { (userId, held) ->
-            if (held > BigDecimal.ZERO) releaseReserve(userId, lobbyGameId, held)
+        heldByUser(referenceType, referenceId).forEach { (userId, held) ->
+            if (held > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, held)
         }
     }
 
@@ -122,19 +144,19 @@ class MoneyService(
     ) {
         if (!moneyProperties.enforce) return
 
-        val held = heldByUser(lobbyGameId)
+        val held = heldByUser(REF_LOBBY_GAME, lobbyGameId)
 
         if (held.values.none { it > BigDecimal.ZERO }) return
 
         held.forEach { (userId, amount) ->
-            if (amount > BigDecimal.ZERO) releaseReserve(userId, lobbyGameId, amount)
+            if (amount > BigDecimal.ZERO) releaseReserve(userId, REF_LOBBY_GAME, lobbyGameId, amount)
         }
 
         listOf(whiteUserId, blackUserId).forEach { userId ->
             val commission = (held[userId] ?: BigDecimal.ZERO).subtract(stake)
 
             if (commission > BigDecimal.ZERO) {
-                applyToAvailable(userId, commission.negate(), BalanceTxType.COMMISSION, lobbyGameId)
+                applyToAvailable(userId, commission.negate(), BalanceTxType.COMMISSION, REF_LOBBY_GAME, lobbyGameId)
             }
         }
 
@@ -142,8 +164,53 @@ class MoneyService(
             val loserUserId = if (winnerUserId == whiteUserId) blackUserId else whiteUserId
             val rake = stake.multiply(moneyProperties.settlementRake).setScale(2, RoundingMode.HALF_UP)
 
-            applyToAvailable(loserUserId, stake.negate(), BalanceTxType.GAME_LOSS, lobbyGameId)
-            applyToAvailable(winnerUserId, stake.subtract(rake), BalanceTxType.GAME_WIN, lobbyGameId)
+            applyToAvailable(loserUserId, stake.negate(), BalanceTxType.GAME_LOSS, REF_LOBBY_GAME, lobbyGameId)
+            applyToAvailable(winnerUserId, stake.subtract(rake), BalanceTxType.GAME_WIN, REF_LOBBY_GAME, lobbyGameId)
+        }
+    }
+
+    /**
+     * Settles an n-player pot escrowed under [referenceType]/[referenceId].
+     *
+     * Releases every participant's escrow first, then applies each one's signed
+     * net (payout − entry): positive → [winType], negative → [lossType], zero →
+     * no row at all. The house cut is implicit, exactly as in [settle] — the sum
+     * debited exceeds the sum credited by the rake the caller already withheld
+     * when computing [payouts].
+     *
+     * Idempotent through the same "no escrow left" guard as [settle], and gated
+     * by [MoneyProperties.enforce]. Deliberately NOT built on [credit], which is
+     * un-gated by design and would move real money with enforcement off.
+     */
+    @Transactional
+    fun settlePot(
+        referenceType: String,
+        referenceId: String,
+        entries: Map<Long, BigDecimal>,
+        payouts: Map<Long, BigDecimal>,
+        winType: BalanceTxType,
+        lossType: BalanceTxType,
+    ) {
+        if (!moneyProperties.enforce) return
+
+        val held = heldByUser(referenceType, referenceId)
+
+        if (held.values.none { it > BigDecimal.ZERO }) return
+
+        held.forEach { (userId, amount) ->
+            if (amount > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, amount)
+        }
+
+        (entries.keys + payouts.keys).forEach { userId ->
+            val entry = entries[userId] ?: BigDecimal.ZERO
+            val payout = payouts[userId] ?: BigDecimal.ZERO
+            val net = payout.subtract(entry).setScale(2, RoundingMode.HALF_UP)
+
+            when (net.signum()) {
+                1 -> applyToAvailable(userId, net, winType, referenceType, referenceId)
+                -1 -> applyToAvailable(userId, net, lossType, referenceType, referenceId)
+                else -> Unit
+            }
         }
     }
 
@@ -239,16 +306,20 @@ class MoneyService(
      * this lobby's reserve and release rows (reserves are negative, releases
      * positive), so a fully-released or over-released lobby is ≤ 0.
      */
-    private fun heldByUser(lobbyGameId: String): Map<Long, BigDecimal> =
+    private fun heldByUser(
+        referenceType: String,
+        referenceId: String,
+    ): Map<Long, BigDecimal> =
         balanceTransactionRepository
-            .findAllByReferenceTypeAndReferenceId(REF_LOBBY_GAME, lobbyGameId)
+            .findAllByReferenceTypeAndReferenceId(referenceType, referenceId)
             .filter { it.type == BalanceTxType.GAME_RESERVE || it.type == BalanceTxType.GAME_RESERVE_RELEASE }
             .groupBy { it.user.id!! }
             .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.subtract(row.amount) } }
 
     private fun releaseReserve(
         userId: Long,
-        lobbyGameId: String,
+        referenceType: String,
+        referenceId: String,
         amount: BigDecimal,
     ) {
         val balance = userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: return
@@ -261,14 +332,15 @@ class MoneyService(
                 ),
             )
 
-        record(balance.user, BalanceTxType.GAME_RESERVE_RELEASE, amount, updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
+        record(balance.user, BalanceTxType.GAME_RESERVE_RELEASE, amount, updated.availableAmount, referenceType, referenceId)
     }
 
     private fun applyToAvailable(
         userId: Long,
         delta: BigDecimal,
         type: BalanceTxType,
-        lobbyGameId: String,
+        referenceType: String,
+        referenceId: String,
     ) {
         val balance = userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: return
 
@@ -277,7 +349,7 @@ class MoneyService(
                 balance.copy(availableAmount = balance.availableAmount.add(delta)),
             )
 
-        record(balance.user, type, delta, updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
+        record(balance.user, type, delta, updated.availableAmount, referenceType, referenceId)
     }
 
     private fun getOrCreate(user: User): UserBalance {
@@ -312,6 +384,12 @@ class MoneyService(
 
     companion object {
         private const val CURRENCY_USD = "USD"
-        private const val REF_LOBBY_GAME = "LobbyGame"
+
+        /**
+         * Ledger reference types. Public so a module escrowing against one cannot
+         * drift from the string this service replays the ledger by.
+         */
+        const val REF_LOBBY_GAME = "LobbyGame"
+        const val REF_PUZZLE_SESSION = "PuzzleSession"
     }
 }

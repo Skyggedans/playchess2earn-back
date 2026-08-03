@@ -1,0 +1,246 @@
+package com.playchess2earn.chess.puzzle.dto
+
+import com.playchess2earn.chess.puzzle.PuzzleAttemptResult
+import com.playchess2earn.chess.puzzle.PuzzleMode
+import com.playchess2earn.chess.puzzle.PuzzlePlayerOutcome
+import com.playchess2earn.chess.puzzle.PuzzleSessionStatus
+import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
+import java.math.BigDecimal
+
+/**
+ * One puzzle as the solver sees it.
+ *
+ * Deliberately does NOT carry the solution, the Lichess id or the source game
+ * URL. The solution is read only inside `PuzzleValidator`; the id and URL would
+ * let a client look the position up. [theme] is null during a paid attempt for
+ * the same reason — "Back rank" tells you what to play.
+ *
+ * [servedAt] is the server's stamp and the only basis for timing.
+ */
+data class PuzzleServeDto(
+    val ordinal: Int,
+    val fen: String,
+    val sideToMove: String,
+    val rating: Int,
+    /** How many moves the solver has to find (replies excluded). */
+    val moveCount: Int,
+    val ply: Int,
+    val theme: String?,
+    val servedAt: Long,
+)
+
+/** One mode's terms, and whether it can be entered right now. */
+data class PuzzleModeDto(
+    val key: PuzzleMode,
+    val seats: Int,
+    val stakes: List<BigDecimal>,
+    val rakeBps: Int,
+    val durationSecs: Int?,
+    val targetSolves: Int?,
+    val multiplierBps: Int?,
+    /**
+     * Whether the mode is offered. Availability is the server's call — a paid
+     * mode needs both the module switch and `money.enforce`, and the client must
+     * never decide this for itself.
+     */
+    val available: Boolean,
+)
+
+/** A participant's live scoreboard within a session. */
+data class PuzzlePlayerDto(
+    val nickname: String,
+    val avatarUrl: String?,
+    val score: Int,
+    val solved: Int,
+    val misses: Int,
+    val combo: Int,
+    val place: Int?,
+    val outcome: PuzzlePlayerOutcome,
+    val payout: BigDecimal,
+    val isYou: Boolean,
+)
+
+/**
+ * The whole state of a session for the caller. Doubles as the reconnect
+ * snapshot, so it carries the clock as an absolute [deadlineAt] plus the
+ * server's [serverNow] — the client interpolates between them instead of
+ * running its own authoritative timer.
+ */
+data class PuzzleSessionDto(
+    val id: String,
+    val mode: PuzzleMode,
+    val status: PuzzleSessionStatus,
+    val stake: BigDecimal,
+    val pot: BigDecimal,
+    val seats: Int,
+    val targetSolves: Int?,
+    val maxMisses: Int?,
+    val deadlineAt: Long?,
+    /**
+     * When play actually begins. A matched session is created a few seconds
+     * ahead so both clients can run the same countdown; a move before this is
+     * refused.
+     */
+    val startsAt: Long?,
+    val serverNow: Long,
+    val players: List<PuzzlePlayerDto>,
+    /** The puzzle to solve now; null once the session is over. */
+    val current: PuzzleServeDto?,
+    val ratingDelta: Int?,
+)
+
+/** Request body for starting a staked session. */
+data class PuzzleSessionCreateDto(
+    val mode: PuzzleMode,
+    @field:DecimalMin("0.0")
+    val stake: BigDecimal,
+)
+
+/**
+ * A submitted solver move.
+ *
+ * [ply] is asserted against the server's own attempt row, which is what makes a
+ * replayed or duplicated request a no-op. [clientElapsedMs] is accepted as
+ * telemetry only — it is logged when it diverges from the server's own delta and
+ * never used to score.
+ */
+data class PuzzleMoveDto(
+    @field:Min(0)
+    val ordinal: Int,
+    @field:Min(0)
+    val ply: Int,
+    @field:NotBlank
+    @field:Size(min = 4, max = 5)
+    val uci: String,
+    val clientElapsedMs: Long? = null,
+)
+
+/** The server's verdict on a submitted move, plus the state it produced. */
+data class PuzzleMoveResultDto(
+    val correct: Boolean,
+    /** The opponent's scripted answer, already applied to [fen]. */
+    val replyUci: String?,
+    /** The authoritative position after the move and the reply. */
+    val fen: String?,
+    val solved: Boolean,
+    val result: PuzzleAttemptResult,
+    val points: Int,
+    val score: Int,
+    val solvedCount: Int,
+    val misses: Int,
+    val combo: Int,
+    /** Revealed only once the puzzle is over, never while it is being solved. */
+    val theme: String?,
+    val next: PuzzleServeDto?,
+    /** Populated only when this move ended the session. */
+    val session: PuzzleSessionDto?,
+)
+
+/** A hint is the from-square and nothing else — never the destination. */
+data class PuzzleHintDto(
+    @field:Min(0)
+    val ordinal: Int,
+)
+
+data class PuzzleHintResultDto(
+    val fromSquare: String,
+    /** Share of the points a hinted solve still earns, in basis points. */
+    val pointsFactorBps: Int,
+)
+
+data class PuzzleStatsDto(
+    val rating: Int,
+    val solved: Int,
+    val winRatePercent: Int,
+    val dayStreak: Int,
+    val bestStreak: Int,
+    val netEarned: BigDecimal,
+)
+
+data class PuzzleLeaderboardRowDto(
+    val rank: Int,
+    val nickname: String,
+    val avatarUrl: String?,
+    val title: String?,
+    val solved: Long,
+    val earned: BigDecimal,
+)
+
+data class PuzzleLeaderboardDto(
+    val top: List<PuzzleLeaderboardRowDto>,
+    /** The caller's own row, even when they are outside the top — null if anonymous. */
+    val you: PuzzleLeaderboardRowDto?,
+)
+
+/**
+ * The shared scoreboard pushed over STOMP.
+ *
+ * Carries no fen and no solution on purpose: a duel opponent subscribes to the
+ * same topic, and handing them the position would hand them the puzzle they are
+ * racing to solve. The position only ever travels over the solver's own REST
+ * response.
+ */
+data class PuzzleSessionStompDto(
+    val id: String,
+    val mode: PuzzleMode,
+    val status: PuzzleSessionStatus,
+    val seats: Int,
+    val seatsTaken: Int,
+    val startsAt: Long?,
+    val deadlineAt: Long?,
+    val serverNow: Long,
+    val players: List<Player>,
+) {
+    data class Player(
+        val nickname: String,
+        val avatarUrl: String?,
+        val score: Int,
+        val solved: Int,
+        val misses: Int,
+        val isDone: Boolean,
+    )
+}
+
+/**
+ * One easy puzzle for the marketing page, solution included.
+ *
+ * The only DTO that ever carries a solution, and deliberately its own endpoint
+ * rather than a flag on the serve path — so "the solution never leaves the
+ * server" holds without exception everywhere money is involved. Nothing here is
+ * rated, scored or paid.
+ */
+data class PuzzleDemoDto(
+    val fen: String,
+    val sideToMove: String,
+    val solutionUci: List<String>,
+    val rating: Int,
+    val theme: String?,
+)
+
+/** One open table in the live-now strip. */
+data class PuzzleOpenSeatDto(
+    val mode: PuzzleMode,
+    val stake: BigDecimal,
+    val pot: BigDecimal,
+    val seats: Int,
+    val seatsTaken: Int,
+    val openTables: Long,
+)
+
+/** Everything the hub screen needs, in one round trip. */
+data class PuzzleHubDto(
+    val rating: Int,
+    val dayStreak: Int,
+    val earned7d: BigDecimal,
+    val isFreeAvailable: Boolean,
+    val modes: List<PuzzleModeDto>,
+    val stats: PuzzleStatsDto,
+    val leaderboard: PuzzleLeaderboardDto,
+    /** A session the user walked away from and can rejoin. */
+    val resumableSessionId: String?,
+    /** Tables waiting for a field right now. Empty until matched modes are on. */
+    val openSeats: List<PuzzleOpenSeatDto> = emptyList(),
+)
