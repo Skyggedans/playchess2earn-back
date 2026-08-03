@@ -1,0 +1,151 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import java.time.Instant
+
+interface TournamentRepository : JpaRepository<Tournament, String> {
+    fun findBySlug(slug: String): Tournament?
+
+    /**
+     * The lobby schedule for one window.
+     *
+     * The window predicate is an **overlap**, not containment: a tournament that
+     * started yesterday and is still running belongs in today's list, and one
+     * that starts tonight and runs past midnight belongs in both days.
+     *
+     * Every filter is null-tolerant so one query serves all of Day / Week /
+     * Month and all four dropdowns; each one it does apply lands on a stored
+     * column rather than a computed expression, which is why `speed`, `source`
+     * and `duration_mins` are denormalised onto the row.
+     *
+     * Private tournaments never appear here — they are reachable only by their
+     * invite link.
+     */
+    @Query(
+        """
+        select t from Tournament t
+        where t.visibility = com.playchess2earn.chess.tournament.TournamentVisibility.PUBLIC
+          and t.startsAt < :to
+          and t.endsAt > :from
+          and (:variant is null or t.variant = :variant)
+          and (:speed is null or t.speed = :speed)
+          and (:source is null or t.source = :source)
+          and (:prizeModel is null or t.prizeModel = :prizeModel)
+          and (:minDuration is null or t.durationMins >= :minDuration)
+          and (:maxDuration is null or t.durationMins <= :maxDuration)
+          and (:query is null or lower(t.name) like lower(concat('%', :query, '%')))
+          and (
+                :viewerId is null
+                or :joinedOnly = false
+                or exists (
+                    select 1 from TournamentPlayer p
+                    where p.tournament = t and p.user.id = :viewerId
+                )
+              )
+        order by t.startsAt asc, t.id asc
+        """,
+    )
+    fun findSchedule(
+        from: Instant,
+        to: Instant,
+        variant: GameVariant?,
+        speed: Speed?,
+        source: TournamentSource?,
+        prizeModel: TournamentPrizeModel?,
+        minDuration: Int?,
+        maxDuration: Int?,
+        query: String?,
+        joinedOnly: Boolean,
+        viewerId: Long?,
+        pageable: Pageable,
+    ): Page<Tournament>
+
+    /**
+     * Per-day counts for the month calendar and the week-timeline column heads.
+     *
+     * Grouped by the day the tournament *starts* — a calendar cell answers "what
+     * is on today", which is a start-time question, unlike the schedule list.
+     * Native because `date_trunc` has no JPQL equivalent; the projected rows are
+     * folded into days by the query service.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select date_trunc('day', t.starts_at) as day,
+                   t.speed                        as speed,
+                   t.time_base_ms                 as timeBaseMs,
+                   t.time_increment_ms            as timeIncrementMs,
+                   count(*)                       as total,
+                   bool_or(t.sponsor_name is not null) as sponsored
+            from tournaments t
+            where t.visibility = 'PUBLIC'
+              and t.starts_at >= :from
+              and t.starts_at < :to
+            group by 1, 2, 3, 4
+            order by 1
+        """,
+    )
+    fun findCalendarBuckets(
+        from: Instant,
+        to: Instant,
+    ): List<TournamentCalendarRow>
+
+    /** Days in the window on which [viewerId] is registered for something. */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select distinct date_trunc('day', t.starts_at) as day
+            from tournaments t
+            join tournament_players p on p.tournament_id = t.id
+            where p.user_id = :viewerId
+              and t.starts_at >= :from
+              and t.starts_at < :to
+        """,
+    )
+    fun findJoinedCalendarDays(
+        viewerId: Long,
+        from: Instant,
+        to: Instant,
+    ): List<Instant>
+
+    /**
+     * Cluster-safe status change: moves [id] from [expected] to [next] and
+     * reports how many rows it touched. Zero means another node got there first,
+     * which is the signal to skip rather than to retry.
+     */
+    @Modifying
+    @Query("update Tournament t set t.status = :next where t.id = :id and t.status = :expected")
+    fun transition(
+        id: String,
+        expected: TournamentStatus,
+        next: TournamentStatus,
+    ): Int
+
+    /** How many tournaments [organizerId] has created since [since] — the per-day create cap. */
+    @Query("select count(t) from Tournament t where t.organizer.id = :organizerId and t.createdAt >= :since")
+    fun countByOrganizerSince(
+        organizerId: Long,
+        since: java.util.Date,
+    ): Long
+}
+
+/** One `(day, speed, time control)` bucket of the calendar aggregate. */
+interface TournamentCalendarRow {
+    fun getDay(): Instant
+
+    fun getSpeed(): String
+
+    fun getTimeBaseMs(): Int
+
+    fun getTimeIncrementMs(): Int
+
+    fun getTotal(): Long
+
+    fun getSponsored(): Boolean
+}

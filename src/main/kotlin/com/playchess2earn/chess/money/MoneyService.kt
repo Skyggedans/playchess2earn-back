@@ -108,6 +108,28 @@ class MoneyService(
         }
     }
 
+    /**
+     * Refunds only [userId]'s escrow under one reference, leaving everyone
+     * else's held.
+     *
+     * A game reserve spans exactly two players who always settle together, so
+     * the whole-reference form above is right there. A tournament escrow spans
+     * the entire field: one player withdrawing before the start must get their
+     * own entry fee back and nobody else's, which the whole-reference form would
+     * refund by the hundred.
+     */
+    fun cancelReserve(
+        userId: Long,
+        referenceType: String,
+        referenceId: String,
+    ) {
+        if (!moneyProperties.enforce) return
+
+        val held = heldByUser(referenceType, referenceId)[userId] ?: return
+
+        if (held > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, held)
+    }
+
     fun takeCommission(user: User) {
         if (!moneyProperties.enforce) return
 
@@ -391,5 +413,6 @@ class MoneyService(
          */
         const val REF_LOBBY_GAME = "LobbyGame"
         const val REF_PUZZLE_SESSION = "PuzzleSession"
+        const val REF_TOURNAMENT = "Tournament"
     }
 }

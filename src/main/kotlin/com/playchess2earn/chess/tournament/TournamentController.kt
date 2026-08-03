@@ -1,0 +1,210 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.tournament.dto.TournamentByCodeDto
+import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
+import com.playchess2earn.chess.tournament.dto.TournamentDayDto
+import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
+import com.playchess2earn.chess.tournament.dto.TournamentEligibilityDto
+import com.playchess2earn.chess.tournament.dto.TournamentJoinDto
+import com.playchess2earn.chess.tournament.dto.TournamentPageDto
+import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
+import com.playchess2earn.chess.user.UserService
+import jakarta.validation.Valid
+import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
+
+/**
+ * The tournaments HTTP surface.
+ *
+ * Reads are public so a shared link lands for a guest and the lobby renders
+ * before sign-in; writes authenticate. Authorization itself lives in
+ * `WebSecurityConfig`, which authenticates anything not explicitly permitted —
+ * note that the literal `calendar` and `by-code` rules there must precede
+ * `/tournaments/{id}` or the id pattern swallows them.
+ *
+ * Schedule windows arrive as absolute epoch millis. The client owns the
+ * timezone; the server does no timezone arithmetic at all, which is what keeps
+ * Day / Week / Month one query instead of three.
+ */
+@RestController
+@RequestMapping("/tournaments")
+class TournamentController(
+    private val tournamentService: TournamentService,
+    private val tournamentQueryService: TournamentQueryService,
+    private val userService: UserService,
+) {
+    @GetMapping
+    fun schedule(
+        authentication: Authentication?,
+        @RequestParam from: Long,
+        @RequestParam to: Long,
+        @RequestParam(required = false) variant: GameVariant?,
+        @RequestParam(required = false) speed: Speed?,
+        @RequestParam(required = false) source: TournamentSource?,
+        @RequestParam(required = false) prizeModel: TournamentPrizeModel?,
+        @RequestParam(required = false) minDurationMins: Int?,
+        @RequestParam(required = false) maxDurationMins: Int?,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false, defaultValue = "false") joinedOnly: Boolean,
+        @RequestParam(required = false, defaultValue = "0") page: Int,
+        @RequestParam(required = false, defaultValue = "50") size: Int,
+    ): TournamentPageDto =
+        tournamentQueryService.getSchedule(
+            filter =
+                TournamentScheduleFilter(
+                    from = Instant.ofEpochMilli(from),
+                    to = Instant.ofEpochMilli(to),
+                    variant = variant,
+                    speed = speed,
+                    source = source,
+                    prizeModel = prizeModel,
+                    minDurationMins = minDurationMins,
+                    maxDurationMins = maxDurationMins,
+                    query = q,
+                    joinedOnly = joinedOnly,
+                ),
+            viewerId = viewerId(authentication),
+            page = page,
+            size = size.coerceIn(1, MAX_PAGE_SIZE),
+        )
+
+    @GetMapping("/calendar")
+    fun calendar(
+        authentication: Authentication?,
+        @RequestParam from: Long,
+        @RequestParam to: Long,
+    ): List<TournamentDayDto> =
+        tournamentQueryService.getCalendar(
+            from = Instant.ofEpochMilli(from),
+            to = Instant.ofEpochMilli(to),
+            viewerId = viewerId(authentication),
+        )
+
+    /** Resolves a `/t/{slug}` invite link to the tournament it points at. */
+    @GetMapping("/by-code/{slug}")
+    fun byCode(
+        @PathVariable slug: String,
+    ): TournamentByCodeDto = TournamentByCodeDto(id = tournamentQueryService.resolveSlug(slug).id)
+
+    @GetMapping("/{tournamentId}")
+    fun tournament(
+        authentication: Authentication?,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto =
+        tournamentQueryService.getTournament(
+            tournamentId,
+            tournamentQueryService.viewerOrNull(viewerId(authentication)),
+        )
+
+    @GetMapping("/{tournamentId}/standings")
+    fun standings(
+        authentication: Authentication?,
+        @PathVariable tournamentId: String,
+        @RequestParam(required = false) q: String?,
+        @RequestParam(required = false, defaultValue = "0") page: Int,
+        @RequestParam(required = false, defaultValue = "25") size: Int,
+    ): TournamentStandingsPageDto =
+        tournamentQueryService.getStandings(
+            tournamentId = tournamentId,
+            viewerId = viewerId(authentication),
+            query = q,
+            page = page,
+            size = size.coerceIn(1, MAX_PAGE_SIZE),
+        )
+
+    @GetMapping("/{tournamentId}/eligibility")
+    fun eligibility(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentEligibilityDto = tournamentQueryService.getEligibility(tournamentId, userService.getAuthenticatedUser(authentication))
+
+    @PostMapping
+    fun create(
+        authentication: Authentication,
+        @Valid @RequestBody dto: TournamentCreateDto,
+    ): TournamentDetailDto {
+        val organizer = userService.getAuthenticatedUser(authentication)
+        val created = tournamentService.create(organizer, dto)
+
+        return tournamentQueryService.getTournament(created.id, organizer)
+    }
+
+    @PostMapping("/{tournamentId}/join")
+    fun join(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+        @RequestBody(required = false) dto: TournamentJoinDto?,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.join(user, tournamentId, dto?.inviteToken)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    @DeleteMapping("/{tournamentId}/join")
+    fun leave(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.leave(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    @PostMapping("/{tournamentId}/pause")
+    fun pause(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.pause(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    @PostMapping("/{tournamentId}/resume")
+    fun resume(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.resume(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    @PostMapping("/{tournamentId}/cancel")
+    fun cancel(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.cancel(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    /** The lobby and the tournament page are public, so an anonymous caller simply has no own row. */
+    private fun viewerId(authentication: Authentication?): Long? = (authentication?.principal as? UserPrincipal)?.id
+
+    private companion object {
+        const val MAX_PAGE_SIZE = 100
+    }
+}

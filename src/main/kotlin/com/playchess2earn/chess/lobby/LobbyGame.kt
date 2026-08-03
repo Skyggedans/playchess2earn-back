@@ -77,6 +77,15 @@ class LobbyGame(
     @ManyToOne(cascade = [CascadeType.MERGE], fetch = FetchType.EAGER, optional = true)
     @JoinColumn(name = "creator_id", referencedColumnName = "id", nullable = true)
     val creator: User,
+
+    /**
+     * The arena that created this pairing, if any. A plain id and not an
+     * association on purpose: `lobby` must not gain a dependency on
+     * `tournament` — the edge points the other way, and a foreign key here
+     * would be one.
+     */
+    @Column(name = "tournament_id", length = 16)
+    val tournamentId: String? = null,
 ) : AbstractEntity()
 
 fun LobbyGame.copy(
@@ -98,6 +107,7 @@ fun LobbyGame.copy(
     type: GameType = this.type,
     nicknameToChallenge: String? = this.nicknameToChallenge,
     creator: User = this.creator,
+    tournamentId: String? = this.tournamentId,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): LobbyGame = LobbyGame(
@@ -120,6 +130,7 @@ fun LobbyGame.copy(
     type = type,
     nicknameToChallenge = nicknameToChallenge,
     creator = creator,
+    tournamentId = tournamentId,
 ).apply {
     this.createdAt = createdAt
     this.updatedAt = updatedAt

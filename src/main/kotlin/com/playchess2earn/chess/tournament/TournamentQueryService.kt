@@ -1,0 +1,307 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tournament.dto.TournamentDayBucketDto
+import com.playchess2earn.chess.tournament.dto.TournamentDayDto
+import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
+import com.playchess2earn.chess.tournament.dto.TournamentEligibilityDto
+import com.playchess2earn.chess.tournament.dto.TournamentPageDto
+import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
+import org.springframework.data.domain.PageRequest
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** The lobby's filter bar, as one value. */
+data class TournamentScheduleFilter(
+    val from: Instant,
+    val to: Instant,
+    val variant: GameVariant? = null,
+    val speed: Speed? = null,
+    val source: TournamentSource? = null,
+    val prizeModel: TournamentPrizeModel? = null,
+    val minDurationMins: Int? = null,
+    val maxDurationMins: Int? = null,
+    val query: String? = null,
+    val joinedOnly: Boolean = false,
+)
+
+/**
+ * Every read of a tournament.
+ *
+ * `@Transactional(readOnly = true)` on the class rather than per method: the
+ * entities here are lazily associated (organizer, player → user), and a read
+ * that escapes its session throws `LazyInitializationException` at mapping time
+ * — the exact failure that took down the puzzle hub before `PuzzleQueryService`
+ * gained the same annotation.
+ */
+@Service
+@Transactional(readOnly = true)
+class TournamentQueryService(
+    private val tournamentRepository: TournamentRepository,
+    private val tournamentPlayerRepository: TournamentPlayerRepository,
+    private val tournamentPairingRepository: TournamentPairingRepository,
+    private val tournamentEntrantResolver: TournamentEntrantResolver,
+    private val userRepository: UserRepository,
+    private val mapper: TournamentMapper,
+) {
+    /**
+     * One page of the lobby schedule.
+     *
+     * Serves Day, Week and Month alike — the caller sends absolute epoch bounds,
+     * because only the client knows its timezone and the server must never guess
+     * one for it.
+     */
+    fun getSchedule(
+        filter: TournamentScheduleFilter,
+        viewerId: Long?,
+        page: Int,
+        size: Int,
+    ): TournamentPageDto {
+        val now = Instant.now()
+        val results =
+            tournamentRepository.findSchedule(
+                from = filter.from,
+                to = filter.to,
+                variant = filter.variant,
+                speed = filter.speed,
+                source = filter.source,
+                prizeModel = filter.prizeModel,
+                minDuration = filter.minDurationMins,
+                maxDuration = filter.maxDurationMins,
+                query = filter.query?.trim()?.takeIf { it.isNotEmpty() },
+                joinedOnly = filter.joinedOnly,
+                viewerId = viewerId,
+                pageable = PageRequest.of(page, size),
+            )
+
+        val ids = results.content.map { it.id }
+        val counts = countsFor(ids)
+        val joined = joinedIdsFor(ids, viewerId)
+
+        return TournamentPageDto(
+            items =
+                results.content.map {
+                    mapper.toCardDto(it, counts[it.id] ?: 0L, joined.contains(it.id), now)
+                },
+            total = results.totalElements,
+            page = page,
+            size = size,
+        )
+    }
+
+    /**
+     * Per-day counts for the month calendar and the week timeline's column heads.
+     *
+     * One aggregate serves both surfaces — a second endpoint returning the same
+     * numbers grouped differently would only be two things to keep in step.
+     */
+    fun getCalendar(
+        from: Instant,
+        to: Instant,
+        viewerId: Long?,
+    ): List<TournamentDayDto> {
+        val buckets = tournamentRepository.findCalendarBuckets(from, to)
+        val joinedDays =
+            viewerId
+                ?.let { tournamentRepository.findJoinedCalendarDays(it, from, to) }
+                ?.map { DAY_FORMAT.format(it) }
+                ?.toSet()
+                ?: emptySet()
+
+        return buckets
+            .groupBy { DAY_FORMAT.format(it.getDay()) }
+            .map { (date, rows) ->
+                TournamentDayDto(
+                    date = date,
+                    total = rows.sumOf { it.getTotal() },
+                    bySpeed =
+                        rows
+                            .map {
+                                TournamentDayBucketDto(
+                                    speed = Speed.valueOf(it.getSpeed()),
+                                    timeBaseMs = it.getTimeBaseMs(),
+                                    timeIncrementMs = it.getTimeIncrementMs(),
+                                    count = it.getTotal(),
+                                )
+                            }.sortedByDescending { it.count },
+                    joined = joinedDays.contains(date),
+                    sponsored = rows.any { it.getSponsored() },
+                )
+            }.sortedBy { it.date }
+    }
+
+    fun getTournament(
+        tournamentId: String,
+        viewer: User?,
+    ): TournamentDetailDto {
+        val tournament = require(tournamentId)
+        val now = Instant.now()
+        val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
+        val me = viewer?.id?.let { tournamentPlayerRepository.findByTournamentIdAndUserId(tournamentId, it) }
+
+        return mapper.toDetailDto(
+            tournament = tournament,
+            playerCount = playerCount,
+            boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
+            me = me,
+            myRank = me?.let { rankOf(tournamentId, it) },
+            winnersByPlace = winnersByPlace(tournamentId, tournament),
+            viewerIsOrganizer = viewer?.id != null && viewer.id == tournament.organizer.id,
+            now = now,
+        )
+    }
+
+    fun resolveSlug(slug: String): Tournament =
+        tournamentRepository.findBySlug(slug)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No tournament with code $slug")
+
+    /**
+     * One page of the standings.
+     *
+     * The prize column is derived from the ladder rather than from the player
+     * row, so a running tournament shows what each place is currently on course
+     * for; [TournamentPlayer.prize] only becomes authoritative at settlement.
+     */
+    fun getStandings(
+        tournamentId: String,
+        viewerId: Long?,
+        query: String?,
+        page: Int,
+        size: Int,
+    ): TournamentStandingsPageDto {
+        val tournament = require(tournamentId)
+        val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
+        val pool = TournamentPrizes.poolFor(tournament, playerCount)
+        val places = TournamentPrizes.placesFor(tournament, pool)
+        val pageable = PageRequest.of(page, size)
+        val trimmed = query?.trim()?.takeIf { it.isNotEmpty() }
+
+        val results =
+            if (trimmed == null) {
+                tournamentPlayerRepository.findRanked(tournamentId, pageable)
+            } else {
+                tournamentPlayerRepository.searchRanked(tournamentId, trimmed, pageable)
+            }
+
+        // A filtered page is a search result, not a ladder position — ranks there
+        // come from the player's real standing, not from where they landed in the
+        // filtered list.
+        val items =
+            results.content.mapIndexed { index, player ->
+                val rank = if (trimmed == null) page * size + index + 1 else rankOf(tournamentId, player)
+
+                mapper.toStandingDto(
+                    player = player,
+                    rank = rank,
+                    lastScores = scoreSequence(tournamentId, player),
+                    prize = places.getOrNull(rank - 1)?.amount ?: BigDecimal.ZERO,
+                    viewerId = viewerId,
+                )
+            }
+
+        return TournamentStandingsPageDto(
+            items = items,
+            total = results.totalElements,
+            page = page,
+            size = size,
+            paidPlaces = places.size,
+            serverNow = Instant.now().toEpochMilli(),
+        )
+    }
+
+    fun getEligibility(
+        tournamentId: String,
+        viewer: User,
+    ): TournamentEligibilityDto {
+        val tournament = require(tournamentId)
+        val player = tournamentPlayerRepository.findByTournamentIdAndUserId(tournamentId, viewer.id!!)
+        val entrant = tournamentEntrantResolver.resolve(tournament, viewer)
+
+        return mapper.toEligibilityDto(
+            TournamentEligibility.evaluate(
+                tournament = tournament,
+                entrant = entrant,
+                joined = player != null && player.status != TournamentPlayerStatus.WITHDRAWN,
+                playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId),
+                now = Instant.now(),
+            ),
+        )
+    }
+
+    private fun require(tournamentId: String): Tournament =
+        tournamentRepository.findById(tournamentId).orElseThrow {
+            ApiException(HttpStatus.NOT_FOUND, "No tournament with id $tournamentId")
+        }
+
+    private fun rankOf(
+        tournamentId: String,
+        player: TournamentPlayer,
+    ): Int =
+        tournamentPlayerRepository
+            .rankOf(
+                tournamentId = tournamentId,
+                points = player.points,
+                performanceSum = player.performanceSum,
+                seedRating = player.seedRating,
+                playerId = player.id ?: 0L,
+            ).toInt()
+
+    /** The player's per-game points in play order — the standings' score chips. */
+    private fun scoreSequence(
+        tournamentId: String,
+        player: TournamentPlayer,
+    ): List<Int> {
+        val userId = player.user.id ?: return emptyList()
+
+        return tournamentPairingRepository
+            .findAllForPlayer(tournamentId, userId)
+            .filter { it.finishedAt != null }
+            .map { if (it.whiteUserId == userId) it.whitePoints else it.blackPoints }
+    }
+
+    /** Nicknames of the players who finished in each paying place, once settled. */
+    private fun winnersByPlace(
+        tournamentId: String,
+        tournament: Tournament,
+    ): Map<Int, String> {
+        if (tournament.settledAt == null) return emptyMap()
+
+        return tournamentPlayerRepository
+            .findAllByTournamentId(tournamentId)
+            .mapNotNull { player -> player.place?.let { it to player.user.nickname } }
+            .toMap()
+    }
+
+    private fun countsFor(ids: List<String>): Map<String, Long> {
+        if (ids.isEmpty()) return emptyMap()
+
+        return tournamentPlayerRepository
+            .countsByTournamentIds(ids)
+            .associate { it.getTournamentId() to it.getTotal() }
+    }
+
+    private fun joinedIdsFor(
+        ids: List<String>,
+        viewerId: Long?,
+    ): Set<String> {
+        if (viewerId == null || ids.isEmpty()) return emptySet()
+
+        return tournamentPlayerRepository.joinedTournamentIds(ids, viewerId).toSet()
+    }
+
+    /** Resolves a viewer id to the entity the eligibility resolver needs. */
+    fun viewerOrNull(viewerId: Long?): User? = viewerId?.let { userRepository.findById(it).orElse(null) }
+
+    private companion object {
+        val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC)
+    }
+}

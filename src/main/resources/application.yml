@@ -103,6 +103,31 @@ puzzle:
     enabled: ${PUZZLE_IMPORT_ENABLED:false}
     source: ${PUZZLE_IMPORT_SOURCE:}
 
+tournament:
+  # Product-side switch for money tournaments, ANDed with money.enforce above.
+  # With either off, a create request asking for a funded or paid-entry event is
+  # quietly downgraded to free rather than refused — the client already hides the
+  # paid options in that configuration, and a stale tab must not become an error.
+  paid-enabled: ${TOURNAMENT_PAID:false}
+  # House cut of the entries, in basis points. Never applied to a guaranteed
+  # prize fund or to sponsor money — both are advertised numbers.
+  default-rake-bps: ${TOURNAMENT_RAKE_BPS:1200}
+  # Prize split, best place first: 50 / 30 / 20.
+  default-split-bps: ${TOURNAMENT_SPLIT_BPS:5000,3000,2000}
+  min-entry-fee: ${TOURNAMENT_MIN_ENTRY_FEE:1}
+  max-entry-fee: ${TOURNAMENT_MAX_ENTRY_FEE:500}
+  max-prize-fund: ${TOURNAMENT_MAX_PRIZE_FUND:100000}
+  min-duration-mins: ${TOURNAMENT_MIN_DURATION:10}
+  max-duration-mins: ${TOURNAMENT_MAX_DURATION:480}
+  max-players: ${TOURNAMENT_MAX_PLAYERS:1000}
+  max-per-organizer-per-day: ${TOURNAMENT_MAX_PER_DAY:20}
+  # How long boards already in flight may run past the arena clock. A single
+  # hung board must not hold a prize pool hostage.
+  finish-grace: ${TOURNAMENT_FINISH_GRACE:PT3M}
+  rematch-cooldown: ${TOURNAMENT_REMATCH_COOLDOWN:1}
+  sweep:
+    rate-ms: ${TOURNAMENT_SWEEP_RATE_MS:300000}
+
 crypto:
   master-mnemonic: ${CRYPTO_MASTER_MNEMONIC:}
   mnemonic-passphrase: ${CRYPTO_MNEMONIC_PASSPHRASE:}

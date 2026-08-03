@@ -131,6 +131,26 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/puzzles/leaderboard"),
                     permitAll,
                 )
+                // The whole read side of tournaments is public: the lobby renders
+                // for a guest and a shared tournament link has to land for one.
+                // The literal `calendar` and `by-code` rules MUST precede the
+                // `{tournamentId}` pattern — rules match in order, and the id
+                // pattern would otherwise swallow both (same trap as
+                // /referral/leaderboard above).
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/calendar"), permitAll)
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/by-code/{slug}"),
+                    permitAll,
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/standings"),
+                    permitAll,
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}"),
+                    permitAll,
+                )
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive/{caseId}"), permitAll)

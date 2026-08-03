@@ -1,0 +1,431 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * Creating and entering a tournament: the validation, and the order in which
+ * money is taken relative to the refusals that must come first.
+ */
+class TournamentServiceTest {
+    private val tournamentRepository = mock(TournamentRepository::class.java)
+    private val playerRepository = mock(TournamentPlayerRepository::class.java)
+    private val entrantResolver = mock(TournamentEntrantResolver::class.java)
+    private val moneyService = mock(MoneyService::class.java)
+
+    private fun service(
+        paidEnabled: Boolean = false,
+        enforce: Boolean = false,
+    ) = TournamentService(
+        tournamentRepository,
+        playerRepository,
+        entrantResolver,
+        moneyService,
+        MoneyProperties(enforce = enforce),
+        TournamentProperties(paidEnabled = paidEnabled),
+    )
+
+    @Test
+    fun theSpeedBucketIsDerivedFromTheTimeControlNotTakenFromTheClient() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        // 1+0 estimates at 60 seconds a side — bullet, whatever the client thinks.
+        val created = service().create(organizer(), createDto(timeBaseMs = 60_000, timeIncrementMs = 0))
+
+        assertThat(created.speed).isEqualTo(Speed.BULLET)
+    }
+
+    @Test
+    fun theEndTimeIsDerivedFromTheStartAndTheDuration() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val created = service().create(organizer(), createDto(durationMins = 45))
+
+        assertThat(Duration.between(created.startsAt, created.endsAt).toMinutes()).isEqualTo(45)
+    }
+
+    @Test
+    fun aStartTimeInThePastIsRefused() {
+        assertThatThrownBy {
+            service().create(organizer(), createDto(startsAt = Instant.now().minusSeconds(60)))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("too soon")
+    }
+
+    @Test
+    fun aDurationOutsideTheAllowedRangeIsRefused() {
+        assertThatThrownBy {
+            service().create(organizer(), createDto(durationMins = 1))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Duration")
+    }
+
+    @Test
+    fun lateJoinCannotOutlastTheTournament() {
+        assertThatThrownBy {
+            service().create(organizer(), createDto(durationMins = 60, lateJoinMins = 90))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("outlast")
+    }
+
+    @Test
+    fun anInvertedRatingRangeIsRefused() {
+        assertThatThrownBy {
+            service().create(organizer(), createDto(ratingMin = 2000, ratingMax = 1000))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("inverted")
+    }
+
+    @Test
+    fun anOrganizerWhoHasHitTheDailyCapIsRefused() {
+        given(tournamentRepository.countByOrganizerSince(anyLong(), nn(any()))).willReturn(20L)
+
+        assertThatThrownBy {
+            service().create(organizer(), createDto())
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("too many")
+    }
+
+    @Test
+    fun aPaidModelIsDowngradedToFreeRatherThanRefusedWhenTheSwitchesAreOff() {
+        // The client already hides the paid options in this configuration; a
+        // stale tab must not become an error page.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val created =
+            service(paidEnabled = false, enforce = false).create(
+                organizer(),
+                createDto(prizeModel = TournamentPrizeModel.PAID_ENTRY, entryFee = BigDecimal("10")),
+            )
+
+        assertThat(created.prizeModel).isEqualTo(TournamentPrizeModel.FREE)
+        assertThat(created.entryFee).isEqualByComparingTo("0")
+        verify(moneyService, never()).reserve(nn(any(User::class.java)), nn(anyString()), nn(anyString()), nn(any()))
+    }
+
+    @Test
+    fun aFundedTournamentEscrowsTheOrganizersDepositAtCreation() {
+        // A guaranteed prize fund that is only promised is not guaranteed — the
+        // lobby advertises the number, so the money is held before the row is.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any()))).willReturn(true)
+
+        val organizer = organizer()
+        val created =
+            service(paidEnabled = true, enforce = true).create(
+                organizer,
+                createDto(
+                    prizeModel = TournamentPrizeModel.FUNDED,
+                    prizeFund = listOf(BigDecimal("500"), BigDecimal("250"), BigDecimal("100")),
+                ),
+            )
+
+        assertThat(created.prizeFund).isEqualByComparingTo("850.00")
+        assertThat(created.prizeFundSplit).isEqualTo("500,250,100")
+        verify(moneyService).reserve(
+            organizer,
+            MoneyService.REF_TOURNAMENT,
+            created.id,
+            BigDecimal("850.00"),
+        )
+    }
+
+    @Test
+    fun aFundedTournamentIsRefusedWhenTheOrganizerCannotCoverTheDeposit() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any()))).willReturn(false)
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(prizeModel = TournamentPrizeModel.FUNDED, prizeFund = listOf(BigDecimal("500"))),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Not enough money")
+    }
+
+    @Test
+    fun aFundedTournamentNeedsAtLeastOnePrize() {
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(prizeModel = TournamentPrizeModel.FUNDED, prizeFund = emptyList()),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("at least one prize")
+    }
+
+    @Test
+    fun aPrivateTournamentGetsAnInviteTokenAndAPublicOneDoesNot() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val private = service().create(organizer(), createDto(visibility = TournamentVisibility.PRIVATE))
+        val public = service().create(organizer(), createDto(visibility = TournamentVisibility.PUBLIC))
+
+        assertThat(private.inviteToken).isNotNull()
+        assertThat(public.inviteToken).isNull()
+    }
+
+    @Test
+    fun joiningAPrivateTournamentWithoutTheTokenIsRefused() {
+        val tournament = saved(visibility = TournamentVisibility.PRIVATE, inviteToken = "secret")
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(null)
+
+        assertThatThrownBy {
+            service().join(player(), tournament.id, inviteToken = "wrong")
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("private")
+    }
+
+    @Test
+    fun aFullTournamentIsRefusedBeforeTheEntryFeeIsEverTaken() {
+        // Refuse the tournament, then the seat, and only then take the money.
+        val tournament =
+            saved(prizeModel = TournamentPrizeModel.PAID_ENTRY, entryFee = BigDecimal("10"), maxPlayers = 2)
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(null)
+        given(playerRepository.countByTournamentId(tournament.id)).willReturn(2L)
+
+        assertThatThrownBy {
+            service().join(player(), tournament.id, inviteToken = null)
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("full")
+
+        verify(moneyService, never()).reserve(nn(any(User::class.java)), nn(anyString()), nn(anyString()), nn(any()))
+    }
+
+    @Test
+    fun anIneligiblePlayerIsRefusedBeforeTheEntryFeeIsEverTaken() {
+        val tournament =
+            saved(
+                prizeModel = TournamentPrizeModel.PAID_ENTRY,
+                entryFee = BigDecimal("10"),
+                minReputation = 90,
+            )
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(null)
+        given(playerRepository.countByTournamentId(tournament.id)).willReturn(0L)
+        given(entrantResolver.resolve(nn(any(Tournament::class.java)), nn(any(User::class.java))))
+            .willReturn(entrant(reputation = 50))
+
+        assertThatThrownBy {
+            service().join(player(), tournament.id, inviteToken = null)
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("entry requirements")
+
+        verify(moneyService, never()).reserve(nn(any(User::class.java)), nn(anyString()), nn(anyString()), nn(any()))
+    }
+
+    @Test
+    fun joiningTwiceDoesNotEscrowASecondEntryFee() {
+        val tournament = saved(prizeModel = TournamentPrizeModel.PAID_ENTRY, entryFee = BigDecimal("10"))
+        val existing = registered(tournament)
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(existing)
+
+        service().join(player(), tournament.id, inviteToken = null)
+
+        verify(moneyService, never()).reserve(nn(any(User::class.java)), nn(anyString()), nn(anyString()), nn(any()))
+        verify(playerRepository, never()).save(nn(any(TournamentPlayer::class.java)))
+    }
+
+    @Test
+    fun leavingBeforeTheStartRefundsOnlyThatPlayersEntryFee() {
+        // The whole-reference refund would hand every other entrant their money
+        // back too — the escrow key is the tournament, not the seat.
+        val tournament = saved(prizeModel = TournamentPrizeModel.PAID_ENTRY, entryFee = BigDecimal("10"))
+        val existing = registered(tournament, entryPaid = BigDecimal("10"))
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(existing)
+
+        service().leave(player(), tournament.id)
+
+        verify(playerRepository).delete(existing)
+        verify(moneyService).cancelReserve(PLAYER_ID, MoneyService.REF_TOURNAMENT, tournament.id)
+        verify(moneyService, never()).cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+    }
+
+    @Test
+    fun leavingAfterTheStartKeepsTheRowAndTheMoney() {
+        // The field was already paired around this seat, and the games that were
+        // played happened. The points stay on the board; the fee stays spent.
+        val tournament =
+            saved(
+                status = TournamentStatus.RUNNING,
+                prizeModel = TournamentPrizeModel.PAID_ENTRY,
+                entryFee = BigDecimal("10"),
+            )
+        val existing = registered(tournament, entryPaid = BigDecimal("10"))
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(existing)
+        given(playerRepository.save(nn(any(TournamentPlayer::class.java)))).willAnswer { it.arguments[0] }
+
+        service().leave(player(), tournament.id)
+
+        verify(playerRepository, never()).delete(nn(any(TournamentPlayer::class.java)))
+        verify(moneyService, never()).cancelReserve(anyLong(), nn(anyString()), nn(anyString()))
+    }
+
+    @Test
+    fun onlyTheOrganizerCanCancel() {
+        val tournament = saved()
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+
+        assertThatThrownBy {
+            service().cancel(player(), tournament.id)
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("organizer")
+    }
+
+    @Test
+    fun cancellingBeforeTheStartRefundsTheWholeField() {
+        val tournament = saved()
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val canceled = service().cancel(organizer(), tournament.id)
+
+        assertThat(canceled.status).isEqualTo(TournamentStatus.CANCELED)
+        verify(moneyService).cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+    }
+
+    @Test
+    fun aTournamentThatHasStartedCannotBeCancelled() {
+        val tournament = saved(status = TournamentStatus.RUNNING)
+
+        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+
+        assertThatThrownBy {
+            service().cancel(organizer(), tournament.id)
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("cannot be canceled")
+    }
+
+    /** Mockito's `any()` hands back null, which a non-null Kotlin parameter rejects. */
+    private fun <T> nn(value: T?): T = value as T
+
+    private fun createDto(
+        startsAt: Instant = Instant.now().plus(Duration.ofHours(1)),
+        durationMins: Int = 60,
+        timeBaseMs: Int = 180_000,
+        timeIncrementMs: Int = 0,
+        lateJoinMins: Int? = null,
+        ratingMin: Int? = null,
+        ratingMax: Int? = null,
+        visibility: TournamentVisibility = TournamentVisibility.PUBLIC,
+        prizeModel: TournamentPrizeModel = TournamentPrizeModel.FREE,
+        entryFee: BigDecimal = BigDecimal.ZERO,
+        prizeFund: List<BigDecimal> = emptyList(),
+    ) = TournamentCreateDto(
+        name = "Friday Night Blitz",
+        visibility = visibility,
+        timeBaseMs = timeBaseMs,
+        timeIncrementMs = timeIncrementMs,
+        startsAt = startsAt.toEpochMilli(),
+        durationMins = durationMins,
+        lateJoinMins = lateJoinMins,
+        ratingMin = ratingMin,
+        ratingMax = ratingMax,
+        prizeModel = prizeModel,
+        entryFee = entryFee,
+        prizeFund = prizeFund,
+    )
+
+    private fun saved(
+        status: TournamentStatus = TournamentStatus.SCHEDULED,
+        visibility: TournamentVisibility = TournamentVisibility.PUBLIC,
+        inviteToken: String? = null,
+        prizeModel: TournamentPrizeModel = TournamentPrizeModel.FREE,
+        entryFee: BigDecimal = BigDecimal.ZERO,
+        maxPlayers: Int = 100,
+        minReputation: Int = 0,
+    ): Tournament {
+        val now = Instant.now()
+
+        return Tournament(
+            id = "tourney000001",
+            name = "Friday Night Blitz",
+            slug = "fnb9xk2",
+            visibility = visibility,
+            inviteToken = inviteToken,
+            status = status,
+            organizer = organizer(),
+            startsAt = now.plus(Duration.ofHours(1)),
+            endsAt = now.plus(Duration.ofHours(2)),
+            durationMins = 60,
+            maxPlayers = maxPlayers,
+            minReputation = minReputation,
+            prizeModel = prizeModel,
+            entryFee = entryFee,
+        )
+    }
+
+    private fun registered(
+        tournament: Tournament,
+        entryPaid: BigDecimal = BigDecimal.ZERO,
+    ) = TournamentPlayer(
+        id = 1L,
+        tournament = tournament,
+        user = player(),
+        entryPaid = entryPaid,
+    )
+
+    private fun entrant(reputation: Int = 80) =
+        TournamentEntrant(
+            userId = PLAYER_ID,
+            rating = 1500,
+            gamesPlayed = 100,
+            reputation = reputation,
+            accountLocked = false,
+            balanceCovers = true,
+            hasRecordingConsent = true,
+        )
+
+    private fun organizer() =
+        User(
+            id = ORGANIZER_ID,
+            email = "organizer@example.com",
+            nickname = "organizer",
+            roles = listOf(UserRole.USER),
+        )
+
+    private fun player() =
+        User(
+            id = PLAYER_ID,
+            email = "player@example.com",
+            nickname = "player",
+            roles = listOf(UserRole.USER),
+        )
+
+    private companion object {
+        const val ORGANIZER_ID = 1L
+        const val PLAYER_ID = 7L
+    }
+}
