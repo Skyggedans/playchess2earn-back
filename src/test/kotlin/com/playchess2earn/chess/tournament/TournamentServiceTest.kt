@@ -30,6 +30,7 @@ class TournamentServiceTest {
     private val playerRepository = mock(TournamentPlayerRepository::class.java)
     private val entrantResolver = mock(TournamentEntrantResolver::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val guard = mock(TournamentGuard::class.java)
 
     private fun service(
         paidEnabled: Boolean = false,
@@ -41,6 +42,7 @@ class TournamentServiceTest {
         moneyService,
         MoneyProperties(enforce = enforce),
         TournamentProperties(paidEnabled = paidEnabled),
+        guard,
     )
 
     @Test

@@ -35,6 +35,7 @@ class TournamentService(
     private val moneyService: MoneyService,
     private val moneyProperties: MoneyProperties,
     private val properties: TournamentProperties,
+    private val guard: TournamentGuard,
 ) {
     /**
      * Creates a tournament and, for a money model, escrows the organizer's
@@ -124,6 +125,11 @@ class TournamentService(
 
             moneyService.reserve(organizer, MoneyService.REF_TOURNAMENT, tournament.id, deposit)
         }
+
+        // Hand the tournament to the clock that will start it. The stale sweep
+        // would adopt it eventually, but "eventually" is up to five minutes and
+        // an event scheduled for one minute out would miss its own start.
+        guard.scheduleLifecycle(tournament.id, tournament.startsAt)
 
         return tournament
     }
@@ -271,6 +277,9 @@ class TournamentService(
             )
 
         moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+
+        guard.clearTick(tournament.id)
+        guard.clearLifecycle(tournament.id)
 
         return canceled
     }

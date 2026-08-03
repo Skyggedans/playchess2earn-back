@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.lobby.dto.*
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.chess.GameSideSelection
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.AccountLockProvider
@@ -21,6 +23,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.Duration
 import java.util.*
 import java.util.function.Consumer
@@ -239,6 +242,58 @@ class LobbyService(
                     eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(it)))
                 }
             }
+    }
+
+    /**
+     * Opens a game the arena decided on.
+     *
+     * Deliberately a lobby game rather than a `Game` built directly: everything
+     * that has to happen when two players sit down — the LiveKit room, the
+     * recording, the running-games push — already hangs off
+     * [LobbyGameReadyToStartEvent], and duplicating that in `tournament` would
+     * mean maintaining two versions of "a game started".
+     *
+     * It is never listed and never accepted: it is saved already ACCEPTED with
+     * both seats filled. It carries no stake of its own — the tournament holds
+     * the money — which is why the game is rated on [GameType.TOURNAMENT]
+     * rather than on a bet.
+     *
+     * [organizer] is the creator only as provenance. A pairing has no human who
+     * created it, and `LobbyGame.creator` is non-null.
+     */
+    @Transactional
+    fun createTournamentPairing(
+        tournamentId: String,
+        organizer: User,
+        white: User,
+        black: User,
+        variant: GameVariant,
+        timeLimit: GameTimeLimit,
+        timeMs: Int,
+        timeIncrementMs: Int,
+        recordable: Boolean,
+    ): LobbyGame {
+        val lobbyGame = LobbyGame(
+            bet = BigDecimal.ZERO,
+            creator = organizer,
+            creatorNickname = white.nickname,
+            acceptedNickname = black.nickname,
+            recordable = recordable,
+            side = GameSideSelection.WHITE,
+            time = timeMs,
+            timeIncrement = timeIncrementMs,
+            timeLimit = timeLimit,
+            variant = variant,
+            whitePlayer = white,
+            blackPlayer = black,
+            status = LobbyGameStatus.ACCEPTED,
+            type = GameType.TOURNAMENT,
+            tournamentId = tournamentId,
+        )
+
+        return lobbyRepository.saveAndFlush(lobbyGame).also {
+            eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
+        }
     }
 
     @Transactional

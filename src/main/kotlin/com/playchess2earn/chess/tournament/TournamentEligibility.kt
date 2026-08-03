@@ -17,17 +17,17 @@ enum class TournamentRequirementKey {
 /**
  * One entry condition and whether the viewer meets it.
  *
- * [current] and [required] are the raw numbers behind the verdict ("you have
- * 12 / 20"). No user-facing copy travels on the wire — the client renders the
- * label and the fix hint from its own translations keyed on [key], so the two
- * never drift out of sync across a release.
+ * [current], [atLeast] and [atMost] are the raw numbers behind the verdict
+ * ("you have 12 / 20"). No user-facing copy travels on the wire — the client
+ * renders the label and the fix hint from its own translations keyed on [key],
+ * so the two never drift out of sync across a release.
  */
 data class TournamentRequirement(
     val key: TournamentRequirementKey,
     val met: Boolean,
     val current: Int? = null,
-    val required: Int? = null,
-    val requiredMax: Int? = null,
+    val atLeast: Int? = null,
+    val atMost: Int? = null,
 )
 
 /** Everything the eligibility evaluator needs about one viewer, already looked up. */
@@ -88,7 +88,7 @@ object TournamentEligibility {
                     key = TournamentRequirementKey.MIN_GAMES,
                     met = entrant.gamesPlayed >= tournament.minGamesPlayed,
                     current = entrant.gamesPlayed,
-                    required = tournament.minGamesPlayed,
+                    atLeast = tournament.minGamesPlayed,
                 )
         }
 
@@ -101,8 +101,8 @@ object TournamentEligibility {
                     key = TournamentRequirementKey.RATING_RANGE,
                     met = aboveFloor && belowCeiling,
                     current = entrant.rating,
-                    required = tournament.ratingMin,
-                    requiredMax = tournament.ratingMax,
+                    atLeast = tournament.ratingMin,
+                    atMost = tournament.ratingMax,
                 )
         }
 
@@ -112,7 +112,7 @@ object TournamentEligibility {
                     key = TournamentRequirementKey.MIN_REPUTATION,
                     met = entrant.reputation >= tournament.minReputation,
                     current = entrant.reputation,
-                    required = tournament.minReputation,
+                    atLeast = tournament.minReputation,
                 )
         }
 

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.seo.SeoGameProvider
 import com.playchess2earn.chess.seo.SeoGameSummary
+import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Component
@@ -22,7 +23,9 @@ class SeoGameAdapter(
         val game = gameRepository.findById(id).orElse(null) ?: return null
 
         val lobby = game.lobby
-        val rated = lobby.bet > BigDecimal.ZERO &&
+        // Mirrors GameService.settleRating: a tournament game is rated on its
+        // origin, not on a bet it never carried.
+        val rated = (lobby.bet > BigDecimal.ZERO || lobby.type == GameType.TOURNAMENT) &&
             lobby.whitePlayer != null &&
             lobby.blackPlayer != null
 

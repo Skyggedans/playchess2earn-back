@@ -1,0 +1,190 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.lobby.LobbyService
+import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+
+/**
+ * The pairing loop: who plays whom, and on which board.
+ *
+ * Runs once a second per live tournament. Every player who is registered,
+ * unpaused and not currently on a board goes back into the pool, and the pool
+ * is walked in standings order — that is the whole of arena pairing, and it is
+ * why finishing a game quickly is rewarded with another one immediately.
+ *
+ * The decision itself is [TournamentPairer], which is pure. This class does the
+ * side effects: it reads the pool, asks for pairings, opens the games and
+ * records them.
+ */
+@Service
+class TournamentArenaService(
+    private val tournamentRepository: TournamentRepository,
+    private val playerRepository: TournamentPlayerRepository,
+    private val pairingRepository: TournamentPairingRepository,
+    private val lobbyService: LobbyService,
+    private val broadcaster: TournamentBroadcaster,
+    private val properties: TournamentProperties,
+) {
+    /**
+     * Pairs whoever is waiting.
+     *
+     * Idempotent in the sense that matters: a second run in the same second
+     * finds everyone it just paired already on a board and does nothing. The
+     * unique index on `tournament_pairings.game_id` is the backstop under that.
+     */
+    @Transactional
+    fun tick(tournamentId: String) {
+        val tournament =
+            tournamentRepository.findById(tournamentId).orElse(null) ?: return
+
+        // FINISHING deliberately does not pair: the clock has run out, and the
+        // boards still open are being allowed to finish, not joined by new ones.
+        if (tournament.status != TournamentStatus.RUNNING) return
+
+        val open = pairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+        val busy = open.flatMap { listOf(it.whiteUserId, it.blackUserId) }.toSet()
+
+        val ranked =
+            playerRepository
+                .findRanked(tournamentId, PageRequest.of(0, POOL_LIMIT))
+                .content
+                .filter { it.status.isPairable && it.user.id !in busy }
+
+        if (ranked.size < 2) return
+
+        val pairs =
+            TournamentPairer.pair(
+                pool =
+                    ranked.map {
+                        TournamentCandidate(
+                            userId = it.user.id!!,
+                            whiteCount = it.whiteCount,
+                            gamesPlayed = it.gamesPlayed,
+                        )
+                    },
+                recentOpponents = recentOpponents(tournamentId, ranked),
+            )
+
+        if (pairs.isEmpty()) return
+
+        val byId = ranked.associateBy { it.user.id!! }
+        val boards = BoardAllocator(open.map { it.boardNumber }.toSet())
+        var sequence = pairingRepository.maxSequence(tournamentId)
+
+        pairs.forEach { pair ->
+            val white = byId[pair.whiteUserId] ?: return@forEach
+            val black = byId[pair.blackUserId] ?: return@forEach
+
+            sequence += 1
+
+            runCatching {
+                open(tournament, white, black, sequence, boards.next())
+            }.onFailure {
+                log.warn(
+                    "Failed to open a tournament pairing in {}: {}",
+                    tournamentId,
+                    it.message,
+                )
+            }
+        }
+    }
+
+    private fun open(
+        tournament: Tournament,
+        white: TournamentPlayer,
+        black: TournamentPlayer,
+        sequence: Int,
+        boardNumber: Int,
+    ) {
+        val game =
+            lobbyService.createTournamentPairing(
+                tournamentId = tournament.id,
+                organizer = tournament.organizer,
+                white = white.user,
+                black = black.user,
+                variant = tournament.variant,
+                timeLimit = tournament.timeLimit,
+                timeMs = tournament.timeBaseMs,
+                timeIncrementMs = tournament.timeIncrementMs,
+                recordable = tournament.recordingMode.recordsGames,
+            )
+
+        pairingRepository.save(
+            TournamentPairing(
+                tournament = tournament,
+                gameId = game.id,
+                sequence = sequence,
+                boardNumber = boardNumber,
+                whiteUserId = white.user.id!!,
+                blackUserId = black.user.id!!,
+                startedAt = Instant.now(),
+            ),
+        )
+
+        // Colour is per-player, so each side is told their own, not both.
+        broadcaster.publishPaired(white.user.id!!, tournament.id, game.id, boardNumber, isWhite = true)
+        broadcaster.publishPaired(black.user.id!!, tournament.id, game.id, boardNumber, isWhite = false)
+    }
+
+    /**
+     * Who each pooled player must not be given again.
+     *
+     * Only the last [TournamentProperties.rematchCooldown] opponents: one is
+     * enough to stop the obvious back-to-back rematch without starving pairing
+     * in a small field, where everyone has played everyone.
+     */
+    private fun recentOpponents(
+        tournamentId: String,
+        players: List<TournamentPlayer>,
+    ): Map<Long, Set<Long>> {
+        val depth = properties.rematchCooldown
+
+        if (depth <= 0) return emptyMap()
+
+        return players.associate { player ->
+            val userId = player.user.id!!
+
+            userId to
+                pairingRepository
+                    .findAllForPlayer(tournamentId, userId)
+                    .takeLast(depth)
+                    .mapNotNull { it.opponentOf(userId) }
+                    .toSet()
+        }
+    }
+
+    /**
+     * Hands out board numbers, lowest free first, so board 1 is always the top
+     * of the standings and a finished board's number comes straight back.
+     */
+    private class BoardAllocator(
+        taken: Set<Int>,
+    ) {
+        private val used = taken.toMutableSet()
+
+        fun next(): Int {
+            var candidate = 1
+
+            while (candidate in used) {
+                candidate += 1
+            }
+
+            used += candidate
+
+            return candidate
+        }
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(TournamentArenaService::class.java)
+
+        /**
+         * How deep into the standings one tick will pair. Well above any
+         * realistic simultaneous-free count, and a bound on the query.
+         */
+        const val POOL_LIMIT = 500
+    }
+}

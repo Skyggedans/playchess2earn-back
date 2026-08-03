@@ -218,6 +218,11 @@ class WebSecurityConfig(
             .permitAll()
             .simpDestMatchers("/topic/lobby/**")
             .permitAll()
+            // The arena scoreboard, watchable by a guest. It carries public data
+            // only — no prize, entry fee or pairing — which is why the viewer's
+            // own row travels on /topic/user/{id}/tournament instead.
+            .simpDestMatchers("/topic/tournament/**")
+            .permitAll()
             .simpDestMatchers("/topic/notification/**")
             .permitAll()
             .simpDestMatchers("/topic/event/**")

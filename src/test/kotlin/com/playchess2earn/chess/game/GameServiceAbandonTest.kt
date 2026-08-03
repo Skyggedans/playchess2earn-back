@@ -41,6 +41,7 @@ class GameServiceAbandonTest {
     private val reputationPort = mock(ReputationPort::class.java)
     private val referralPort = mock(ReferralPort::class.java)
     private val trophyPort = mock(TrophyPort::class.java)
+    private val tournamentPort = mock(TournamentPort::class.java)
 
     private val service = GameService(
         cacheManager = cacheManager,
@@ -63,6 +64,7 @@ class GameServiceAbandonTest {
         reputationPort = reputationPort,
         referralPort = referralPort,
         trophyPort = trophyPort,
+        tournamentPort = tournamentPort,
     )
 
     private fun <T> nn(value: T?): T = value as T

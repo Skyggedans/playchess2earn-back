@@ -214,8 +214,8 @@ class TournamentMapper {
                         key = it.key,
                         met = it.met,
                         current = it.current,
-                        required = it.required,
-                        requiredMax = it.requiredMax,
+                        atLeast = it.atLeast,
+                        atMost = it.atMost,
                     )
                 },
         )

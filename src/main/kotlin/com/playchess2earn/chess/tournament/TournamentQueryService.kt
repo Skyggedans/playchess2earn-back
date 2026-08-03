@@ -9,6 +9,7 @@ import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
 import com.playchess2earn.chess.tournament.dto.TournamentEligibilityDto
 import com.playchess2earn.chess.tournament.dto.TournamentPageDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
+import com.playchess2earn.chess.tournament.dto.TournamentStandingsStompDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.data.domain.PageRequest
@@ -52,7 +53,69 @@ class TournamentQueryService(
     private val tournamentEntrantResolver: TournamentEntrantResolver,
     private val userRepository: UserRepository,
     private val mapper: TournamentMapper,
+    private val broadcaster: TournamentBroadcaster,
 ) {
+    /**
+     * Pushes the live scoreboard to everyone watching the tournament.
+     *
+     * Called both when a result lands and when someone subscribes, so a late
+     * joiner is not left staring at an empty board until the next score change.
+     *
+     * The payload is public data only — the topic is watchable by a guest, so
+     * no prize, entry fee or pairing rides it.
+     */
+    fun publishSnapshot(tournamentId: String) {
+        snapshotOf(tournamentId)?.let(broadcaster::publishStandings)
+    }
+
+    /**
+     * The same scoreboard, sent immediately.
+     *
+     * For the subscribe hook: it runs with no business transaction to wait on,
+     * and the after-commit path would try to persist an event publication
+     * inside a read-only transaction.
+     */
+    fun sendSnapshot(tournamentId: String) {
+        snapshotOf(tournamentId)?.let(broadcaster::sendStandingsNow)
+    }
+
+    private fun snapshotOf(tournamentId: String): TournamentStandingsStompDto? {
+        val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return null
+        val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
+
+        val rows =
+            tournamentPlayerRepository
+                .findRanked(tournamentId, PageRequest.of(0, SNAPSHOT_ROWS))
+                .content
+                .mapIndexed { index, player ->
+                    TournamentStandingsStompDto.Row(
+                        rank = index + 1,
+                        userId = player.user.id ?: 0L,
+                        nickname = player.user.nickname,
+                        avatarUrl = player.user.avatarUrl,
+                        rating = player.seedRating,
+                        points = player.points,
+                        gamesPlayed = player.gamesPlayed,
+                        onFire = player.onFire,
+                        lastScores = scoreSequence(tournamentId, player),
+                    )
+                }
+
+        return TournamentStandingsStompDto(
+            id = tournament.id,
+            status = tournament.status,
+            serverNow = Instant.now().toEpochMilli(),
+            startsAt = tournament.startsAt.toEpochMilli(),
+            endsAt = tournament.endsAt.toEpochMilli(),
+            playerCount = playerCount,
+            boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
+            // Monotonic without a counter of its own: the clock only moves
+            // forward, so a client can drop a frame that arrives late.
+            version = Instant.now().toEpochMilli(),
+            standings = rows,
+        )
+    }
+
     /**
      * One page of the lobby schedule.
      *
@@ -303,5 +366,8 @@ class TournamentQueryService(
 
     private companion object {
         val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC)
+
+        /** How much of the field one broadcast carries; the rest is paged over REST. */
+        const val SNAPSHOT_ROWS = 50
     }
 }

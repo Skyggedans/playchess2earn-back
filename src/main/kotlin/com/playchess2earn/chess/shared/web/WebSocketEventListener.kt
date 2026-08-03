@@ -6,6 +6,7 @@ import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.puzzle.PuzzleQueryService
+import com.playchess2earn.chess.tournament.TournamentQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import org.slf4j.LoggerFactory
@@ -30,6 +31,7 @@ class WebSocketEventListener(
     private val spectatorPresenceService: SpectatorPresenceService,
     private val onlinePresenceService: OnlinePresenceService,
     private val puzzleQueryService: PuzzleQueryService,
+    private val tournamentQueryService: TournamentQueryService,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -40,6 +42,18 @@ class WebSocketEventListener(
         val sessionId = stompAccessor.sessionId
         val destination = stompAccessor.destination
         val urlParts = destination?.split("/")
+
+        // Deliberately outside the authenticated block below: the arena
+        // scoreboard is public, so a guest watching a running tournament needs
+        // its bearings too, and would otherwise sit on an empty board until the
+        // next score change.
+        if (urlParts != null && areUrlsEqual(destination, TOPIC_TOURNAMENT_PATTERN)) {
+            try {
+                tournamentQueryService.sendSnapshot(urlParts.last())
+            } catch (e: Exception) {
+                log.info("Unable to publish tournament snapshot: {}", e.message)
+            }
+        }
 
         if (event.user != null && urlParts != null) {
             if (areUrlsEqual(destination, TOPIC_GAME_ID_PATTERN)) {
@@ -216,6 +230,7 @@ class WebSocketEventListener(
     companion object {
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
 private const val TOPIC_PUZZLE_SESSION_PATTERN = "^/topic/puzzle/session/[^/]+$"
+private const val TOPIC_TOURNAMENT_PATTERN = "^/topic/tournament/[^/]+$"
         private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
         private const val USER_NOTIFICATIONS_PATTERN = "^/topic/user/\\d+/notifications$"
         private const val USER_RUNNING_PATTERN = "^/topic/user/\\d+/running$"

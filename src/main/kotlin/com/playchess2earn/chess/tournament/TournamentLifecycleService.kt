@@ -1,0 +1,180 @@
+package com.playchess2earn.chess.tournament
+
+import com.playchess2earn.chess.money.MoneyService
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+
+/**
+ * Starts and ends tournaments.
+ *
+ * Every transition goes through [TournamentRepository.transition], a
+ * conditional update that reports how many rows it touched. Zero means another
+ * node got there first, which is the signal to stop rather than to retry — two
+ * nodes must not both decide a tournament has started and both open its first
+ * pairings.
+ *
+ * The end is two steps on purpose. At `ends_at` the arena stops pairing but the
+ * boards already in flight keep playing: cutting a game short because the
+ * tournament clock hit zero would void a result the players earned. Only once
+ * the last board closes — or the finish grace runs out — does the tournament
+ * complete and its money move.
+ */
+@Service
+class TournamentLifecycleService(
+    private val tournamentRepository: TournamentRepository,
+    private val playerRepository: TournamentPlayerRepository,
+    private val pairingRepository: TournamentPairingRepository,
+    private val resultService: TournamentResultService,
+    private val moneyService: MoneyService,
+    private val guard: TournamentGuard,
+    private val properties: TournamentProperties,
+) {
+    /**
+     * Moves a scheduled tournament to RUNNING, or cancels it if too few people
+     * turned up.
+     *
+     * Cancelling rather than running a two-person "arena" is the honest call
+     * when the field never materialised, and it is what returns the entry fees.
+     */
+    @Transactional
+    fun start(tournamentId: String) {
+        val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return
+
+        if (tournament.status != TournamentStatus.SCHEDULED) return
+        if (Instant.now().isBefore(tournament.startsAt)) return
+
+        val registered = playerRepository.countByTournamentId(tournamentId)
+
+        if (registered < tournament.minPlayers) {
+            cancelUnderfilled(tournament)
+
+            return
+        }
+
+        if (tournamentRepository.transition(
+                tournamentId,
+                TournamentStatus.SCHEDULED,
+                TournamentStatus.RUNNING,
+            ) == 0
+        ) {
+            return
+        }
+
+        val pot = TournamentPrizes.poolFor(tournament, registered)
+
+        tournamentRepository.save(
+            tournament.copy(
+                status = TournamentStatus.RUNNING,
+                startedAt = Instant.now(),
+                pot = pot,
+            ),
+        )
+
+        guard.scheduleTick(tournamentId, Instant.now())
+        guard.scheduleLifecycle(tournamentId, tournament.endsAt)
+    }
+
+    /**
+     * Stops pairing at the clock, then completes once the boards are clear.
+     *
+     * Called repeatedly by the lifecycle tick, so it is written to be safe to
+     * run at any point in either phase.
+     */
+    @Transactional
+    fun finish(tournamentId: String) {
+        val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return
+        val now = Instant.now()
+
+        if (tournament.status == TournamentStatus.RUNNING) {
+            if (now.isBefore(tournament.endsAt)) return
+
+            if (tournamentRepository.transition(
+                    tournamentId,
+                    TournamentStatus.RUNNING,
+                    TournamentStatus.FINISHING,
+                ) == 0
+            ) {
+                return
+            }
+
+            guard.clearTick(tournamentId)
+            guard.scheduleLifecycle(tournamentId, now.plusSeconds(FINISHING_POLL_SECONDS))
+
+            return
+        }
+
+        if (tournament.status != TournamentStatus.FINISHING) return
+
+        val openBoards = pairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+        val graceExpired = now.isAfter(tournament.endsAt.plus(properties.finishGrace))
+
+        if (openBoards.isNotEmpty() && !graceExpired) {
+            guard.scheduleLifecycle(tournamentId, now.plusSeconds(FINISHING_POLL_SECONDS))
+
+            return
+        }
+
+        // Past the cap a board that never closed is scored VOID rather than
+        // left open. One hung game must not hold a prize pool hostage.
+        openBoards.forEach { pairing ->
+            runCatching { resultService.record(pairing.gameId, winnerUserId = null, isVoid = true) }
+                .onFailure { log.warn("Failed to void tournament pairing {}: {}", pairing.gameId, it.message) }
+        }
+
+        if (tournamentRepository.transition(
+                tournamentId,
+                TournamentStatus.FINISHING,
+                TournamentStatus.COMPLETED,
+            ) == 0
+        ) {
+            return
+        }
+
+        tournamentRepository.save(
+            tournament.copy(status = TournamentStatus.COMPLETED, finishedAt = now),
+        )
+
+        guard.clearTick(tournamentId)
+        guard.clearLifecycle(tournamentId)
+    }
+
+    /** Registers a newly created tournament with the clocks that will run it. */
+    fun arm(tournament: Tournament) {
+        guard.scheduleLifecycle(tournament.id, tournament.startsAt)
+    }
+
+    private fun cancelUnderfilled(tournament: Tournament) {
+        if (tournamentRepository.transition(
+                tournament.id,
+                TournamentStatus.SCHEDULED,
+                TournamentStatus.CANCELED,
+            ) == 0
+        ) {
+            return
+        }
+
+        tournamentRepository.save(
+            tournament.copy(status = TournamentStatus.CANCELED, canceledAt = Instant.now()),
+        )
+
+        moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+
+        guard.clearTick(tournament.id)
+        guard.clearLifecycle(tournament.id)
+
+        log.info(
+            "Canceled tournament {} — fewer than {} players registered",
+            tournament.id,
+            tournament.minPlayers,
+        )
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(TournamentLifecycleService::class.java)
+
+        /** How often the finishing phase re-checks whether the boards are clear. */
+        const val FINISHING_POLL_SECONDS = 5L
+    }
+}

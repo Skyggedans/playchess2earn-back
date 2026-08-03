@@ -22,6 +22,7 @@ import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
+import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -89,6 +90,7 @@ class GameService(
     private val reputationPort: ReputationPort,
     private val referralPort: ReferralPort,
     private val trophyPort: TrophyPort,
+    private val tournamentPort: TournamentPort,
 )  {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -602,6 +604,7 @@ class GameService(
         syncCurrentRound(saved)
         creditReferrals(saved)
         creditTrophies(saved)
+        creditTournament(saved)
 
         return gameMapper.mapToStompDto(saved)
     }
@@ -637,6 +640,35 @@ class GameService(
 
         listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id)
             .forEach { trophyPort.recordGameFinished(it) }
+    }
+
+    /**
+     * Score a finished tournament pairing on its arena board.
+     *
+     * Synchronous rather than an async listener: the pairing tick fires every
+     * second, and a player whose points and streak flag are not yet written
+     * would be re-paired and scored at the wrong multiplier on their next game.
+     * The port is fail-soft, and the tournament's own sweep reconciles anything
+     * it swallowed.
+     *
+     * A cancelled or abandoned pairing is reported as void, which scores zero
+     * for both — deliberately not a draw, which pays a point each.
+     */
+    private fun creditTournament(game: Game) {
+        if (game.status.isInProgress) return
+        if (game.lobby.type != GameType.TOURNAMENT) return
+
+        val winnerUserId = when (game.winnerSide) {
+            GameSide.WHITE -> game.lobby.whitePlayer?.id
+            GameSide.BLACK -> game.lobby.blackPlayer?.id
+            null -> null
+        }
+
+        tournamentPort.recordGameFinished(
+            gameId = game.id,
+            winnerUserId = winnerUserId,
+            isVoid = game.status !in GameStatus.FINISHED,
+        )
     }
 
     fun publishGameState(gameDto: StompGameShortDto) {
@@ -913,7 +945,12 @@ class GameService(
         val white = lobby.whitePlayer
         val black = lobby.blackPlayer
 
-        if (lobby.bet <= BigDecimal.ZERO || white?.id == null || black?.id == null) {
+        // A tournament game carries no stake — the tournament holds the money —
+        // so rating it on the bet alone would silently make every arena game
+        // casual, contradicting the "Rated" chip the tournament page shows.
+        val isRated = lobby.bet > BigDecimal.ZERO || lobby.type == GameType.TOURNAMENT
+
+        if (!isRated || white?.id == null || black?.id == null) {
             return game
         }
 

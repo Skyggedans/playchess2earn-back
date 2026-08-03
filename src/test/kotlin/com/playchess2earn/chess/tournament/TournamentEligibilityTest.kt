@@ -41,7 +41,7 @@ class TournamentEligibilityTest {
 
         assertThat(requirement.met).isFalse()
         assertThat(requirement.current).isEqualTo(12)
-        assertThat(requirement.required).isEqualTo(20)
+        assertThat(requirement.atLeast).isEqualTo(20)
     }
 
     @Test

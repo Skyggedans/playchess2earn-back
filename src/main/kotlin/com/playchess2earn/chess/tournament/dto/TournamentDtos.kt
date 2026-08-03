@@ -202,8 +202,8 @@ data class TournamentRequirementDto(
     val key: TournamentRequirementKey,
     val met: Boolean,
     val current: Int?,
-    val required: Int?,
-    val requiredMax: Int?,
+    val atLeast: Int?,
+    val atMost: Int?,
 )
 
 data class TournamentEligibilityDto(
@@ -261,3 +261,62 @@ data class TournamentCreateDto(
 data class TournamentJoinDto(
     val inviteToken: String? = null,
 )
+
+/**
+ * The live scoreboard, as it travels on `/topic/tournament/{id}`.
+ *
+ * Public data only. The topic is watchable by a guest, so nothing here may be
+ * one player's business — no prize, no entry fee, no pairing. The viewer's own
+ * row rides [TournamentUserStompDto] instead, which is why the two exist.
+ *
+ * [version] is monotonic per tournament so a client can drop a frame that
+ * arrives out of order rather than rendering a standing that has been undone.
+ */
+data class TournamentStandingsStompDto(
+    val id: String,
+    val status: TournamentStatus,
+    val serverNow: Long,
+    val startsAt: Long,
+    val endsAt: Long,
+    val playerCount: Long,
+    val boardsLive: Long,
+    val version: Long,
+    val standings: List<Row>,
+) {
+    data class Row(
+        val rank: Int,
+        val userId: Long,
+        val nickname: String,
+        val avatarUrl: String?,
+        val rating: Int,
+        val points: Int,
+        val gamesPlayed: Int,
+        val onFire: Boolean,
+        val lastScores: List<Int>,
+    )
+}
+
+/** What one player is told about their own arena, on `/topic/user/{id}/tournament`. */
+data class TournamentUserStompDto(
+    val tournamentId: String,
+    val kind: Kind,
+    val serverNow: Long,
+    val gameId: String? = null,
+    val boardNumber: Int? = null,
+    val colour: String? = null,
+    val rank: Int? = null,
+    val points: Int? = null,
+    val onFire: Boolean? = null,
+    val prize: BigDecimal? = null,
+) {
+    enum class Kind {
+        /** A board is open and waiting. */
+        PAIRED,
+
+        /** The player's standing moved. */
+        RANK,
+
+        /** The tournament paid out. */
+        SETTLED,
+    }
+}
