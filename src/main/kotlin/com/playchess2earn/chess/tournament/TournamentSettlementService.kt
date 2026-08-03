@@ -2,6 +2,8 @@ package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.event.TournamentPrizeWonEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
@@ -34,6 +36,7 @@ class TournamentSettlementService(
     private val tournamentRepository: TournamentRepository,
     private val playerRepository: TournamentPlayerRepository,
     private val moneyService: MoneyService,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
      * Settles [tournamentId] if it has not been settled already. Safe to call
@@ -149,6 +152,17 @@ class TournamentSettlementService(
         )
 
         tournamentRepository.save(tournament.copy(settledAt = Instant.now(), pot = pot))
+
+        payouts.forEach {
+            eventPublisher.publishEvent(
+                TournamentPrizeWonEvent(
+                    userId = it.userId,
+                    tournamentId = tournament.id,
+                    tournamentName = tournament.name,
+                    place = it.place,
+                ),
+            )
+        }
     }
 
     /**

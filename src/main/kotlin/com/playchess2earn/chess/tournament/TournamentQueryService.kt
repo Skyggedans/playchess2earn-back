@@ -9,6 +9,9 @@ import com.playchess2earn.chess.tournament.dto.TournamentDayBucketDto
 import com.playchess2earn.chess.tournament.dto.TournamentDayDto
 import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
 import com.playchess2earn.chess.tournament.dto.TournamentEligibilityDto
+import com.playchess2earn.chess.tournament.dto.TournamentLeaderRowDto
+import com.playchess2earn.chess.tournament.dto.TournamentRecordDto
+import com.playchess2earn.chess.tournament.dto.TournamentSpeedRecordDto
 import com.playchess2earn.chess.tournament.dto.TournamentPageDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsStompDto
@@ -289,6 +292,57 @@ class TournamentQueryService(
             .asSequence()
             .mapIndexedNotNull { index, player -> player.user.id?.let { it to index + 1 } }
             .toMap()
+
+    /**
+     * Who has earned the most across the schedule, optionally within one speed.
+     *
+     * Ranked on points rather than prize money: a free arena counts the same as
+     * a paid one, because this is a board about playing.
+     */
+    fun getLeaderboard(
+        speed: Speed?,
+        limit: Int,
+    ): List<TournamentLeaderRowDto> =
+        tournamentPlayerRepository
+            .findLeaderboard(speed, PageRequest.of(0, limit))
+            .mapIndexed { index, row ->
+                TournamentLeaderRowDto(
+                    rank = index + 1,
+                    userId = row.getUserId(),
+                    nickname = row.getNickname(),
+                    avatarUrl = row.getAvatarUrl(),
+                    rating = row.getRating(),
+                    tournaments = row.getTournaments(),
+                    points = row.getPoints(),
+                    wins = row.getWins(),
+                    earned = row.getPrize() ?: BigDecimal.ZERO,
+                )
+            }
+
+    /** One player's own record, per speed and in total. */
+    fun getRecord(viewer: User): TournamentRecordDto {
+        val bySpeed =
+            tournamentPlayerRepository
+                .findMyRecord(viewer.id!!)
+                .map {
+                    TournamentSpeedRecordDto(
+                        speed = it.getSpeed(),
+                        tournaments = it.getTournaments(),
+                        points = it.getPoints(),
+                        wins = it.getWins(),
+                        earned = it.getPrize() ?: BigDecimal.ZERO,
+                    )
+                }.sortedByDescending { it.tournaments }
+
+        return TournamentRecordDto(
+            nickname = viewer.nickname,
+            tournaments = bySpeed.sumOf { it.tournaments },
+            points = bySpeed.sumOf { it.points },
+            wins = bySpeed.sumOf { it.wins },
+            earned = bySpeed.fold(BigDecimal.ZERO) { sum, it -> sum.add(it.earned) },
+            bySpeed = bySpeed,
+        )
+    }
 
     fun resolveSlug(slug: String): Tournament =
         tournamentRepository.findBySlug(slug)

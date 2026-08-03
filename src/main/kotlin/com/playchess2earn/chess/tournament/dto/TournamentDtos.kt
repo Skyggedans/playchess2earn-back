@@ -246,6 +246,38 @@ data class TournamentBoardDto(
     )
 }
 
+/** One row of the tournament leaderboard. */
+data class TournamentLeaderRowDto(
+    val rank: Int,
+    val userId: Long,
+    val nickname: String,
+    val avatarUrl: String?,
+    val rating: Int,
+    val tournaments: Long,
+    val points: Long,
+    val wins: Long,
+    val earned: BigDecimal,
+)
+
+/** One speed's slice of a player's own tournament record. */
+data class TournamentSpeedRecordDto(
+    val speed: Speed,
+    val tournaments: Long,
+    val points: Long,
+    val wins: Long,
+    val earned: BigDecimal,
+)
+
+/** A player's tournament record, per speed and in total. */
+data class TournamentRecordDto(
+    val nickname: String,
+    val tournaments: Long,
+    val points: Long,
+    val wins: Long,
+    val earned: BigDecimal,
+    val bySpeed: List<TournamentSpeedRecordDto>,
+)
+
 /** Resolution of a `/t/{slug}` invite link. */
 data class TournamentByCodeDto(
     val id: String,

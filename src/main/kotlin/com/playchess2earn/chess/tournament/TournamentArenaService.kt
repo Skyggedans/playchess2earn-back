@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.lobby.LobbyService
+import com.playchess2earn.chess.shared.event.TournamentGameReadyEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
@@ -27,6 +29,7 @@ class TournamentArenaService(
     private val lobbyService: LobbyService,
     private val broadcaster: TournamentBroadcaster,
     private val properties: TournamentProperties,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
      * Pairs whoever is waiting.
@@ -127,6 +130,12 @@ class TournamentArenaService(
         // Colour is per-player, so each side is told their own, not both.
         broadcaster.publishPaired(white.user.id!!, tournament.id, game.id, boardNumber, isWhite = true)
         broadcaster.publishPaired(black.user.id!!, tournament.id, game.id, boardNumber, isWhite = false)
+
+        // The STOMP push only reaches a player who has the page open. The
+        // tournament FAQ tells them it is safe to wait in another tab, so the
+        // notification is what actually keeps that promise.
+        eventPublisher.publishEvent(TournamentGameReadyEvent(white.user.id!!, game.id))
+        eventPublisher.publishEvent(TournamentGameReadyEvent(black.user.id!!, game.id))
     }
 
     /**

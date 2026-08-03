@@ -183,6 +183,50 @@ class NotificationService(
         }
     }
 
+    /**
+     * The arena paired this player and their board is open.
+     *
+     * The tournament FAQ tells players it is safe to play in another tab while
+     * they wait, which is a promise only a notification can keep — the STOMP
+     * push reaches only whoever still has the page in front of them.
+     */
+    @ApplicationModuleListener
+    fun onTournamentGameReady(event: TournamentGameReadyEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+        val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
+
+        self.deliverTournamentGameReady(user, lobbyGame)
+    }
+
+    @Transactional
+    fun deliverTournamentGameReady(user: User, lobbyGame: LobbyGame) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TOURNAMENT_GAME_READY,
+                toUser = user,
+                lobbyGame = lobbyGame,
+            )
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onTournamentPrizeWon(event: TournamentPrizeWonEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverTournamentPrizeWon(user, event.tournamentName, event.place)
+    }
+
+    @Transactional
+    fun deliverTournamentPrizeWon(user: User, tournamentName: String, place: Int) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TOURNAMENT_PRIZE_WON,
+                toUser = user,
+                message = "$tournamentName · #$place",
+            )
+        )
+    }
+
     @ApplicationModuleListener
     fun onFriendshipRequested(event: FriendshipRequestedEvent) {
         val fromUser = userRepository.findById(event.requesterId).orElseThrow {
@@ -452,6 +496,15 @@ class NotificationService(
         val from = notification.fromUser?.nickname ?: "Someone"
 
         return when (notification.type) {
+            // The push is the point for this one: it reaches a player who has
+            // the tab in the background, which is exactly the case the FAQ says
+            // is safe.
+            NotificationType.TOURNAMENT_GAME_READY ->
+                "Your game is ready" to "The arena paired you — get to the board."
+
+            NotificationType.TOURNAMENT_PRIZE_WON ->
+                "You won a prize" to "${notification.message.orEmpty()} — it is on your balance."
+
             NotificationType.INVITE_TO_GAME -> "New challenge" to "$from invited you to play."
             NotificationType.GAME_ACCEPTED -> "Challenge accepted" to "$from accepted your challenge."
             NotificationType.GAME_DECLINED -> "Challenge declined" to "$from declined your challenge."
@@ -499,6 +552,19 @@ class NotificationService(
                 body = "$from invited you to play. Open PlayChess2earn to accept or decline.",
                 ctaLabel = "View challenge",
                 ctaPath = "/",
+            )
+
+            // Deliberately no email: a board is open now, and an email that
+            // lands after the clock has run out is worse than none. The in-app
+            // notification and the push are the whole delivery.
+            NotificationType.TOURNAMENT_GAME_READY -> null
+
+            NotificationType.TOURNAMENT_PRIZE_WON -> NotificationEmail(
+                subject = "You won a prize on PlayChess2earn",
+                title = "You finished in the money",
+                body = "${notification.message.orEmpty()} — the prize is on your balance.",
+                ctaLabel = "View balance",
+                ctaPath = "/@me/wallet",
             )
 
             NotificationType.FRIENDSHIP_REQUESTED -> NotificationEmail(

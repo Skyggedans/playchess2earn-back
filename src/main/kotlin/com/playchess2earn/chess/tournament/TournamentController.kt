@@ -10,6 +10,8 @@ import com.playchess2earn.chess.tournament.dto.TournamentDayDto
 import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
 import com.playchess2earn.chess.tournament.dto.TournamentEligibilityDto
 import com.playchess2earn.chess.tournament.dto.TournamentJoinDto
+import com.playchess2earn.chess.tournament.dto.TournamentLeaderRowDto
+import com.playchess2earn.chess.tournament.dto.TournamentRecordDto
 import com.playchess2earn.chess.tournament.dto.TournamentPageDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
 import com.playchess2earn.chess.user.UserService
@@ -91,6 +93,20 @@ class TournamentController(
             to = Instant.ofEpochMilli(to),
             viewerId = viewerId(authentication),
         )
+
+    /** Who has earned the most across the schedule. Public. */
+    @GetMapping("/leaderboard")
+    fun leaderboard(
+        @RequestParam(required = false) speed: Speed?,
+        @RequestParam(required = false, defaultValue = "10") limit: Int,
+    ): List<TournamentLeaderRowDto> =
+        tournamentQueryService.getLeaderboard(speed, limit.coerceIn(1, MAX_PAGE_SIZE))
+
+    /** The signed-in player's own tournament record. */
+    @GetMapping("/record/@me")
+    fun record(
+        authentication: Authentication,
+    ): TournamentRecordDto = tournamentQueryService.getRecord(userService.getAuthenticatedUser(authentication))
 
     /** Resolves a `/t/{slug}` invite link to the tournament it points at. */
     @GetMapping("/by-code/{slug}")

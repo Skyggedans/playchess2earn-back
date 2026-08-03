@@ -9,10 +9,10 @@ import com.playchess2earn.chess.settings.UserSettings
  * on [com.playchess2earn.chess.settings.UserSettings]; this enum is the join key
  * between a concrete [NotificationType] and those switches.
  *
- * Several categories describe features that do not emit notifications yet
- * (tournaments, pairings, stake settlement, …). They exist so the gate is
- * pre-wired: a future [NotificationType] only needs an entry in [category] to
- * start respecting the user's toggle automatically.
+ * Some categories still describe features that do not emit notifications yet.
+ * They exist so the gate is pre-wired: a new [NotificationType] only needs an
+ * entry in [category] to start respecting the user's toggle automatically —
+ * which is exactly how the two tournament types were added.
  */
 enum class NotificationCategory {
     YOUR_MOVE,
@@ -45,6 +45,12 @@ val NotificationType.category: NotificationCategory?
 
         NotificationType.TRIBUNAL_VERDICT,
         NotificationType.TRIBUNAL_CASE_OPENED -> NotificationCategory.TRIBUNAL
+
+        // The categories were pre-wired for this; the types simply arrived
+        // later. A pairing is the arena telling you a board is open, and a
+        // prize is a stake settling.
+        NotificationType.TOURNAMENT_GAME_READY -> NotificationCategory.PAIRINGS
+        NotificationType.TOURNAMENT_PRIZE_WON -> NotificationCategory.STAKE_SETTLED
 
         NotificationType.GAME_ACCEPTED,
         NotificationType.GAME_DECLINED -> null

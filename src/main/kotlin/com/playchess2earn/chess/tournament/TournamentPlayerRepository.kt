@@ -107,6 +107,89 @@ interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
         seedRating: Int,
         playerId: Long,
     ): Long
+
+    /**
+     * The tournament leaderboard: who has earned the most across the schedule.
+     *
+     * Ranked on points rather than prize money, so a free arena counts for the
+     * same as a paid one — this is a board about playing, not about spending.
+     * Optionally narrowed to one speed, which is what the design's per-speed
+     * tabs select.
+     */
+    @Query(
+        """
+        select p.user.id                        as userId,
+               p.user.nickname                  as nickname,
+               p.user.avatarUrl                 as avatarUrl,
+               max(p.seedRating)                as rating,
+               count(p)                         as tournaments,
+               sum(p.points)                    as points,
+               sum(case when p.place = 1 then 1 else 0 end) as wins,
+               sum(p.prize)                     as prize
+        from TournamentPlayer p
+        where p.tournament.status = com.playchess2earn.chess.tournament.TournamentStatus.COMPLETED
+          and (:speed is null or p.tournament.speed = :speed)
+        group by p.user.id, p.user.nickname, p.user.avatarUrl
+        order by sum(p.points) desc, count(p) desc, p.user.id asc
+        """,
+    )
+    fun findLeaderboard(
+        speed: com.playchess2earn.chess.shared.chess.Speed?,
+        pageable: Pageable,
+    ): List<TournamentRecordRow>
+
+    /** One player's own record, per speed — the design's stats grid. */
+    @Query(
+        """
+        select p.tournament.speed as speed,
+               count(p)           as tournaments,
+               sum(p.points)      as points,
+               sum(case when p.place = 1 then 1 else 0 end) as wins,
+               sum(p.prize)       as prize
+        from TournamentPlayer p
+        where p.user.id = :userId
+          and p.tournament.status = com.playchess2earn.chess.tournament.TournamentStatus.COMPLETED
+        group by p.tournament.speed
+        """,
+    )
+    fun findMyRecord(userId: Long): List<TournamentSpeedRecordRow>
+}
+
+/** One `(speed)` bucket of a player's own tournament record. */
+interface TournamentSpeedRecordRow {
+    fun getSpeed(): com.playchess2earn.chess.shared.chess.Speed
+
+    fun getTournaments(): Long
+
+    fun getPoints(): Long
+
+    fun getWins(): Long
+
+    fun getPrize(): java.math.BigDecimal?
+}
+
+/**
+ * One player's tournament record, aggregated across every event they finished.
+ *
+ * Only completed tournaments count: a running arena has no final placement, and
+ * a cancelled one never happened.
+ */
+interface TournamentRecordRow {
+    fun getUserId(): Long
+
+    fun getNickname(): String
+
+    fun getAvatarUrl(): String?
+
+    fun getRating(): Int
+
+    fun getTournaments(): Long
+
+    fun getPoints(): Long
+
+    fun getWins(): Long
+
+    fun getPrize(): java.math.BigDecimal?
 }
 
 /** One tournament's registration count, projected out of the batch count query. */

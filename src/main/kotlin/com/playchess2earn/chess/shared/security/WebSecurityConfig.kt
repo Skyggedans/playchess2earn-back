@@ -140,6 +140,7 @@ class WebSecurityConfig(
                 // /referral/leaderboard above).
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/calendar"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/leaderboard"), permitAll)
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/by-code/{slug}"),
                     permitAll,

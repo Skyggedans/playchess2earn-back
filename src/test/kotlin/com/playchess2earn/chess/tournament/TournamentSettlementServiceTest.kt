@@ -6,6 +6,7 @@ import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -21,6 +22,7 @@ class TournamentSettlementServiceTest {
             mock(TournamentRepository::class.java),
             mock(TournamentPlayerRepository::class.java),
             mock(MoneyService::class.java),
+            mock(ApplicationEventPublisher::class.java),
         )
 
     @Test

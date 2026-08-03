@@ -56,3 +56,20 @@ data class FollowedEvent(val followerId: Long, val followeeId: Long)
 data class TribunalCaseOpenedEvent(val caseId: Long, val reviewerUserIds: List<Long>)
 
 data class TribunalVerdictEvent(val caseId: Long, val accusedUserId: Long, val guilty: Boolean)
+
+/**
+ * The arena opened a board for [userId].
+ *
+ * Carries the lobby game id rather than the tournament, because what the player
+ * needs is the way to the board — the notification's call to action is the game
+ * itself.
+ */
+data class TournamentGameReadyEvent(val userId: Long, val lobbyGameId: String)
+
+/** [userId] finished in the money in [tournamentId]. */
+data class TournamentPrizeWonEvent(
+    val userId: Long,
+    val tournamentId: String,
+    val tournamentName: String,
+    val place: Int,
+)
