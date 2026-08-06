@@ -135,3 +135,14 @@ in Postgres — reset that separately for a clean slate there.
   does on a fresh chain.
 - `money.enforce` is **on** in dev, so paid games require a funded balance (seed
   one via `/dev/wallet/credit`). Free games are unaffected.
+- To run the rest of the stack with **no money at all**, put these in `.env` —
+  no need to edit `application-dev.yml`:
+  ```bash
+  MONEY_ENFORCE=false        # stakes stop moving balances; hasMoneyOnBalance is always true
+  PUZZLE_PAID_MODES=false    # ANDed with the above anyway
+  CRYPTO_ETH_ENABLED=false   # no deposit polling, no addresses issued, /wallet/networks empty
+  ```
+  `MONEY_ENFORCE=false` alone is not quite enough: `credit` is deliberately not
+  enforce-gated, so with the ETH path still on, an Anvil deposit (or
+  `/dev/wallet/credit`) keeps moving a real balance. Anvil still starts either
+  way — `pc2e` depends on the deployer — the backend simply ignores it.
