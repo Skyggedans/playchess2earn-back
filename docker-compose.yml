@@ -146,6 +146,67 @@ services:
       - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com/auth.html}
       - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
       - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-DEBUG}
+      # Money ledger and the custodial crypto wallet. Listed here because there is
+      # no env_file anywhere, .env is .dockerignore'd, and the container's own
+      # ./.env (spring.config.import) does not exist — a variable absent from this
+      # block cannot reach the app, however carefully the host .env sets it.
+      #
+      # Deliberately the pass-through form (`- VAR`, no `=`): Compose reads the
+      # value from the host .env when it is set and omits the variable entirely
+      # when it is not. Spelling out `VAR=${VAR:-default}` would inject an empty
+      # string instead, and an OS environment variable outranks profile config —
+      # so it would shadow the Anvil mnemonic, chain-id and hot-wallet key that
+      # application-dev.yml hardcodes, breaking the local sandbox. Unset here
+      # means "whatever application.yml (or -dev.yml) says", which is the dormant
+      # configuration in prod. Defaults live there, once, and are not repeated.
+      #
+      # Setup procedure: Confluence, "Crypto & Wallet — Production Setup".
+      - MONEY_ENFORCE
+      - MONEY_CANCEL_PENALTY
+      - MONEY_SETTLEMENT_RAKE
+      - PUZZLE_PAID_MODES
+      - TOURNAMENT_PAID
+      # Master seed of the BIP-44 deposit-address tree. A leak is every user's
+      # deposit address at once — treat it like the database itself.
+      - CRYPTO_MASTER_MNEMONIC
+      - CRYPTO_MNEMONIC_PASSPHRASE
+      - CRYPTO_ETH_ENABLED
+      - ETH_RPC_URL
+      - ETH_CHAIN_ID
+      - ETH_CONFIRMATIONS
+      - ETH_HOT_WALLET_ADDRESS
+      - ETH_HOT_WALLET_PRIVATE_KEY
+      - ETH_POLL_INTERVAL_SECONDS
+      - ETH_SWEEP_THRESHOLD_USD
+      - ETH_SYNC_LAG_BLOCKS_WARN
+      - ETH_HOT_WALLET_MIN_NATIVE
+      # A blank contract silently skips that token rather than failing. The
+      # application.yml defaults are real mainnet contracts — override on testnets.
+      - ETH_USDT_CONTRACT
+      - ETH_USDC_CONTRACT
+      - CRYPTO_TRX_ENABLED
+      - TRX_API_URL
+      - TRX_API_KEY
+      - TRX_CONFIRMATIONS
+      - TRX_HOT_WALLET_ADDRESS
+      - TRX_HOT_WALLET_PRIVATE_KEY
+      - TRX_POLL_INTERVAL_SECONDS
+      - TRX_SWEEP_THRESHOLD_USD
+      - TRX_SYNC_LAG_BLOCKS_WARN
+      - TRX_HOT_WALLET_MIN_NATIVE
+      - TRX_USDT_CONTRACT
+      - TRX_USDC_CONTRACT
+      - CRYPTO_WITHDRAWAL_ENABLED
+      - CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD
+      - CRYPTO_WITHDRAWAL_MANUAL_CEILING_USD
+      - CRYPTO_WITHDRAWAL_DAILY_LIMIT_USD
+      - CRYPTO_WITHDRAWAL_FEE_USD
+      # Scheduler cadences. These three exist only as @Scheduled placeholder
+      # defaults in the schedulers — not declared in application.yml, not fields
+      # on CryptoProperties — so this block is the only way to tune them.
+      - CRYPTO_SWEEP_INTERVAL_MS
+      - CRYPTO_WITHDRAWAL_CHECK_RATE_MS
+      - CRYPTO_RECONCILIATION_CHECK_RATE_MS
     depends_on:
       postgres:
         condition: service_healthy

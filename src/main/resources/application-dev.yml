@@ -4,13 +4,18 @@
 # Anvil node (see scripts/local-crypto/README.md). Every key/mnemonic below is
 # Anvil's PUBLIC default — throwaway, safe only against a local test chain.
 # NEVER reuse these anywhere real.
+#
+# The three switches that make money real are placeholders, defaulting to the
+# sandbox-on values: set MONEY_ENFORCE / PUZZLE_PAID_MODES / CRYPTO_ETH_ENABLED
+# to false in .env to run the rest of the stack with no money at all, without
+# editing this file. Everything else here is inert once its switch is off.
 money:
   # Game stakes actually move balances (reserve/settle/rake) under this profile.
-  enforce: true
+  enforce: ${MONEY_ENFORCE:true}
 
 puzzle:
-  # money.enforce is on above, so staked puzzle modes are playable locally.
-  paid-modes-enabled: true
+  # ANDed with money.enforce above, so this only bites while that one is on.
+  paid-modes-enabled: ${PUZZLE_PAID_MODES:true}
 
 crypto:
   # Snappier than the 60s prod default so deposit -> sweep -> withdraw is
@@ -23,7 +28,7 @@ crypto:
   master-mnemonic: "test test test test test test test test test test test junk"
   networks:
     eth:
-      enabled: true
+      enabled: ${CRYPTO_ETH_ENABLED:true}
       rpc-url: ${ETH_RPC_URL:http://localhost:8545}
       chain-id: 31337
       # Credit fast locally; Anvil's --block-time keeps blocks flowing.
