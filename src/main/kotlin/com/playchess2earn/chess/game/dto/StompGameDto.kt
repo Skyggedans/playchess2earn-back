@@ -1,15 +1,15 @@
 package com.playchess2earn.chess.game.dto
 
-import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
-import com.fasterxml.jackson.annotation.JsonTypeName
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonTypeName
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
-import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
-
+import java.math.BigDecimal
 
 @JsonTypeName("StompGameDto")
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -18,71 +18,73 @@ data class StompGameDto(
     // Short DTO fields
     @param:JsonProperty("id")
     val id: String,
-
     @param:JsonProperty("f")
     val fen: String? = null,
-
     @param:JsonProperty("wt")
     val whitePlayerTime: Int? = null,
-
     @param:JsonProperty("bt")
     val blackPlayerTime: Int? = null,
-
     @param:JsonProperty("hm")
     val halfMoves: Int? = null,
-
     @param:JsonProperty("fm")
     val fullMoves: Int? = null,
-
     @param:JsonProperty("lm")
     val lastMove: StompGameMoveDto? = null,
-
     @param:JsonProperty("on")
     val offerNickname: String? = null,
-
     @param:JsonProperty("s")
     val status: GameStatus? = null,
-
     @param:JsonProperty("c")
     val currentSide: GameSide? = null,
-
     @param:JsonProperty("w")
     val winnerSide: GameSide? = null,
-
     @param:JsonProperty("rn")
     val currentRoundNumber: Int? = null,
-
     @param:JsonProperty("ro")
     val rematchOffered: Boolean? = null,
-
     @param:JsonProperty("ev")
     val evaluation: PositionEvaluationDto? = null,
-
     // Extended fields
     @param:JsonProperty("wp")
     val whitePlayerNickname: String? = null,
-
     @param:JsonProperty("bp")
     val blackPlayerNickname: String? = null,
-
     @param:JsonProperty("ws")
     val whitePlayerScore: Int? = null,
-
     @param:JsonProperty("bs")
     val blackPlayerScore: Int? = null,
-
     @param:JsonProperty("m")
     val moves: List<StompGameMoveDto>? = null,
-
     @param:JsonProperty("tl")
     val timeLimit: GameTimeLimit? = null,
-
     @param:JsonProperty("l")
     val lobby: StompLobbyGameDto? = null,
-
     @param:JsonProperty("wrd")
     val whiteRatingDelta: Int? = null,
-
     @param:JsonProperty("brd")
     val blackRatingDelta: Int? = null,
+    // What the finished game settled for — each player's stake, the rake taken
+    // off the winner's credit and whether balances actually moved. Null while
+    // the game is unfinished and for casual games, which stake nothing.
+    @param:JsonProperty("stk")
+    val stakeAmount: BigDecimal? = null,
+    @param:JsonProperty("rk")
+    val rakeAmount: BigDecimal? = null,
+    @param:JsonProperty("stl")
+    val settled: Boolean? = null,
+    /**
+     * How long a player may stay disconnected before forfeiting, in seconds.
+     * Sent on the frame because a client that has just lost its connection
+     * cannot ask for it — it needs the number already in hand to count down.
+     * Null when disconnect forfeits are disabled.
+     */
+    @param:JsonProperty("dg")
+    val disconnectGraceSeconds: Long? = null,
+    /**
+     * The platform's cut of a decisive result, in basis points — the rate, not
+     * an amount, so a client can state what a result would be worth before it
+     * has happened.
+     */
+    @param:JsonProperty("rkb")
+    val settlementRakeBps: Int? = null,
 )

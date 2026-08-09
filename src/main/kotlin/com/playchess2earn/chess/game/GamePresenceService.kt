@@ -1,0 +1,153 @@
+package com.playchess2earn.chess.game
+
+import com.playchess2earn.chess.game.dto.StompGamePresenceDto
+import com.playchess2earn.chess.shared.event.StompSendEvent
+import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.stereotype.Service
+import java.time.Duration
+import java.util.concurrent.TimeUnit
+
+/**
+ * Per-game view of the players' realtime presence, and the forfeit deadline that
+ * follows from it.
+ *
+ * User-level presence already knows when someone's last session drops
+ * (`OnlinePresenceService`); this maps that moment onto the games they are
+ * actually playing: it records which side went dark and when their grace window
+ * ends, tells the table about it, and arms the deadline the scheduler sweeps.
+ * Coming back online disarms it.
+ *
+ * State lives in Redis so it is shared across instances: a hash per game holding
+ * `side -> deadline epoch ms` (both sides can be offline at once), plus one ZSET
+ * of the earliest deadline per game — the same shape the move-clock deadlines
+ * use, so `GameSchedule` sweeps it the same way.
+ */
+@Service
+class GamePresenceService(
+    private val gameRepository: GameRepository,
+    private val redisTemplate: RedisTemplate<String, Any>,
+    private val eventPublisher: ApplicationEventPublisher,
+    private val properties: GameDisconnectProperties,
+) {
+    private val log = LoggerFactory.getLogger(GamePresenceService::class.java)
+
+    private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
+
+    /** Arms a grace window in every live game this player is in. */
+    fun playerWentOffline(userId: Long) {
+        if (!properties.enabled) return
+
+        val deadline = System.currentTimeMillis() + properties.grace.toMillis()
+
+        liveGamesOf(userId).forEach { (gameId, side) ->
+            redisTemplate.opsForHash<String, Any>().put(gameKey(gameId), side.name, deadline.toString())
+            redisTemplate.expire(gameKey(gameId), TTL_HOURS, TimeUnit.HOURS)
+
+            armEarliestDeadline(gameId)
+            broadcast(gameId)
+
+            log.info("Player {} went offline in game {} as {}, forfeits at {}", userId, gameId, side, deadline)
+        }
+    }
+
+    /** Disarms this player's grace window wherever it is running. */
+    fun playerCameOnline(userId: Long) {
+        if (!properties.enabled) return
+
+        liveGamesOf(userId).forEach { (gameId, side) ->
+            val removed = redisTemplate.opsForHash<String, Any>().delete(gameKey(gameId), side.name)
+
+            armEarliestDeadline(gameId)
+
+            if (removed > 0) {
+                broadcast(gameId)
+                log.info("Player {} is back online in game {} as {}", userId, gameId, side)
+            }
+        }
+    }
+
+    /** The sides currently offline in [gameId], with the epoch ms they forfeit at. */
+    fun offlineDeadlines(gameId: String): Map<GameSide, Long> =
+        redisTemplate
+            .opsForHash<String, Any>()
+            .entries(gameKey(gameId))
+            .mapNotNull { (side, deadline) ->
+                val parsed = runCatching { GameSide.valueOf(side) }.getOrNull()
+                val at = (deadline as? String)?.toLongOrNull() ?: (deadline as? Number)?.toLong()
+
+                if (parsed != null && at != null) parsed to at else null
+            }.toMap()
+
+    /** Drops all disconnect bookkeeping for a game — it is over, or no longer forfeitable. */
+    fun clear(gameId: String) {
+        redisTemplate.delete(gameKey(gameId))
+        redisTemplate.opsForZSet().remove(DISCONNECT_DEADLINES, gameId)
+    }
+
+    /** The presence frame for [gameId] — what the table is told after every change. */
+    fun snapshot(gameId: String): StompGamePresenceDto {
+        val offline = offlineDeadlines(gameId)
+
+        return StompGamePresenceDto(
+            id = gameId,
+            whiteOnline = !offline.containsKey(GameSide.WHITE),
+            blackOnline = !offline.containsKey(GameSide.BLACK),
+            forfeitDeadline = offline.values.minOrNull(),
+        )
+    }
+
+    /** Pushes the current presence frame — for a client that just (re)subscribed. */
+    fun publishSnapshot(gameId: String) = broadcast(gameId)
+
+    private fun broadcast(gameId: String) {
+        eventPublisher.publishEvent(
+            StompSendEvent(String.format(TOPIC_GAME_ID_PRESENCE, gameId), snapshot(gameId)),
+        )
+    }
+
+    /**
+     * Keeps the ZSET holding the *earliest* deadline of the game, so one sweep
+     * entry per game is enough however many sides are dark; drops the entry once
+     * nobody is offline.
+     */
+    private fun armEarliestDeadline(gameId: String) {
+        val earliest = offlineDeadlines(gameId).values.minOrNull()
+
+        if (earliest == null) {
+            redisTemplate.opsForZSet().remove(DISCONNECT_DEADLINES, gameId)
+        } else {
+            redisTemplate.opsForZSet().add(DISCONNECT_DEADLINES, gameId, earliest.toDouble())
+        }
+    }
+
+    /** Every live game this user plays, paired with the side they play. */
+    private fun liveGamesOf(userId: Long): List<Pair<String, GameSide>> =
+        gameRepository
+            .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
+                userId,
+                userId,
+                inProgressStatuses,
+            ).mapNotNull { game ->
+                val side =
+                    when (userId) {
+                        game.lobby.whitePlayer?.id -> GameSide.WHITE
+                        game.lobby.blackPlayer?.id -> GameSide.BLACK
+                        else -> null
+                    }
+
+                side?.let { game.id to it }
+            }
+
+    private fun gameKey(gameId: String) = "$KEY_PREFIX$gameId"
+
+    companion object {
+        private const val KEY_PREFIX = "game_disconnect:"
+        private const val TOPIC_GAME_ID_PRESENCE = "/topic/game/%s/presence"
+        private val TTL_HOURS = Duration.ofHours(6).toHours()
+
+        /** ZSET of `gameId -> earliest forfeit deadline`, swept by `GameSchedule`. */
+        const val DISCONNECT_DEADLINES = "game_disconnect_deadlines"
+    }
+}

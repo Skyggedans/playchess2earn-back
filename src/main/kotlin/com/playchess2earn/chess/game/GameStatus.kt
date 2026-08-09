@@ -1,10 +1,9 @@
 package com.playchess2earn.chess.game
 
-
 enum class GameStatus(
     val isInProgress: Boolean,
     private val action: GameAction?,
-    private val interaction: GameInteraction?
+    private val interaction: GameInteraction?,
 ) {
     WAITING_FOR_OPPONENT(false, null, null),
     START(true, null, null),
@@ -17,16 +16,27 @@ enum class GameStatus(
     OFFER_REVERT_MOVE(true, GameAction.OFFER, GameInteraction.REVERT_MOVE),
     REVERT_MOVE(true, GameAction.CONFIRM, GameInteraction.REVERT_MOVE),
     OFFER_REMATCH(false, GameAction.OFFER, GameInteraction.REMATCH),
-    CANCEL(false, null, null);
+    CANCEL(false, null, null),
+
+    /**
+     * The player's realtime session stayed down past the disconnect grace window,
+     * so the game was settled against them. A decisive result like any other —
+     * winner, rating and money are settled exactly as on a timeout.
+     */
+    FORFEIT(false, null, null),
+    ;
 
     companion object {
         /** Games that reached a real conclusion — count as "completed" and toward time played. */
-        val FINISHED = listOf(FINISH, TIMEOUT, DRAW, RESIGN)
+        val FINISHED = listOf(FINISH, TIMEOUT, DRAW, RESIGN, FORFEIT)
 
         /** Terminal games that had an opponent: concluded plus aborted-after-start. */
         val ENDED = FINISHED + CANCEL
 
-        fun getStatus(action: GameAction, interaction: GameInteraction): GameStatus =
+        fun getStatus(
+            action: GameAction,
+            interaction: GameInteraction,
+        ): GameStatus =
             entries.find { it.action == action && it.interaction == interaction }
                 ?: throw IllegalArgumentException("Invalid GameStatus for action: $action and interaction: $interaction")
     }

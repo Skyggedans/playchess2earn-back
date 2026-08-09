@@ -3,10 +3,10 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
-import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -30,7 +30,6 @@ import java.util.Date
 import java.util.Optional
 
 class GameServiceAbandonTest {
-
     private val cacheManager = mock(CacheManager::class.java)
     private val gameMapper = mock(GameMapper::class.java)
     private val gameRepository = mock(GameRepository::class.java)
@@ -43,43 +42,46 @@ class GameServiceAbandonTest {
     private val trophyPort = mock(TrophyPort::class.java)
     private val tournamentPort = mock(TournamentPort::class.java)
 
-    private val service = GameService(
-        cacheManager = cacheManager,
-        entityManager = mock(EntityManager::class.java),
-        gameMapper = gameMapper,
-        gameMoveMapper = mock(GameMoveMapper::class.java),
-        gameRepository = gameRepository,
-        gameRoundRepository = mock(GameRoundRepository::class.java),
-        lichessMapper = mock(LichessMapper::class.java),
-        eventPublisher = eventPublisher,
-        lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
-        moneyService = moneyService,
-        ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
-        redisTemplate = redisTemplate,
-        runningGamesService = mock(RunningGamesService::class.java),
-        userService = mock(com.playchess2earn.chess.user.UserService::class.java),
-        lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
-        self = self,
-        lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
-        reputationPort = reputationPort,
-        referralPort = referralPort,
-        trophyPort = trophyPort,
-        tournamentPort = tournamentPort,
-    )
+    private val service =
+        GameService(
+            cacheManager = cacheManager,
+            entityManager = mock(EntityManager::class.java),
+            gameMapper = gameMapper,
+            gameMoveMapper = mock(GameMoveMapper::class.java),
+            gameRepository = gameRepository,
+            gamePresenceService = mock(GamePresenceService::class.java),
+            gameRoundRepository = mock(GameRoundRepository::class.java),
+            lichessMapper = mock(LichessMapper::class.java),
+            eventPublisher = eventPublisher,
+            lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
+            moneyService = moneyService,
+            ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
+            redisTemplate = redisTemplate,
+            runningGamesService = mock(RunningGamesService::class.java),
+            userService = mock(com.playchess2earn.chess.user.UserService::class.java),
+            lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
+            self = self,
+            lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
+            reputationPort = reputationPort,
+            referralPort = referralPort,
+            trophyPort = trophyPort,
+            tournamentPort = tournamentPort,
+        )
 
     private fun <T> nn(value: T?): T = value as T
 
-    private fun lobby() = LobbyGame(
-        id = "g1",
-        bet = BigDecimal.ZERO,
-        timeLimit = GameTimeLimit.UNLIMITED,
-        variant = GameVariant.CLASSIC,
-        recordable = true,
-        side = GameSideSelection.RANDOM,
-        creatorNickname = "alice",
-        type = GameType.PUBLIC,
-        creator = mock(User::class.java),
-    )
+    private fun lobby() =
+        LobbyGame(
+            id = "g1",
+            bet = BigDecimal.ZERO,
+            timeLimit = GameTimeLimit.UNLIMITED,
+            variant = GameVariant.CLASSIC,
+            recordable = true,
+            side = GameSideSelection.RANDOM,
+            creatorNickname = "alice",
+            type = GameType.PUBLIC,
+            creator = mock(User::class.java),
+        )
 
     private fun game(
         status: GameStatus,

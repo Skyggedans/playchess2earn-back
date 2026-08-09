@@ -4,12 +4,13 @@ import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
 import com.playchess2earn.chess.crypto.CryptoProperties
 import com.playchess2earn.chess.email.MailProperties
+import com.playchess2earn.chess.game.GameDisconnectProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.money.MoneyProperties
-import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.onboarding.ChessComProperties
 import com.playchess2earn.chess.onboarding.LichessProperties
+import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.referral.ReferralProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.JwtProperties
@@ -38,6 +39,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     CorsProperties::class,
     CryptoProperties::class,
     DeviceAuthProperties::class,
+    GameDisconnectProperties::class,
     GeminiProperties::class,
     JwtProperties::class,
     LiveKitProperties::class,

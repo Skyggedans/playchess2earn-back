@@ -166,6 +166,10 @@ services:
       - MONEY_SETTLEMENT_RAKE
       - PUZZLE_PAID_MODES
       - TOURNAMENT_PAID
+      # How long a disconnected player has before the game is settled against
+      # them, and the switch that turns that off entirely.
+      - GAME_DISCONNECT_GRACE
+      - GAME_DISCONNECT_ENABLED
       # Master seed of the BIP-44 deposit-address tree. A leak is every user's
       # deposit address at once — treat it like the database itself.
       - CRYPTO_MASTER_MNEMONIC

@@ -4,7 +4,6 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
 
-
 /**
  * Tracks which users are connected right now, derived from STOMP session
  * connect/disconnect (see WebSocketEventListener). One Redis SET per user holds
@@ -17,17 +16,31 @@ import java.util.concurrent.TimeUnit
 class OnlinePresenceService(
     private val redisTemplate: RedisTemplate<String, Any>,
 ) {
-    fun markOnline(userId: Long, sessionId: String) {
+    /** Returns true when this was the user's first live session — they just came online. */
+    fun markOnline(
+        userId: Long,
+        sessionId: String,
+    ): Boolean {
         val key = userKey(userId)
 
         redisTemplate.opsForSet().add(key, sessionId)
         redisTemplate.expire(key, TTL_HOURS, TimeUnit.HOURS)
+
+        return (redisTemplate.opsForSet().size(key) ?: 0) <= 1
     }
 
-    fun markOffline(userId: Long, sessionId: String) {
+    /** Returns true when this was the user's last live session — they just went offline. */
+    fun markOffline(
+        userId: Long,
+        sessionId: String,
+    ): Boolean {
         // Redis auto-deletes the key once its set is empty, so a user with no
         // remaining sessions simply disappears from [onlineUserIds].
-        redisTemplate.opsForSet().remove(userKey(userId), sessionId)
+        val key = userKey(userId)
+
+        redisTemplate.opsForSet().remove(key, sessionId)
+
+        return (redisTemplate.opsForSet().size(key) ?: 0) == 0L
     }
 
     /** The ids of every currently-connected user. */

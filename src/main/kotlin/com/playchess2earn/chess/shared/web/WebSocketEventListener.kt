@@ -1,14 +1,15 @@
 package com.playchess2earn.chess.shared.web
 
 import com.playchess2earn.chess.game.GameException
+import com.playchess2earn.chess.game.GamePresenceService
 import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.puzzle.PuzzleQueryService
-import com.playchess2earn.chess.tournament.TournamentQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
+import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
@@ -21,7 +22,6 @@ import org.springframework.web.socket.messaging.SessionSubscribeEvent
 import org.springframework.web.socket.messaging.SessionUnsubscribeEvent
 import java.util.regex.Pattern
 
-
 @Component
 class WebSocketEventListener(
     private val controllerAdvice: ControllerAdvice,
@@ -30,6 +30,7 @@ class WebSocketEventListener(
     private val runningGamesService: RunningGamesService,
     private val spectatorPresenceService: SpectatorPresenceService,
     private val onlinePresenceService: OnlinePresenceService,
+    private val gamePresenceService: GamePresenceService,
     private val puzzleQueryService: PuzzleQueryService,
     private val tournamentQueryService: TournamentQueryService,
 ) {
@@ -61,7 +62,7 @@ class WebSocketEventListener(
                     "Subscribe to game, session: {}, destination: {}, email: {}",
                     sessionId,
                     destination,
-                    event.user!!.name
+                    event.user!!.name,
                 )
 
                 val gameId = urlParts.last()
@@ -90,12 +91,21 @@ class WebSocketEventListener(
                 }
             }
 
+            if (areUrlsEqual(destination, TOPIC_GAME_PRESENCE_PATTERN)) {
+                // A client that just reconnected needs to know whether the table
+                // is whole again — including whether a grace window is still
+                // running against someone — before anything else changes.
+                val gameId = urlParts[urlParts.size - 2]
+
+                gamePresenceService.publishSnapshot(gameId)
+            }
+
             if (areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
                 log.info(
                     "Subscribe to spectators, session: {}, destination: {}, email: {}",
                     sessionId,
                     destination,
-                    event.user!!.name
+                    event.user!!.name,
                 )
 
                 val user = event.user
@@ -118,7 +128,7 @@ class WebSocketEventListener(
                     "Subscribe to notifications, session: {}, destination: {}, email: {}",
                     sessionId,
                     destination,
-                    event.user!!.name
+                    event.user!!.name,
                 )
 
                 // /topic/user/{userId}/{channel} -> ["", "topic", "user", userId, channel]
@@ -139,7 +149,7 @@ class WebSocketEventListener(
                     "Subscribe to running games, session: {}, destination: {}, email: {}",
                     sessionId,
                     destination,
-                    event.user!!.name
+                    event.user!!.name,
                 )
 
                 // /topic/user/{userId}/{channel} -> ["", "topic", "user", userId, channel]
@@ -166,13 +176,17 @@ class WebSocketEventListener(
             log.info(
                 "Successful socket connection, session: {}, email: {}",
                 sessionId,
-                event.user!!.name
+                event.user!!.name,
             )
 
             val userId = userIdOf(event.user)
 
             if (userId != null && sessionId != null) {
-                onlinePresenceService.markOnline(userId, sessionId)
+                // Only the transition matters: a second tab opening is not a
+                // player coming back from a dropped connection.
+                if (onlinePresenceService.markOnline(userId, sessionId)) {
+                    gamePresenceService.playerCameOnline(userId)
+                }
             }
         }
 
@@ -200,13 +214,17 @@ class WebSocketEventListener(
             log.info(
                 "Connection socket closed, session: {}, email: {}",
                 sessionId,
-                event.user!!.name
+                event.user!!.name,
             )
 
             val userId = userIdOf(event.user)
 
             if (userId != null && sessionId != null) {
-                onlinePresenceService.markOffline(userId, sessionId)
+                // Their last session: only then is the player actually gone from
+                // the table, and only then does a grace window start running.
+                if (onlinePresenceService.markOffline(userId, sessionId)) {
+                    gamePresenceService.playerWentOffline(userId)
+                }
             }
         }
 
@@ -220,7 +238,10 @@ class WebSocketEventListener(
         return (principal as? UserPrincipal)?.id
     }
 
-    private fun areUrlsEqual(destination: String, pattern: String): Boolean {
+    private fun areUrlsEqual(
+        destination: String,
+        pattern: String,
+    ): Boolean {
         val p = Pattern.compile(pattern)
         val matcher = p.matcher(destination)
 
@@ -229,9 +250,10 @@ class WebSocketEventListener(
 
     companion object {
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
-private const val TOPIC_PUZZLE_SESSION_PATTERN = "^/topic/puzzle/session/[^/]+$"
-private const val TOPIC_TOURNAMENT_PATTERN = "^/topic/tournament/[^/]+$"
+        private const val TOPIC_PUZZLE_SESSION_PATTERN = "^/topic/puzzle/session/[^/]+$"
+        private const val TOPIC_TOURNAMENT_PATTERN = "^/topic/tournament/[^/]+$"
         private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
+        private const val TOPIC_GAME_PRESENCE_PATTERN = "^/topic/game/[^/]+/presence$"
         private const val USER_NOTIFICATIONS_PATTERN = "^/topic/user/\\d+/notifications$"
         private const val USER_RUNNING_PATTERN = "^/topic/user/\\d+/running$"
     }

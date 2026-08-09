@@ -6,8 +6,8 @@ import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import jakarta.persistence.*
 import org.hibernate.annotations.CacheConcurrencyStrategy
 import org.springframework.cache.annotation.Cacheable
+import java.math.BigDecimal
 import java.util.*
-
 
 @Entity
 @Table(name = "games")
@@ -16,96 +16,69 @@ import java.util.*
 class Game(
     @Id
     val id: String = "",
-
     @OneToOne(fetch = FetchType.EAGER, cascade = [CascadeType.MERGE, CascadeType.REMOVE, CascadeType.REFRESH, CascadeType.DETACH])
     @JoinColumn(name = "id")
     @MapsId
     val lobby: LobbyGame,
-
     @Column
     val fen: String? = null,
-
     @Column
     val sans: String? = null,
-
     @Column
     val halfMoves: Int = 0,
-
     @Column
     val fullMoves: Int = 0,
-
     @OneToMany(
         mappedBy = "game",
         cascade = [CascadeType.ALL, CascadeType.DETACH],
         fetch = FetchType.EAGER,
-        orphanRemoval = true
+        orphanRemoval = true,
     )
     val allMoves: List<GameMove>,
-
     @Column
     val whitePlayerNickname: String? = null,
-
     @Column
     val blackPlayerNickname: String? = null,
-
     @Column
     val whitePlayerTime: Int = 0,
-
     @Column
     val whitePlayerScore: Int = 0,
-
     @Column
     val blackPlayerTime: Int = 0,
-
     @Column
     val blackPlayerScore: Int = 0,
-
     @Column
     @Enumerated(EnumType.STRING)
     val timeLimit: GameTimeLimit,
-
     @Column
     @Enumerated(EnumType.STRING)
     val status: GameStatus,
-
     @Column
     val offerNickname: String? = null,
-
     @Column
     @Enumerated(EnumType.STRING)
     val currentSide: GameSide? = null,
-
     @Column
     @Enumerated(EnumType.STRING)
     val winnerSide: GameSide? = null,
-
     @Column(name = "evaluation_cp")
     val evaluationCp: Int? = null,
-
     @Column(name = "evaluation_mate")
     val evaluationMate: Int? = null,
-
     @Column(name = "evaluation_depth")
     val evaluationDepth: Int? = null,
-
     @Column(name = "evaluation_best_move")
     val evaluationBestMove: String? = null,
-
     @Column(name = "evaluation_engine")
     val evaluationEngine: String? = null,
-
     @Column
     val rematchOffered: Boolean? = null,
-
     @Column(nullable = false)
     val currentRoundNumber: Int = 1,
-
     @Column(name = "white_rating_delta")
     val whiteRatingDelta: Int? = null,
-
     @Column(name = "black_rating_delta")
     val blackRatingDelta: Int? = null,
-
     /**
      * Total engaged play time across all rounds, in milliseconds — the sum of
      * per-move elapsed deltas, each capped (see [GameDuration]) so idle time in
@@ -115,6 +88,20 @@ class Game(
      */
     @Column(name = "duration_ms")
     val durationMs: Long? = null,
+    /**
+     * What the game settled for, captured when the result was decided (see
+     * `GameService.settleRating`): each player's stake, the rake taken off the
+     * winner's credit, and whether the money ledger actually moved
+     * (`money.enforce`). Persisted rather than recomputed so the result screen
+     * keeps showing the arithmetic the game was settled with, even after the
+     * configured rake changes. All null for casual games — nothing is staked.
+     */
+    @Column(name = "stake_amount")
+    val stakeAmount: BigDecimal? = null,
+    @Column(name = "rake_amount")
+    val rakeAmount: BigDecimal? = null,
+    @Column(name = "settled")
+    val settled: Boolean? = null,
 ) : AbstractEntity() {
     @get:Transient
     val moves: List<GameMove>
@@ -153,38 +140,45 @@ fun Game.copy(
     whiteRatingDelta: Int? = this.whiteRatingDelta,
     blackRatingDelta: Int? = this.blackRatingDelta,
     durationMs: Long? = this.durationMs,
+    stakeAmount: BigDecimal? = this.stakeAmount,
+    rakeAmount: BigDecimal? = this.rakeAmount,
+    settled: Boolean? = this.settled,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
-): Game = Game(
-    id = this.id,
-    allMoves = allMoves,
-    fen = fen,
-    sans = sans,
-    halfMoves = halfMoves,
-    fullMoves = fullMoves,
-    whitePlayerNickname = whitePlayerNickname,
-    whitePlayerTime = whitePlayerTime,
-    whitePlayerScore = whitePlayerScore,
-    blackPlayerNickname = blackPlayerNickname,
-    blackPlayerTime = blackPlayerTime,
-    blackPlayerScore = blackPlayerScore,
-    timeLimit = timeLimit,
-    status = status,
-    offerNickname = offerNickname,
-    currentSide = currentSide,
-    winnerSide = winnerSide,
-    evaluationCp = evaluationCp,
-    evaluationMate = evaluationMate,
-    evaluationDepth = evaluationDepth,
-    evaluationBestMove = evaluationBestMove,
-    evaluationEngine = evaluationEngine,
-    lobby = lobby,
-    rematchOffered = rematchOffered,
-    currentRoundNumber = currentRoundNumber,
-    whiteRatingDelta = whiteRatingDelta,
-    blackRatingDelta = blackRatingDelta,
-    durationMs = durationMs,
-).apply {
-    this.createdAt = createdAt
-    this.updatedAt = updatedAt
-}
+): Game =
+    Game(
+        id = this.id,
+        allMoves = allMoves,
+        fen = fen,
+        sans = sans,
+        halfMoves = halfMoves,
+        fullMoves = fullMoves,
+        whitePlayerNickname = whitePlayerNickname,
+        whitePlayerTime = whitePlayerTime,
+        whitePlayerScore = whitePlayerScore,
+        blackPlayerNickname = blackPlayerNickname,
+        blackPlayerTime = blackPlayerTime,
+        blackPlayerScore = blackPlayerScore,
+        timeLimit = timeLimit,
+        status = status,
+        offerNickname = offerNickname,
+        currentSide = currentSide,
+        winnerSide = winnerSide,
+        evaluationCp = evaluationCp,
+        evaluationMate = evaluationMate,
+        evaluationDepth = evaluationDepth,
+        evaluationBestMove = evaluationBestMove,
+        evaluationEngine = evaluationEngine,
+        lobby = lobby,
+        rematchOffered = rematchOffered,
+        currentRoundNumber = currentRoundNumber,
+        whiteRatingDelta = whiteRatingDelta,
+        blackRatingDelta = blackRatingDelta,
+        durationMs = durationMs,
+        stakeAmount = stakeAmount,
+        rakeAmount = rakeAmount,
+        settled = settled,
+    ).apply {
+        this.createdAt = createdAt
+        this.updatedAt = updatedAt
+    }

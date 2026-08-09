@@ -155,6 +155,12 @@ class MoneyService(
      * wager is applied — on a decisive result the loser's stake goes to the
      * winner minus [MoneyProperties.settlementRake], on a draw both stakes simply
      * stay refunded. [winnerUserId] is null for a draw.
+     *
+     * Returns what the result is worth either way: the arithmetic is the same
+     * whether or not the ledger moved, and the caller persists it so the result
+     * screen can show the breakdown. [SettlementSummary.settled] says whether
+     * money actually changed hands — false when enforcement is off or the escrow
+     * was already released.
      */
     @Transactional
     fun settle(
@@ -163,12 +169,21 @@ class MoneyService(
         whiteUserId: Long,
         blackUserId: Long,
         winnerUserId: Long?,
-    ) {
-        if (!moneyProperties.enforce) return
+    ): SettlementSummary {
+        // A draw refunds both stakes untouched, so there is no rake to report.
+        val rake =
+            if (winnerUserId == null) {
+                BigDecimal.ZERO.setScale(2)
+            } else {
+                stake.multiply(moneyProperties.settlementRake).setScale(2, RoundingMode.HALF_UP)
+            }
+        val unsettled = SettlementSummary(stake = stake, rake = rake, settled = false)
+
+        if (!moneyProperties.enforce) return unsettled
 
         val held = heldByUser(REF_LOBBY_GAME, lobbyGameId)
 
-        if (held.values.none { it > BigDecimal.ZERO }) return
+        if (held.values.none { it > BigDecimal.ZERO }) return unsettled
 
         held.forEach { (userId, amount) ->
             if (amount > BigDecimal.ZERO) releaseReserve(userId, REF_LOBBY_GAME, lobbyGameId, amount)
@@ -184,11 +199,12 @@ class MoneyService(
 
         if (winnerUserId != null) {
             val loserUserId = if (winnerUserId == whiteUserId) blackUserId else whiteUserId
-            val rake = stake.multiply(moneyProperties.settlementRake).setScale(2, RoundingMode.HALF_UP)
 
             applyToAvailable(loserUserId, stake.negate(), BalanceTxType.GAME_LOSS, REF_LOBBY_GAME, lobbyGameId)
             applyToAvailable(winnerUserId, stake.subtract(rake), BalanceTxType.GAME_WIN, REF_LOBBY_GAME, lobbyGameId)
         }
+
+        return SettlementSummary(stake = stake, rake = rake, settled = true)
     }
 
     /**

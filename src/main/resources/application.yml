@@ -217,6 +217,9 @@ game:
     abandon-after: PT24H
     check-rate: PT1H
     enabled: true
+  disconnect:
+    grace: ${GAME_DISCONNECT_GRACE:PT60S}
+    enabled: ${GAME_DISCONNECT_ENABLED:true}
 
 scheduler:
   cron:
