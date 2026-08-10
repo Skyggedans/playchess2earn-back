@@ -7,6 +7,7 @@ import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.game.GameDisconnectProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
+import com.playchess2earn.chess.lobby.MatchmakingProperties
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.onboarding.ChessComProperties
 import com.playchess2earn.chess.onboarding.LichessProperties
@@ -44,6 +45,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     JwtProperties::class,
     LiveKitProperties::class,
     MailProperties::class,
+    MatchmakingProperties::class,
     MoneyProperties::class,
     PuzzleProperties::class,
     LichessProperties::class,

@@ -430,5 +430,14 @@ class MoneyService(
         const val REF_LOBBY_GAME = "LobbyGame"
         const val REF_PUZZLE_SESSION = "PuzzleSession"
         const val REF_TOURNAMENT = "Tournament"
+
+        /**
+         * A proposed pairing, held only while both players confirm their stake.
+         * Its own reference type and not [REF_LOBBY_GAME] because there is no
+         * lobby game yet — one is created once both have confirmed, and the
+         * escrow moves onto it then. A pairing that is declined or times out
+         * releases under this reference and leaves nothing behind.
+         */
+        const val REF_MATCHMAKING = "MatchmakingPairing"
     }
 }

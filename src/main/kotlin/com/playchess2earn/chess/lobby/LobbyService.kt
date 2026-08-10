@@ -302,6 +302,58 @@ class LobbyService(
         }
     }
 
+    /**
+     * Opens a game the pairing engine decided on.
+     *
+     * A lobby game for the same reason a tournament pairing is one — everything
+     * that has to happen when two players sit down hangs off
+     * [LobbyGameReadyToStartEvent] — but unlike a tournament game this one is an
+     * ordinary staked [GameType.PUBLIC] game, because that is exactly what it is:
+     * two strangers playing for money at agreed terms. Nothing about it should
+     * rate, settle or display differently from a game found by hand on the board.
+     *
+     * Born [LobbyGameStatus.ACCEPTED] with both seats filled, which is also why
+     * it can never appear on the board: the board lists WAIT rows. There is no
+     * window in which someone could accept a pairing that was never offered to
+     * them.
+     *
+     * [creator] is the white player as provenance only. A pairing has no human
+     * who created it, and `LobbyGame.creator` is non-null.
+     */
+    @Transactional
+    fun createMatchmakingPairing(
+        white: User,
+        black: User,
+        bet: BigDecimal,
+        variant: GameVariant,
+        timeLimit: GameTimeLimit,
+        timeMs: Int,
+        timeIncrementMs: Int,
+        recordable: Boolean,
+    ): LobbyGame {
+        val lobbyGame =
+            LobbyGame(
+                bet = bet,
+                creator = white,
+                creatorNickname = white.nickname,
+                acceptedNickname = black.nickname,
+                recordable = recordable,
+                side = GameSideSelection.WHITE,
+                time = timeMs,
+                timeIncrement = timeIncrementMs,
+                timeLimit = timeLimit,
+                variant = variant,
+                whitePlayer = white,
+                blackPlayer = black,
+                status = LobbyGameStatus.ACCEPTED,
+                type = GameType.PUBLIC,
+            )
+
+        return lobbyRepository.saveAndFlush(lobbyGame).also {
+            eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
+        }
+    }
+
     @Transactional
     fun setGameCommission(
         user: User,

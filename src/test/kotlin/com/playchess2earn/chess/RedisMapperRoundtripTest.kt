@@ -1,15 +1,19 @@
 package com.playchess2earn.chess
 
-import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.lobby.MatchmakingCriteria
+import com.playchess2earn.chess.lobby.MatchmakingPairing
+import com.playchess2earn.chess.lobby.MatchmakingSeek
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.config.JacksonMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer
-
+import java.math.BigDecimal
 
 /**
  * Locks in the Redis serializer contract: cached values are written by
@@ -21,7 +25,6 @@ import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer
  * path Spring uses for cache values.
  */
 class RedisMapperRoundtripTest {
-
     private val serializer = Jackson2JsonRedisSerializer(JacksonMapper().redisMapper(), Any::class.java)
 
     private fun roundtrip(value: Any): Pair<String, Any> {
@@ -34,13 +37,14 @@ class RedisMapperRoundtripTest {
 
     @Test
     fun stompGameDtoCarriesLogicalTypeName() {
-        val dto = StompGameDto(
-            id = "abc",
-            fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-            currentSide = GameSide.WHITE,
-            status = GameStatus.START,
-            timeLimit = GameTimeLimit.LIMITED,
-        )
+        val dto =
+            StompGameDto(
+                id = "abc",
+                fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                currentSide = GameSide.WHITE,
+                status = GameStatus.START,
+                timeLimit = GameTimeLimit.LIMITED,
+            )
 
         val (json, read) = roundtrip(dto)
 
@@ -55,10 +59,11 @@ class RedisMapperRoundtripTest {
 
     @Test
     fun listOfStompGameDtoCarriesLogicalTypeNames() {
-        val dtos = listOf(
-            StompGameDto(id = "a", timeLimit = GameTimeLimit.LIMITED),
-            StompGameDto(id = "b", timeLimit = GameTimeLimit.UNLIMITED),
-        )
+        val dtos =
+            listOf(
+                StompGameDto(id = "a", timeLimit = GameTimeLimit.LIMITED),
+                StompGameDto(id = "b", timeLimit = GameTimeLimit.UNLIMITED),
+            )
 
         val (json, read) = roundtrip(dtos)
 
@@ -67,12 +72,80 @@ class RedisMapperRoundtripTest {
         assertThat(read).isEqualTo(dtos)
     }
 
+    /**
+     * Matchmaking keeps its whole in-flight state in Redis, so anything it
+     * stores has to survive a round trip — and a derived property is exactly
+     * what breaks that. Jackson serialises getters, so a computed `val` is
+     * written out and then rejected on read as an unknown field, which surfaces
+     * as a 500 on the *second* search rather than the first.
+     */
+    @Test
+    fun aSeekSurvivesTheRoundTripDespiteItsDerivedPoolKey() {
+        val seek =
+            MatchmakingSeek(
+                id = "s1",
+                userId = 7,
+                rating = 1486,
+                criteria =
+                    MatchmakingCriteria(
+                        variant = GameVariant.CLASSIC,
+                        timeLimit = GameTimeLimit.LIMITED,
+                        time = 600_000,
+                        timeIncrement = 1_000,
+                        bet = BigDecimal.TEN,
+                        recordable = false,
+                    ),
+                queuedAtEpochMs = 1735689600000,
+            )
+
+        val (json, read) = roundtrip(seek)
+
+        assertThat(json).doesNotContain("\"pool\"")
+        assertThat(read).isEqualTo(seek)
+    }
+
+    @Test
+    fun aPairingSurvivesTheRoundTripDespiteItsDerivedAcceptanceFlag() {
+        val seek = { id: String, userId: Long ->
+            MatchmakingSeek(
+                id = id,
+                userId = userId,
+                rating = 1500,
+                criteria =
+                    MatchmakingCriteria(
+                        variant = GameVariant.CLASSIC,
+                        timeLimit = GameTimeLimit.LIMITED,
+                        time = 600_000,
+                        timeIncrement = 1_000,
+                        bet = BigDecimal.TEN,
+                        recordable = false,
+                    ),
+                queuedAtEpochMs = 1735689600000,
+            )
+        }
+
+        val pairing =
+            MatchmakingPairing(
+                id = "p1",
+                white = seek("s1", 1),
+                black = seek("s2", 2),
+                expiresAtEpochMs = 1735689608000,
+                whiteAccepted = true,
+            )
+
+        val (json, read) = roundtrip(pairing)
+
+        assertThat(json).doesNotContain("\"bothAccepted\"")
+        assertThat(read).isEqualTo(pairing)
+    }
+
     @Test
     fun nestedLichessCacheEntryIsRegistered() {
-        val entry = GameService.LichessCacheEntry(
-            variant = "standard",
-            sans = listOf("e4", "e5"),
-        )
+        val entry =
+            GameService.LichessCacheEntry(
+                variant = "standard",
+                sans = listOf("e4", "e5"),
+            )
 
         val (json, read) = roundtrip(entry)
 

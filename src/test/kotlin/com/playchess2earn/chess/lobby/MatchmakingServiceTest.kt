@@ -1,0 +1,464 @@
+package com.playchess2earn.chess.lobby
+
+import com.playchess2earn.chess.lobby.dto.MatchmakingPhase
+import com.playchess2earn.chess.lobby.dto.MatchmakingSearchDto
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.chess.GameSideSelection
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.event.StompSendToUserEvent
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.AccountLockProvider
+import com.playchess2earn.chess.user.AccountLockSnapshot
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserMapper
+import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.UserRole
+import com.playchess2earn.chess.user.dto.UserDto
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.atLeastOnce
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import org.redisson.api.RLock
+import org.redisson.api.RedissonClient
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
+import java.math.BigDecimal
+import java.time.Duration
+import java.util.Date
+import java.util.Optional
+
+/**
+ * The pre-game protocol: who gets paired with whom, who is told what, and what
+ * each side is allowed to do to an offer.
+ *
+ * Runs against the real queue and store over an in-memory Redis ([FakeRedis]),
+ * because "two seekers meet" is the behaviour under test — stubbing the store
+ * would leave the test asserting its own arrangement. Only the settlement (the
+ * transactional, money-moving half) is mocked; it has its own test.
+ */
+class MatchmakingServiceTest {
+    private val redis = FakeRedis()
+    private val redissonClient = mock(RedissonClient::class.java)
+    private val lock = mock(RLock::class.java)
+
+    private val queue = MatchmakingQueueService(redis.template, redissonClient)
+    private val store = MatchmakingStore(redis.template)
+    private val settlement = mock(MatchmakingSettlement::class.java)
+    private val moneyService = mock(MoneyService::class.java)
+    private val userRatingRepository = mock(UserRatingRepository::class.java)
+    private val userRepository = mock(UserRepository::class.java)
+    private val userMapper = mock(UserMapper::class.java)
+    private val accountLockProvider = mock(AccountLockProvider::class.java)
+    private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+
+    private val properties =
+        MatchmakingProperties(
+            ratingBand = 200,
+            proposalTimeout = Duration.ofSeconds(8),
+            declineCooldown = Duration.ofSeconds(60),
+            seekTtl = Duration.ofMinutes(10),
+        )
+
+    private val service =
+        MatchmakingService(
+            queue = queue,
+            store = store,
+            settlement = settlement,
+            moneyService = moneyService,
+            moneyProperties = MoneyProperties(enforce = true, settlementRake = BigDecimal("0.05")),
+            properties = properties,
+            userRatingRepository = userRatingRepository,
+            userRepository = userRepository,
+            userMapper = userMapper,
+            accountLockProvider = accountLockProvider,
+            eventPublisher = eventPublisher,
+            redissonClient = redissonClient,
+        )
+
+    private val alice = user(1L, "winged004")
+    private val bob = user(2L, "qwerty56")
+
+    @BeforeEach
+    fun setUp() {
+        given(redissonClient.getLock(nn(ArgumentMatchers.anyString()))).willReturn(lock)
+        given(lock.tryLock(ArgumentMatchers.anyLong(), ArgumentMatchers.anyLong(), nn(ArgumentMatchers.any())))
+            .willReturn(true)
+        given(lock.isHeldByCurrentThread).willReturn(true)
+
+        given(moneyService.hasMoneyOnBalance(nn(ArgumentMatchers.any()), nn(ArgumentMatchers.any()))).willReturn(true)
+
+        listOf(alice, bob).forEach { user ->
+            given(userRepository.findById(user.id!!)).willReturn(Optional.of(user))
+            given(userMapper.mapToDto(user)).willReturn(
+                UserDto(id = user.id, email = user.email, nickname = user.nickname, roles = user.roles),
+            )
+        }
+    }
+
+    // ---------- searching ----------
+
+    @Test
+    fun `an empty pool leaves the seeker searching and moves no money`() {
+        val state = service.startSearch(alice, search())
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.SEARCHING)
+        assertThat(state.pool?.searching).isEqualTo(1)
+
+        // The mockup's searching screen says nothing about escrow because there
+        // is none: a queue slot must not hold a player's balance hostage.
+        verify(moneyService, never()).reserve(
+            nn(ArgumentMatchers.any()),
+            nn(ArgumentMatchers.anyString()),
+            nn(ArgumentMatchers.anyString()),
+            nn(ArgumentMatchers.any()),
+        )
+    }
+
+    @Test
+    fun `the second seeker in a pool is paired with the first`() {
+        service.startSearch(alice, search())
+
+        val state = service.startSearch(bob, search())
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.PROPOSED)
+        assertThat(state.pairing?.opponent?.nickname).isEqualTo("winged004")
+        assertThat(state.pairing?.youAccepted).isFalse()
+        assertThat(state.pairing?.opponentAccepted).isFalse()
+
+        // Both sides must learn about the offer; only the arrival got a response.
+        assertThat(pushedUsers()).contains("1", "2")
+    }
+
+    @Test
+    fun `the winner's quoted payout is the pot less the rake, not the doubled stake`() {
+        service.startSearch(alice, search())
+
+        val state = service.startSearch(bob, search())
+
+        // 10 staked each, 5% rake on the stake: 20 - 0.50.
+        assertThat(state.pairing?.payout).isEqualByComparingTo(BigDecimal("19.50"))
+    }
+
+    @Test
+    fun `a seeker is never paired with themselves`() {
+        service.startSearch(alice, search())
+
+        // A second request from the same player — a double click, a reload — must
+        // return the existing search rather than pair them with their own seek.
+        val state = service.startSearch(alice, search())
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `players wanting different terms do not meet`() {
+        service.startSearch(alice, search(bet = BigDecimal.TEN))
+
+        val state = service.startSearch(bob, search(bet = BigDecimal("25")))
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `players too far apart in rating do not meet`() {
+        givenRating(alice, 1200)
+        givenRating(bob, 1900)
+
+        service.startSearch(alice, search())
+
+        assertThat(service.startSearch(bob, search()).phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `cancelling a search empties the pool`() {
+        service.startSearch(alice, search())
+
+        assertThat(service.cancelSearch(alice).phase).isEqualTo(MatchmakingPhase.IDLE)
+        assertThat(service.startSearch(bob, search()).phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `a reloaded client rejoins the search it left behind`() {
+        service.startSearch(alice, search())
+
+        assertThat(service.currentState(alice).phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `a locked account cannot enter matchmaking`() {
+        given(accountLockProvider.lockFor(1L)).willReturn(
+            AccountLockSnapshot(reason = "Tribunal", caseId = 1L, lockedAt = Date(), lockedUntil = null),
+        )
+
+        assertThatThrownBy { service.startSearch(alice, search()) }
+            .isInstanceOf(ApiException::class.java)
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.LOCKED)
+    }
+
+    @Test
+    fun `a seeker who cannot cover the stake is turned away before joining the queue`() {
+        given(moneyService.hasMoneyOnBalance(nn(ArgumentMatchers.any()), nn(ArgumentMatchers.any()))).willReturn(false)
+
+        assertThatThrownBy { service.startSearch(alice, search()) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Not enough money")
+    }
+
+    // ---------- confirming ----------
+
+    @Test
+    fun `accepting escrows the stake against the pairing and waits for the opponent`() {
+        val pairingId = pairUp()
+
+        val state = service.accept(alice, pairingId)
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.AWAITING_OPPONENT)
+        assertThat(state.pairing?.youAccepted).isTrue()
+        assertThat(state.pairing?.opponentAccepted).isFalse()
+
+        // Held against the pairing, not a lobby game — there is no game yet.
+        verify(moneyService).reserve(alice, MoneyService.REF_MATCHMAKING, pairingId, BigDecimal.TEN)
+        verify(settlement, never()).start(nn(ArgumentMatchers.any()))
+    }
+
+    @Test
+    fun `the second confirmation starts the game and tells both players where it is`() {
+        val pairingId = pairUp()
+
+        given(settlement.start(nn(ArgumentMatchers.any()))).willReturn("g4me")
+
+        service.accept(alice, pairingId)
+
+        val state = service.accept(bob, pairingId)
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.MATCHED)
+        assertThat(state.gameId).isEqualTo("g4me")
+
+        val matched = pushedStates().filter { it.phase == MatchmakingPhase.MATCHED }
+
+        assertThat(matched).hasSize(2)
+        assertThat(matched.map { it.gameId }).containsOnly("g4me")
+    }
+
+    @Test
+    fun `confirming twice neither double-charges nor starts the game`() {
+        val pairingId = pairUp()
+
+        service.accept(alice, pairingId)
+
+        val state = service.accept(alice, pairingId)
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.AWAITING_OPPONENT)
+        verify(moneyService).reserve(alice, MoneyService.REF_MATCHMAKING, pairingId, BigDecimal.TEN)
+        verify(settlement, never()).start(nn(ArgumentMatchers.any()))
+    }
+
+    @Test
+    fun `a stranger cannot confirm somebody else's offer`() {
+        val pairingId = pairUp()
+        val carol = user(3L, "intruder")
+
+        assertThatThrownBy { service.accept(carol, pairingId) }
+            .isInstanceOf(ApiException::class.java)
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.FORBIDDEN)
+    }
+
+    @Test
+    fun `an offer that has already run out cannot be confirmed`() {
+        val pairingId = pairUp()
+
+        expire(pairingId)
+
+        assertThatThrownBy { service.accept(alice, pairingId) }
+            .isInstanceOf(ApiException::class.java)
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.GONE)
+    }
+
+    // ---------- declining and expiry ----------
+
+    @Test
+    fun `declining unwinds the offer and puts the decliner back to searching`() {
+        val pairingId = pairUp()
+
+        givenUnwindRequeues()
+
+        val state = service.decline(alice, pairingId)
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.SEARCHING)
+        verify(settlement).unwind(nn(ArgumentMatchers.any()))
+    }
+
+    @Test
+    fun `both sides are told to go back to searching, not just the decliner`() {
+        val pairingId = pairUp()
+
+        givenUnwindRequeues()
+
+        service.decline(alice, pairingId)
+
+        val searching = pushedStates().filter { it.phase == MatchmakingPhase.SEARCHING }
+
+        assertThat(searching).hasSize(2)
+    }
+
+    @Test
+    fun `an offer nobody confirmed is unwound by the sweep`() {
+        val pairingId = pairUp()
+
+        expire(pairingId)
+
+        service.expireStalePairings()
+
+        verify(settlement).unwind(nn(ArgumentMatchers.any()))
+    }
+
+    @Test
+    fun `the sweep leaves an offer that still has time on it alone`() {
+        pairUp()
+
+        service.expireStalePairings()
+
+        verify(settlement, never()).unwind(nn(ArgumentMatchers.any()))
+    }
+
+    // ---------- seating ----------
+
+    @Test
+    fun `the only player who asked for a colour gets it`() {
+        val wantsWhite = seek("a", 1L, GameSideSelection.WHITE)
+        val doesNotCare = seek("b", 2L, GameSideSelection.RANDOM)
+
+        assertThat(service.assignSides(doesNotCare, wantsWhite).first).isEqualTo(wantsWhite)
+        assertThat(service.assignSides(wantsWhite, doesNotCare).first).isEqualTo(wantsWhite)
+    }
+
+    @Test
+    fun `asking for black seats the other player as white`() {
+        val wantsBlack = seek("a", 1L, GameSideSelection.BLACK)
+        val doesNotCare = seek("b", 2L, GameSideSelection.RANDOM)
+
+        assertThat(service.assignSides(wantsBlack, doesNotCare).first).isEqualTo(doesNotCare)
+    }
+
+    @Test
+    fun `when both want the same colour the seating is decided the same way on every node`() {
+        // Both asked for White, so somebody has to be disappointed — but two nodes
+        // resolving the same pairing must never disagree about who.
+        val one = seek("aaa", 1L, GameSideSelection.WHITE)
+        val two = seek("bbb", 2L, GameSideSelection.WHITE)
+
+        assertThat(service.assignSides(one, two)).isEqualTo(service.assignSides(two, one))
+    }
+
+    // ---------- helpers ----------
+
+    private fun pairUp(): String {
+        service.startSearch(alice, search())
+
+        return service.startSearch(bob, search()).pairing!!.id
+    }
+
+    /** Drags a live offer's deadline into the past, as the clock would. */
+    private fun expire(pairingId: String) {
+        val pairing = store.pairing(pairingId)!!
+
+        store.savePairing(pairing.copy(expiresAtEpochMs = 0), Duration.ofMinutes(1))
+    }
+
+    /** Makes the mocked settlement do the one thing the protocol reads back. */
+    private fun givenUnwindRequeues() {
+        given(settlement.unwind(nn(ArgumentMatchers.any()))).willAnswer { invocation ->
+            val pairing = invocation.getArgument<MatchmakingPairing>(0)
+
+            store.deletePairing(pairing)
+            listOf(pairing.white, pairing.black).forEach { store.saveSeek(it, properties.seekTtl) }
+
+            null
+        }
+    }
+
+    private fun givenRating(
+        user: User,
+        rating: Int,
+    ) {
+        given(
+            userRatingRepository.findByUserIdAndVariantAndSpeed(
+                user.id!!,
+                GameVariant.CLASSIC,
+                com.playchess2earn.chess.shared.chess.Speed.RAPID,
+            ),
+        ).willReturn(
+            com.playchess2earn.chess.rating.UserRating(
+                user = user,
+                variant = GameVariant.CLASSIC,
+                speed = com.playchess2earn.chess.shared.chess.Speed.RAPID,
+                rating = rating.toDouble(),
+            ),
+        )
+    }
+
+    private fun pushedEvents(): List<StompSendToUserEvent> {
+        val captor = ArgumentCaptor.forClass(Any::class.java)
+
+        verify(eventPublisher, atLeastOnce()).publishEvent(nn(captor.capture()))
+
+        return captor.allValues.filterIsInstance<StompSendToUserEvent>()
+    }
+
+    private fun pushedUsers() = pushedEvents().map { it.user }
+
+    private fun pushedStates() = pushedEvents().mapNotNull { it.payload as? com.playchess2earn.chess.lobby.dto.MatchmakingStateDto }
+
+    private fun search(bet: BigDecimal = BigDecimal.TEN) =
+        MatchmakingSearchDto(
+            bet = bet,
+            time = 600_000,
+            timeIncrement = 1_000,
+            timeLimit = GameTimeLimit.LIMITED,
+            variant = GameVariant.CLASSIC,
+            recordable = false,
+            side = GameSideSelection.RANDOM,
+        )
+
+    private fun seek(
+        id: String,
+        userId: Long,
+        side: GameSideSelection,
+    ) = MatchmakingSeek(
+        id = id,
+        userId = userId,
+        rating = 1500,
+        criteria =
+            MatchmakingCriteria(
+                variant = GameVariant.CLASSIC,
+                timeLimit = GameTimeLimit.LIMITED,
+                time = 600_000,
+                timeIncrement = 1_000,
+                bet = BigDecimal.TEN,
+                recordable = false,
+                side = side,
+            ),
+        queuedAtEpochMs = 0,
+    )
+
+    private fun user(
+        id: Long,
+        nickname: String,
+    ) = User(id = id, email = "$nickname@example.com", nickname = nickname, roles = listOf(UserRole.USER))
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
+}
