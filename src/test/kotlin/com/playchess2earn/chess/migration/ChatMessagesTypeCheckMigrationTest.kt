@@ -70,7 +70,7 @@ class ChatMessagesTypeCheckMigrationTest {
                 .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
                 .locations("classpath:db/migration")
                 .baselineVersion("61")
-                .target("62")
+                .target("66")
                 .load()
 
         flyway.baseline()

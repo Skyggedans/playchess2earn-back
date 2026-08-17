@@ -44,6 +44,18 @@ spring:
     enabled: true
     baseline-on-migrate: true
     baseline-version: 0
+    postgresql:
+      # Take the migration lock as a session advisory lock rather than inside a
+      # transaction. Flyway's default holds its lock connection `idle in
+      # transaction` for the whole run, and `CREATE INDEX CONCURRENTLY` waits
+      # for every concurrent transaction to finish — including that one. V56
+      # therefore deadlocked against Flyway itself and the application never
+      # started: no error, no timeout, just a process sitting on
+      # "Migrating schema public to version 56" forever.
+      #
+      # Invisible to the tests, which drive Flyway on their own connection and
+      # so never meet the lock.
+      transactional-lock: false
   mail:
     domain: ${SPRING_MAIL_DOMAIN:playchess2earn.com}
     host: ${SPRING_MAIL_HOST:}
