@@ -72,6 +72,44 @@ class TribunalService(
         )
     }
 
+    /**
+     * Open a case from a reported chat message.
+     *
+     * Distinct from [openCaseFromComplaint] because a complaint is game-scoped —
+     * it validates that both parties played the same board, which is false for a
+     * spectator reporting a message — and because the evidence here is the text
+     * itself rather than a game to replay. Hence `gameId = null`, which
+     * [TribunalCase] has always allowed.
+     *
+     * Deduped on the same terms: one open CHAT_ABUSE case per accused at a time,
+     * so a room that turns on somebody produces one review rather than forty.
+     */
+    @Transactional
+    fun openChatAbuseCase(
+        accusedNickname: String,
+        reporterNickname: String,
+        evidence: String,
+    ): TribunalCase? {
+        val hasOpenCase =
+            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+                accusedNickname,
+                TribunalCaseType.CHAT_ABUSE,
+                CaseStatus.OPEN,
+            )
+
+        if (hasOpenCase) return null
+
+        return openCase(
+            type = TribunalCaseType.CHAT_ABUSE,
+            gameId = null,
+            complaintId = null,
+            accusedNickname = accusedNickname,
+            reporterNickname = reporterNickname,
+            evidence = evidence,
+            stake = null,
+        )
+    }
+
     @Transactional
     fun openEngineAssistanceCase(
         gameId: String?,
