@@ -300,6 +300,30 @@ livekit:
 # Takes a RESTART — bound at startup, not @RefreshScope. Every per-subsystem flag
 # below is the same, so there is no faster lever hiding behind this one; what it
 # buys is not having to know which of eight names to reach for.
+chat:
+  # Flood control, counted per user across every room — a limit scoped to one
+  # room is defeated by opening two. These are not moderation: they decide
+  # nobody is abusive, they stop one person from owning a room.
+  #
+  # Its own kill switch rather than `anticheat.enabled`, which is scoped to
+  # cheat detection and payout holds: turning the detector off must not
+  # simultaneously open every chat room to a flooder. With this off only the
+  # empty-message check survives.
+  limits:
+    enabled: ${CHAT_LIMITS_ENABLED:true}
+    max-length: ${CHAT_MAX_LENGTH:500}
+    messages-per-window: ${CHAT_MESSAGES_PER_WINDOW:5}
+    window: ${CHAT_WINDOW:PT10S}
+    # messages-per-window alone permits five in one breath, which reads as a
+    # flood even though the ten-second budget is intact.
+    min-interval: ${CHAT_MIN_INTERVAL:PT0.7S}
+    duplicate-window: ${CHAT_DUPLICATE_WINDOW:PT30S}
+    # Bounded because the history endpoint permits anonymous reads and an arena
+    # room runs for hours. The repository's derived query fixes a literal 200 —
+    # this may be lowered, not raised past it.
+    history-size: ${CHAT_HISTORY_SIZE:200}
+    reports-per-hour: ${CHAT_REPORTS_PER_HOUR:10}
+
 anticheat:
   enabled: ${ANTICHEAT_ENABLED:true}
 

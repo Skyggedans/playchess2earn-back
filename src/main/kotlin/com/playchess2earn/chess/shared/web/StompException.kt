@@ -1,9 +1,25 @@
 package com.playchess2earn.chess.shared.web
 
-
 abstract class StompException(
     val code: StompErrorCode,
-    message: String
+    message: String,
 ) : RuntimeException(message) {
+    /** The topic of the thing that refused — a game, a chat room. */
     abstract val destination: String
+
+    /**
+     * Where the refusal is actually published.
+     *
+     * The room's companion error topic by default: every client that reads a
+     * destination is auto-subscribed to `<destination>/errors`. A subclass
+     * overrides this when the refusal is one person's business rather than the
+     * room's — an arena would otherwise show one member's rejection to the
+     * whole audience.
+     *
+     * The suffix is appended here, once. Subclasses used to bake `/errors` into
+     * [destination] as well, so every error was published one segment deeper
+     * than any client subscribes and none was ever delivered.
+     */
+    open val errorDestination: String
+        get() = "$destination/errors"
 }

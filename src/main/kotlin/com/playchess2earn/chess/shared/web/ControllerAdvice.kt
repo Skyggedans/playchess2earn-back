@@ -89,6 +89,16 @@ class ControllerAdvice(
             .body(apiExceptionDto)
     }
 
+    /**
+     * Publish a refused STOMP command where the exception says it belongs.
+     *
+     * The suffix used to be appended here, on top of subclasses that had
+     * already baked it into their destination, so every error landed one
+     * segment deeper than any client subscribes and none was ever delivered.
+     * The topic is now the exception's to decide — see
+     * [StompException.errorDestination] — which is also what lets a chat
+     * refusal go to one sender rather than to a whole room.
+     */
     @MessageExceptionHandler
     fun handleMessageException(
         exception: StompException,
@@ -96,7 +106,7 @@ class ControllerAdvice(
         source: Message<*>,
     ) {
         socket.convertAndSend(
-            "${exception.destination}/errors",
+            exception.errorDestination,
             StompExceptionDto(exception.code.name, exception.message),
         )
     }

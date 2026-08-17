@@ -3,6 +3,7 @@ package com.playchess2earn.chess
 import com.playchess2earn.chess.analysis.AnalysisAutoProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
+import com.playchess2earn.chess.chat.ChatLimitsProperties
 import com.playchess2earn.chess.collusion.CollusionProperties
 import com.playchess2earn.chess.crypto.CryptoProperties
 import com.playchess2earn.chess.email.MailProperties
@@ -46,6 +47,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     AnalysisAutoProperties::class,
     AnalysisProperties::class,
     AntiCheatProperties::class,
+    ChatLimitsProperties::class,
     CollusionProperties::class,
     CorsProperties::class,
     CryptoProperties::class,
