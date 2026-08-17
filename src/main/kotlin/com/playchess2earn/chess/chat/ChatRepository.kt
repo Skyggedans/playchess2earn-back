@@ -23,4 +23,12 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
         types: Collection<ChatMessageType>,
     ): List<ChatMessage>
 
+    /**
+     * One batch of messages past the retention window.
+     *
+     * Batched rather than a single bulk delete: the first sweep on a long-lived
+     * database can face an enormous backlog, and one statement holding locks
+     * over all of it is worse than several passes.
+     */
+    fun findTop500ByCreatedAtBefore(cutoff: Date): List<ChatMessage>
 }

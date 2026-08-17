@@ -335,6 +335,13 @@ chat:
     # this may be lowered, not raised past it.
     history-size: ${CHAT_HISTORY_SIZE:200}
     reports-per-hour: ${CHAT_REPORTS_PER_HOUR:10}
+    # How long chat is kept. Unset = forever, which is where this arrived.
+    # Chat is free-text user content served without authentication, and there is
+    # no account-erasure path anywhere in the product yet — a window bounds the
+    # exposure, it does not answer a deletion request. Off by default so enabling
+    # it is a decision with a number attached rather than a silent data loss.
+    retention: ${CHAT_RETENTION:}
+    retention-sweep-rate: ${CHAT_RETENTION_SWEEP_RATE:PT6H}
 
 anticheat:
   enabled: ${ANTICHEAT_ENABLED:true}

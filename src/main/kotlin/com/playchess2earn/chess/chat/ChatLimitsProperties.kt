@@ -59,4 +59,18 @@ data class ChatLimitsProperties(
      * intake queue rather than at a room.
      */
     val reportsPerHour: Int = 10,
+    /**
+     * How long chat is kept. Null = forever, which is the state this arrived in.
+     *
+     * Chat is free-text user content served without authentication and, until
+     * this existed, retained indefinitely with no erasure path anywhere in the
+     * product. A window bounds that; it does not answer a deletion *request*,
+     * which still needs an account-erasure path that does not exist yet.
+     *
+     * Off by default so enabling it is somebody's decision with a number
+     * attached, not a silent data loss on the next deploy.
+     */
+    val retention: Duration? = null,
+    /** How often the retention sweep runs. */
+    val retentionSweepRate: Duration = Duration.ofHours(6),
 )
