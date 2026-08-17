@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.reputation.AccountLockService
+import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.event.TribunalCaseOpenedEvent
@@ -34,6 +35,7 @@ class TribunalService(
     private val gameRepository: GameRepository,
     private val reputationService: ReputationService,
     private val accountLockService: AccountLockService,
+    private val chatMuteService: ChatMuteService,
     private val eventPublisher: ApplicationEventPublisher,
     private val props: TribunalProperties,
 ) {
@@ -265,6 +267,7 @@ class TribunalService(
             )
 
             lockFromVerdict(case, accusedUserId, now)
+            muteFromVerdict(case, accusedUserId, now)
         }
 
         if (accusedUserId != null) {
@@ -311,6 +314,32 @@ class TribunalService(
             reason = case.type.verdictReason,
             caseId = case.id,
             until = until,
+        )
+    }
+
+    /**
+     * Applies [TribunalCaseType.chatMuteDays]. Types with none leave chat alone.
+     *
+     * Synchronous and in the same transaction as [lockFromVerdict], for the same
+     * reason and with the same instant — CHAT_ABUSE has advertised "7-day chat
+     * mute" since the case type shipped, and until now nothing carried it out.
+     *
+     * A mute is not a lock: the muted player keeps playing. Conflating them
+     * would either bar every rude player from the board or silence every
+     * convicted cheat, and neither is the sentence that was published.
+     */
+    private fun muteFromVerdict(
+        case: TribunalCase,
+        accusedUserId: Long,
+        now: Date,
+    ) {
+        val days = case.type.chatMuteDays ?: return
+
+        chatMuteService.mute(
+            userId = accusedUserId,
+            reason = case.type.verdictReason,
+            caseId = case.id,
+            until = Date.from(now.toInstant().plus(Duration.ofDays(days))),
         )
     }
 }

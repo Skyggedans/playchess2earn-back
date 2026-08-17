@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.reputation.AccountLockService
+import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -25,9 +26,7 @@ import org.springframework.context.ApplicationEventPublisher
 import java.util.Date
 import java.util.Optional
 
-
 class TribunalServiceTest {
-
     private val caseRepository = mock(TribunalCaseRepository::class.java)
     private val voteRepository = mock(TribunalVoteRepository::class.java)
     private val moderatorService = mock(TribunalModeratorService::class.java)
@@ -35,32 +34,44 @@ class TribunalServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val reputationService = mock(ReputationService::class.java)
     private val accountLockService = mock(AccountLockService::class.java)
+    private val chatMuteService = mock(ChatMuteService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties() // window 48h, panel 5, threshold 4, rationale 20
 
-    private val service = TribunalService(
-        caseRepository, voteRepository, moderatorService, userRepository,
-        gameRepository, reputationService, accountLockService, eventPublisher, props,
-    )
+    private val service =
+        TribunalService(
+            caseRepository,
+            voteRepository,
+            moderatorService,
+            userRepository,
+            gameRepository,
+            reputationService,
+            accountLockService,
+            chatMuteService,
+            eventPublisher,
+            props,
+        )
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
     private val validRationale = "This clearly proves the violation beyond doubt."
 
-    private fun openCaseEntity(type: TribunalCaseType = TribunalCaseType.ENGINE_ASSISTANCE) = TribunalCase(
-        id = 1L,
-        gameId = "g1",
-        type = type,
-        accusedNickname = "accused",
-        status = CaseStatus.OPEN,
-    )
+    private fun openCaseEntity(type: TribunalCaseType = TribunalCaseType.ENGINE_ASSISTANCE) =
+        TribunalCase(
+            id = 1L,
+            gameId = "g1",
+            type = type,
+            accusedNickname = "accused",
+            status = CaseStatus.OPEN,
+        )
 
-    private fun sealed(nickname: String, choice: VoteChoice) =
-        TribunalVote(caseId = 1L, reviewerNickname = nickname, vote = choice, sealedAt = Date())
+    private fun sealed(
+        nickname: String,
+        choice: VoteChoice,
+    ) = TribunalVote(caseId = 1L, reviewerNickname = nickname, vote = choice, sealedAt = Date())
 
-    private fun accusedUser() =
-        User(id = 7L, email = "a@example.com", nickname = "accused", roles = listOf(UserRole.USER))
+    private fun accusedUser() = User(id = 7L, email = "a@example.com", nickname = "accused", roles = listOf(UserRole.USER))
 
     @Test
     fun openCaseAssignsFiveReviewersExcludingTheAccusedAndRecentOpponents() {
@@ -104,7 +115,12 @@ class TribunalServiceTest {
         assertThat(saved.value.verdict).isEqualTo(Verdict.GUILTY)
         // ENGINE_ASSISTANCE penalty, TRIBUNAL source, tied to the case.
         verify(reputationService).applyEvent(
-            7L, -40, "Engine assistance confirmed by Tribunal", ReputationSource.TRIBUNAL, 1L, null,
+            7L,
+            -40,
+            "Engine assistance confirmed by Tribunal",
+            ReputationSource.TRIBUNAL,
+            1L,
+            null,
         )
     }
 
@@ -132,7 +148,10 @@ class TribunalServiceTest {
         // `reason` is a non-null Kotlin param and eq() returns null, so it needs
         // laundering through nn() or the intrinsic null-check aborts the verify.
         verify(accountLockService).lock(
-            eq(7L), nn(eq("Multi-accounting confirmed by Tribunal")), eq(1L), until.capture(),
+            eq(7L),
+            nn(eq("Multi-accounting confirmed by Tribunal")),
+            eq(1L),
+            until.capture(),
         )
 
         // A tolerance, never an exact Date: `now` is stamped inside resolve().
@@ -148,9 +167,71 @@ class TribunalServiceTest {
         service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
 
         verify(reputationService).applyEvent(
-            7L, -5, "Chat abuse confirmed by Tribunal", ReputationSource.TRIBUNAL, 1L, null,
+            7L,
+            -5,
+            "Chat abuse confirmed by Tribunal",
+            ReputationSource.TRIBUNAL,
+            1L,
+            null,
         )
         verifyNoInteractions(accountLockService)
+    }
+
+    /**
+     * The other half of CHAT_ABUSE's published sentence: "−5 reputation · 7-day
+     * chat mute". Until this existed the second clause was a promise the code
+     * could not keep.
+     */
+    @Test
+    fun aGuiltyChatAbuseVerdictMutesTheAccusedForSevenDays() {
+        givenFourGuiltyVotesOn(TribunalCaseType.CHAT_ABUSE)
+
+        val before = Date()
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        val until = ArgumentCaptor.forClass(Date::class.java)
+
+        verify(chatMuteService).mute(
+            eq(7L),
+            nn(eq("Chat abuse confirmed by Tribunal")),
+            eq(1L),
+            until.capture(),
+        )
+
+        // A tolerance, never an exact Date: `now` is stamped inside resolve().
+        assertThat(until.value).isCloseTo(Date(before.time + 7 * 86_400_000L), 5000)
+    }
+
+    @Test
+    fun aGuiltyEngineAssistanceVerdictLocksButDoesNotMute() {
+        // A mute is for what somebody said. Cheating is not something somebody
+        // said, and it carries its own, harsher sanction.
+        givenFourGuiltyVotesOn(TribunalCaseType.ENGINE_ASSISTANCE)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(chatMuteService)
+    }
+
+    @Test
+    fun aNotGuiltyChatAbuseVerdictMutesNobody() {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity(TribunalCaseType.CHAT_ABUSE)))
+        given(voteRepository.findByCaseIdAndReviewerNickname(1L, "m5"))
+            .willReturn(TribunalVote(caseId = 1L, reviewerNickname = "m5"))
+        given(voteRepository.findAllByCaseId(1L)).willReturn(
+            listOf(
+                sealed("m1", VoteChoice.NOT_GUILTY),
+                sealed("m2", VoteChoice.NOT_GUILTY),
+                sealed("m3", VoteChoice.NOT_GUILTY),
+                sealed("m4", VoteChoice.NOT_GUILTY),
+                sealed("m5", VoteChoice.NOT_GUILTY),
+            ),
+        )
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(chatMuteService)
     }
 
     /**

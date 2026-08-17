@@ -13,12 +13,22 @@ enum class TribunalCaseType(
     val verdictReason: String,
     val penaltySummary: String,
     /**
-     * What a GUILTY verdict does to account access. The three NONE types
-     * promise a mute or a clawback in their [penaltySummary], not a lock —
-     * and neither mechanism exists yet. Pinned by `TribunalCaseTypeTest`: a
-     * sentencing change should require editing a test that says so.
+     * What a GUILTY verdict does to account access. The NONE types promise a
+     * mute or a clawback in their [penaltySummary], not a lock. The mute now
+     * exists — see [chatMuteDays] — the clawback still does not. Pinned by
+     * `TribunalCaseTypeTest`: a sentencing change should require editing a test
+     * that says so.
      */
     val lockPolicy: TribunalLockPolicy,
+    /**
+     * Days of chat mute a GUILTY verdict imposes, or null for none.
+     *
+     * Lives beside [penaltySummary] rather than in `TribunalProperties` because
+     * it *is* the published sentence: the summary says "7-day chat mute" and
+     * this is the seven. A configurable term would let the two drift, so the
+     * platform would promise one thing and serve another.
+     */
+    val chatMuteDays: Long? = null,
 ) {
     CHAT_ABUSE(
         "Chat abuse",
@@ -26,6 +36,7 @@ enum class TribunalCaseType(
         "Chat abuse confirmed by Tribunal",
         "−5 reputation · 7-day chat mute",
         TribunalLockPolicy.NONE,
+        chatMuteDays = 7,
     ),
     SANDBAGGING(
         "Sandbagging",

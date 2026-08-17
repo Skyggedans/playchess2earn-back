@@ -37,6 +37,7 @@ class UserService(
     private val userChallengePolicyProvider: UserChallengePolicyProvider,
     private val sessionService: SessionService,
     private val accountLockProvider: AccountLockProvider,
+    private val chatMuteProvider: ChatMuteProvider,
 ) {
     /**
      * Overlays the caller's OWN standing account lock. Called from
@@ -55,6 +56,27 @@ class UserService(
                     lockedAt = lock.lockedAt.time,
                     lockedUntil = lock.lockedUntil?.time,
                     caseId = lock.caseId,
+                ),
+        )
+    }
+
+    /**
+     * Overlays the caller's OWN standing chat mute, on the same terms as
+     * [withAccountLock]: the client needs it to explain a disabled composer,
+     * and nobody else's client needs it at all.
+     */
+    private fun withChatMute(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        val mute = chatMuteProvider.muteFor(userId) ?: return dto
+
+        return dto.copy(
+            mute =
+                ChatMuteDto(
+                    reason = mute.reason,
+                    mutedAt = mute.mutedAt.time,
+                    mutedUntil = mute.mutedUntil?.time,
+                    caseId = mute.caseId,
                 ),
         )
     }
@@ -158,7 +180,7 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = userMapper.mapToDto(user)
 
-        return withAccountLock(withGameStats(userDto.copy(roles = user.roles)))
+        return withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles))))
     }
 
     @Transactional

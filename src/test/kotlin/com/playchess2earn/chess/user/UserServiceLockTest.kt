@@ -41,6 +41,7 @@ class UserServiceLockTest {
         userChallengePolicyProvider = userChallengePolicyProvider,
         sessionService = mock(SessionService::class.java),
         accountLockProvider = accountLockProvider,
+        chatMuteProvider = mock(ChatMuteProvider::class.java),
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.

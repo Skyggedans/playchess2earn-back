@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.event.LobbyGameCreatedEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.web.StompErrorCode
+import com.playchess2earn.chess.user.ChatMuteProvider
 import com.playchess2earn.chess.user.UserService
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
@@ -24,6 +25,7 @@ class ChatService(
     private val eventPublisher: ApplicationEventPublisher,
     private val rateLimiter: ChatRateLimiter,
     private val limits: ChatLimitsProperties,
+    private val chatMuteProvider: ChatMuteProvider,
 ) {
     /**
      * Everything a message must survive before it is anybody else's problem.
@@ -32,8 +34,10 @@ class ChatService(
      * much as cost: a person who is muted is told they are muted, not that they
      * are posting too fast, so the mute check precedes the rate limit.
      *
-     * With `chat.limits.enabled` false only the empty check runs — a blank
-     * message is malformed input, not a limit.
+     * With `chat.limits.enabled` false only the empty check and the mute
+     * survive — a blank message is malformed input rather than a limit, and a
+     * mute is a Tribunal sentence that a flood-control switch has no business
+     * lifting.
      */
     private fun guard(
         userId: Long,
@@ -44,6 +48,19 @@ class ChatService(
 
         if (content.isBlank()) {
             throw ChatException(StompErrorCode.CHAT_MESSAGE_EMPTY, "Message is empty", topic, userId)
+        }
+
+        // A sentence, not a limit, so it outlives the kill switch: turning flood
+        // control off must not quietly un-mute everybody the Tribunal has
+        // silenced. Checked in every room, including a player's own board — a
+        // mute confined to the arena is trivially worked around.
+        chatMuteProvider.muteFor(userId)?.let { mute ->
+            throw ChatException(
+                StompErrorCode.CHAT_MUTED,
+                mute.mutedUntil?.let { "Muted until $it" } ?: "Muted",
+                topic,
+                userId,
+            )
         }
 
         if (!limits.enabled) return content

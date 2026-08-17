@@ -4,6 +4,8 @@ import com.playchess2earn.chess.chat.dto.StompChatMessageDto
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.web.StompErrorCode
+import com.playchess2earn.chess.user.ChatMuteProvider
+import com.playchess2earn.chess.user.ChatMuteSnapshot
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
@@ -21,6 +23,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.core.Authentication
+import java.util.Date
 
 /**
  * What a message has to survive, and where a refusal is delivered.
@@ -44,8 +47,24 @@ class ChatServiceTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
+    private val chatMuteProvider = mock(ChatMuteProvider::class.java)
+
     private fun service(props: ChatLimitsProperties = ChatLimitsProperties()) =
-        ChatService(chatRepository, chatMapper, gameRepository, userService, eventPublisher, rateLimiter, props)
+        ChatService(
+            chatRepository,
+            chatMapper,
+            gameRepository,
+            userService,
+            eventPublisher,
+            rateLimiter,
+            props,
+            chatMuteProvider,
+        )
+
+    private fun muted(until: Date? = Date(System.currentTimeMillis() + 86_400_000L)) {
+        given(chatMuteProvider.muteFor(anyLong()))
+            .willReturn(ChatMuteSnapshot(reason = "Chat abuse", caseId = 5L, mutedAt = Date(0), mutedUntil = until))
+    }
 
     @BeforeEach
     fun setUp() {
@@ -148,6 +167,70 @@ class ChatServiceTest {
         sendTournament("x".repeat(5_000), off)
 
         verify(rateLimiter, never()).check(anyLong(), nn(anyString()))
+        verify(chatRepository).saveAndFlush(nn(any(ChatMessage::class.java)))
+    }
+
+    @Test
+    fun `a muted sender is refused, and told so`() {
+        muted()
+
+        val error = refusal("hello")
+
+        assertThat(error.code).isEqualTo(StompErrorCode.CHAT_MUTED)
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+    }
+
+    @Test
+    fun `a muted sender is told about the mute, not about the rate limit`() {
+        // Honesty, and the reason the mute check precedes the limiter: somebody
+        // serving a Tribunal sentence must not be told they are typing too fast.
+        muted()
+        given(rateLimiter.check(anyLong(), nn(anyString()))).willReturn(ChatRateVerdict.TOO_MANY)
+
+        assertThat(refusal("hello").code).isEqualTo(StompErrorCode.CHAT_MUTED)
+
+        verify(rateLimiter, never()).check(anyLong(), nn(anyString()))
+    }
+
+    @Test
+    fun `the flood-control kill switch does not lift a Tribunal mute`() {
+        // THE test for the switch. It turns off flood control; a mute is a
+        // sentence, and an operator silencing the limiter must not silently
+        // un-mute everybody the Tribunal has convicted.
+        muted()
+
+        assertThat(refusal("hello", ChatLimitsProperties(enabled = false)).code)
+            .isEqualTo(StompErrorCode.CHAT_MUTED)
+    }
+
+    @Test
+    fun `a mute silences the player's own board too, not just the arena`() {
+        // A mute confined to the arena is worked around by opening a game.
+        muted()
+
+        val game = mock(com.playchess2earn.chess.game.Game::class.java)
+
+        given(game.whitePlayerNickname).willReturn("sender")
+        given(gameRepository.findById(nn(anyString()))).willReturn(java.util.Optional.of(game))
+
+        val error =
+            catchThrowableOfType(ChatException::class.java) {
+                service().sendGameMessage(authentication, "g-1", "hello")
+            }
+
+        assertThat(error.code).isEqualTo(StompErrorCode.CHAT_MUTED)
+        assertThat(error.errorDestination).isEqualTo("/topic/user/7/chat/errors")
+    }
+
+    @Test
+    fun `an expired mute does not silence anybody`() {
+        // The provider computes expiry, so "no mute" is what arrives here — this
+        // pins that the service asks rather than reading a raw row.
+        given(chatMuteProvider.muteFor(anyLong())).willReturn(null)
+
+        sendTournament("hello")
+
         verify(chatRepository).saveAndFlush(nn(any(ChatMessage::class.java)))
     }
 

@@ -89,4 +89,11 @@ data class UserDto(
      */
     @param:JsonProperty("lock")
     val lock: AccountLockDto? = null,
+    /**
+     * The caller's OWN standing chat mute, on exactly the same terms as [lock]:
+     * `getCurrentUser` only, nullable so MapStruct may leave it unset, omitted
+     * from the payload entirely for everybody who is not muted.
+     */
+    @param:JsonProperty("mute")
+    val mute: ChatMuteDto? = null,
 )
