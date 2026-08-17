@@ -35,6 +35,7 @@ class TribunalServiceTest {
     private val reputationService = mock(ReputationService::class.java)
     private val accountLockService = mock(AccountLockService::class.java)
     private val chatMuteService = mock(ChatMuteService::class.java)
+    private val chatModerationService = mock(com.playchess2earn.chess.chat.ChatModerationService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties() // window 48h, panel 5, threshold 4, rationale 20
 
@@ -48,6 +49,7 @@ class TribunalServiceTest {
             reputationService,
             accountLockService,
             chatMuteService,
+            chatModerationService,
             eventPublisher,
             props,
         )

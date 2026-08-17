@@ -14,4 +14,7 @@ interface ChatReportRepository : JpaRepository<ChatReport, Long> {
         messageId: UUID,
         reporterNickname: String,
     ): Boolean
+
+    /** Every message reported under one case — what a GUILTY verdict hides. */
+    fun findAllByCaseId(caseId: Long): List<ChatReport>
 }

@@ -302,7 +302,7 @@ class ChatService(
         type: ChatMessageType,
     ): List<StompChatMessageDto> =
         chatRepository
-            .findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            .findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 gameId,
                 listOf(type, ChatMessageType.SYSTEM),
             ).take(limits.historySize)

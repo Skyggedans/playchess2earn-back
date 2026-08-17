@@ -65,4 +65,12 @@ class ChatMessage(
     val replyTo: ChatMessage? = null,
     @Column
     val read: Boolean = false,
+    // Set when a CHAT_ABUSE verdict resolves GUILTY against this message. The
+    // row is kept — it is the evidence behind a case, and a case is appealable —
+    // but it stops being served to anybody.
+    @Column(name = "hidden", nullable = false)
+    val hidden: Boolean = false,
+    /** The Tribunal case that hid it, so an appeal has something to reverse. */
+    @Column(name = "hidden_by_case_id")
+    val hiddenByCaseId: Long? = null,
 ) : AbstractEntity()

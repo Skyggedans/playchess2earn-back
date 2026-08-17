@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.chat.ChatModerationService
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
@@ -36,6 +37,7 @@ class TribunalService(
     private val reputationService: ReputationService,
     private val accountLockService: AccountLockService,
     private val chatMuteService: ChatMuteService,
+    private val chatModerationService: ChatModerationService,
     private val eventPublisher: ApplicationEventPublisher,
     private val props: TribunalProperties,
 ) {
@@ -306,6 +308,7 @@ class TribunalService(
 
             lockFromVerdict(case, accusedUserId, now)
             muteFromVerdict(case, accusedUserId, now)
+            hideFromVerdict(case)
         }
 
         if (accusedUserId != null) {
@@ -353,6 +356,23 @@ class TribunalService(
             caseId = case.id,
             until = until,
         )
+    }
+
+    /**
+     * Takes the convicted messages out of circulation.
+     *
+     * Only for case types that carry a chat sentence — the same test as
+     * [muteFromVerdict], because hiding somebody's words is part of the same
+     * judgement about what they said. A sandbagging verdict has no business
+     * touching chat.
+     *
+     * Silencing the author while leaving the abuse up was the outcome of every
+     * successful report until this existed.
+     */
+    private fun hideFromVerdict(case: TribunalCase) {
+        if (case.type.chatMuteDays == null) return
+
+        chatModerationService.hideReportedMessages(case.id!!)
     }
 
     /**

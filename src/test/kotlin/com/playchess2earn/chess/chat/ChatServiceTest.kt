@@ -240,7 +240,7 @@ class ChatServiceTest {
         val newer = ChatMessage(type = ChatMessageType.TOURNAMENT, content = "second", lobbyGameId = "arena-1")
 
         given(
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 nn(anyString()),
                 nn(any()),
             ),
@@ -261,7 +261,7 @@ class ChatServiceTest {
     @Test
     fun `history includes the room's own type alongside SYSTEM`() {
         given(
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 nn(anyString()),
                 nn(any()),
             ),
@@ -272,7 +272,7 @@ class ChatServiceTest {
         @Suppress("UNCHECKED_CAST")
         val types = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<ChatMessageType>>
 
-        verify(chatRepository).findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+        verify(chatRepository).findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
             nn(anyString()),
             nn(types.capture()),
         )

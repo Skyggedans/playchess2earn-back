@@ -32,7 +32,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
         post("arena-1", ChatMessageType.TOURNAMENT, "third")
 
         val tail =
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 "arena-1",
                 listOf(ChatMessageType.TOURNAMENT, ChatMessageType.SYSTEM),
             )
@@ -47,7 +47,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
         post("game-9", ChatMessageType.IN_GAME, "board talk")
 
         val arena =
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 "arena-1",
                 listOf(ChatMessageType.TOURNAMENT, ChatMessageType.SYSTEM),
             )
@@ -63,7 +63,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
         post("game-9", ChatMessageType.SPECTATOR, "the gallery")
 
         val players =
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 "game-9",
                 listOf(ChatMessageType.IN_GAME, ChatMessageType.SYSTEM),
             )
@@ -77,7 +77,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
 
         for (type in listOf(ChatMessageType.IN_GAME, ChatMessageType.SPECTATOR)) {
             val room =
-                chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+                chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                     "game-9",
                     listOf(type, ChatMessageType.SYSTEM),
                 )
@@ -95,7 +95,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
         post("arena-1", ChatMessageType.TOURNAMENT, long)
 
         val tail =
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 "arena-1",
                 listOf(ChatMessageType.TOURNAMENT),
             )
@@ -108,7 +108,7 @@ class ChatRepositoryTest : PostgresRepositoryTest() {
         repeat(210) { post("arena-1", ChatMessageType.TOURNAMENT, "msg $it") }
 
         val tail =
-            chatRepository.findTop200ByLobbyGameIdAndTypeInOrderByCreatedAtDesc(
+            chatRepository.findTop200ByLobbyGameIdAndTypeInAndHiddenFalseOrderByCreatedAtDesc(
                 "arena-1",
                 listOf(ChatMessageType.TOURNAMENT),
             )
