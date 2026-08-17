@@ -2,12 +2,11 @@ package com.playchess2earn.chess.seo
 
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
-import java.nio.charset.StandardCharsets
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
 import org.springframework.web.util.UriUtils
-
+import java.nio.charset.StandardCharsets
 
 /**
  * Renders the per-route SEO fragments that nginx injects into `index.html` via
@@ -27,21 +26,23 @@ class SeoService(
     @Value("\${seo.public-origin:https://playchess2earn.com}")
     private val origin: String,
 ) {
-    fun renderHead(originalUri: String): String = when (val route = routeOf(originalUri)) {
-        is SeoRoute.Home -> buildHead(homeMeta())
-        is SeoRoute.Players -> buildHead(playersMeta())
-        is SeoRoute.Profile -> profileHead(route.nickname, route.path)
-        is SeoRoute.Game -> gameHead(route.id, route.path)
-        is SeoRoute.Other -> buildHead(genericMeta(route.path))
-    }
+    fun renderHead(originalUri: String): String =
+        when (val route = routeOf(originalUri)) {
+            is SeoRoute.Home -> buildHead(homeMeta())
+            is SeoRoute.Players -> buildHead(playersMeta())
+            is SeoRoute.Profile -> profileHead(route.nickname, route.path)
+            is SeoRoute.Game -> gameHead(route.id, route.path)
+            is SeoRoute.Other -> buildHead(genericMeta(route.path))
+        }
 
-    fun renderBody(originalUri: String): String = when (val route = routeOf(originalUri)) {
-        is SeoRoute.Home -> homeBody()
-        is SeoRoute.Players -> playersBody()
-        is SeoRoute.Profile -> profileBody(route.nickname)
-        is SeoRoute.Game -> gameBody(route.id)
-        is SeoRoute.Other -> ""
-    }
+    fun renderBody(originalUri: String): String =
+        when (val route = routeOf(originalUri)) {
+            is SeoRoute.Home -> homeBody()
+            is SeoRoute.Players -> playersBody()
+            is SeoRoute.Profile -> profileBody(route.nickname)
+            is SeoRoute.Game -> gameBody(route.id)
+            is SeoRoute.Other -> ""
+        }
 
     // --- routing ---
 
@@ -79,16 +80,20 @@ class SeoService(
 
     // --- head meta ---
 
-    private fun profileHead(nickname: String, path: String): String {
-        val profile = userProvider.profileByNickname(nickname)
-            ?: return buildHead(
-                HeadMeta(
-                    title = "Player not found — $SITE_NAME",
-                    description = "This player profile does not exist on $SITE_NAME.",
-                    path = path,
-                    index = false,
-                ),
-            )
+    private fun profileHead(
+        nickname: String,
+        path: String,
+    ): String {
+        val profile =
+            userProvider.profileByNickname(nickname)
+                ?: return buildHead(
+                    HeadMeta(
+                        title = "Player not found — $SITE_NAME",
+                        description = "This player profile does not exist on $SITE_NAME.",
+                        path = path,
+                        index = false,
+                    ),
+                )
 
         return buildHead(
             HeadMeta(
@@ -102,16 +107,20 @@ class SeoService(
         )
     }
 
-    private fun gameHead(id: String, path: String): String {
-        val game = gameProvider.summaryById(id)
-            ?: return buildHead(
-                HeadMeta(
-                    title = "Game not found — $SITE_NAME",
-                    description = "This chess game does not exist on $SITE_NAME.",
-                    path = path,
-                    index = false,
-                ),
-            )
+    private fun gameHead(
+        id: String,
+        path: String,
+    ): String {
+        val game =
+            gameProvider.summaryById(id)
+                ?: return buildHead(
+                    HeadMeta(
+                        title = "Game not found — $SITE_NAME",
+                        description = "This chess game does not exist on $SITE_NAME.",
+                        path = path,
+                        index = false,
+                    ),
+                )
 
         val white = game.whiteNickname ?: "White"
         val black = game.blackNickname ?: "Black"
@@ -131,45 +140,49 @@ class SeoService(
         )
     }
 
-    private fun homeMeta() = HeadMeta(
-        title = "$SITE_NAME — Play Live Chess for Stakes",
-        description =
-            "$SITE_NAME is a play-to-earn chess platform: play live video chess " +
-                "matches for real stakes, climb Glicko-2 ratings and compete on the " +
-                "global leaderboard.",
-        path = "/",
-        jsonLd = homeJsonLd(),
-    )
+    private fun homeMeta() =
+        HeadMeta(
+            title = "$SITE_NAME — Play Live Chess for Stakes",
+            description =
+                "$SITE_NAME is a play-to-earn chess platform: play live video chess " +
+                    "matches for real stakes, climb Glicko-2 ratings and compete on the " +
+                    "global leaderboard.",
+            path = "/",
+            jsonLd = homeJsonLd(),
+        )
 
-    private fun playersMeta() = HeadMeta(
-        title = "Players & Leaderboard — $SITE_NAME",
-        description =
-            "Browse the $SITE_NAME leaderboard: top-rated players by variant and " +
-                "speed, live presence and follower counts.",
-        path = "/players",
-    )
+    private fun playersMeta() =
+        HeadMeta(
+            title = "Players & Leaderboard — $SITE_NAME",
+            description =
+                "Browse the $SITE_NAME leaderboard: top-rated players by variant and " +
+                    "speed, live presence and follower counts.",
+            path = "/players",
+        )
 
-    private fun genericMeta(path: String) = HeadMeta(
-        title = SITE_NAME,
-        description =
-            "$SITE_NAME — play-to-earn chess with live video matches, Glicko-2 " +
-                "ratings and a global leaderboard.",
-        path = path,
-        index = false,
-    )
+    private fun genericMeta(path: String) =
+        HeadMeta(
+            title = SITE_NAME,
+            description =
+                "$SITE_NAME — play-to-earn chess with live video matches, Glicko-2 " +
+                    "ratings and a global leaderboard.",
+            path = path,
+            index = false,
+        )
 
     // --- body content (hidden, crawlable) ---
 
     private fun profileBody(nickname: String): String {
         val profile = userProvider.profileByNickname(nickname) ?: return ""
 
-        val facts = buildList {
-            add("Rating ${profile.rating}")
+        val facts =
+            buildList {
+                add("Rating ${profile.rating}")
 
-            if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
+                if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
 
-            if (!profile.country.isNullOrBlank()) add(esc(profile.country))
-        }.joinToString(" · ")
+                if (!profile.country.isNullOrBlank()) add(esc(profile.country))
+            }.joinToString(" · ")
 
         val bio = profile.bio?.takeIf { it.isNotBlank() }?.let { "<p>${esc(it.trim())}</p>" } ?: ""
 
@@ -188,7 +201,17 @@ class SeoService(
         val black = game.blackNickname
         val label = "${variantLabel(game.variant)} ${speedLabel(game.speed)}"
         val heading = "${esc(white ?: "White")} vs ${esc(black ?: "Black")} — $label chess game"
-        val moves = game.sans?.takeIf { it.isNotBlank() }?.let { "<p>Moves: ${esc(it)}</p>" } ?: ""
+
+        // Moves only after the game is over. This fragment is served in the initial
+        // HTML document for any /:id, so on a game in progress it would hand the
+        // live position to anything that can read the page — an engine overlay does
+        // not even have to touch the board canvas. Nothing is lost for search: the
+        // head marks an unfinished game `noindex` anyway.
+        val moves =
+            game.sans
+                ?.takeIf { game.finished && it.isNotBlank() }
+                ?.let { "<p>Moves: ${esc(it)}</p>" }
+                ?: ""
 
         return seoContent(
             "<h1>$heading</h1>" +
@@ -199,17 +222,19 @@ class SeoService(
         )
     }
 
-    private fun homeBody() = seoContent(
-        "<h1>$SITE_NAME — play live chess for stakes</h1>" +
-            "<p>$SITE_NAME is a play-to-earn chess platform with live video matches, " +
-            "Glicko-2 ratings and a global leaderboard.</p>" +
-            """<p><a href="/players">Players leaderboard</a></p>""",
-    )
+    private fun homeBody() =
+        seoContent(
+            "<h1>$SITE_NAME — play live chess for stakes</h1>" +
+                "<p>$SITE_NAME is a play-to-earn chess platform with live video matches, " +
+                "Glicko-2 ratings and a global leaderboard.</p>" +
+                """<p><a href="/players">Players leaderboard</a></p>""",
+        )
 
-    private fun playersBody() = seoContent(
-        "<h1>Players &amp; leaderboard</h1>" +
-            "<p>Top-rated $SITE_NAME players by variant and speed.</p>",
-    )
+    private fun playersBody() =
+        seoContent(
+            "<h1>Players &amp; leaderboard</h1>" +
+                "<p>Top-rated $SITE_NAME players by variant and speed.</p>",
+        )
 
     // --- builders / helpers ---
 
@@ -242,13 +267,14 @@ class SeoService(
     }
 
     private fun profileDescription(profile: SeoProfile): String {
-        val facts = buildList {
-            add("Rating ${profile.rating}")
+        val facts =
+            buildList {
+                add("Rating ${profile.rating}")
 
-            if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
+                if (profile.gamesCompleted > 0) add("${profile.gamesCompleted} games")
 
-            if (!profile.country.isNullOrBlank()) add(profile.country)
-        }.joinToString(" · ")
+                if (!profile.country.isNullOrBlank()) add(profile.country)
+            }.joinToString(" · ")
 
         val bio = profile.bio?.takeIf { it.isNotBlank() }?.trim()
 
@@ -259,11 +285,15 @@ class SeoService(
         }
     }
 
-    private fun profileJsonLd(profile: SeoProfile, url: String): String {
-        val image = profile.avatarUrl
-            ?.takeIf { it.isNotBlank() }
-            ?.let { ""","image":${jsonString(it)}""" }
-            ?: ""
+    private fun profileJsonLd(
+        profile: SeoProfile,
+        url: String,
+    ): String {
+        val image =
+            profile.avatarUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { ""","image":${jsonString(it)}""" }
+                ?: ""
 
         return """{"@context":"https://schema.org","@type":"ProfilePage",""" +
             """"mainEntity":{"@type":"Person","name":${jsonString(profile.nickname)},""" +
@@ -282,63 +312,74 @@ class SeoService(
         return """<p><a href="/@${enc(nickname)}">${esc(nickname)}</a></p>"""
     }
 
-    private fun seoContent(inner: String): String =
-        """<div id="seo-content" style="$SR_ONLY">$inner</div>"""
+    private fun seoContent(inner: String): String = """<div id="seo-content" style="$SR_ONLY">$inner</div>"""
 
-    private fun variantLabel(variant: GameVariant): String =
-        variant.name.lowercase().replace('_', ' ')
+    private fun variantLabel(variant: GameVariant): String = variant.name.lowercase().replace('_', ' ')
 
     private fun speedLabel(speed: Speed): String = speed.name.lowercase()
 
-    private fun metaName(name: String, content: String): String =
-        """<meta name="$name" content="${esc(content)}">"""
+    private fun metaName(
+        name: String,
+        content: String,
+    ): String = """<meta name="$name" content="${esc(content)}">"""
 
-    private fun metaProperty(property: String, content: String): String =
-        """<meta property="$property" content="${esc(content)}">"""
+    private fun metaProperty(
+        property: String,
+        content: String,
+    ): String = """<meta property="$property" content="${esc(content)}">"""
 
-    private fun link(rel: String, href: String): String =
-        """<link rel="$rel" href="${esc(href)}">"""
+    private fun link(
+        rel: String,
+        href: String,
+    ): String = """<link rel="$rel" href="${esc(href)}">"""
 
     private fun esc(value: String): String = HtmlUtils.htmlEscape(value)
 
     /** URL-encode a path segment (nickname/id) for use in an href or <loc>. */
-    private fun enc(value: String): String =
-        UriUtils.encodePathSegment(value, StandardCharsets.UTF_8)
+    private fun enc(value: String): String = UriUtils.encodePathSegment(value, StandardCharsets.UTF_8)
 
     /** Decode a URL-encoded path segment received via X-Original-URI. */
-    private fun decode(value: String): String =
-        UriUtils.decode(value, StandardCharsets.UTF_8)
+    private fun decode(value: String): String = UriUtils.decode(value, StandardCharsets.UTF_8)
 
     /** JSON string literal with `<`/`>` escaped so a value can't break out of the `<script>`. */
-    private fun jsonString(value: String): String = buildString {
-        append('"')
+    private fun jsonString(value: String): String =
+        buildString {
+            append('"')
 
-        for (char in value) {
-            when (char) {
-                '\\' -> append("\\\\")
-                '"' -> append("\\\"")
-                '<' -> append("\\u003c")
-                '>' -> append("\\u003e")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
+            for (char in value) {
+                when (char) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '<' -> append("\\u003c")
+                    '>' -> append("\\u003e")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
+                }
             }
-        }
 
-        append('"')
-    }
+            append('"')
+        }
 
     private sealed interface SeoRoute {
         data object Home : SeoRoute
 
         data object Players : SeoRoute
 
-        data class Profile(val nickname: String, val path: String) : SeoRoute
+        data class Profile(
+            val nickname: String,
+            val path: String,
+        ) : SeoRoute
 
-        data class Game(val id: String, val path: String) : SeoRoute
+        data class Game(
+            val id: String,
+            val path: String,
+        ) : SeoRoute
 
-        data class Other(val path: String) : SeoRoute
+        data class Other(
+            val path: String,
+        ) : SeoRoute
     }
 
     private data class HeadMeta(
@@ -359,17 +400,18 @@ class SeoService(
                 "clip:rect(0 0 0 0);clip-path:inset(50%);border:0;padding:0;margin:-1px"
 
         /** Single-segment paths that are app screens, so `/settings` is never a game. */
-        val RESERVED_TOP_LEVEL = setOf(
-            "players",
-            "signin",
-            "signup",
-            "forgot-password",
-            "reset-password",
-            "add-funds",
-            "emailconfirm",
-            "settings",
-            "tournament",
-            "404",
-        )
+        val RESERVED_TOP_LEVEL =
+            setOf(
+                "players",
+                "signin",
+                "signup",
+                "forgot-password",
+                "reset-password",
+                "add-funds",
+                "emailconfirm",
+                "settings",
+                "tournament",
+                "404",
+            )
     }
 }
