@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.lobby.dto.*
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Duration
+import java.time.Instant
 import java.util.*
 import java.util.function.Consumer
 
@@ -39,6 +41,9 @@ class LobbyService(
     private val userService: UserService,
     private val userRepository: UserRepository,
     private val accountLockProvider: AccountLockProvider,
+    private val recordingPolicy: RecordingPolicy,
+    private val limits: LobbyLimitsProperties,
+    private val antiCheat: AntiCheatProperties,
     @param:Lazy private val self: LobbyService,
 ) {
     /**
@@ -60,6 +65,40 @@ class LobbyService(
         accountLockProvider.lockFor(userId) ?: return
 
         throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+    }
+
+    /**
+     * Caps how many staked games two accounts may set up together in a day.
+     *
+     * A rate limit, not an accusation: two people who genuinely enjoy playing
+     * each other are nowhere near ten staked boards a day against one specific
+     * opponent, while a pair using the platform to move money is well past it.
+     * Raising the cost of that is worth more than catching it afterwards.
+     *
+     * Only staked direct challenges count — a challenge is where a player names
+     * their opponent, which is the arranged half of the problem. Casual games
+     * are untouched, and so is the matchmaking pool, which has its own
+     * repeat-pairing cooldown.
+     */
+    private fun requirePairChallengeAllowance(
+        creator: User,
+        lobbyGame: LobbyGame,
+    ) {
+        if (!antiCheat.enabled || !limits.enabled) return
+        if (lobbyGame.bet <= BigDecimal.ZERO) return
+
+        val creatorId = creator.id ?: return
+        val opponentId = userRepository.findByNickname(lobbyGame.nicknameToChallenge!!)?.id ?: return
+        val since = Date.from(Instant.now().minus(Duration.ofDays(1)))
+
+        val played = lobbyRepository.countStakedPairGamesSince(creatorId, opponentId, since)
+
+        if (played >= limits.maxStakedChallengesPerPairPerDay) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "You have played this opponent for stakes too many times today",
+            )
+        }
     }
 
     @ApplicationModuleListener
@@ -146,6 +185,7 @@ class LobbyService(
         createDto: LobbyGameCreateDto,
     ): LobbyGameDto {
         requireUnlocked(user)
+        recordingPolicy.requireRecordingFor(createDto.bet, createDto.recordable)
 
         val lobbyGame =
             LobbyGame(
@@ -175,6 +215,8 @@ class LobbyService(
             ) {
                 throw ApiException(HttpStatus.BAD_REQUEST, "Challenge is already created")
             }
+
+            requirePairChallengeAllowance(user, lobbyGame)
         }
 
         return lobbyRepository

@@ -89,6 +89,19 @@ class Game(
     @Column(name = "duration_ms")
     val durationMs: Long? = null,
     /**
+     * Who ended the game by choosing to: the resigner, or the player who
+     * proposed the draw that was then accepted.
+     *
+     * Null for every other ending — checkmate, timeout, forfeit, and crucially a
+     * draw that arrived by stalemate, threefold or the fifty-move rule. That
+     * distinction is the whole point: a `DRAW` row was previously
+     * indistinguishable from an agreed one, because `offerNickname` is nulled in
+     * place by the accept with no audit row and no system message to recover it
+     * from afterwards.
+     */
+    @Column(name = "concluded_by")
+    val concludedBy: String? = null,
+    /**
      * What the game settled for, captured when the result was decided (see
      * `GameService.settleRating`): each player's stake, the rake taken off the
      * winner's credit, and whether the money ledger actually moved
@@ -140,6 +153,7 @@ fun Game.copy(
     whiteRatingDelta: Int? = this.whiteRatingDelta,
     blackRatingDelta: Int? = this.blackRatingDelta,
     durationMs: Long? = this.durationMs,
+    concludedBy: String? = this.concludedBy,
     stakeAmount: BigDecimal? = this.stakeAmount,
     rakeAmount: BigDecimal? = this.rakeAmount,
     settled: Boolean? = this.settled,
@@ -175,6 +189,7 @@ fun Game.copy(
         whiteRatingDelta = whiteRatingDelta,
         blackRatingDelta = blackRatingDelta,
         durationMs = durationMs,
+        concludedBy = concludedBy,
         stakeAmount = stakeAmount,
         rakeAmount = rakeAmount,
         settled = settled,

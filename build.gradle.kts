@@ -51,8 +51,8 @@ springBoot {
 }
 
 extra["awsSdkVersion"] = "2.31.0"
-extra["springCloudGcpVersion"] = "7.4.6"   // 8.x requires Spring Boot 4.0
-extra["springCloudVersion"] = "2025.0.0"   // 2025.1.x requires Spring Boot 4.0
+extra["springCloudGcpVersion"] = "7.4.6" // 8.x requires Spring Boot 4.0
+extra["springCloudVersion"] = "2025.0.0" // 2025.1.x requires Spring Boot 4.0
 extra["springModulithVersion"] = "1.4.11"
 
 dependencies {
@@ -155,6 +155,19 @@ tasks.register<Test>("generateModulithDocs") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
 
+    // Doc generation is the whole point of this task, so a failure must not be swallowed.
+    systemProperty("modulith.docs.strict", "true")
+
+    // Drop the javadoc.json emitted by spring-modulith-apt: its Kotlin signatures record
+    // element/primitive types the Documenter's metadata source cannot reconcile with the
+    // reflected method, so reading it dies with a JsonParseException before a single canvas
+    // is written. Spring Modulith resolves it by path (BuildSystemUtils), not via the
+    // classpath, so it has to be off disk. Without it the canvases render fine — they only
+    // lose javadoc prose, not structure — and kapt writes it back on the next run.
+    doFirst {
+        delete(layout.buildDirectory.file("generated-spring-modulith/javadoc.json"))
+    }
+
     useJUnitPlatform()
     filter {
         includeTestsMatching("com.playchess2earn.chess.ModularityTests.rendersModuleDocs")
@@ -166,13 +179,13 @@ tasks.register<Test>("generateModulithDocs") {
 tasks.bootRun {
     val envFile = file(".env")
     if (envFile.exists()) {
-        envFile.readLines()
+        envFile
+            .readLines()
             .filter { it.isNotBlank() && !it.startsWith("#") }
             .mapNotNull { line ->
                 val idx = line.indexOf('=')
                 if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
-            }
-            .forEach { (k, v) -> environment(k, v) }
+            }.forEach { (k, v) -> environment(k, v) }
     }
 }
 

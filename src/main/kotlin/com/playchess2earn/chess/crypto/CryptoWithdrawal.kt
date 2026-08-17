@@ -64,6 +64,16 @@ class CryptoWithdrawal(
     val approvedBy: Long? = null,
     @Column(name = "rejection_reason")
     val rejectionReason: String? = null,
+    /**
+     * Why this request did not auto-approve, when something stood in its way.
+     *
+     * Not a rejection and not a frozen balance — the funds are reserved exactly
+     * as they always are. It only records what an admin is being asked to look
+     * at, so nobody approves a payout past a fair-play review without knowing
+     * one was running.
+     */
+    @Column(name = "hold_reason")
+    val holdReason: String? = null,
     @Column(name = "failure_reason")
     val failureReason: String? = null,
     @Column(name = "tx_hash")
@@ -82,6 +92,7 @@ fun CryptoWithdrawal.copy(
     status: CryptoWithdrawalStatus = this.status,
     approvedBy: Long? = this.approvedBy,
     rejectionReason: String? = this.rejectionReason,
+    holdReason: String? = this.holdReason,
     failureReason: String? = this.failureReason,
     txHash: String? = this.txHash,
     replacementTxHash: String? = this.replacementTxHash,
@@ -104,6 +115,7 @@ fun CryptoWithdrawal.copy(
         status = status,
         approvedBy = approvedBy,
         rejectionReason = rejectionReason,
+        holdReason = holdReason,
         failureReason = failureReason,
         txHash = txHash,
         replacementTxHash = replacementTxHash,

@@ -220,6 +220,13 @@ game:
   disconnect:
     grace: ${GAME_DISCONNECT_GRACE:PT60S}
     enabled: ${GAME_DISCONNECT_ENABLED:true}
+  # Confirming a rematch increments the round on the same lobby row, and until
+  # now nothing capped that. An unlimited chain on a staked board is an unmetered
+  # channel between two accounts — and it also hides inside a single `games` row,
+  # which is why every count of "games played" undercounts long sessions.
+  limits:
+    enabled: ${GAME_LIMITS_ENABLED:true}
+    max-staked-rounds: ${GAME_MAX_STAKED_ROUNDS:20}
 
 scheduler:
   cron:
@@ -273,11 +280,146 @@ livekit:
   key: ${LIVEKIT_KEY:}
   secret: ${LIVEKIT_SECRET:}
 
+# THE MASTER SWITCH for everything fair-play related. Set ANTICHEAT_ENABLED=false
+# and the whole system goes quiet: no automatic post-game analysis, no fair-play
+# reports, no collusion scan, no link graph, no tribunal case opening, no per-pair
+# challenge cap, no rematch ceiling, no mandatory recording, no repeat-pairing
+# cooldown — and NO PAYOUT IS HELD.
+#
+# That last one is the point. A kill switch that leaves the effect players
+# actually notice — money not moving — still running is not a kill switch. The
+# cost is that flipping this off releases holds on accounts with an open case
+# too; an admin who needs one specific payout stopped still has the manual
+# withdrawal controls.
+#
+# Nothing already written is deleted or hidden. Findings, reports and cases stay
+# readable through the admin and moderator endpoints, and switching back on
+# resumes rather than re-deriving. The per-subsystem flags below stay meaningful:
+# this can only ever remove behaviour, never enable something turned off under it.
+#
+# Takes a RESTART — bound at startup, not @RefreshScope. Every per-subsystem flag
+# below is the same, so there is no faster lever hiding behind this one; what it
+# buys is not having to know which of eight names to reach for.
+anticheat:
+  enabled: ${ANTICHEAT_ENABLED:true}
+
 analysis:
   enabled: ${ANALYSIS_ENABLED:false}
   engine-url: ${ANALYSIS_ENGINE_URL:http://analysis-engine:8080}
   move-time-ms: ${ANALYSIS_MOVE_TIME_MS:150}
   request-timeout-ms: ${ANALYSIS_REQUEST_TIMEOUT_MS:1500}
+  # Deep post-game analysis of every concluded staked round, without anyone
+  # opening the analysis screen — the input fair-play scoring reads. Gated by
+  # `analysis.enabled` above, so switching the engine off stops it too.
+  #
+  # Throughput ceiling is the engine pool, not this queue: analyze-game holds one
+  # pooled engine for the whole game (~20-25s for 60 plies at 300ms), so keep
+  # `analysis.executor.max-pool-size` near replicas x ENGINE_POOL_SIZE. Extra
+  # threads only park on a saturated load balancer until the 180s read timeout.
+  auto:
+    enabled: ${ANALYSIS_AUTO_ENABLED:true}
+    staked-only: ${ANALYSIS_AUTO_STAKED_ONLY:true}
+    min-plies: ${ANALYSIS_AUTO_MIN_PLIES:10}
+    variants: ${ANALYSIS_AUTO_VARIANTS:CLASSIC}
+    replay-variants: ${ANALYSIS_AUTO_REPLAY_VARIANTS:CLASSIC}
+    max-attempts: ${ANALYSIS_AUTO_MAX_ATTEMPTS:3}
+    retry-after: ${ANALYSIS_AUTO_RETRY_AFTER:PT1H}
+    sweep-rate: ${ANALYSIS_AUTO_SWEEP_RATE:PT15M}
+    sweep-batch: ${ANALYSIS_AUTO_SWEEP_BATCH:20}
+    backfill-window: ${ANALYSIS_AUTO_BACKFILL_WINDOW:P30D}
+
+tribunal:
+  # SHADOW MODE. The fair-play thresholds are priors, not numbers fitted to this
+  # platform's players, so the detector writes its reports but opens no cases.
+  # Read the risk distribution off live data, tune `fairplay.*`, and only then
+  # set TRIBUNAL_AUTODETECT_ENABLED=true. Turning it on first means accusing real
+  # people on guesses — and a guilty verdict here is a permanent lock.
+  autodetect:
+    enabled: ${TRIBUNAL_AUTODETECT_ENABLED:false}
+
+# Everything else here is a Kotlin default on MatchmakingProperties; this one is
+# surfaced because it changes who gets paired with whom. Automatic pairing that
+# can re-seat the same two accounts back to back turns a staked pool into a
+# private money channel, so a played pair sits out for a while. Kept separate
+# from decline-cooldown: different policies that happen to share a shape.
+matchmaking:
+  repeat-pairing-cooldown: ${MATCHMAKING_REPEAT_COOLDOWN:PT20M}
+
+lobby:
+  # Rate limits on how much two accounts may transact with each other. Not
+  # detectors — they decide nobody is cheating, they make the industrial version
+  # of chip-dumping cost time. Ten staked boards a day against one specific
+  # person is generous for honest play and useless as a money channel.
+  #
+  # Counts challenges, not boards: a rematch reuses the lobby row. The other
+  # half of the ceiling is `game.limits.max-staked-rounds`.
+  limits:
+    enabled: ${LOBBY_LIMITS_ENABLED:true}
+    max-staked-challenges-per-pair-per-day: ${LOBBY_MAX_PAIR_CHALLENGES:10}
+
+  # A camera is the only thing here that sees the room a player is actually
+  # sitting in, which makes it the one measure aimed at the threat the move data
+  # cannot reach — a person reading an engine off a second screen. Left optional,
+  # it is exactly the players worth recording who decline.
+  #
+  # `required-above-stake: 0` means every staked game. The threshold exists so
+  # the rule can be relaxed without a deploy, not because a small stake is safe.
+  recording:
+    enforce-for-stakes: ${LOBBY_RECORDING_ENFORCE:true}
+    required-above-stake: ${LOBBY_RECORDING_MIN_STAKE:0}
+
+# Collusion detection. Records leads for a human; it opens nothing and punishes
+# nobody. As with `fairplay`, the thresholds below are priors rather than numbers
+# fitted to this platform — findings accumulate either way, which is what makes
+# calibrating them possible.
+#
+# `resign.min-winning-cp` is a whole piece on purpose: the live evaluation is a
+# 150ms search, so only its verdict on who is better is trustworthy.
+collusion:
+  enabled: ${COLLUSION_ENABLED:true}
+  model-version: ${COLLUSION_MODEL_VERSION:1}
+  scan-rate: ${COLLUSION_SCAN_RATE:PT6H}
+  window: ${COLLUSION_WINDOW:P14D}
+  scan-batch: ${COLLUSION_SCAN_BATCH:500}
+  # The account-link graph. Weights combine with noisy-OR, never a sum: four
+  # same-network-address edges must not add up to a link, or every household,
+  # office and carrier-grade-NAT range becomes one person.
+  #
+  # The degree ceilings are not optional. An exchange hot wallet is the funding
+  # source for thousands of unrelated customers, and without a ceiling the first
+  # scan links half the platform into a single component.
+  link:
+    floor: ${COLLUSION_LINK_FLOOR:0.60}
+    max-degree-to-address: ${COLLUSION_MAX_DEGREE_TO:3}
+    max-degree-from-address: ${COLLUSION_MAX_DEGREE_FROM:4}
+    max-cluster-size: ${COLLUSION_MAX_CLUSTER:25}
+  # Win-trading. `min-throw-z` is a hard gate, not a weight: without a
+  # play-quality baseline showing the loser collapsed specifically in these
+  # games, this model describes two friends who play each other a lot.
+  pair:
+    min-boards: ${COLLUSION_MIN_BOARDS:6}
+    min-distinct-games: ${COLLUSION_MIN_DISTINCT_GAMES:2}
+    min-throw-z: ${COLLUSION_MIN_THROW_Z:1.0}
+    open-case-risk: ${COLLUSION_OPEN_CASE_RISK:0.65}
+    max-pairs-per-scan: ${COLLUSION_MAX_PAIRS:200}
+
+# Fair-play scoring. Reads the analyses produced above and writes one report per
+# player per round; it decides nothing on its own.
+#
+# The thresholds below are PRIORS, not calibration — they are the shape of the
+# model, chosen so no single signal can flag anyone. Fit them against this
+# platform's own honest population before letting them open a case: keep
+# `tribunal.autodetect.enabled` off and read the reports until the distribution
+# is known. Bump `model-version` whenever one changes; reports are only ever
+# compared against others at the same version, and the sweep re-scores.
+fairplay:
+  enabled: ${FAIRPLAY_ENABLED:true}
+  model-version: ${FAIRPLAY_MODEL_VERSION:1}
+  variants: ${FAIRPLAY_VARIANTS:CLASSIC}
+  staked-only: ${FAIRPLAY_STAKED_ONLY:true}
+  sweep-rate: ${FAIRPLAY_SWEEP_RATE:PT30M}
+  sweep-batch: ${FAIRPLAY_SWEEP_BATCH:50}
+  sweep-window: ${FAIRPLAY_SWEEP_WINDOW:P30D}
 
 gemini:
   enabled: ${GEMINI_ENABLED:false}

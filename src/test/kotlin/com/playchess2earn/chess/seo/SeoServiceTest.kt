@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 
-
 class SeoServiceTest {
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
@@ -136,6 +135,20 @@ class SeoServiceTest {
         assertThat(body).contains("href=\"/@white\"")
         assertThat(body).contains("href=\"/@black\"")
         assertThat(body).contains("e4 e5")
+    }
+
+    @Test
+    fun `game in progress does not publish its moves`() {
+        given(gameProvider.summaryById("g3"))
+            .willReturn(game(id = "g3", result = "*", sans = "e4 e5 Nf3", finished = false))
+
+        val body = service.renderBody("/g3")
+
+        // The fragment ships inside the initial HTML of a live game page; the move
+        // list there is a free position feed for an engine overlay.
+        assertThat(body).contains("<h1>white vs black")
+        assertThat(body).doesNotContain("Moves:")
+        assertThat(body).doesNotContain("Nf3")
     }
 
     @Test

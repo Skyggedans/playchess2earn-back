@@ -2,15 +2,12 @@ package com.playchess2earn.chess.crypto
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.playchess2earn.chess.crypto.util.CryptoBase58
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import org.web3j.utils.Numeric
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
-
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class TrxEventsResponse(
@@ -27,20 +24,29 @@ data class TrxEvent(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class TrxMeta(val links: TrxLinks? = null)
+data class TrxMeta(
+    val links: TrxLinks? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class TrxLinks(val next: String? = null)
+data class TrxLinks(
+    val next: String? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class TrxBlock(@param:JsonProperty("block_header") val blockHeader: TrxBlockHeader? = null)
+data class TrxBlock(
+    @param:JsonProperty("block_header") val blockHeader: TrxBlockHeader? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class TrxBlockHeader(@param:JsonProperty("raw_data") val rawData: TrxRawData? = null)
+data class TrxBlockHeader(
+    @param:JsonProperty("raw_data") val rawData: TrxRawData? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class TrxRawData(val number: Long? = null)
-
+data class TrxRawData(
+    val number: Long? = null,
+)
 
 /**
  * Detects USDT/USDC deposits on Tron via TronGrid's REST event API. Harder than
@@ -61,7 +67,6 @@ class CryptoTrxDepositMonitor(
     private val cryptoPriceService: CryptoPriceService,
     private val cryptoBalanceService: CryptoBalanceService,
 ) : CryptoDepositMonitor {
-
     private val log = LoggerFactory.getLogger(javaClass)
 
     override val network = CryptoNetwork.TRX
@@ -75,8 +80,10 @@ class CryptoTrxDepositMonitor(
             val currentBlock = fetchCurrentBlock()
             val syncState = loadOrInit(currentBlock)
 
-            val addressByHex41 = cryptoAddressRepository.findAllByNetwork(network)
-                .associateBy { normalizeTronAddress(it.address) }
+            val addressByHex41 =
+                cryptoAddressRepository
+                    .findAllByNetwork(network)
+                    .associateBy { normalizeTronAddress(it.address) }
 
             if (addressByHex41.isNotEmpty()) {
                 scanEvents(config, syncState.lastProcessedBlock, addressByHex41)
@@ -88,7 +95,7 @@ class CryptoTrxDepositMonitor(
                 syncState.copy(
                     lastProcessedBlock = maxOf(syncState.lastProcessedBlock, currentBlock),
                     latestKnownBlock = currentBlock,
-                )
+                ),
             )
         } catch (e: Exception) {
             log.warn("TRX deposit monitor tick failed: {}", e.message)
@@ -105,14 +112,22 @@ class CryptoTrxDepositMonitor(
         tokensOf(config).forEach { (token, spec) ->
             if (spec.contractAddress.isBlank()) return@forEach
 
-            var uri: String? = "/v1/contracts/${spec.contractAddress}/events" +
-                "?event_name=Transfer&only_confirmed=true&min_block_timestamp=$since&limit=$PAGE_SIZE"
+            var uri: String? =
+                "/v1/contracts/${spec.contractAddress}/events" +
+                    "?event_name=Transfer&only_confirmed=true&min_block_timestamp=$since&limit=$PAGE_SIZE"
             var pages = 0
 
             while (uri != null && pages < MAX_PAGES_PER_TOKEN) {
-                val response = trxRestClient.get().uri(uri).retrieve().body(TrxEventsResponse::class.java)
+                val response =
+                    trxRestClient
+                        .get()
+                        .uri(uri)
+                        .retrieve()
+                        .body(TrxEventsResponse::class.java)
 
-                response?.data.orEmpty()
+                response
+                    ?.data
+                    .orEmpty()
                     .filter { (it.blockNumber ?: 0) > lastProcessedBlock }
                     .mapNotNull { toDeposit(it, token, spec.decimals, addressByHex41) }
                     .forEach { saveDetected(it) }
@@ -158,14 +173,14 @@ class CryptoTrxDepositMonitor(
      * Normalises the several address shapes TronGrid emits — Base58 ("T…"), hex
      * with a leading "0x", or bare 40/42-char hex — to a lowercased 42-char
      * "41…" hex string, matching how our own addresses are keyed.
+     *
+     * Delegates to [CryptoAddressNormalizer], which is shared with the
+     * account-link graph so both sides key addresses identically. The fallback
+     * preserves this monitor's original contract of always returning a string:
+     * an unparseable value used to become a lookup key that simply matched
+     * nothing, and it must keep doing that rather than start throwing.
      */
-    internal fun normalizeTronAddress(address: String): String = when {
-        address.startsWith("T") -> Numeric.toHexStringNoPrefix(CryptoBase58.decodeChecked(address))
-        address.startsWith("0x") -> ensureTronPrefix(address.substring(2))
-        else -> ensureTronPrefix(address)
-    }.lowercase()
-
-    private fun ensureTronPrefix(hex: String): String = if (hex.length == RAW_HEX_LEN) "41$hex" else hex
+    internal fun normalizeTronAddress(address: String): String = CryptoAddressNormalizer.normalize(network, address) ?: address.lowercase()
 
     private fun saveDetected(deposit: CryptoDeposit) {
         if (cryptoDepositRepository.findByNetworkAndTxHashAndLogIndex(network, deposit.txHash, deposit.logIndex) != null) {
@@ -175,7 +190,10 @@ class CryptoTrxDepositMonitor(
         cryptoDepositRepository.save(deposit)
     }
 
-    private fun advanceConfirmations(config: CryptoProperties.Network, currentBlock: Long) {
+    private fun advanceConfirmations(
+        config: CryptoProperties.Network,
+        currentBlock: Long,
+    ) {
         cryptoDepositRepository
             .findAllByNetworkAndStatusIn(network, listOf(CryptoDepositStatus.DETECTED, CryptoDepositStatus.CONFIRMED))
             .forEach { deposit ->
@@ -187,16 +205,21 @@ class CryptoTrxDepositMonitor(
             }
     }
 
-    private fun processConfirmation(config: CryptoProperties.Network, currentBlock: Long, deposit: CryptoDeposit) {
+    private fun processConfirmation(
+        config: CryptoProperties.Network,
+        currentBlock: Long,
+        deposit: CryptoDeposit,
+    ) {
         val blockNumber = deposit.blockNumber ?: return
         val confirmations = (currentBlock - blockNumber + 1).coerceAtLeast(0).toInt()
         val confirmed = confirmations >= config.confirmationsRequired
 
-        val newStatus = if (deposit.status == CryptoDepositStatus.DETECTED && confirmed) {
-            CryptoDepositStatus.CONFIRMED
-        } else {
-            deposit.status
-        }
+        val newStatus =
+            if (deposit.status == CryptoDepositStatus.DETECTED && confirmed) {
+                CryptoDepositStatus.CONFIRMED
+            } else {
+                deposit.status
+            }
 
         val saved = cryptoDepositRepository.save(deposit.copy(status = newStatus, confirmations = confirmations))
 
@@ -206,7 +229,12 @@ class CryptoTrxDepositMonitor(
     }
 
     private fun fetchCurrentBlock(): Long {
-        val block = trxRestClient.post().uri("/wallet/getnowblock").retrieve().body(TrxBlock::class.java)
+        val block =
+            trxRestClient
+                .post()
+                .uri("/wallet/getnowblock")
+                .retrieve()
+                .body(TrxBlock::class.java)
 
         return block?.blockHeader?.rawData?.number
             ?: throw IllegalStateException("TronGrid returned no current block")
@@ -215,13 +243,14 @@ class CryptoTrxDepositMonitor(
     private fun loadOrInit(currentBlock: Long): CryptoSyncState =
         cryptoSyncStateRepository.findByNetwork(network)
             ?: cryptoSyncStateRepository.save(
-                CryptoSyncState(network = network, lastProcessedBlock = currentBlock, latestKnownBlock = currentBlock)
+                CryptoSyncState(network = network, lastProcessedBlock = currentBlock, latestKnownBlock = currentBlock),
             )
 
-    private fun tokensOf(config: CryptoProperties.Network) = listOf(
-        CryptoToken.USDT to config.tokens.usdt,
-        CryptoToken.USDC to config.tokens.usdc,
-    )
+    private fun tokensOf(config: CryptoProperties.Network) =
+        listOf(
+            CryptoToken.USDT to config.tokens.usdt,
+            CryptoToken.USDC to config.tokens.usdc,
+        )
 
     companion object {
         /** TronGrid filters events by time, not block; widen the window past one poll to avoid gaps. */
@@ -230,6 +259,5 @@ class CryptoTrxDepositMonitor(
         private const val MAX_PAGES_PER_TOKEN = 10
 
         /** A raw Tron address is 20 bytes = 40 hex chars before the 0x41 prefix. */
-        private const val RAW_HEX_LEN = 40
     }
 }

@@ -24,6 +24,7 @@ import java.util.Optional
 class CryptoWithdrawalServiceTest {
     private val cryptoWithdrawalRepository = mock(CryptoWithdrawalRepository::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val payoutHoldPort = mock(PayoutHoldPort::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -73,7 +74,73 @@ class CryptoWithdrawalServiceTest {
                         feeUsd = BigDecimal("1.00"),
                     ),
             )
-        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService)
+        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort)
+    }
+
+    /** Puts a fair-play review in the way of this user's payouts. */
+    private fun underReview(reason: String = "A fair-play review of this account is in progress") {
+        given(payoutHoldPort.holdReason(1L)).willReturn(reason)
+    }
+
+    @Test
+    fun `a payout under fair-play review does not approve itself`() {
+        // The detector wakes on a schedule; without this, winnings can be cashed
+        // out in the hours between a suspicious game and a case being opened.
+        underReview()
+
+        val result = service(autoApprove = "1000").create(user, request("100"))
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+        assertThat(result.holdReason).isNotNull()
+    }
+
+    @Test
+    fun `the hold withholds approval without touching the money`() {
+        underReview()
+
+        service(autoApprove = "1000").create(user, request("100"))
+
+        // Reserved exactly as always: this is not a rejection or a freeze.
+        val held = ArgumentCaptor.forClass(BigDecimal::class.java)
+
+        verify(moneyService).reserveForWithdrawal(nn(any(User::class.java)), nn(held.capture()))
+        assertThat(held.value).isEqualByComparingTo("101.00")
+        verify(moneyService, never()).releaseWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
+    }
+
+    @Test
+    fun `with nothing in the way a small payout still auto-approves`() {
+        given(payoutHoldPort.holdReason(1L)).willReturn(null)
+
+        val result = service(autoApprove = "1000").create(user, request("100"))
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
+        assertThat(result.holdReason).isNull()
+    }
+
+    @Test
+    fun `approving a queued request re-checks the hold`() {
+        // A request can sit for days, and a review may have opened after it was
+        // filed; approving on a stale row is how the money leaves during one.
+        given(cryptoWithdrawalRepository.findById(7L))
+            .willReturn(Optional.of(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)))
+        underReview()
+
+        assertThatThrownBy { service().approve(7L, adminId = 9L) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.CONFLICT)
+    }
+
+    @Test
+    fun `once the review clears, the same request approves normally`() {
+        given(cryptoWithdrawalRepository.findById(7L))
+            .willReturn(Optional.of(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)))
+        given(payoutHoldPort.holdReason(1L)).willReturn(null)
+
+        val result = service().approve(7L, adminId = 9L)
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
+        assertThat(result.holdReason).isNull()
     }
 
     @Test

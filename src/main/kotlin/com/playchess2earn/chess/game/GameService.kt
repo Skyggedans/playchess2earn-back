@@ -15,12 +15,14 @@ import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.RatingService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
+import com.playchess2earn.chess.shared.event.GameConcludedEvent
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
 import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
@@ -93,6 +95,8 @@ class GameService(
     private val reputationPort: ReputationPort,
     private val referralPort: ReferralPort,
     private val trophyPort: TrophyPort,
+    private val gameLimits: GameLimitsProperties,
+    private val antiCheat: AntiCheatProperties,
     private val tournamentPort: TournamentPort,
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
@@ -701,6 +705,10 @@ class GameService(
                     evaluationEngine = null,
                     offerNickname = null,
                     rematchOffered = null,
+                    // A fresh round has not been concluded by anyone yet; leaving
+                    // the previous round's value would attribute the new board's
+                    // ending before it has one.
+                    concludedBy = null,
                     status = GameStatus.START,
                     currentRoundNumber = processedGame.currentRoundNumber + 1,
                     whitePlayerTime = processedGame.lobby.time,
@@ -737,8 +745,34 @@ class GameService(
         creditReferrals(saved)
         creditTrophies(saved)
         creditTournament(saved)
+        publishGameConcluded(saved)
 
         return gameMapper.mapToStompDto(saved)
+    }
+
+    /**
+     * Announce that a round is over, for anything that studies a game after the
+     * fact — post-game analysis and, through it, fair-play scoring.
+     *
+     * Published here rather than from each terminal transition because this is
+     * the one funnel they all pass through, and `currentRoundNumber` still names
+     * the round that just concluded: a rematch increments it in a later save.
+     *
+     * Fired on every terminal save, so a rematch re-announces the earlier round.
+     * Consumers are idempotent, exactly like the three credit calls above.
+     */
+    private fun publishGameConcluded(game: Game) {
+        if (game.status !in GameStatus.FINISHED) return
+
+        eventPublisher.publishEvent(
+            GameConcludedEvent(
+                gameId = game.id,
+                roundNumber = game.currentRoundNumber,
+                variant = game.lobby.variant,
+                staked = game.lobby.bet > BigDecimal.ZERO,
+                plies = game.moves.size,
+            ),
+        )
     }
 
     /**
@@ -984,12 +1018,21 @@ class GameService(
                 cleanUp(it)
             }.let { settleRating(it) }
 
-    private fun declareDraw(game: Game): Game =
+    /**
+     * [proposedBy] names the player whose draw offer was accepted, and is null
+     * for a draw the rules produced on their own — stalemate, threefold, the
+     * fifty-move rule. That is the only thing separating the two afterwards.
+     */
+    private fun declareDraw(
+        game: Game,
+        proposedBy: String? = null,
+    ): Game =
         game
             .copy(
                 status = GameStatus.DRAW,
                 currentSide = null,
                 winnerSide = null,
+                concludedBy = proposedBy,
             ).also {
                 cleanUp(it)
             }.let { settleRating(it) }
@@ -998,14 +1041,20 @@ class GameService(
         interaction: StompGameInteractionDto,
         user: User,
         game: Game,
-    ): Game =
-        processOffer(interaction, user, game, GameStatus.OFFER_DRAW).let {
+    ): Game {
+        // Captured before processOffer runs: the accept nulls `offerNickname` in
+        // place, and there is no audit row or system message to recover who
+        // proposed the draw from afterwards.
+        val proposedBy = game.offerNickname
+
+        return processOffer(interaction, user, game, GameStatus.OFFER_DRAW).let {
             if (interaction.action == GameAction.CONFIRM) {
-                declareDraw(it)
+                declareDraw(it, proposedBy)
             } else {
                 it
             }
         }
+    }
 
     private fun evictLichessGameFromCache(gameId: String) {
         cacheManager.getCache(CACHE_LICHESS_GAMES)!!.evict(gameId)
@@ -1073,6 +1122,7 @@ class GameService(
             .copy(
                 status = GameStatus.RESIGN,
                 winnerSide = winner,
+                concludedBy = user.nickname,
             ).also {
                 incrementScoreForWinner(it, winner)
                 cleanUp(it)
@@ -1239,6 +1289,35 @@ class GameService(
             }
         }
 
+    /**
+     * Stops one staked board being replayed without end.
+     *
+     * Rejected at the offer rather than at the confirm so the player who asks is
+     * the one who hears about it, instead of their opponent's acceptance failing
+     * for reasons they cannot see.
+     *
+     * Casual games are uncapped — the ceiling exists because an unlimited
+     * rematch chain on a staked board is an unmetered channel between two
+     * accounts, and because every count of "games played" in the system counts
+     * lobby rows, so a long chain hides inside one.
+     */
+    private fun requireRematchAllowance(game: Game) {
+        if (!antiCheat.enabled || !gameLimits.enabled) return
+        if (game.lobby.bet <= BigDecimal.ZERO) return
+        if (game.currentRoundNumber < gameLimits.maxStakedRounds) return
+
+        // Reuses an existing code deliberately: the Flutter client's
+        // `StompErrorCode.fromCode` throws on anything it does not know, so a
+        // new enum value would break every already-released client until it
+        // caught up. The message carries the actual reason, which is what the
+        // player is shown.
+        throw GameException(
+            StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+            "This board has reached its rematch limit — start a new game",
+            game.id,
+        )
+    }
+
     private fun processRematchOffer(
         interaction: StompGameInteractionDto,
         user: User,
@@ -1253,6 +1332,8 @@ class GameService(
                         game.id,
                     )
                 }
+
+                requireRematchAllowance(game)
 
                 game.copy(
                     offerNickname = user.nickname,
@@ -1460,6 +1541,7 @@ class GameService(
         round.evaluationDepth = game.evaluationDepth
         round.evaluationBestMove = game.evaluationBestMove
         round.evaluationEngine = game.evaluationEngine
+        round.concludedBy = game.concludedBy
 
         if (!game.status.isInProgress) {
             round.endedAt = round.endedAt ?: Instant.now()

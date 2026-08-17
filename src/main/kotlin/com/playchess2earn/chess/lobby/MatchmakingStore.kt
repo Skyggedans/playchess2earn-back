@@ -97,6 +97,38 @@ class MatchmakingStore(
     ): Boolean = redisTemplate.hasKey(cooldownKey(a, b))
 
     /**
+     * Keeps two players who just *played* apart for a while.
+     *
+     * A separate key from [setCooldown] on purpose. Sharing one would silently
+     * make both policies `max(declineCooldown, repeatPairingCooldown)` and
+     * couple two things that should stay independently tunable — a decline says
+     * "not this opponent right now", this says "you two have just played".
+     *
+     * The point is not the annoyance of a repeat: automatic pairing that can
+     * seat the same two accounts back to back is how a staked pool becomes a
+     * private channel for moving money. Making that cost twenty minutes a board
+     * removes the cheap version of it without anybody having to be caught.
+     */
+    fun setRepeatCooldown(
+        a: Long,
+        b: Long,
+        ttl: Duration,
+    ) {
+        // Redis rejects a zero or negative expiry outright, so a duration meant
+        // as "off" would throw here on the first pairing rather than quietly
+        // doing nothing. Treat it as off, which is what anybody configuring it
+        // that way meant.
+        if (ttl.isZero || ttl.isNegative) return
+
+        redisTemplate.opsForValue().set(repeatKey(a, b), "1", ttl)
+    }
+
+    fun onRepeatCooldown(
+        a: Long,
+        b: Long,
+    ): Boolean = redisTemplate.hasKey(repeatKey(a, b))
+
+    /**
      * Claims the right to expire one pairing.
      *
      * Deliberately never released — it TTLs out. The sweeper runs on every node
@@ -122,12 +154,18 @@ class MatchmakingStore(
         b: Long,
     ) = "$COOLDOWN_KEY_PREFIX${minOf(a, b)}:${maxOf(a, b)}"
 
+    private fun repeatKey(
+        a: Long,
+        b: Long,
+    ) = "$REPEAT_KEY_PREFIX${minOf(a, b)}:${maxOf(a, b)}"
+
     companion object {
         private const val SEEK_KEY_PREFIX = "mm:seek:"
         private const val USER_SEEK_KEY_PREFIX = "mm:user:seek:"
         private const val PAIRING_KEY_PREFIX = "mm:pairing:"
         private const val USER_PAIRING_KEY_PREFIX = "mm:user:pairing:"
         private const val COOLDOWN_KEY_PREFIX = "mm:cooldown:"
+        private const val REPEAT_KEY_PREFIX = "mm:repeat:"
         private const val EXPIRY_LOCK_PREFIX = "mm:expiry:"
         private const val DEADLINES_KEY = "mm:deadlines"
 
