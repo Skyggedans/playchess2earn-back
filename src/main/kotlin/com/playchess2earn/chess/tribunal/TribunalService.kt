@@ -17,7 +17,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
-
 /**
  * Write side of the Tribunal. Opens a case (from a complaint or auto-detection),
  * assigns up to [TribunalProperties.panelSize] random eligible reviewers
@@ -51,9 +50,12 @@ class TribunalService(
         reporterNickname: String,
         reason: String,
     ): TribunalCase? {
-        val hasOpenCase = tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
-            accusedNickname, TribunalCaseType.CHAT_ABUSE, CaseStatus.OPEN,
-        )
+        val hasOpenCase =
+            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+                accusedNickname,
+                TribunalCaseType.CHAT_ABUSE,
+                CaseStatus.OPEN,
+            )
 
         if (hasOpenCase) return null
 
@@ -74,15 +76,47 @@ class TribunalService(
         accusedNickname: String,
         evidence: String,
         stake: BigDecimal?,
-    ): TribunalCase = openCase(
-        type = TribunalCaseType.ENGINE_ASSISTANCE,
-        gameId = gameId,
-        complaintId = null,
-        accusedNickname = accusedNickname,
-        reporterNickname = null,
-        evidence = evidence,
-        stake = stake,
-    )
+    ): TribunalCase =
+        openCase(
+            type = TribunalCaseType.ENGINE_ASSISTANCE,
+            gameId = gameId,
+            complaintId = null,
+            accusedNickname = accusedNickname,
+            reporterNickname = null,
+            evidence = evidence,
+            stake = stake,
+        )
+
+    /**
+     * Opens a case from a collusion finding.
+     *
+     * Only ever called by an admin acting on a reviewed finding — never by the
+     * detector. Collusion evidence includes account linkage, and a panel of
+     * ordinary players cannot be shown that, so a human has to decide what the
+     * panel is being asked before there is a panel.
+     *
+     * A win-trading pair becomes two cases sharing one [findingId]. They are
+     * drawn independently and vote blind, so they **can disagree**; the shared id
+     * is what lets a reviewer see that they were one finding.
+     */
+    @Transactional
+    fun openCollusionCase(
+        type: TribunalCaseType,
+        gameId: String?,
+        accusedNickname: String,
+        evidence: String,
+        findingId: Long?,
+    ): TribunalCase =
+        openCase(
+            type = type,
+            gameId = gameId,
+            complaintId = null,
+            accusedNickname = accusedNickname,
+            reporterNickname = null,
+            evidence = evidence,
+            stake = null,
+            findingId = findingId,
+        )
 
     private fun openCase(
         type: TribunalCaseType,
@@ -92,23 +126,26 @@ class TribunalService(
         reporterNickname: String?,
         evidence: String?,
         stake: BigDecimal?,
+        findingId: Long? = null,
     ): TribunalCase {
         val now = Date()
 
-        val case = tribunalCaseRepository.save(
-            TribunalCase(
-                gameId = gameId,
-                complaintId = complaintId,
-                type = type,
-                accusedNickname = accusedNickname,
-                reporterNickname = reporterNickname,
-                evidence = evidence,
-                stake = stake,
-                status = CaseStatus.OPEN,
-                openedAt = now,
-                closesAt = Date(now.time + props.votingWindow.toMillis()),
-            ),
-        )
+        val case =
+            tribunalCaseRepository.save(
+                TribunalCase(
+                    gameId = gameId,
+                    complaintId = complaintId,
+                    type = type,
+                    accusedNickname = accusedNickname,
+                    reporterNickname = reporterNickname,
+                    evidence = evidence,
+                    stake = stake,
+                    status = CaseStatus.OPEN,
+                    openedAt = now,
+                    closesAt = Date(now.time + props.votingWindow.toMillis()),
+                    findingId = findingId,
+                ),
+            )
 
         val reviewers = assignReviewers(accusedNickname)
 
@@ -125,10 +162,11 @@ class TribunalService(
     private fun assignReviewers(accusedNickname: String): List<String> {
         val since = Date.from(Instant.now().minus(props.opponentExclusionWindow))
 
-        val recentOpponents = gameRepository
-            .findOpponentNicknamesSince(accusedNickname, since)
-            .filterNotNull()
-            .toSet()
+        val recentOpponents =
+            gameRepository
+                .findOpponentNicknamesSince(accusedNickname, since)
+                .filterNotNull()
+                .toSet()
 
         return moderatorService
             .moderatorNicknames()
@@ -138,10 +176,16 @@ class TribunalService(
     }
 
     @Transactional
-    fun castVote(voterNickname: String, caseId: Long, choice: VoteChoice, rationale: String) {
-        val case = tribunalCaseRepository
-            .findById(caseId)
-            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+    fun castVote(
+        voterNickname: String,
+        caseId: Long,
+        choice: VoteChoice,
+        rationale: String,
+    ) {
+        val case =
+            tribunalCaseRepository
+                .findById(caseId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
 
         if (case.status != CaseStatus.OPEN) {
             throw ApiException(HttpStatus.CONFLICT, "This case is not open for voting")
@@ -154,8 +198,9 @@ class TribunalService(
             )
         }
 
-        val vote = tribunalVoteRepository.findByCaseIdAndReviewerNickname(caseId, voterNickname)
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "You are not assigned to this case")
+        val vote =
+            tribunalVoteRepository.findByCaseIdAndReviewerNickname(caseId, voterNickname)
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "You are not assigned to this case")
 
         if (vote.sealedAt != null) {
             throw ApiException(HttpStatus.CONFLICT, "Your vote is already sealed")
@@ -177,15 +222,19 @@ class TribunalService(
         resolve(case, votes)
     }
 
-    private fun resolve(case: TribunalCase, votes: List<TribunalVote>) {
+    private fun resolve(
+        case: TribunalCase,
+        votes: List<TribunalVote>,
+    ) {
         val guilty = votes.count { it.vote == VoteChoice.GUILTY }
         val notGuilty = votes.count { it.vote == VoteChoice.NOT_GUILTY }
 
-        val verdict = when {
-            guilty >= props.verdictThreshold -> Verdict.GUILTY
-            notGuilty >= props.verdictThreshold -> Verdict.NOT_GUILTY
-            else -> null
-        }
+        val verdict =
+            when {
+                guilty >= props.verdictThreshold -> Verdict.GUILTY
+                notGuilty >= props.verdictThreshold -> Verdict.NOT_GUILTY
+                else -> null
+            }
 
         val now = Date()
 
@@ -237,13 +286,25 @@ class TribunalService(
      * [now] is the same instant written to `resolvedAt`, so the lockout screen's
      * "N days from the verdict" caption is literally true.
      */
-    private fun lockFromVerdict(case: TribunalCase, accusedUserId: Long, now: Date) {
-        val until = when (case.type.lockPolicy) {
-            TribunalLockPolicy.NONE -> return
-            TribunalLockPolicy.PERMANENT -> null
-            TribunalLockPolicy.TEMPORARY ->
-                Date.from(now.toInstant().plus(Duration.ofDays(props.temporaryLockDays)))
-        }
+    private fun lockFromVerdict(
+        case: TribunalCase,
+        accusedUserId: Long,
+        now: Date,
+    ) {
+        val until =
+            when (case.type.lockPolicy) {
+                TribunalLockPolicy.NONE -> {
+                    return
+                }
+
+                TribunalLockPolicy.PERMANENT -> {
+                    null
+                }
+
+                TribunalLockPolicy.TEMPORARY -> {
+                    Date.from(now.toInstant().plus(Duration.ofDays(props.temporaryLockDays)))
+                }
+            }
 
         accountLockService.lock(
             userId = accusedUserId,

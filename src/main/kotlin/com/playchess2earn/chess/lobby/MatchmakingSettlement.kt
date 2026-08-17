@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -29,6 +30,7 @@ class MatchmakingSettlement(
     private val lobbyService: LobbyService,
     private val moneyService: MoneyService,
     private val properties: MatchmakingProperties,
+    private val antiCheat: AntiCheatProperties,
     private val userRepository: UserRepository,
 ) {
     /**
@@ -63,6 +65,13 @@ class MatchmakingSettlement(
         moneyService.reserve(black, lobbyGame.id, criteria.bet)
 
         store.deletePairing(pairing)
+        // These two have now played. Automatic pairing that can re-seat the same
+        // accounts back to back turns a staked pool into a private channel for
+        // moving money between them; a cooldown makes that cost real time per
+        // board without anybody having to be caught first.
+        if (antiCheat.enabled) {
+            store.setRepeatCooldown(white.id!!, black.id!!, properties.repeatPairingCooldown)
+        }
         recordWait(pairing)
 
         return lobbyGame.id

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -14,28 +15,40 @@ import org.mockito.Mockito.mock
 import java.util.Date
 import java.util.Optional
 
-
 class TribunalQueryServiceTest {
-
     private val caseRepository = mock(TribunalCaseRepository::class.java)
     private val voteRepository = mock(TribunalVoteRepository::class.java)
     private val moderatorService = mock(TribunalModeratorService::class.java)
     private val userRepository = mock(UserRepository::class.java)
-    private val service = TribunalQueryService(caseRepository, voteRepository, moderatorService, userRepository)
+    private val fairPlayQueryService = mock(FairPlayQueryService::class.java)
+
+    private val service =
+        TribunalQueryService(
+            caseRepository,
+            voteRepository,
+            moderatorService,
+            userRepository,
+            fairPlayQueryService,
+        )
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
-    private fun openCase() = TribunalCase(
-        id = 1L,
-        type = TribunalCaseType.ENGINE_ASSISTANCE,
-        accusedNickname = "kingslayer_x",
-        evidence = "94% engine match",
-        status = CaseStatus.OPEN,
-        closesAt = Date(1_700_000_000_000),
-    )
+    private fun openCase() =
+        TribunalCase(
+            id = 1L,
+            type = TribunalCaseType.ENGINE_ASSISTANCE,
+            accusedNickname = "kingslayer_x",
+            evidence = "94% engine match",
+            status = CaseStatus.OPEN,
+            closesAt = Date(1_700_000_000_000),
+        )
 
-    private fun vote(nickname: String, choice: VoteChoice?, sealed: Boolean) = TribunalVote(
+    private fun vote(
+        nickname: String,
+        choice: VoteChoice?,
+        sealed: Boolean,
+    ) = TribunalVote(
         caseId = 1L,
         reviewerNickname = nickname,
         vote = choice,
@@ -84,15 +97,16 @@ class TribunalQueryServiceTest {
 
     @Test
     fun archiveRevealsTheAccusedAndTheFullPanel() {
-        val resolved = TribunalCase(
-            id = 2L,
-            type = TribunalCaseType.CHAT_ABUSE,
-            accusedNickname = "vasilisa_andrevna",
-            status = CaseStatus.RESOLVED,
-            verdict = Verdict.GUILTY,
-            penaltySummary = "−5 reputation · 7-day chat mute",
-            resolvedAt = Date(1_700_000_000_000),
-        )
+        val resolved =
+            TribunalCase(
+                id = 2L,
+                type = TribunalCaseType.CHAT_ABUSE,
+                accusedNickname = "vasilisa_andrevna",
+                status = CaseStatus.RESOLVED,
+                verdict = Verdict.GUILTY,
+                penaltySummary = "−5 reputation · 7-day chat mute",
+                resolvedAt = Date(1_700_000_000_000),
+            )
         given(caseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)).willReturn(listOf(resolved))
         given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(
             listOf(
@@ -112,25 +126,38 @@ class TribunalQueryServiceTest {
         assertThat(dto.total).isEqualTo(2)
     }
 
-    private fun resolvedCase() = TribunalCase(
-        id = 1531L,
-        gameId = null, // auto-detected engine cases link no game
-        type = TribunalCaseType.ENGINE_ASSISTANCE,
-        accusedNickname = "winged004",
-        evidence = "Average engine match 96% across 4 recent rated games",
-        status = CaseStatus.RESOLVED,
-        verdict = Verdict.GUILTY,
-        penaltySummary = "−40 reputation · winnings from the flagged games returned",
-        resolvedAt = Date(1_700_000_000_000),
-    )
+    private fun resolvedCase() =
+        TribunalCase(
+            id = 1531L,
+            gameId = null, // auto-detected engine cases link no game
+            type = TribunalCaseType.ENGINE_ASSISTANCE,
+            accusedNickname = "winged004",
+            evidence = "Average engine match 96% across 4 recent rated games",
+            status = CaseStatus.RESOLVED,
+            verdict = Verdict.GUILTY,
+            penaltySummary = "−40 reputation · winnings from the flagged games returned",
+            resolvedAt = Date(1_700_000_000_000),
+        )
 
     @Test
     fun archivedCaseReturnsTheAssembledCaseWithItsEvidenceAndPanel() {
         given(caseRepository.findById(1531L)).willReturn(Optional.of(resolvedCase()))
         given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(
             listOf(
-                TribunalVote(caseId = 1531L, reviewerNickname = "kingslayer_x", vote = VoteChoice.GUILTY, rationale = "engine match stays above 95%", sealedAt = Date()),
-                TribunalVote(caseId = 1531L, reviewerNickname = "queens_gambit_irl", vote = VoteChoice.NOT_GUILTY, rationale = "three games is a thin sample", sealedAt = Date()),
+                TribunalVote(
+                    caseId = 1531L,
+                    reviewerNickname = "kingslayer_x",
+                    vote = VoteChoice.GUILTY,
+                    rationale = "engine match stays above 95%",
+                    sealedAt = Date(),
+                ),
+                TribunalVote(
+                    caseId = 1531L,
+                    reviewerNickname = "queens_gambit_irl",
+                    vote = VoteChoice.NOT_GUILTY,
+                    rationale = "three games is a thin sample",
+                    sealedAt = Date(),
+                ),
             ),
         )
         given(moderatorService.accuracyPct(nn(anyString()))).willReturn(97)
@@ -168,13 +195,14 @@ class TribunalQueryServiceTest {
 
     @Test
     fun moderatorStatusReflectsTheRoleAndEligibility() {
-        val user = User(
-            id = 9L,
-            email = "m@example.com",
-            nickname = "mod",
-            roles = listOf(UserRole.USER, UserRole.MODERATOR),
-            reputation = 95,
-        )
+        val user =
+            User(
+                id = 9L,
+                email = "m@example.com",
+                nickname = "mod",
+                roles = listOf(UserRole.USER, UserRole.MODERATOR),
+                reputation = 95,
+            )
         given(userRepository.findById(9L)).willReturn(Optional.of(user))
         given(moderatorService.eligibility(9L)).willReturn(
             EligibilitySnapshot(95, 90, 4101, 500, 60, 6),

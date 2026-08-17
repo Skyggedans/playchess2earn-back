@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.fairplay.FairPlayQueryService
+import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
@@ -10,7 +12,6 @@ import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
-
 
 /**
  * Read side of the Tribunal. Open cases are anonymized and blind — only the
@@ -23,15 +24,17 @@ class TribunalQueryService(
     private val tribunalVoteRepository: TribunalVoteRepository,
     private val moderatorService: TribunalModeratorService,
     private val userRepository: UserRepository,
+    private val fairPlayQueryService: FairPlayQueryService,
 ) {
     fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
         val cases = tribunalCaseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN)
 
         if (cases.isEmpty()) return emptyList()
 
-        val votesByCase = tribunalVoteRepository
-            .findAllByCaseIdIn(cases.mapNotNull { it.id })
-            .groupBy { it.caseId }
+        val votesByCase =
+            tribunalVoteRepository
+                .findAllByCaseIdIn(cases.mapNotNull { it.id })
+                .groupBy { it.caseId }
 
         return cases.map { case ->
             val votes = votesByCase[case.id].orEmpty()
@@ -58,9 +61,10 @@ class TribunalQueryService(
 
         if (cases.isEmpty()) return emptyList()
 
-        val votesByCase = tribunalVoteRepository
-            .findAllByCaseIdIn(cases.mapNotNull { it.id })
-            .groupBy { it.caseId }
+        val votesByCase =
+            tribunalVoteRepository
+                .findAllByCaseIdIn(cases.mapNotNull { it.id })
+                .groupBy { it.caseId }
 
         return cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty()) }
     }
@@ -71,9 +75,10 @@ class TribunalQueryService(
      * screen's "What happened" card without shipping the whole archive.
      */
     fun archivedCase(caseId: Long): TribunalResolvedCaseDto {
-        val case = tribunalCaseRepository
-            .findById(caseId)
-            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+        val case =
+            tribunalCaseRepository
+                .findById(caseId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
 
         if (case.status != CaseStatus.RESOLVED) {
             throw ApiException(HttpStatus.NOT_FOUND, "Case $caseId is not resolved")
@@ -93,16 +98,17 @@ class TribunalQueryService(
     ): TribunalResolvedCaseDto {
         val verdict = case.verdict!!
 
-        val panel = votes
-            .filter { it.sealedAt != null && it.vote != null }
-            .map { v ->
-                TribunalPanelistDto(
-                    nickname = v.reviewerNickname,
-                    accuracyPct = moderatorService.accuracyPct(v.reviewerNickname),
-                    vote = v.vote!!,
-                    rationale = v.rationale.orEmpty(),
-                )
-            }
+        val panel =
+            votes
+                .filter { it.sealedAt != null && it.vote != null }
+                .map { v ->
+                    TribunalPanelistDto(
+                        nickname = v.reviewerNickname,
+                        accuracyPct = moderatorService.accuracyPct(v.reviewerNickname),
+                        vote = v.vote!!,
+                        rationale = v.rationale.orEmpty(),
+                    )
+                }
 
         return TribunalResolvedCaseDto(
             id = case.id!!,
@@ -120,12 +126,45 @@ class TribunalQueryService(
         )
     }
 
+    /**
+     * The detector's full working for a case's accused.
+     *
+     * Authorised here rather than only in the URL rules, and more narrowly than
+     * the role alone: while a case is open, only the reviewers actually assigned
+     * to it may look. That is the same check `castVote` makes, and it stops a
+     * moderator who is not on this panel from fishing through another player's
+     * measurements. Once a case is resolved the archive is public anyway, so any
+     * moderator may read the working behind it.
+     *
+     * 404 rather than an empty dossier when the player has no reports: "we
+     * measured nothing" and "we measured and found nothing" are different
+     * answers, and a panel must not confuse them.
+     */
+    fun dossier(
+        caseId: Long,
+        viewerNickname: String,
+    ): FairPlayDossierDto {
+        val case =
+            tribunalCaseRepository
+                .findById(caseId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+
+        if (case.status == CaseStatus.OPEN) {
+            tribunalVoteRepository.findByCaseIdAndReviewerNickname(caseId, viewerNickname)
+                ?: throw ApiException(HttpStatus.FORBIDDEN, "You are not on this case's panel")
+        }
+
+        return fairPlayQueryService.dossier(case.accusedNickname)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No fair-play reports for this account")
+    }
+
     fun openCaseCount(): Int = tribunalCaseRepository.countByStatus(CaseStatus.OPEN).toInt()
 
     fun moderatorStatus(userId: Long): TribunalModeratorStatusDto {
-        val user = userRepository
-            .findById(userId)
-            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No user with id $userId") }
+        val user =
+            userRepository
+                .findById(userId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No user with id $userId") }
 
         val isModerator = UserRole.MODERATOR in user.roles
         val snapshot = moderatorService.eligibility(userId)
@@ -134,24 +173,31 @@ class TribunalQueryService(
             isModerator = isModerator,
             accuracyPct = if (isModerator) moderatorService.accuracyPct(user.nickname) else null,
             reviewedCount = if (isModerator) moderatorService.reviewedCount(user.nickname) else null,
-            eligibility = EligibilityDto(
-                reputationHave = snapshot.reputationHave,
-                reputationNeed = snapshot.reputationNeed,
-                gamesHave = snapshot.gamesHave,
-                gamesNeed = snapshot.gamesNeed,
-                accountAgeMonthsHave = snapshot.accountAgeMonthsHave,
-                accountAgeMonthsNeed = snapshot.accountAgeMonthsNeed,
-                meetsAll = snapshot.meetsAll,
-            ),
+            eligibility =
+                EligibilityDto(
+                    reputationHave = snapshot.reputationHave,
+                    reputationNeed = snapshot.reputationNeed,
+                    gamesHave = snapshot.gamesHave,
+                    gamesNeed = snapshot.gamesNeed,
+                    accountAgeMonthsHave = snapshot.accountAgeMonthsHave,
+                    accountAgeMonthsNeed = snapshot.accountAgeMonthsNeed,
+                    meetsAll = snapshot.meetsAll,
+                ),
         )
     }
 
-    private fun agrees(vote: VoteChoice, verdict: Verdict): Boolean =
+    private fun agrees(
+        vote: VoteChoice,
+        verdict: Verdict,
+    ): Boolean =
         (vote == VoteChoice.GUILTY && verdict == Verdict.GUILTY) ||
             (vote == VoteChoice.NOT_GUILTY && verdict == Verdict.NOT_GUILTY)
 
     /** `kingslayer_x` -> `k*****r_x`. Short nicknames are returned unchanged. */
     private fun mask(nickname: String): String =
-        if (nickname.length <= 3) nickname
-        else "${nickname.first()}*****${nickname.takeLast(2)}"
+        if (nickname.length <= 3) {
+            nickname
+        } else {
+            "${nickname.first()}*****${nickname.takeLast(2)}"
+        }
 }

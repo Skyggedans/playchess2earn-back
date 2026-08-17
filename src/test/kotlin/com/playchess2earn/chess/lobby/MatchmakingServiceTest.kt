@@ -5,6 +5,7 @@ import com.playchess2earn.chess.lobby.dto.MatchmakingSearchDto
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
@@ -81,6 +82,11 @@ class MatchmakingServiceTest {
             userRepository = userRepository,
             userMapper = userMapper,
             accountLockProvider = accountLockProvider,
+            // Off here: this suite is about pairing, and every fixture below
+            // stakes money without asking for a camera. RecordingPolicyTest and
+            // MatchmakingRecordingTest cover the rule itself.
+            recordingPolicy = RecordingPolicy(RecordingProperties(enforceForStakes = false), AntiCheatProperties()),
+            antiCheat = AntiCheatProperties(),
             eventPublisher = eventPublisher,
             redissonClient = redissonClient,
         )

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -48,6 +49,7 @@ class MatchmakingSettlementTest {
             lobbyService = lobbyService,
             moneyService = moneyService,
             properties = properties,
+            antiCheat = AntiCheatProperties(),
             userRepository = userRepository,
         )
 

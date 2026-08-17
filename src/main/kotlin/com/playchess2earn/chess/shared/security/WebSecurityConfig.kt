@@ -157,6 +157,13 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}"),
                     permitAll,
                 )
+                // Above the permitAll rules for /tribunal/**: the dossier is the
+                // detector's full working, and the public case text is kept free
+                // of numbers precisely so this can carry them.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases/{caseId}/dossier"),
+                    hasAuthority(UserRole.MODERATOR.name),
+                )
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/cases"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tribunal/archive/{caseId}"), permitAll)
@@ -170,6 +177,14 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.PUT, "/complaint"), hasAuthority(UserRole.ADMIN.name))
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/games/cleanup"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                // Collusion findings carry crypto addresses, IP addresses and
+                // browser strings. ADMIN only — never the Tribunal panel, which
+                // is made of ordinary players. The panel gets its own
+                // chess-only dossier below.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/collusion/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
                 authorize(

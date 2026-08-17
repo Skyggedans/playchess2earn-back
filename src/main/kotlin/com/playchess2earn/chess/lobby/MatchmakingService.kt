@@ -8,6 +8,7 @@ import com.playchess2earn.chess.lobby.dto.MatchmakingStateDto
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
@@ -65,6 +66,8 @@ class MatchmakingService(
     private val userRepository: UserRepository,
     private val userMapper: UserMapper,
     private val accountLockProvider: AccountLockProvider,
+    private val recordingPolicy: RecordingPolicy,
+    private val antiCheat: AntiCheatProperties,
     private val eventPublisher: ApplicationEventPublisher,
     private val redissonClient: RedissonClient,
 ) {
@@ -80,6 +83,7 @@ class MatchmakingService(
         search: MatchmakingSearchDto,
     ): MatchmakingStateDto {
         requireUnlocked(user)
+        recordingPolicy.requireRecordingFor(search.bet, search.recordable)
 
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Sign in to play")
 
@@ -340,7 +344,17 @@ class MatchmakingService(
         if (waiting.userId == seeker.userId) return false
         if (store.pairingOfUser(waiting.userId) != null) return false
 
-        return !store.onCooldown(waiting.userId, seeker.userId)
+        // Both cooldowns — a decline standing, or the pair having just played.
+        // Checked here, inside the pool lock, so the answer cannot go stale
+        // between the decision and the seating.
+        //
+        // Only the second is an anti-cheat measure. A decline means "not this
+        // opponent right now" and is a plain courtesy that keeps applying; the
+        // repeat cooldown goes quiet with the master switch, including for keys
+        // still standing from before it was flipped.
+        if (store.onCooldown(waiting.userId, seeker.userId)) return false
+
+        return !(antiCheat.enabled && store.onRepeatCooldown(waiting.userId, seeker.userId))
     }
 
     private fun publish(pairing: MatchmakingPairing) {

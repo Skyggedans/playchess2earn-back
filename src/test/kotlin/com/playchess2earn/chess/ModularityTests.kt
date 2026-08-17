@@ -4,9 +4,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.modulith.core.ApplicationModules
 import org.springframework.modulith.docs.Documenter
 
-
 class ModularityTests {
-
     private val modules = ApplicationModules.of(ChessApplication::class.java)
 
     @Test
@@ -23,20 +21,25 @@ class ModularityTests {
 
     @Test
     fun rendersModuleDocs() {
-        // Emits PlantUML component diagrams (overall + per-module) and an
-        // Asciidoc module canvas for each module under build/spring-modulith-docs/.
+        // Emits PlantUML component diagrams (overall + per-module), an Asciidoc module
+        // canvas per module, and the all-docs.adoc that stitches them together — the input
+        // scripts/publish-modulith-docs-to-confluence.sh renders and uploads.
         //
-        // Best-effort: Spring Modulith's Documenter reads a javadoc.json in which
-        // Kotlin signatures are recorded with element/primitive types (a ByteArray
-        // param becomes `byte`, Int/Long become `int`/`long`), which its metadata
-        // source cannot reconcile with the reflected method and NPEs on
-        // (ExceptionInInitializerError from Asciidoctor). That is a doc-generation
-        // limitation, not a module-boundary violation — verifiesModuleBoundaries()
-        // is the real guarantee — so we don't fail the build when doc rendering
-        // trips over it.
+        // Under `test` this is best-effort: the Documenter reads the javadoc.json emitted by
+        // spring-modulith-apt, whose Kotlin signatures record element/primitive types its
+        // metadata source cannot reconcile with the reflected method, and it dies with a
+        // JsonParseException. That is a doc-generation limitation, not a module-boundary
+        // violation — verifiesModuleBoundaries() is the real guarantee. The
+        // generateModulithDocs task keeps javadoc.json off the classpath and sets
+        // modulith.docs.strict, so there a failure is a failure.
+        val strict = System.getProperty("modulith.docs.strict").toBoolean()
+
         try {
-            Documenter(modules).writeDocumentation()
+            Documenter(modules)
+                .writeDocumentation()
+                .writeAggregatingDocument()
         } catch (e: Throwable) {
+            if (strict) throw e
             println("Skipping module doc rendering (Spring Modulith Documenter limitation): ${e.message}")
         }
     }

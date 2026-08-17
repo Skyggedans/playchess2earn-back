@@ -9,10 +9,24 @@ import jakarta.persistence.Id
 import jakarta.persistence.IdClass
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import java.io.Serializable
-
+import java.math.BigDecimal
+import java.time.Instant
+import java.util.Date
 
 enum class GameAnalysisStatus { PENDING, READY, FAILED }
+
+/**
+ * What asked for a round to be analysed.
+ *
+ * Informational rather than a state machine, and expected to gain members (a
+ * moderator-triggered re-analysis, say), so the column deliberately carries no
+ * CHECK constraint — `ddl-auto: update` never widens one, and `notifications
+ * .type` already cost six migrations for exactly that.
+ */
+enum class GameAnalysisSource { ON_DEMAND, AUTOMATIC }
 
 /** Composite key — one analysis per (game, round). */
 data class GameAnalysisId(
@@ -32,65 +46,124 @@ class GameAnalysis(
     @Id
     @Column(name = "game_id")
     val gameId: String,
-
     @Id
     @Column(name = "round_number")
     val roundNumber: Int,
-
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     var status: GameAnalysisStatus,
-
     @Column
     var engine: String? = null,
-
+    /**
+     * The exact engine build the numbers came from.
+     *
+     * Recorded because an engine upgrade shifts every match rate and accuracy;
+     * anything comparing a player's games across time has to refuse to mix
+     * builds, and cannot do that unless the build is on the row.
+     */
+    @Column(name = "engine_version")
+    var engineVersion: String? = null,
     @Column
     var depth: Int? = null,
-
     @Column(name = "move_time_ms")
     var moveTimeMs: Int? = null,
-
+    /**
+     * How many times the engine pass has been attempted for this round.
+     *
+     * Bounds retries: the sweep re-queues FAILED rounds, and without a counter a
+     * permanently unanalysable game would be retried forever.
+     */
+    @Column(nullable = false)
+    var attempts: Int = 0,
+    /** What asked for this analysis — a viewer, or the automatic post-game pass. */
+    @Column
+    @Enumerated(EnumType.STRING)
+    var source: GameAnalysisSource? = null,
     @Column(name = "moves_json", columnDefinition = "TEXT")
     var movesJson: String? = null,
-
     @Column(name = "white_accuracy")
     var whiteAccuracy: Double? = null,
-
     @Column(name = "white_acpl")
     var whiteAcpl: Int? = null,
-
     @Column(name = "white_inaccuracies")
     var whiteInaccuracies: Int? = null,
-
     @Column(name = "white_mistakes")
     var whiteMistakes: Int? = null,
-
     @Column(name = "white_blunders")
     var whiteBlunders: Int? = null,
-
     @Column(name = "black_accuracy")
     var blackAccuracy: Double? = null,
-
     @Column(name = "black_acpl")
     var blackAcpl: Int? = null,
-
     @Column(name = "black_inaccuracies")
     var blackInaccuracies: Int? = null,
-
     @Column(name = "black_mistakes")
     var blackMistakes: Int? = null,
-
     @Column(name = "black_blunders")
     var blackBlunders: Int? = null,
-
     @Column(name = "narrative_text", columnDefinition = "TEXT")
     var narrativeText: String? = null,
-
     /** Language the cached narrative was generated in; regenerate on mismatch. */
     @Column(name = "narrative_lang")
     var narrativeLang: String? = null,
 ) : AbstractEntity()
 
+/** One (game, round) the sweep wants analysed. */
+interface RoundRef {
+    fun getGameId(): String
+
+    fun getRoundNumber(): Int
+}
+
 interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId> {
     fun findByStatus(status: GameAnalysisStatus): List<GameAnalysis>
+
+    /**
+     * Concluded rounds inside the window that still have no usable analysis,
+     * newest first.
+     *
+     * Covers three jobs with one query: rounds whose conclusion event was lost,
+     * rounds the executor rejected under load, and the historical backfill of
+     * games played while the engine was switched off.
+     *
+     * Native because it spans `game_rounds` and `lobby`. [minBet] carries the
+     * staked-only switch as data — pass 0 to require a stake, a negative value to
+     * take every game — which keeps the predicate a plain comparison instead of a
+     * boolean parameter Postgres would have to infer a type for.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select gr.game_id as gameId, gr.number as roundNumber
+            from game_rounds gr
+            join lobby l on l.id = gr.game_id
+            left join game_analyses ga
+                on ga.game_id = gr.game_id and ga.round_number = gr.number
+            where gr.status in (:statuses)
+              and gr.ended_at >= :since
+              and gr.half_moves >= :minPlies
+              and l.bet > :minBet
+              and l.variant in (:variants)
+              and (
+                ga.game_id is null
+                or (
+                    ga.status = 'FAILED'
+                    and coalesce(ga.attempts, 0) < :maxAttempts
+                    and coalesce(ga.updated_at, ga.created_at) < :retryBefore
+                )
+              )
+            order by gr.ended_at desc
+            limit :limit
+        """,
+    )
+    fun findRoundsNeedingAnalysis(
+        @Param("statuses") statuses: Collection<String>,
+        @Param("variants") variants: Collection<String>,
+        @Param("since") since: Instant,
+        @Param("retryBefore") retryBefore: Date,
+        @Param("minBet") minBet: BigDecimal,
+        @Param("minPlies") minPlies: Int,
+        @Param("maxAttempts") maxAttempts: Int,
+        @Param("limit") limit: Int,
+    ): List<RoundRef>
 }

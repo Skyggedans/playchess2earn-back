@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
@@ -14,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
-
 @RestController
 @RequestMapping("/tribunal")
 class TribunalController(
@@ -25,8 +25,7 @@ class TribunalController(
 ) {
     /** Open cases (public). Per-viewer review flags when the caller is signed in. */
     @GetMapping("/cases")
-    fun openCases(authentication: Authentication?): List<TribunalCaseDto> =
-        tribunalQueryService.openCases(viewerNickname(authentication))
+    fun openCases(authentication: Authentication?): List<TribunalCaseDto> = tribunalQueryService.openCases(viewerNickname(authentication))
 
     @GetMapping("/archive")
     fun archive(): List<TribunalResolvedCaseDto> = tribunalQueryService.archive()
@@ -36,11 +35,29 @@ class TribunalController(
      * lockout screen's "What happened" card without shipping the whole archive.
      */
     @GetMapping("/archive/{caseId}")
-    fun archivedCase(@PathVariable caseId: Long): TribunalResolvedCaseDto =
-        tribunalQueryService.archivedCase(caseId)
+    fun archivedCase(
+        @PathVariable caseId: Long,
+    ): TribunalResolvedCaseDto = tribunalQueryService.archivedCase(caseId)
 
     @GetMapping("/count")
     fun count(): Int = tribunalQueryService.openCaseCount()
+
+    /**
+     * The detector's working behind a case (MODERATOR only, and while the case is
+     * open, only the panel assigned to it — enforced in the query service).
+     *
+     * This exists because the public case text carries no numbers: publishing
+     * thresholds and rates would tell a cheater exactly what to stay under.
+     */
+    @GetMapping("/cases/{caseId}/dossier")
+    fun dossier(
+        authentication: Authentication,
+        @PathVariable caseId: Long,
+    ): FairPlayDossierDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return tribunalQueryService.dossier(caseId, user.nickname)
+    }
 
     /** Seal a blind vote (MODERATOR only, enforced in the security config). */
     @PostMapping("/cases/{caseId}/vote")

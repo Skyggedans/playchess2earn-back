@@ -6,11 +6,12 @@ import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
-import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import jakarta.persistence.EntityManager
@@ -83,6 +84,8 @@ class GameServiceForfeitTest {
             referralPort = mock(ReferralPort::class.java),
             trophyPort = mock(TrophyPort::class.java),
             tournamentPort = mock(TournamentPort::class.java),
+            gameLimits = GameLimitsProperties(),
+            antiCheat = AntiCheatProperties(),
         )
 
     private fun <T> nn(value: T?): T = value as T

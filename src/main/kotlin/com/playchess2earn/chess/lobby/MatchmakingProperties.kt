@@ -29,6 +29,17 @@ data class MatchmakingProperties(
      */
     val declineCooldown: Duration = Duration.ofSeconds(60),
     /**
+     * How long two players who just finished a game are kept out of each other's
+     * pairings.
+     *
+     * Not a nicety — it is the cheapest defence against win-trading through the
+     * automatic pool. Without it two accounts can be seated together
+     * indefinitely, which is a private money channel with a rating ladder
+     * attached. Kept separate from [declineCooldown] so the two can be tuned
+     * independently; they are different policies that happen to share a shape.
+     */
+    val repeatPairingCooldown: Duration = Duration.ofMinutes(20),
+    /**
      * How long an unmatched seek survives. It is a ceiling, not a schedule — a
      * client that goes away without cancelling should not hold a queue slot for
      * the rest of the day.

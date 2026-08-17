@@ -5,7 +5,6 @@ import jakarta.persistence.*
 import java.math.BigDecimal
 import java.util.Date
 
-
 /**
  * One community-moderation case. Originates from a complaint (report-a-game) or
  * auto-detection; references the game/complaint by scalar id (no FK). Resolves
@@ -25,48 +24,50 @@ class TribunalCase(
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     val id: Long? = null,
-
     @Column(name = "game_id")
     val gameId: String? = null,
-
     @Column(name = "complaint_id")
     val complaintId: Long? = null,
-
     @Column
     @Enumerated(EnumType.STRING)
     val type: TribunalCaseType,
-
     @Column(name = "accused_nickname")
     val accusedNickname: String,
-
     @Column(name = "reporter_nickname")
     val reporterNickname: String? = null,
-
     @Column
     val evidence: String? = null,
-
     @Column
     val stake: BigDecimal? = null,
-
     @Column
     @Enumerated(EnumType.STRING)
     val status: CaseStatus,
-
     @Column
     @Enumerated(EnumType.STRING)
     val verdict: Verdict? = null,
-
     @Column(name = "penalty_summary")
     val penaltySummary: String? = null,
-
     @Column(name = "opened_at")
     val openedAt: Date? = null,
-
     @Column(name = "closes_at")
     val closesAt: Date? = null,
-
     @Column(name = "resolved_at")
     val resolvedAt: Date? = null,
+    /**
+     * The collusion finding this case came from, when it came from one.
+     *
+     * Win-trading involves two accounts, and this entity holds exactly one, so a
+     * pair becomes two independent cases. This column is what ties them back
+     * together for a reviewer.
+     *
+     * It does **not** make them decide together: `assignReviewers` draws a fresh
+     * panel per case and they vote blind, so the two halves of one pair can come
+     * back with different verdicts on identical evidence. That is a real
+     * property of the design rather than an oversight — this column makes it
+     * visible instead of hiding it.
+     */
+    @Column(name = "finding_id")
+    val findingId: Long? = null,
 ) : AbstractEntity()
 
 fun TribunalCase.copy(
@@ -76,22 +77,24 @@ fun TribunalCase.copy(
     resolvedAt: Date? = this.resolvedAt,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
-): TribunalCase = TribunalCase(
-    id = this.id,
-    gameId = this.gameId,
-    complaintId = this.complaintId,
-    type = this.type,
-    accusedNickname = this.accusedNickname,
-    reporterNickname = this.reporterNickname,
-    evidence = this.evidence,
-    stake = this.stake,
-    status = status,
-    verdict = verdict,
-    penaltySummary = penaltySummary,
-    openedAt = this.openedAt,
-    closesAt = this.closesAt,
-    resolvedAt = resolvedAt,
-).apply {
-    this.createdAt = createdAt
-    this.updatedAt = updatedAt
-}
+): TribunalCase =
+    TribunalCase(
+        id = this.id,
+        gameId = this.gameId,
+        complaintId = this.complaintId,
+        type = this.type,
+        accusedNickname = this.accusedNickname,
+        reporterNickname = this.reporterNickname,
+        evidence = this.evidence,
+        stake = this.stake,
+        status = status,
+        verdict = verdict,
+        penaltySummary = penaltySummary,
+        openedAt = this.openedAt,
+        closesAt = this.closesAt,
+        resolvedAt = resolvedAt,
+        findingId = this.findingId,
+    ).apply {
+        this.createdAt = createdAt
+        this.updatedAt = updatedAt
+    }

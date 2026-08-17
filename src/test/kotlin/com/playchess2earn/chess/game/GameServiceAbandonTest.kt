@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -66,6 +67,8 @@ class GameServiceAbandonTest {
             referralPort = referralPort,
             trophyPort = trophyPort,
             tournamentPort = tournamentPort,
+            gameLimits = GameLimitsProperties(),
+            antiCheat = AntiCheatProperties(),
         )
 
     private fun <T> nn(value: T?): T = value as T

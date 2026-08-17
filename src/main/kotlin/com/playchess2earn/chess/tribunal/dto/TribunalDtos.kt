@@ -5,7 +5,6 @@ import com.playchess2earn.chess.tribunal.Verdict
 import com.playchess2earn.chess.tribunal.VoteChoice
 import java.math.BigDecimal
 
-
 /** An open case as shown in the tab: accused masked, blind (only sealed-vote
  *  counts), with per-viewer review flags. [closesAt] is epoch millis. */
 data class TribunalCaseDto(
@@ -40,11 +39,16 @@ data class TribunalResolvedCaseDto(
     val verdict: Verdict,
     val penaltySummary: String,
     /**
-     * Verbatim, the evidence the panel saw — for auto-detected engine cases it
-     * reads "Average engine match N% across M recent rated games"
-     * ([com.playchess2earn.chess.tribunal.TribunalAutoDetectService]), the only
-     * truthful source for the lockout screen's match figure. Discloses nothing
-     * new: [TribunalCaseDto.evidence] is already public on `GET /tribunal/cases`.
+     * The public summary of why a case was opened, verbatim.
+     *
+     * **Must stay free of figures.** This is rendered on public endpoints, so an
+     * auto-detected case that named its own rates and thresholds would tell a
+     * cheater exactly what to stay under. The detector's actual measurements go
+     * to the assigned panel through `GET /tribunal/cases/{caseId}/dossier`
+     * instead, and a test fails the build if a digit appears here.
+     *
+     * Discloses nothing new: [TribunalCaseDto.evidence] is already public on
+     * `GET /tribunal/cases`.
      */
     val evidence: String? = null,
     /**

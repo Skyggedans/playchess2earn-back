@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.lobby.dto.LobbyCommissionDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -27,35 +28,36 @@ import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.util.Date
 
-
 /**
  * The gameplay half of the account lock. A locked player keeps their session —
  * they must reach the lockout screen — so the enforcement lives here, at the
  * lobby's create/join boundaries, and returns 423 LOCKED.
  */
 class LobbyServiceLockTest {
-
     private val lobbyRepository = mock(LobbyRepository::class.java)
     private val accountLockProvider = mock(AccountLockProvider::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
 
-    private val service = LobbyService(
-        lobbyRepository = lobbyRepository,
-        lobbyMapper = mock(LobbyMapper::class.java),
-        moneyService = mock(MoneyService::class.java),
-        eventPublisher = mock(ApplicationEventPublisher::class.java),
-        objectMapper = mock(ObjectMapper::class.java),
-        redisTemplate = redisTemplate,
-        userService = mock(UserService::class.java),
-        userRepository = mock(UserRepository::class.java),
-        accountLockProvider = accountLockProvider,
-        self = mock(LobbyService::class.java),
-    )
+    private val service =
+        LobbyService(
+            lobbyRepository = lobbyRepository,
+            lobbyMapper = mock(LobbyMapper::class.java),
+            moneyService = mock(MoneyService::class.java),
+            eventPublisher = mock(ApplicationEventPublisher::class.java),
+            objectMapper = mock(ObjectMapper::class.java),
+            redisTemplate = redisTemplate,
+            userService = mock(UserService::class.java),
+            userRepository = mock(UserRepository::class.java),
+            accountLockProvider = accountLockProvider,
+            recordingPolicy = RecordingPolicy(RecordingProperties(), AntiCheatProperties()),
+            limits = LobbyLimitsProperties(),
+            antiCheat = AntiCheatProperties(),
+            self = mock(LobbyService::class.java),
+        )
 
-    private fun user(id: Long? = 7L) =
-        User(id = id, email = "a@example.com", nickname = "winged004", roles = listOf(UserRole.USER))
+    private fun user(id: Long? = 7L) = User(id = id, email = "a@example.com", nickname = "winged004", roles = listOf(UserRole.USER))
 
     private fun givenLocked() {
         given(accountLockProvider.lockFor(7L)).willReturn(
@@ -68,16 +70,17 @@ class LobbyServiceLockTest {
         )
     }
 
-    private fun createDto() = LobbyGameCreateDto(
-        bet = BigDecimal.TEN,
-        time = 5,
-        timeIncrement = 0,
-        timeLimit = GameTimeLimit.LIMITED,
-        variant = GameVariant.CLASSIC,
-        recordable = false,
-        side = GameSideSelection.RANDOM,
-        type = GameType.PUBLIC,
-    )
+    private fun createDto() =
+        LobbyGameCreateDto(
+            bet = BigDecimal.TEN,
+            time = 5,
+            timeIncrement = 0,
+            timeLimit = GameTimeLimit.LIMITED,
+            variant = GameVariant.CLASSIC,
+            recordable = false,
+            side = GameSideSelection.RANDOM,
+            type = GameType.PUBLIC,
+        )
 
     private fun assertLocked(block: () -> Unit) {
         assertThatThrownBy { block() }

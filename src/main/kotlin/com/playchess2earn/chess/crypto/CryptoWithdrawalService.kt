@@ -27,6 +27,7 @@ class CryptoWithdrawalService(
     private val cryptoProperties: CryptoProperties,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
     private val moneyService: MoneyService,
+    private val payoutHoldPort: PayoutHoldPort,
 ) {
     @Transactional
     fun create(
@@ -47,7 +48,15 @@ class CryptoWithdrawalService(
         enforceDailyLimit(user, amountUsd)
         moneyService.reserveForWithdrawal(user, totalCharge)
 
-        val autoApprove = amountUsd < config.autoApproveThresholdUsd && amountUsd < config.manualApprovalCeilingUsd
+        // A hold does not reject the request or touch the reserve — it only
+        // withholds the automatic approval, so the payout waits for a human
+        // while a fair-play question about the account is open.
+        val hold = payoutHoldPort.holdReason(user.id!!)
+
+        val autoApprove =
+            hold == null &&
+                amountUsd < config.autoApproveThresholdUsd &&
+                amountUsd < config.manualApprovalCeilingUsd
 
         return cryptoWithdrawalRepository.save(
             CryptoWithdrawal(
@@ -60,6 +69,7 @@ class CryptoWithdrawalService(
                 feeUsd = config.feeUsd,
                 totalChargeUsd = totalCharge,
                 status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
+                holdReason = hold,
             ),
         )
     }
@@ -79,8 +89,24 @@ class CryptoWithdrawalService(
         // later requests already consumed. It is already counted, so add 0.
         enforceDailyLimit(withdrawal.user, BigDecimal.ZERO)
 
+        // And re-check the hold. A request can sit here for days, and a fair-play
+        // review may have opened after it was filed — approving on the strength
+        // of a stale row is exactly how the money leaves during a review. The
+        // hold lifts by itself when the case resolves, either way.
+        val hold = payoutHoldPort.holdReason(withdrawal.user.id!!)
+
+        if (hold != null) {
+            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = hold))
+
+            throw ApiException(HttpStatus.CONFLICT, hold)
+        }
+
         return cryptoWithdrawalRepository.save(
-            withdrawal.copy(status = CryptoWithdrawalStatus.APPROVED, approvedBy = adminId),
+            withdrawal.copy(
+                status = CryptoWithdrawalStatus.APPROVED,
+                approvedBy = adminId,
+                holdReason = null,
+            ),
         )
     }
 
