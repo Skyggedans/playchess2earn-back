@@ -4,9 +4,7 @@ import com.playchess2earn.chess.settings.UserSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-
 class NotificationChannelTest {
-
     @Test
     fun `invites map to friend-challenges, friendship and follow map to friends-social`() {
         assertThat(NotificationType.INVITE_TO_GAME.category)
@@ -26,14 +24,28 @@ class NotificationChannelTest {
     }
 
     @Test
+    fun `auto-withdrawal filings map to deposits-withdrawals, not stake-settled`() {
+        // STAKE_SETTLED is per-game settlement noise. Filed under it, a user
+        // who muted that category would get no push, no STOMP frame and no
+        // persisted in-app row for money leaving their account — reverting
+        // either mapping back to STAKE_SETTLED still compiles and would pass
+        // every other test in the suite unnoticed.
+        assertThat(NotificationType.AUTO_WITHDRAWAL_FILED.category)
+            .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
+        assertThat(NotificationType.AUTO_WITHDRAWAL_APPROVED.category)
+            .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
+    }
+
+    @Test
     fun `pushEnabled and emailEnabled read the matching category's columns`() {
-        val settings = UserSettings(
-            userId = 1,
-            notifyFriendsSocialPush = false,
-            notifyFriendsSocialEmail = true,
-            notifyFriendChallengesPush = true,
-            notifyFriendChallengesEmail = false,
-        )
+        val settings =
+            UserSettings(
+                userId = 1,
+                notifyFriendsSocialPush = false,
+                notifyFriendsSocialEmail = true,
+                notifyFriendChallengesPush = true,
+                notifyFriendChallengesEmail = false,
+            )
 
         assertThat(settings.pushEnabled(NotificationCategory.FRIENDS_SOCIAL)).isFalse()
         assertThat(settings.emailEnabled(NotificationCategory.FRIENDS_SOCIAL)).isTrue()
