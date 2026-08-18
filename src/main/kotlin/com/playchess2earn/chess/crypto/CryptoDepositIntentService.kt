@@ -1,5 +1,8 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentDto
+import com.playchess2earn.chess.crypto.dto.toWalletDto
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.dao.DataIntegrityViolationException
@@ -28,6 +31,7 @@ class CryptoDepositIntentService(
     private val cryptoDepositIntentRepository: CryptoDepositIntentRepository,
     private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoAddressService: CryptoAddressService,
+    private val moneyService: MoneyService,
 ) {
     @Transactional
     fun create(
@@ -147,6 +151,39 @@ class CryptoDepositIntentService(
             ) ?: return deposit
 
         return deposit.copy(intent = intent)
+    }
+
+    /**
+     * Everything the wizard draws, in one response — it is polled every few
+     * seconds while the screen is open, so splitting the address, the transfers
+     * and the balance across separate calls would be paid over and over.
+     */
+    fun toDto(intent: CryptoDepositIntent): CryptoDepositIntentDto {
+        val deposits = depositsOf(intent)
+        val required = cryptoProperties.network(intent.network).confirmationsRequired
+        val pending = deposits.filter { it.status == CryptoDepositStatus.DETECTED }
+
+        return CryptoDepositIntentDto(
+            id = intent.id!!,
+            network = intent.network,
+            token = intent.token,
+            address = intent.address.address,
+            expectedAmountUsd = intent.expectedAmountUsd,
+            receivedAmountUsd = receivedUsd(deposits),
+            state = state(intent, deposits),
+            rejected = deposits.any { it.status == CryptoDepositStatus.FAILED },
+            // The user is waiting on the slowest transfer; with none pending the
+            // progress is complete rather than zero.
+            confirmations = pending.minOfOrNull { it.confirmations } ?: required,
+            confirmationsRequired = required,
+            minDepositUsd = cryptoProperties.network(intent.network).minDepositUsd,
+            explorerTxUrl = cryptoProperties.network(intent.network).explorerTxUrl,
+            expiresAt = intent.expiresAt.time,
+            createdAt = intent.createdAt?.time,
+            deposits = deposits.map { it.toWalletDto() },
+            unmatchedDeposits = unmatchedSince(intent).map { it.toWalletDto() },
+            balanceUsd = moneyService.findBalance(intent.user)?.availableAmount ?: BigDecimal.ZERO,
+        )
     }
 
     /** What has actually been received against [intent], ignoring failed transfers. */

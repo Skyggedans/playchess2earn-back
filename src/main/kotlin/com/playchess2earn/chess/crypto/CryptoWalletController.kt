@@ -2,6 +2,8 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoBalanceDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositAddressDto
+import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentDto
+import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentRequestDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
 import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
@@ -15,6 +17,7 @@ import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -32,6 +35,7 @@ import java.math.BigDecimal
 class CryptoWalletController(
     private val cryptoAddressService: CryptoAddressService,
     private val cryptoWithdrawalService: CryptoWithdrawalService,
+    private val cryptoDepositIntentService: CryptoDepositIntentService,
     private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoProperties: CryptoProperties,
     private val moneyService: MoneyService,
@@ -126,6 +130,62 @@ class CryptoWalletController(
         return cryptoAddressService.getUserAddresses(user).map { toDto(it) }
     }
 
+    /**
+     * Opens a deposit request: what the caller is about to send, so the wizard
+     * can show it landing and name an under- or overpayment. Replaces any
+     * request already open for the same network and token.
+     *
+     * It promises nothing about what the chain will do — an inbound transfer is
+     * credited in full whether it matches this or not.
+     */
+    @PostMapping("/deposit-intents")
+    fun createDepositIntent(
+        authentication: Authentication,
+        @Valid @RequestBody dto: CryptoDepositIntentRequestDto,
+    ): CryptoDepositIntentDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoDepositIntentService
+            .toDto(cryptoDepositIntentService.create(user, dto.network, dto.token, dto.expectedAmountUsd))
+    }
+
+    /**
+     * The caller's still-open deposit requests, newest first — how the wizard
+     * picks up where it left off after a reload.
+     *
+     * A list rather than a nullable single: having none is the normal case when
+     * the screen opens cold, so a 404 would be wrong and an empty body awkward
+     * to decode.
+     */
+    @GetMapping("/deposit-intents")
+    fun depositIntents(authentication: Authentication): List<CryptoDepositIntentDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoDepositIntentService.active(user).map { cryptoDepositIntentService.toDto(it) }
+    }
+
+    /** One deposit request's current state. This is what the wizard polls. */
+    @GetMapping("/deposit-intents/{id}")
+    fun depositIntent(
+        authentication: Authentication,
+        @PathVariable id: Long,
+    ): CryptoDepositIntentDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoDepositIntentService.toDto(cryptoDepositIntentService.get(user, id))
+    }
+
+    /** Closes a deposit request so the caller can start over. Idempotent. */
+    @PostMapping("/deposit-intents/{id}/cancel")
+    fun cancelDepositIntent(
+        authentication: Authentication,
+        @PathVariable id: Long,
+    ): CryptoDepositIntentDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoDepositIntentService.toDto(cryptoDepositIntentService.cancel(user, id))
+    }
+
     /** Requests a withdrawal to an external address; funds are held immediately. */
     @PostMapping("/withdraw")
     fun withdraw(
@@ -151,5 +211,6 @@ class CryptoWalletController(
             address = address.address,
             supportedTokens = listOf(CryptoToken.USDT, CryptoToken.USDC),
             confirmationsRequired = cryptoProperties.network(address.network).confirmationsRequired,
+            minDepositUsd = cryptoProperties.network(address.network).minDepositUsd,
         )
 }

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -59,6 +60,7 @@ class CryptoDepositIntentServiceTest {
             cryptoDepositIntentRepository,
             cryptoDepositRepository,
             cryptoAddressService,
+            mock(MoneyService::class.java),
         )
     }
 

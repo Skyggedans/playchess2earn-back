@@ -1,10 +1,15 @@
 package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.springframework.security.core.Authentication
 import java.math.BigDecimal
 
 class CryptoWalletControllerTest {
@@ -20,6 +25,7 @@ class CryptoWalletControllerTest {
                 mock(MoneyService::class.java),
                 mock(PayoutHoldPort::class.java),
             ),
+            mock(CryptoDepositIntentService::class.java),
             mock(CryptoDepositRepository::class.java),
             properties,
             mock(MoneyService::class.java),
@@ -102,4 +108,51 @@ class CryptoWalletControllerTest {
     fun `networks is empty while the wallet is dormant`() {
         assertThat(controller(CryptoProperties()).networks()).isEmpty()
     }
+
+    @Test
+    fun `a deposit address carries the floor the amount step validates against`() {
+        // So the deposit screen can refuse an amount it must not promise,
+        // without a second call. It never bounds what the chain may deliver.
+        val properties =
+            CryptoProperties(
+                networks =
+                    CryptoProperties.Networks(
+                        eth = CryptoProperties.Network(enabled = true, minDepositUsd = BigDecimal("10.00")),
+                    ),
+            )
+        val addressService = mock(CryptoAddressService::class.java)
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+
+        given(addressService.getUserAddresses(user)).willReturn(
+            listOf(
+                CryptoAddress(
+                    user = user,
+                    network = CryptoNetwork.ETH,
+                    address = "0xdeposit",
+                    derivationIndex = 1L,
+                    derivationPath = "m/44'/60'/0'/0/1",
+                ),
+            ),
+        )
+
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val controller =
+            CryptoWalletController(
+                addressService,
+                mock(CryptoWithdrawalService::class.java),
+                mock(CryptoDepositIntentService::class.java),
+                mock(CryptoDepositRepository::class.java),
+                properties,
+                mock(MoneyService::class.java),
+                userService,
+            )
+
+        assertThat(controller.depositAddresses(mock(Authentication::class.java)))
+            .singleElement()
+            .satisfies({ assertThat(it.minDepositUsd).isEqualByComparingTo("10.00") })
+    }
+
+    private fun <T> nn(value: T?): T = value as T
 }
