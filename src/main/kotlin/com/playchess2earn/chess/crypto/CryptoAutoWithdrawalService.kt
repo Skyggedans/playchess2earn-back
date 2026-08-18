@@ -118,7 +118,13 @@ class CryptoAutoWithdrawalService(
         val available = moneyService.findBalance(instruction.user)?.availableAmount ?: return null
         val excess = available.subtract(instruction.thresholdUsd)
 
-        if (excess < minThresholdUsd()) return null
+        // The daily cap is a rate limit, not a prohibition: filing the whole excess
+        // when it exceeds today's allowance is refused every tick forever, so the
+        // instruction silently never works. Clamped, the excess drains over days.
+        val allowance = cryptoWithdrawalService.quote(instruction.user, instruction.network, null).dailyRemainingUsd
+        val amount = excess.min(allowance)
+
+        if (amount < minThresholdUsd()) return null
 
         return cryptoWithdrawalService.create(
             instruction.user,
@@ -126,7 +132,7 @@ class CryptoAutoWithdrawalService(
                 network = instruction.network,
                 token = instruction.token,
                 toAddress = instruction.toAddress,
-                amount = excess,
+                amount = amount,
             ),
         )
     }

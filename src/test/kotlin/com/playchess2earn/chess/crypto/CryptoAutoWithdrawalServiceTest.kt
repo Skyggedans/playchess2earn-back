@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
+import org.mockito.ArgumentMatchers.isNull
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -270,9 +272,32 @@ class CryptoAutoWithdrawalServiceTest {
             .willReturn(UserBalance(user = user, availableAmount = BigDecimal(available), pendingAmount = BigDecimal.ZERO))
     }
 
+    // runFor reads only dailyRemainingUsd off the quote; the rest of the DTO is
+    // filler so the fixture compiles.
+    private fun allowance(remaining: String) {
+        given(withdrawalService.quote(nn(eq(user)), nn(any()), isNull()))
+            .willReturn(
+                CryptoWithdrawalQuoteDto(
+                    network = CryptoNetwork.ETH,
+                    withdrawalsEnabled = true,
+                    feeUsd = BigDecimal("1"),
+                    minAmountUsd = BigDecimal("5"),
+                    dailyLimitUsd = BigDecimal("1000"),
+                    dailyRemainingUsd = BigDecimal(remaining),
+                    availableUsd = BigDecimal.ZERO,
+                    maxAmountUsd = BigDecimal.ZERO,
+                    amountUsd = null,
+                    netAmountUsd = null,
+                    valid = true,
+                    rejectionReason = null,
+                ),
+            )
+    }
+
     @Test
     fun `the excess over the threshold is what gets filed`() {
         balance("180")
+        allowance("1000")
         given(withdrawalService.create(nn(eq(user)), nn(any()))).willReturn(completed("0xa"))
 
         service.runFor(instruction(threshold = "50"))
@@ -280,8 +305,10 @@ class CryptoAutoWithdrawalServiceTest {
         val captor = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
 
         verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()))
-        assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("130"))
+        assertThat(captor.value.network).isEqualTo(CryptoNetwork.ETH)
+        assertThat(captor.value.token).isEqualTo(CryptoToken.USDT)
         assertThat(captor.value.toAddress).isEqualTo("0xa")
+        assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("130"))
     }
 
     @Test
@@ -289,6 +316,7 @@ class CryptoAutoWithdrawalServiceTest {
         // The flat fee comes out of the amount, so a tiny excess would be eaten
         // by it. It accumulates until it clears the floor instead.
         balance("52")
+        allowance("1000")
 
         assertThat(service.runFor(instruction(threshold = "50"))).isNull()
 
@@ -298,6 +326,7 @@ class CryptoAutoWithdrawalServiceTest {
     @Test
     fun `a balance at the threshold files nothing`() {
         balance("50")
+        allowance("1000")
 
         assertThat(service.runFor(instruction(threshold = "50"))).isNull()
 
@@ -305,7 +334,41 @@ class CryptoAutoWithdrawalServiceTest {
     }
 
     @Test
+    fun `the excess is clamped to the remaining daily allowance`() {
+        // create() would refuse the whole excess outright, and the next tick
+        // would compute that same refused amount again — the instruction would
+        // never fire. Clamped, it drains over however many ticks the daily cap
+        // takes to catch up.
+        balance("5000")
+        allowance("200")
+        given(withdrawalService.create(nn(eq(user)), nn(any()))).willReturn(completed("0xa"))
+
+        service.runFor(instruction(threshold = "100"))
+
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
+
+        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()))
+        assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("200"))
+    }
+
+    @Test
+    fun `a clamped excess under the minimum files nothing`() {
+        // The floor applies after the clamp: an allowance too small to clear it
+        // must wait rather than file a withdrawal too small to be worth sending.
+        balance("500")
+        allowance("3")
+
+        assertThat(service.runFor(instruction(threshold = "100"))).isNull()
+
+        verify(withdrawalService, never()).create(nn(any()), nn(any()))
+    }
+
+    @Test
     fun `a disabled instruction is never acted on`() {
+        // A balance well over the threshold, so if the enabled check were gone
+        // the only thing stopping a filing would be an accident, not a guard.
+        balance("500")
+
         assertThat(service.runFor(instruction(enabled = false))).isNull()
 
         verify(withdrawalService, never()).create(nn(any()), nn(any()))
