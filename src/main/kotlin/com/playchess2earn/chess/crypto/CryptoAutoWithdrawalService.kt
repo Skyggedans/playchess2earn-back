@@ -140,7 +140,11 @@ class CryptoAutoWithdrawalService(
             )
 
         eventPublisher.publishEvent(
-            AutoWithdrawalFiledEvent(userId = instruction.user.id!!, amountUsd = amount),
+            AutoWithdrawalFiledEvent(
+                userId = instruction.user.id!!,
+                amountUsd = amount,
+                autoApproved = withdrawal.status == CryptoWithdrawalStatus.APPROVED,
+            ),
         )
 
         return withdrawal

@@ -23,9 +23,18 @@ enum class NotificationType {
     TOURNAMENT_PRIZE_WON,
 
     /**
-     * A standing auto-withdrawal instruction filed a request. Money leaving on a
-     * schedule that nobody announced is money the owner learns about from the
-     * chain, which is too late to object.
+     * A standing auto-withdrawal instruction filed a request that is waiting on
+     * a human. Money leaving on a schedule that nobody announced is money the
+     * owner learns about from the chain, which is too late to object.
      */
     AUTO_WITHDRAWAL_FILED,
+
+    /**
+     * A standing auto-withdrawal instruction's request cleared the
+     * auto-approve threshold with no fair-play hold open, so it skipped the
+     * human review [AUTO_WITHDRAWAL_FILED] describes. It still has not been
+     * sent, though — approval is not a broadcast, so the copy for this type
+     * must not claim the funds have moved.
+     */
+    AUTO_WITHDRAWAL_APPROVED,
 }

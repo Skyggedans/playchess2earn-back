@@ -55,7 +55,15 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.TOURNAMENT_PRIZE_WON -> NotificationCategory.STAKE_SETTLED
 
-            NotificationType.AUTO_WITHDRAWAL_FILED -> NotificationCategory.STAKE_SETTLED
+            // Money leaving the account belongs with deposits/withdrawals, not
+            // with STAKE_SETTLED — that category is per-game settlement noise,
+            // and deliverInApp() skips persisting the row entirely when its
+            // push preference is off. Filed under the wrong category, a user
+            // who muted game noise would have no record anywhere that money
+            // left their account.
+            NotificationType.AUTO_WITHDRAWAL_FILED,
+            NotificationType.AUTO_WITHDRAWAL_APPROVED,
+            -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,

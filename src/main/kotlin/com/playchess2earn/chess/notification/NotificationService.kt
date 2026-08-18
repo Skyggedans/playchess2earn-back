@@ -261,17 +261,26 @@ class NotificationService(
     fun onAutoWithdrawalFiled(event: AutoWithdrawalFiledEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverAutoWithdrawalFiled(user, event.amountUsd)
+        self.deliverAutoWithdrawalFiled(user, event.amountUsd, event.autoApproved)
     }
 
     @Transactional
     fun deliverAutoWithdrawalFiled(
         user: User,
         amountUsd: BigDecimal,
+        autoApproved: Boolean,
     ) {
         deliverInApp(
             Notification(
-                type = NotificationType.AUTO_WITHDRAWAL_FILED,
+                // Approval is not a send: the two states get distinct types so
+                // the copy below can never claim funds moved when they merely
+                // cleared the threshold.
+                type =
+                    if (autoApproved) {
+                        NotificationType.AUTO_WITHDRAWAL_APPROVED
+                    } else {
+                        NotificationType.AUTO_WITHDRAWAL_FILED
+                    },
                 toUser = user,
                 // Escaped so the literal dollar sign survives the template.
                 message = "${'$'}$amountUsd",
@@ -606,6 +615,10 @@ class NotificationService(
                 "Auto-withdrawal requested" to "${notification.message.orEmpty()} — awaiting review."
             }
 
+            NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
+                "Auto-withdrawal approved" to "${notification.message.orEmpty()} was approved — it will be sent shortly."
+            }
+
             NotificationType.INVITE_TO_GAME -> {
                 "New challenge" to "$from invited you to play."
             }
@@ -712,6 +725,18 @@ class NotificationService(
                     body =
                         "Your standing instruction requested a withdrawal of " +
                             "${notification.message.orEmpty()} — it is awaiting review.",
+                    ctaLabel = "View withdrawal",
+                    ctaPath = "/@me/wallet",
+                )
+            }
+
+            NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
+                NotificationEmail(
+                    subject = "Auto-withdrawal approved on PlayChess2earn",
+                    title = "Auto-withdrawal approved",
+                    body =
+                        "Your standing instruction's withdrawal of ${notification.message.orEmpty()} " +
+                            "was auto-approved and will be sent shortly.",
                     ctaLabel = "View withdrawal",
                     ctaPath = "/@me/wallet",
                 )

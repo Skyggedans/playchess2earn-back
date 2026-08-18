@@ -350,6 +350,14 @@ class CryptoAutoWithdrawalServiceTest {
 
         verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()))
         assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("200"))
+
+        // Pinned separately from the amount above: publishing the raw excess
+        // (4900) instead of the clamped, actually-filed figure (200) would
+        // leave this assertion — and every other test in the file — green,
+        // because nothing else observes what the event carries.
+        verify(eventPublisher).publishEvent(
+            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("200"), autoApproved = false),
+        )
     }
 
     @Test
@@ -394,7 +402,9 @@ class CryptoAutoWithdrawalServiceTest {
 
         service.runFor(instruction(threshold = "50"))
 
-        verify(eventPublisher).publishEvent(AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130")))
+        verify(eventPublisher).publishEvent(
+            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = false),
+        )
     }
 
     @Test
@@ -405,5 +415,36 @@ class CryptoAutoWithdrawalServiceTest {
         service.runFor(instruction(threshold = "50"))
 
         verify(eventPublisher, never()).publishEvent(nn(any(AutoWithdrawalFiledEvent::class.java)))
+    }
+
+    @Test
+    fun `an auto-approved filing says so`() {
+        // create() auto-approves under the configured threshold with no
+        // fair-play hold open. Approval is not a send, but the owner still
+        // needs to be told which of the two states their filing is in.
+        balance("180")
+        allowance("1000")
+        given(withdrawalService.create(nn(eq(user)), nn(any())))
+            .willReturn(completed("0xa").copy(status = CryptoWithdrawalStatus.APPROVED))
+
+        service.runFor(instruction(threshold = "50"))
+
+        verify(eventPublisher).publishEvent(
+            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = true),
+        )
+    }
+
+    @Test
+    fun `a filing still awaiting review says so`() {
+        balance("180")
+        allowance("1000")
+        given(withdrawalService.create(nn(eq(user)), nn(any())))
+            .willReturn(completed("0xa").copy(status = CryptoWithdrawalStatus.REQUESTED))
+
+        service.runFor(instruction(threshold = "50"))
+
+        verify(eventPublisher).publishEvent(
+            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = false),
+        )
     }
 }

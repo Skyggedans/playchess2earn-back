@@ -159,8 +159,18 @@ data class TournamentPrizeWonEvent(
     val place: Int,
 )
 
-/** A standing instruction filed a withdrawal of [amountUsd] for [userId]. */
+/**
+ * A standing instruction filed a withdrawal of [amountUsd] for [userId].
+ *
+ * [autoApproved] mirrors the withdrawal's resulting status without this event
+ * — or any of its `notification`-module consumers — importing `crypto`'s own
+ * status type: `true` when the amount cleared under the auto-approve
+ * threshold with no fair-play hold open, `false` when it is waiting on a
+ * human. Neither case means the money has moved — approval is not a send;
+ * `CryptoWithdrawalProcessor` still has to broadcast it.
+ */
 data class AutoWithdrawalFiledEvent(
     val userId: Long,
     val amountUsd: BigDecimal,
+    val autoApproved: Boolean,
 )
