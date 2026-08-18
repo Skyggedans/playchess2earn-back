@@ -136,4 +136,18 @@ class CryptoAutoWithdrawalService(
             ),
         )
     }
+
+    /** Ids of every standing instruction currently switched on. */
+    @Transactional(readOnly = true)
+    fun findAllEnabledIds(): List<Long> = cryptoAutoWithdrawalRepository.findAllEnabledIds()
+
+    /**
+     * Files what [id]'s instruction is due, in its own transaction.
+     *
+     * The scheduler hands ids rather than entities so the row — and its LAZY
+     * user association — is loaded inside the transaction that uses it. An
+     * instruction deleted between the listing and this call is simply skipped.
+     */
+    @Transactional
+    fun fileFor(id: Long): CryptoWithdrawal? = cryptoAutoWithdrawalRepository.findById(id).orElse(null)?.let { runFor(it) }
 }
