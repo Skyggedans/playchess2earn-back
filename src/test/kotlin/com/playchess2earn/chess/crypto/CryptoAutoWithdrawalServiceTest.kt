@@ -368,6 +368,7 @@ class CryptoAutoWithdrawalServiceTest {
         // A balance well over the threshold, so if the enabled check were gone
         // the only thing stopping a filing would be an accident, not a guard.
         balance("500")
+        allowance("1000")
 
         assertThat(service.runFor(instruction(enabled = false))).isNull()
 
