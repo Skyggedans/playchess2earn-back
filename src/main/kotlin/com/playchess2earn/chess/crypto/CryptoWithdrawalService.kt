@@ -20,7 +20,8 @@ import java.util.Date
  * [CryptoWithdrawalProcessor].
  *
  * Stablecoins are 1:1, so the requested token [CryptoWithdrawalRequestDto.amount]
- * is also its USD value; the total held is amount + a flat fee.
+ * is also its USD value. The amount is what leaves the balance; a flat fee comes
+ * out of it, and the chain carries the remainder.
  */
 @Service
 class CryptoWithdrawalService(
@@ -43,10 +44,19 @@ class CryptoWithdrawalService(
         if (dto.amount <= BigDecimal.ZERO) throw ApiException(HttpStatus.BAD_REQUEST, "Amount must be positive")
 
         val amountUsd = dto.amount
-        val totalCharge = amountUsd.add(config.feeUsd)
+        val minAmountUsd = minAmountUsd(config)
+
+        if (amountUsd < minAmountUsd) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Minimum withdrawal is $minAmountUsd")
+        }
+
+        // The fee comes out of the amount: the balance loses exactly what was
+        // asked for, and the chain carries the remainder. The minimum above is
+        // what keeps that remainder positive.
+        val netAmount = amountUsd.subtract(config.feeUsd)
 
         enforceDailyLimit(user, amountUsd)
-        moneyService.reserveForWithdrawal(user, totalCharge)
+        moneyService.reserveForWithdrawal(user, amountUsd)
 
         // A hold does not reject the request or touch the reserve — it only
         // withholds the automatic approval, so the payout waits for a human
@@ -67,7 +77,9 @@ class CryptoWithdrawalService(
                 amount = dto.amount,
                 amountUsd = amountUsd,
                 feeUsd = config.feeUsd,
-                totalChargeUsd = totalCharge,
+                totalChargeUsd = amountUsd,
+                netAmount = netAmount,
+                feeMode = CryptoWithdrawalFeeMode.DEDUCTED,
                 status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
                 holdReason = hold,
             ),
@@ -137,14 +149,37 @@ class CryptoWithdrawalService(
 
     fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByStatus(status)
 
+    /**
+     * The effective floor: never at or below the fee, whatever the configured
+     * minimum says, so no configuration can produce a zero or negative send.
+     */
+    fun minAmountUsd(config: CryptoProperties.Withdrawal): BigDecimal =
+        config.minAmountUsd.max(config.feeUsd.add(MIN_NET_USD))
+
+    /**
+     * What this user has already spent of today's limit. Public so a quote can
+     * report the very window enforcement applies, rather than a second copy of
+     * it that can drift.
+     *
+     * The window is UTC-midnight-to-now, while [CryptoProperties.Withdrawal.dailyLimitUsd]
+     * describes a rolling 24h. Left as it is deliberately — changing it changes
+     * behaviour and belongs in its own change.
+     */
+    fun usedTodayUsd(user: User): BigDecimal {
+        val since = Date.from(Instant.now().truncatedTo(ChronoUnit.DAYS))
+
+        return cryptoWithdrawalRepository.sumAmountUsdSince(user.id!!, DAILY_LIMIT_STATUSES, since)
+    }
+
+    /**
+     * The limit counts the gross amount — what the user asked for — so the cap
+     * cannot be stretched by the size of the fee.
+     */
     private fun enforceDailyLimit(
         user: User,
         additionalUsd: BigDecimal,
     ) {
-        val since = Date.from(Instant.now().truncatedTo(ChronoUnit.DAYS))
-        val used = cryptoWithdrawalRepository.sumAmountUsdSince(user.id!!, DAILY_LIMIT_STATUSES, since)
-
-        if (used.add(additionalUsd) > cryptoProperties.withdrawal.dailyLimitUsd) {
+        if (usedTodayUsd(user).add(additionalUsd) > cryptoProperties.withdrawal.dailyLimitUsd) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Daily withdrawal limit exceeded")
         }
     }
@@ -155,6 +190,9 @@ class CryptoWithdrawalService(
             .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "Withdrawal $id not found") }
 
     companion object {
+        /** The smallest net a signed transaction may carry. */
+        private val MIN_NET_USD = BigDecimal("0.01")
+
         private val DAILY_LIMIT_STATUSES =
             listOf(
                 CryptoWithdrawalStatus.REQUESTED,

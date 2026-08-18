@@ -359,6 +359,7 @@ class CollusionSqlTest : PostgresRepositoryTest() {
                 amountUsd = BigDecimal.ONE,
                 feeUsd = BigDecimal.ZERO,
                 totalChargeUsd = BigDecimal.ONE,
+                netAmount = BigDecimal.ONE,
             ),
         )
         flush()

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto.dto
 import com.playchess2earn.chess.crypto.CryptoNetwork
 import com.playchess2earn.chess.crypto.CryptoToken
 import com.playchess2earn.chess.crypto.CryptoWithdrawal
+import com.playchess2earn.chess.crypto.CryptoWithdrawalFeeMode
 import com.playchess2earn.chess.crypto.CryptoWithdrawalStatus
 import jakarta.validation.constraints.NotBlank
 import java.math.BigDecimal
@@ -28,6 +29,8 @@ data class CryptoWithdrawalDto(
     val amount: BigDecimal,
     val feeUsd: BigDecimal,
     val totalChargeUsd: BigDecimal,
+    val netAmount: BigDecimal,
+    val feeMode: CryptoWithdrawalFeeMode,
     val status: CryptoWithdrawalStatus,
     val txHash: String?,
     val rejectionReason: String?,
@@ -43,6 +46,8 @@ fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
         amount = amount,
         feeUsd = feeUsd,
         totalChargeUsd = totalChargeUsd,
+        netAmount = netAmount,
+        feeMode = feeMode,
         status = status,
         txHash = txHash,
         rejectionReason = rejectionReason,

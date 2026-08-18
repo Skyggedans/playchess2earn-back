@@ -50,13 +50,15 @@ class CryptoWithdrawalServiceTest {
         amount = BigDecimal("100"),
         amountUsd = BigDecimal("100"),
         feeUsd = BigDecimal("1"),
-        totalChargeUsd = BigDecimal("101"),
+        totalChargeUsd = BigDecimal("100"),
+        netAmount = BigDecimal("99"),
         status = status,
     )
 
     private fun service(
         autoApprove: String = "0",
         dailyLimit: String = "1000",
+        minAmount: String = "5.00",
     ): CryptoWithdrawalService {
         given(cryptoWithdrawalRepository.save(nn(any(CryptoWithdrawal::class.java))))
             .willAnswer { inv -> inv.getArgument<CryptoWithdrawal>(0) }
@@ -72,6 +74,7 @@ class CryptoWithdrawalServiceTest {
                         autoApproveThresholdUsd = BigDecimal(autoApprove),
                         dailyLimitUsd = BigDecimal(dailyLimit),
                         feeUsd = BigDecimal("1.00"),
+                        minAmountUsd = BigDecimal(minAmount),
                     ),
             )
         return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort)
@@ -104,7 +107,7 @@ class CryptoWithdrawalServiceTest {
         val held = ArgumentCaptor.forClass(BigDecimal::class.java)
 
         verify(moneyService).reserveForWithdrawal(nn(any(User::class.java)), nn(held.capture()))
-        assertThat(held.value).isEqualByComparingTo("101.00")
+        assertThat(held.value).isEqualByComparingTo("100.00")
         verify(moneyService, never()).releaseWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
     }
 
@@ -144,15 +147,58 @@ class CryptoWithdrawalServiceTest {
     }
 
     @Test
-    fun `create reserves the amount plus fee and leaves it for manual approval`() {
+    fun `create reserves the whole amount and takes the fee out of what is sent`() {
         val result = service(autoApprove = "0").create(user, request("100"))
 
         assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
-        assertThat(result.totalChargeUsd).isEqualByComparingTo("101.00")
+        // The balance loses exactly what was asked for...
+        assertThat(result.totalChargeUsd).isEqualByComparingTo("100.00")
+        // ...and the chain carries the remainder.
+        assertThat(result.netAmount).isEqualByComparingTo("99.00")
+        assertThat(result.feeMode).isEqualTo(CryptoWithdrawalFeeMode.DEDUCTED)
 
         val held = ArgumentCaptor.forClass(BigDecimal::class.java)
         verify(moneyService).reserveForWithdrawal(nn(any(User::class.java)), nn(held.capture()))
-        assertThat(held.value).isEqualByComparingTo("101.00")
+        assertThat(held.value).isEqualByComparingTo("100.00")
+    }
+
+    @Test
+    fun `the daily limit counts what the user asked for, not what they receive`() {
+        // Otherwise the cap could be stretched by the size of the fee.
+        val service = service(dailyLimit = "1000")
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal("950"))
+
+        assertThatThrownBy { service.create(user, request("51")) }
+            .isInstanceOf(ApiException::class.java)
+    }
+
+    @Test
+    fun `an amount at or below the fee is refused`() {
+        assertThatThrownBy { service(minAmount = "0.50").create(user, request("1.00")) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
+
+        verify(moneyService, never()).reserveForWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
+    }
+
+    @Test
+    fun `a minimum below the fee is raised until the send survives it`() {
+        // A misconfiguration must be structurally incapable of producing a zero
+        // or negative broadcast, rather than relying on a second check.
+        val service = service(minAmount = "0.50")
+
+        assertThat(service.minAmountUsd(CryptoProperties.Withdrawal(feeUsd = BigDecimal("1.00"), minAmountUsd = BigDecimal("0.50"))))
+            .isEqualByComparingTo("1.01")
+
+        assertThat(service.create(user, request("1.01")).netAmount).isEqualByComparingTo("0.01")
+    }
+
+    @Test
+    fun `an amount below the configured minimum is refused`() {
+        assertThatThrownBy { service(minAmount = "25.00").create(user, request("10")) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
     }
 
     @Test
@@ -194,9 +240,15 @@ class CryptoWithdrawalServiceTest {
         assertThat(result.rejectionReason).isEqualTo("bad address")
         assertThat(result.approvedBy).isEqualTo(99L)
 
+        // `copy` is a hand-written full rebuild: a field left out of it is
+        // silently dropped by every transition. The net is what the chain
+        // carries, so losing it here would pay out zero.
+        assertThat(result.netAmount).isEqualByComparingTo("99")
+        assertThat(result.feeMode).isEqualTo(CryptoWithdrawalFeeMode.DEDUCTED)
+
         val refunded = ArgumentCaptor.forClass(BigDecimal::class.java)
         verify(moneyService).releaseWithdrawal(nn(any(User::class.java)), nn(refunded.capture()))
-        assertThat(refunded.value).isEqualByComparingTo("101")
+        assertThat(refunded.value).isEqualByComparingTo("100")
     }
 
     @Test

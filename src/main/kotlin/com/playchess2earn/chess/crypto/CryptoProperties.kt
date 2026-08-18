@@ -75,7 +75,13 @@ data class CryptoProperties(
         val manualApprovalCeilingUsd: BigDecimal = BigDecimal("10000.00"),
         /** Per-user rolling 24h cap. */
         val dailyLimitUsd: BigDecimal = BigDecimal("1000.00"),
-        /** Flat USD fee charged on top of the withdrawn amount (covers the network fee). */
+        /** Flat USD fee taken out of the withdrawn amount (covers the network fee). */
         val feeUsd: BigDecimal = BigDecimal("1.00"),
+        /**
+         * Floor for a withdrawal request. The effective minimum is
+         * `max(this, feeUsd + 0.01)` — one rule instead of two that can drift,
+         * so no configuration can produce a zero or negative broadcast.
+         */
+        val minAmountUsd: BigDecimal = BigDecimal("5.00"),
     )
 }

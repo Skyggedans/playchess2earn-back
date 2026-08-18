@@ -23,8 +23,10 @@ import java.util.Date
  * COMPLETED; REJECTED/FAILED return the hold.
  *
  * [approvedBy] is the admin id as a scalar (no FK, matching the repo's
- * cross-module id style). [totalChargeUsd] = [amountUsd] + [feeUsd] is what is
- * held. [replacementTxHash] and [nonce] support replace-by-fee on a stuck tx.
+ * cross-module id style). [totalChargeUsd] is what is held on the ledger and
+ * [netAmount] is what the chain carries; which of the two equals [amountUsd]
+ * depends on [feeMode], and a row keeps the mode it was written under forever.
+ * [replacementTxHash] and [nonce] support replace-by-fee on a stuck tx.
  */
 @Entity
 @Table(
@@ -57,6 +59,16 @@ class CryptoWithdrawal(
     val feeUsd: BigDecimal,
     @Column(name = "total_charge_usd", nullable = false, precision = 18, scale = 4)
     val totalChargeUsd: BigDecimal,
+    /**
+     * What the sender actually broadcasts. Persisted rather than derived: a
+     * request filed under [CryptoWithdrawalFeeMode.ADDED] and sent after the
+     * switch would be short by the fee if the sender recomputed it.
+     */
+    @Column(name = "net_amount", nullable = false, precision = 36, scale = 18)
+    val netAmount: BigDecimal,
+    @Column(name = "fee_mode", nullable = false)
+    @Enumerated(EnumType.STRING)
+    val feeMode: CryptoWithdrawalFeeMode = CryptoWithdrawalFeeMode.DEDUCTED,
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     val status: CryptoWithdrawalStatus = CryptoWithdrawalStatus.REQUESTED,
@@ -112,6 +124,8 @@ fun CryptoWithdrawal.copy(
         amountUsd = this.amountUsd,
         feeUsd = this.feeUsd,
         totalChargeUsd = this.totalChargeUsd,
+        netAmount = this.netAmount,
+        feeMode = this.feeMode,
         status = status,
         approvedBy = approvedBy,
         rejectionReason = rejectionReason,

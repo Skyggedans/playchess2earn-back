@@ -46,7 +46,7 @@ class CryptoEthWithdrawalSender(
         val config = cryptoProperties.networks.eth
         val spec = config.tokens.spec(withdrawal.token)
         val hotCredentials = Credentials.create(cryptoSecretProvider.hotWalletPrivateKey(network))
-        val rawAmount = withdrawal.amount.movePointRight(spec.decimals).toBigInteger()
+        val rawAmount = withdrawal.netAmount.movePointRight(spec.decimals).toBigInteger()
         val data = CryptoErc20.transferData(withdrawal.toAddress, rawAmount)
         val gasPrice = ethWeb3j.ethGasPrice().send().gasPrice
         val nonce = cryptoNonceManager.nextEthNonce(hotCredentials.address)
@@ -98,7 +98,7 @@ class CryptoTrxWithdrawalSender(
     override fun send(withdrawal: CryptoWithdrawal): String {
         val config = cryptoProperties.networks.trx
         val spec = config.tokens.spec(withdrawal.token)
-        val rawAmount = withdrawal.amount.movePointRight(spec.decimals).toBigInteger()
+        val rawAmount = withdrawal.netAmount.movePointRight(spec.decimals).toBigInteger()
         val parameter = CryptoTrxSigner.encodeTransferParameter(toHex41(withdrawal.toAddress), rawAmount)
 
         val triggerBody =

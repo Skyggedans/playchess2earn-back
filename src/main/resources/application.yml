@@ -186,6 +186,7 @@ crypto:
     manual-approval-ceiling-usd: ${CRYPTO_WITHDRAWAL_MANUAL_CEILING_USD:10000.00}
     daily-limit-usd: ${CRYPTO_WITHDRAWAL_DAILY_LIMIT_USD:1000.00}
     fee-usd: ${CRYPTO_WITHDRAWAL_FEE_USD:1.00}
+    min-amount-usd: ${CRYPTO_WITHDRAWAL_MIN_USD:5.00}
 
 device-auth:
   redirect-uris:
