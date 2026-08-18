@@ -179,6 +179,34 @@ class CryptoAutoWithdrawalServiceTest {
     }
 
     @Test
+    fun `disabling an existing instruction keeps its own threshold, not the minimum`() {
+        // The real-world case: an already-enabled instruction with its own
+        // threshold is switched off by a request carrying 0 (the client's
+        // empty-field value for a hidden field). The stored threshold must
+        // survive the disable — a regression that dropped the
+        // existing?.thresholdUsd fallback and always used minThresholdUsd()
+        // would pass every other test in this file unnoticed.
+        val existing =
+            CryptoAutoWithdrawal(
+                id = 42L,
+                user = user,
+                enabled = true,
+                thresholdUsd = BigDecimal("250"),
+                network = CryptoNetwork.ETH,
+                token = CryptoToken.USDT,
+                toAddress = "0xa",
+            )
+
+        given(autoWithdrawalRepository.findByUserId(1L)).willReturn(existing)
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        val saved = save(threshold = "0", enabled = false)
+
+        assertThat(saved.thresholdUsd).isEqualByComparingTo(BigDecimal("250"))
+    }
+
+    @Test
     fun `a disabled network is refused`() {
         whitelist("0xa", network = CryptoNetwork.TRX)
 
