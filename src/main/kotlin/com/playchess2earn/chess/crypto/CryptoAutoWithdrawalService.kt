@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
@@ -26,9 +27,8 @@ class CryptoAutoWithdrawalService(
     private val moneyService: MoneyService,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
-    // The money service and the publisher are not used until Tasks 4 and 7.
-    // They are declared now so the test fixture built in this task compiles
-    // unchanged for the rest of the plan.
+    // The publisher is not used until Task 7. It is declared now so the test
+    // fixture built in this task compiles unchanged for the rest of the plan.
 
     /** Destinations this user has already been paid out to, deduplicated. */
     @Transactional(readOnly = true)
@@ -99,6 +99,34 @@ class CryptoAutoWithdrawalService(
                 network = network,
                 token = token,
                 toAddress = toAddress,
+            ),
+        )
+    }
+
+    /**
+     * Files this instruction's withdrawal if one is due, or returns null.
+     *
+     * Every refusal beyond "nothing is due" belongs to [CryptoWithdrawalService.create]
+     * — the daily limit, the fair-play hold, a disabled service or network, and
+     * the funds themselves. None of them is re-implemented here, so the two
+     * paths can never drift apart.
+     */
+    @Transactional
+    fun runFor(instruction: CryptoAutoWithdrawal): CryptoWithdrawal? {
+        if (!instruction.enabled) return null
+
+        val available = moneyService.findBalance(instruction.user)?.availableAmount ?: return null
+        val excess = available.subtract(instruction.thresholdUsd)
+
+        if (excess < minThresholdUsd()) return null
+
+        return cryptoWithdrawalService.create(
+            instruction.user,
+            CryptoWithdrawalRequestDto(
+                network = instruction.network,
+                token = instruction.token,
+                toAddress = instruction.toAddress,
+                amount = excess,
             ),
         )
     }

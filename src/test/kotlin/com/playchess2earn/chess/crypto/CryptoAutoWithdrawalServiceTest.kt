@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -8,7 +10,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -246,5 +250,73 @@ class CryptoAutoWithdrawalServiceTest {
         val saved = save()
 
         assertThat(saved.id).isEqualTo(42L)
+    }
+
+    private fun instruction(
+        threshold: String = "50",
+        enabled: Boolean = true,
+    ) = CryptoAutoWithdrawal(
+        id = 9L,
+        user = user,
+        enabled = enabled,
+        thresholdUsd = BigDecimal(threshold),
+        network = CryptoNetwork.ETH,
+        token = CryptoToken.USDT,
+        toAddress = "0xa",
+    )
+
+    private fun balance(available: String) {
+        given(moneyService.findBalance(user))
+            .willReturn(UserBalance(user = user, availableAmount = BigDecimal(available), pendingAmount = BigDecimal.ZERO))
+    }
+
+    @Test
+    fun `the excess over the threshold is what gets filed`() {
+        balance("180")
+        given(withdrawalService.create(nn(eq(user)), nn(any()))).willReturn(completed("0xa"))
+
+        service.runFor(instruction(threshold = "50"))
+
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
+
+        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()))
+        assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("130"))
+        assertThat(captor.value.toAddress).isEqualTo("0xa")
+    }
+
+    @Test
+    fun `an excess under the withdrawal minimum files nothing and waits`() {
+        // The flat fee comes out of the amount, so a tiny excess would be eaten
+        // by it. It accumulates until it clears the floor instead.
+        balance("52")
+
+        assertThat(service.runFor(instruction(threshold = "50"))).isNull()
+
+        verify(withdrawalService, never()).create(nn(any()), nn(any()))
+    }
+
+    @Test
+    fun `a balance at the threshold files nothing`() {
+        balance("50")
+
+        assertThat(service.runFor(instruction(threshold = "50"))).isNull()
+
+        verify(withdrawalService, never()).create(nn(any()), nn(any()))
+    }
+
+    @Test
+    fun `a disabled instruction is never acted on`() {
+        assertThat(service.runFor(instruction(enabled = false))).isNull()
+
+        verify(withdrawalService, never()).create(nn(any()), nn(any()))
+    }
+
+    @Test
+    fun `a user with no ledger row files nothing`() {
+        given(moneyService.findBalance(user)).willReturn(null)
+
+        assertThat(service.runFor(instruction())).isNull()
+
+        verify(withdrawalService, never()).create(nn(any()), nn(any()))
     }
 }
