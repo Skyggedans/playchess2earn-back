@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoPayoutAddressDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -157,6 +158,90 @@ class CryptoWalletControllerTest {
         assertThat(controller.depositAddresses(mock(Authentication::class.java)))
             .singleElement()
             .satisfies({ assertThat(it.minDepositUsd).isEqualByComparingTo("10.00") })
+    }
+
+    @Test
+    fun `the GET response's available addresses come from CryptoAutoWithdrawalService payoutAddresses, and nowhere else`() {
+        // If the controller ever sourced this list some other way (say, from the
+        // stored instruction, or by re-deriving it from deposit history), this
+        // stub would go unused and the assertion below would see an empty list
+        // instead of the exact two addresses handed to it here.
+        val properties =
+            CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)))
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val autoWithdrawalService = mock(CryptoAutoWithdrawalService::class.java)
+        given(autoWithdrawalService.minThresholdUsd()).willReturn(BigDecimal("5.00"))
+
+        val addresses =
+            listOf(
+                CryptoPayoutAddress(CryptoNetwork.ETH, CryptoToken.USDT, "0xone"),
+                CryptoPayoutAddress(CryptoNetwork.ETH, CryptoToken.USDC, "0xtwo"),
+            )
+        given(autoWithdrawalService.payoutAddresses(user)).willReturn(addresses)
+
+        val controller =
+            CryptoWalletController(
+                mock(CryptoAddressService::class.java),
+                mock(CryptoWithdrawalService::class.java),
+                mock(CryptoDepositIntentService::class.java),
+                mock(CryptoDepositRepository::class.java),
+                properties,
+                mock(MoneyService::class.java),
+                userService,
+                autoWithdrawalService,
+            )
+
+        assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(
+            CryptoPayoutAddressDto(CryptoNetwork.ETH, CryptoToken.USDT, "0xone"),
+            CryptoPayoutAddressDto(CryptoNetwork.ETH, CryptoToken.USDC, "0xtwo"),
+        )
+    }
+
+    @Test
+    fun `available addresses excludes a destination whose network has since been disabled`() {
+        // Without the enabled-network filter, this would still list the TRX
+        // address — a choice that is guaranteed to 400 from save() the moment
+        // it is picked, since save() checks the very same cryptoProperties flag.
+        val properties =
+            CryptoProperties(
+                networks =
+                    CryptoProperties.Networks(
+                        eth = CryptoProperties.Network(enabled = true),
+                        trx = CryptoProperties.Network(enabled = false),
+                    ),
+            )
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val autoWithdrawalService = mock(CryptoAutoWithdrawalService::class.java)
+        given(autoWithdrawalService.minThresholdUsd()).willReturn(BigDecimal("5.00"))
+
+        given(autoWithdrawalService.payoutAddresses(user)).willReturn(
+            listOf(
+                CryptoPayoutAddress(CryptoNetwork.ETH, CryptoToken.USDT, "0xenabled"),
+                CryptoPayoutAddress(CryptoNetwork.TRX, CryptoToken.USDT, "Tdisabled"),
+            ),
+        )
+
+        val controller =
+            CryptoWalletController(
+                mock(CryptoAddressService::class.java),
+                mock(CryptoWithdrawalService::class.java),
+                mock(CryptoDepositIntentService::class.java),
+                mock(CryptoDepositRepository::class.java),
+                properties,
+                mock(MoneyService::class.java),
+                userService,
+                autoWithdrawalService,
+            )
+
+        assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(
+            CryptoPayoutAddressDto(CryptoNetwork.ETH, CryptoToken.USDT, "0xenabled"),
+        )
     }
 
     private fun <T> nn(value: T?): T = value as T

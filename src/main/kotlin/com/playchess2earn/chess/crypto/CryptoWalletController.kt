@@ -214,6 +214,15 @@ class CryptoWalletController(
         val user = userService.getAuthenticatedUser(authentication)
         val instruction = cryptoAutoWithdrawalService.find(user)
 
+        // Filtered against the currently-enabled networks: an address the user was
+        // once paid out to on a network since switched off would otherwise be
+        // offered as a choice, and picking it is a guaranteed 400 from save().
+        val availableAddresses =
+            cryptoAutoWithdrawalService
+                .payoutAddresses(user)
+                .filter { cryptoProperties.network(it.network).enabled }
+                .map { it.toDto() }
+
         return CryptoAutoWithdrawalDto(
             enabled = instruction?.enabled ?: false,
             thresholdUsd = instruction?.thresholdUsd,
@@ -221,7 +230,7 @@ class CryptoWalletController(
             token = instruction?.token,
             toAddress = instruction?.toAddress,
             minThresholdUsd = cryptoAutoWithdrawalService.minThresholdUsd(),
-            availableAddresses = cryptoAutoWithdrawalService.payoutAddresses(user).map { it.toDto() },
+            availableAddresses = availableAddresses,
         )
     }
 
