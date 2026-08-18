@@ -1,10 +1,12 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoAutoWithdrawalDto
+import com.playchess2earn.chess.crypto.dto.CryptoAutoWithdrawalRequestDto
 import com.playchess2earn.chess.crypto.dto.CryptoBalanceDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositAddressDto
+import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentRequestDto
-import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
 import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
@@ -19,6 +21,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -40,6 +43,7 @@ class CryptoWalletController(
     private val cryptoProperties: CryptoProperties,
     private val moneyService: MoneyService,
     private val userService: UserService,
+    private val cryptoAutoWithdrawalService: CryptoAutoWithdrawalService,
 ) {
     /** The caller's off-chain USD balance (available + held). */
     @GetMapping("/balance")
@@ -202,6 +206,43 @@ class CryptoWalletController(
         val user = userService.getAuthenticatedUser(authentication)
 
         return cryptoWithdrawalService.history(user).map { it.toDto() }
+    }
+
+    /** The caller's standing auto-withdrawal instruction, with what the form needs to draw. */
+    @GetMapping("/auto-withdrawal")
+    fun autoWithdrawal(authentication: Authentication): CryptoAutoWithdrawalDto {
+        val user = userService.getAuthenticatedUser(authentication)
+        val instruction = cryptoAutoWithdrawalService.find(user)
+
+        return CryptoAutoWithdrawalDto(
+            enabled = instruction?.enabled ?: false,
+            thresholdUsd = instruction?.thresholdUsd,
+            network = instruction?.network,
+            token = instruction?.token,
+            toAddress = instruction?.toAddress,
+            minThresholdUsd = cryptoAutoWithdrawalService.minThresholdUsd(),
+            availableAddresses = cryptoAutoWithdrawalService.payoutAddresses(user).map { it.toDto() },
+        )
+    }
+
+    /** Replaces the caller's standing instruction. */
+    @PutMapping("/auto-withdrawal")
+    fun saveAutoWithdrawal(
+        authentication: Authentication,
+        @Valid @RequestBody dto: CryptoAutoWithdrawalRequestDto,
+    ): CryptoAutoWithdrawalDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        cryptoAutoWithdrawalService.save(
+            user = user,
+            enabled = dto.enabled,
+            thresholdUsd = dto.thresholdUsd,
+            network = dto.network,
+            token = dto.token,
+            toAddress = dto.toAddress,
+        )
+
+        return autoWithdrawal(authentication)
     }
 
     private fun toDto(address: CryptoAddress) =

@@ -30,6 +30,7 @@ class CryptoWalletControllerTest {
             properties,
             mock(MoneyService::class.java),
             mock(UserService::class.java),
+            mock(CryptoAutoWithdrawalService::class.java),
         )
 
     @Test
@@ -100,8 +101,11 @@ class CryptoWalletControllerTest {
             )
 
         assertThat(controller(properties).networks().single().explorerTxUrl).isEqualTo("https://etherscan.io/tx/{tx}")
-        assertThat(controller(CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)))).networks().single().explorerTxUrl)
-            .isEmpty()
+        assertThat(
+            controller(
+                CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true))),
+            ).networks().single().explorerTxUrl,
+        ).isEmpty()
     }
 
     @Test
@@ -147,6 +151,7 @@ class CryptoWalletControllerTest {
                 properties,
                 mock(MoneyService::class.java),
                 userService,
+                mock(CryptoAutoWithdrawalService::class.java),
             )
 
         assertThat(controller.depositAddresses(mock(Authentication::class.java)))
