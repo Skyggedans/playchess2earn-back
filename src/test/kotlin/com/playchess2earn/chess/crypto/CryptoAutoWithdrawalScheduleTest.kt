@@ -2,14 +2,17 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.schedulers.CryptoAutoWithdrawalSchedule
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 
 class CryptoAutoWithdrawalScheduleTest {
     private val service = mock(CryptoAutoWithdrawalService::class.java)
-    private val schedule = CryptoAutoWithdrawalSchedule(service)
+    private val cryptoProperties = CryptoProperties()
+    private val schedule = CryptoAutoWithdrawalSchedule(service, cryptoProperties)
 
     @Test
     fun `one user's failure does not stop the batch`() {
@@ -20,15 +23,36 @@ class CryptoAutoWithdrawalScheduleTest {
 
         schedule.file()
 
+        verify(service).fileFor(1L)
         verify(service).fileFor(2L)
     }
 
     @Test
-    fun `an empty batch files nothing and does not throw`() {
-        given(service.findAllEnabledIds()).willReturn(emptyList())
+    fun `every listed id is filed`() {
+        given(service.findAllEnabledIds()).willReturn(listOf(1L, 2L, 3L))
 
         schedule.file()
 
-        verify(service, org.mockito.Mockito.never()).fileFor(org.mockito.ArgumentMatchers.anyLong())
+        verify(service).fileFor(1L)
+        verify(service).fileFor(2L)
+        verify(service).fileFor(3L)
+    }
+
+    @Test
+    fun `withdrawals disabled means the batch does nothing`() {
+        val disabled =
+            CryptoAutoWithdrawalSchedule(
+                service,
+                CryptoProperties(withdrawal = CryptoProperties.Withdrawal(enabled = false)),
+            )
+
+        // Stubbed non-empty so a regression that drops the guard would actually
+        // list and file something, and the verifications below would catch it.
+        given(service.findAllEnabledIds()).willReturn(listOf(1L))
+
+        disabled.file()
+
+        verify(service, never()).findAllEnabledIds()
+        verify(service, never()).fileFor(anyLong())
     }
 }
