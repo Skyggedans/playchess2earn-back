@@ -6,6 +6,7 @@ import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
 import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.crypto.dto.toWalletDto
@@ -70,16 +71,41 @@ class CryptoWalletController(
      * these, so it never asks for a disabled chain (which is a 400).
      */
     @GetMapping("/networks")
-    fun networks(): List<CryptoNetworkDto> =
-        CryptoNetwork.entries
+    fun networks(): List<CryptoNetworkDto> {
+        val withdrawal = cryptoProperties.withdrawal
+
+        return CryptoNetwork.entries
             .filter { cryptoProperties.network(it).enabled }
             .map {
+                val network = cryptoProperties.network(it)
+
                 CryptoNetworkDto(
                     network = it,
                     supportedTokens = listOf(CryptoToken.USDT, CryptoToken.USDC),
-                    confirmationsRequired = cryptoProperties.network(it).confirmationsRequired,
+                    confirmationsRequired = network.confirmationsRequired,
+                    withdrawalFeeUsd = withdrawal.feeUsd,
+                    minWithdrawalUsd = cryptoWithdrawalService.minAmountUsd(withdrawal),
+                    dailyWithdrawalLimitUsd = withdrawal.dailyLimitUsd,
+                    explorerTxUrl = network.explorerTxUrl,
                 )
             }
+    }
+
+    /**
+     * What a withdrawal would cost the caller, so the form can show the fee and
+     * what actually arrives before anything is submitted. [amount] is optional:
+     * without it this is just the limits.
+     */
+    @GetMapping("/withdrawal-quote")
+    fun withdrawalQuote(
+        authentication: Authentication,
+        @RequestParam network: CryptoNetwork,
+        @RequestParam(required = false) amount: BigDecimal?,
+    ): CryptoWithdrawalQuoteDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoWithdrawalService.quote(user, network, amount)
+    }
 
     /** Returns the caller's address for [network], deriving it on first request. */
     @GetMapping("/deposit-address")

@@ -53,3 +53,32 @@ fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
         rejectionReason = rejectionReason,
         createdAt = createdAt?.time,
     )
+
+/**
+ * What a withdrawal would cost, before one is filed.
+ *
+ * Reports a refusal instead of throwing it: a form that 400s while the amount is
+ * still being typed flickers, so an amount that cannot go through comes back as
+ * [valid] false with a [rejectionReason], not as an error.
+ *
+ * [availableUsd] and [maxAmountUsd] are advisory. Funds are checked by the ledger
+ * at submission and can change between a quote and a send, so the quote can never
+ * be the gate — it is what the form draws, not what the server trusts.
+ */
+data class CryptoWithdrawalQuoteDto(
+    val network: CryptoNetwork,
+    val withdrawalsEnabled: Boolean,
+    val feeUsd: BigDecimal,
+    val minAmountUsd: BigDecimal,
+    val dailyLimitUsd: BigDecimal,
+    val dailyRemainingUsd: BigDecimal,
+    val availableUsd: BigDecimal,
+    /** What a "max" control should fill in: the lower of the balance and the limit. */
+    val maxAmountUsd: BigDecimal,
+    /** Echo of the requested amount, absent when the client only asked for the limits. */
+    val amountUsd: BigDecimal?,
+    /** What the chain would carry. Absent for the same reason as [amountUsd]. */
+    val netAmountUsd: BigDecimal?,
+    val valid: Boolean,
+    val rejectionReason: String?,
+)

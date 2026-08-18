@@ -2,6 +2,7 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -249,6 +250,121 @@ class CryptoWithdrawalServiceTest {
         val refunded = ArgumentCaptor.forClass(BigDecimal::class.java)
         verify(moneyService).releaseWithdrawal(nn(any(User::class.java)), nn(refunded.capture()))
         assertThat(refunded.value).isEqualByComparingTo("100")
+    }
+
+    // ------------------------------------------------------------------ quote
+
+    /** What the ledger reports the user can spend. */
+    private fun availableBalance(amount: String) {
+        given(moneyService.findBalance(nn(any(User::class.java))))
+            .willReturn(UserBalance(user = user, availableAmount = BigDecimal(amount), pendingAmount = BigDecimal.ZERO))
+    }
+
+    @Test
+    fun `the quote nets the fee out of the amount`() {
+        availableBalance("500")
+
+        val quote = service().quote(user, CryptoNetwork.ETH, BigDecimal("50"))
+
+        assertThat(quote.feeUsd).isEqualByComparingTo("1.00")
+        assertThat(quote.netAmountUsd).isEqualByComparingTo("49.00")
+        assertThat(quote.valid).isTrue()
+        assertThat(quote.rejectionReason).isNull()
+    }
+
+    @Test
+    fun `the quote reports what is left of today's limit`() {
+        val service = service(dailyLimit = "1000")
+
+        availableBalance("500")
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal("400"))
+
+        val quote = service.quote(user, CryptoNetwork.ETH, null)
+
+        assertThat(quote.dailyRemainingUsd).isEqualByComparingTo("600")
+        // The max control offers the lower of the two, never more.
+        assertThat(quote.maxAmountUsd).isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `a limit already spent leaves nothing to withdraw rather than a negative`() {
+        val service = service(dailyLimit = "1000")
+
+        availableBalance("500")
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal("1200"))
+
+        val quote = service.quote(user, CryptoNetwork.ETH, null)
+
+        assertThat(quote.dailyRemainingUsd).isEqualByComparingTo("0")
+        assertThat(quote.maxAmountUsd).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `the quote with no amount is just the limits`() {
+        availableBalance("500")
+
+        val quote = service().quote(user, CryptoNetwork.ETH, null)
+
+        assertThat(quote.amountUsd).isNull()
+        assertThat(quote.netAmountUsd).isNull()
+        // Nothing has been asked for yet, so there is nothing to refuse.
+        assertThat(quote.valid).isTrue()
+    }
+
+    @Test
+    fun `the quote reports a refusal instead of throwing it`() {
+        // A form that errors while the amount is still being typed flickers.
+        availableBalance("500")
+
+        val quote = service().quote(user, CryptoNetwork.ETH, BigDecimal("1"))
+
+        assertThat(quote.valid).isFalse()
+        assertThat(quote.rejectionReason).contains("Minimum withdrawal")
+    }
+
+    @Test
+    fun `every amount the quote calls invalid is one the server refuses`() {
+        // The point of sharing one rule: the form can never offer something
+        // that submission then turns down.
+        val service = service(dailyLimit = "1000")
+
+        availableBalance("500")
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal("900"))
+
+        for (amount in listOf("0", "1", "4.99", "5", "50", "101")) {
+            val quote = service.quote(user, CryptoNetwork.ETH, BigDecimal(amount))
+            val submission = runCatching { service.create(user, request(amount)) }
+
+            assertThat(submission.isSuccess)
+                .describedAs("quote said valid=%s for %s", quote.valid, amount)
+                .isEqualTo(quote.valid)
+        }
+    }
+
+    @Test
+    fun `the quote says so when withdrawals are switched off`() {
+        availableBalance("500")
+
+        val quote = serviceDisabled().quote(user, CryptoNetwork.ETH, BigDecimal("50"))
+
+        assertThat(quote.withdrawalsEnabled).isFalse()
+        assertThat(quote.valid).isFalse()
+    }
+
+    private fun serviceDisabled(): CryptoWithdrawalService {
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal.ZERO)
+
+        val properties =
+            CryptoProperties(
+                networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)),
+                withdrawal = CryptoProperties.Withdrawal(enabled = false),
+            )
+
+        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort)
     }
 
     @Test

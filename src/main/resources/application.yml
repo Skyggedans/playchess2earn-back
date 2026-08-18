@@ -155,6 +155,7 @@ crypto:
       sweep-threshold-usd: ${ETH_SWEEP_THRESHOLD_USD:10.00}
       sync-lag-blocks-warn: ${ETH_SYNC_LAG_BLOCKS_WARN:50}
       hot-wallet-min-native: ${ETH_HOT_WALLET_MIN_NATIVE:0.05}
+      explorer-tx-url: ${ETH_EXPLORER_TX_URL:https://etherscan.io/tx/{tx}}
       tokens:
         usdt:
           contract-address: ${ETH_USDT_CONTRACT:0xdAC17F958D2ee523a2206206994597C13D831ec7}
@@ -173,6 +174,7 @@ crypto:
       sweep-threshold-usd: ${TRX_SWEEP_THRESHOLD_USD:10.00}
       sync-lag-blocks-warn: ${TRX_SYNC_LAG_BLOCKS_WARN:100}
       hot-wallet-min-native: ${TRX_HOT_WALLET_MIN_NATIVE:500}
+      explorer-tx-url: ${TRX_EXPLORER_TX_URL:https://tronscan.org/#/transaction/{tx}}
       tokens:
         usdt:
           contract-address: ${TRX_USDT_CONTRACT:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t}

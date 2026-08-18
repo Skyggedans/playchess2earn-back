@@ -48,6 +48,12 @@ data class CryptoProperties(
         val sweepThresholdUsd: BigDecimal = BigDecimal("10.00"),
         val syncLagBlocksWarn: Long = 50,
         val hotWalletMinNative: BigDecimal = BigDecimal.ZERO,
+        /**
+         * Where a transaction on this chain can be looked at, with `{tx}` where
+         * the hash goes. Blank hides the link rather than producing a dead one.
+         * Explorers disagree on URL shape, so this is a template, not a host.
+         */
+        val explorerTxUrl: String = "",
         val tokens: Tokens = Tokens(),
     )
 

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -37,25 +38,18 @@ class CryptoWithdrawalService(
     ): CryptoWithdrawal {
         val config = cryptoProperties.withdrawal
 
-        if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Withdrawals are disabled")
-        if (!cryptoProperties.network(dto.network).enabled) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "Network ${dto.network} is not enabled")
-        }
-        if (dto.amount <= BigDecimal.ZERO) throw ApiException(HttpStatus.BAD_REQUEST, "Amount must be positive")
+        // Disabled withdrawals are the state of the service, not of the request.
+        if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
+
+        refusalReason(user, dto.network, dto.amount)?.let { throw ApiException(HttpStatus.BAD_REQUEST, it) }
 
         val amountUsd = dto.amount
-        val minAmountUsd = minAmountUsd(config)
-
-        if (amountUsd < minAmountUsd) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "Minimum withdrawal is $minAmountUsd")
-        }
 
         // The fee comes out of the amount: the balance loses exactly what was
-        // asked for, and the chain carries the remainder. The minimum above is
-        // what keeps that remainder positive.
+        // asked for, and the chain carries the remainder. The minimum enforced
+        // above is what keeps that remainder positive.
         val netAmount = amountUsd.subtract(config.feeUsd)
 
-        enforceDailyLimit(user, amountUsd)
         moneyService.reserveForWithdrawal(user, amountUsd)
 
         // A hold does not reject the request or touch the reserve — it only
@@ -150,6 +144,64 @@ class CryptoWithdrawalService(
     fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByStatus(status)
 
     /**
+     * What a withdrawal would cost this user right now, for the form to draw.
+     *
+     * Every refusal it reports is a refusal [create] enforces, because both read
+     * the same [refusalReason]. Funds are the one deliberate exception: the
+     * ledger is the authority on those and checks them at submission, so the
+     * balance here is advisory and never a gate.
+     */
+    @Transactional(readOnly = true)
+    fun quote(
+        user: User,
+        network: CryptoNetwork,
+        amountUsd: BigDecimal?,
+    ): CryptoWithdrawalQuoteDto {
+        val config = cryptoProperties.withdrawal
+        val available = moneyService.findBalance(user)?.availableAmount ?: BigDecimal.ZERO
+        val remaining = config.dailyLimitUsd.subtract(usedTodayUsd(user)).max(BigDecimal.ZERO)
+        val refusal = amountUsd?.let { refusalReason(user, network, it) }
+
+        return CryptoWithdrawalQuoteDto(
+            network = network,
+            withdrawalsEnabled = config.enabled,
+            feeUsd = config.feeUsd,
+            minAmountUsd = minAmountUsd(config),
+            dailyLimitUsd = config.dailyLimitUsd,
+            dailyRemainingUsd = remaining,
+            availableUsd = available,
+            maxAmountUsd = available.min(remaining),
+            amountUsd = amountUsd,
+            netAmountUsd = amountUsd?.subtract(config.feeUsd),
+            valid = refusal == null,
+            rejectionReason = refusal,
+        )
+    }
+
+    /**
+     * Why this request would be refused, or null. [create] throws it and the
+     * quote reports it, so the form can never offer something the server will
+     * turn down. Funds are not checked here — see [quote].
+     */
+    private fun refusalReason(
+        user: User,
+        network: CryptoNetwork,
+        amountUsd: BigDecimal,
+    ): String? {
+        val config = cryptoProperties.withdrawal
+        val minimum = minAmountUsd(config)
+
+        return when {
+            !config.enabled -> WITHDRAWALS_DISABLED
+            !cryptoProperties.network(network).enabled -> "Network $network is not enabled"
+            amountUsd <= BigDecimal.ZERO -> "Amount must be positive"
+            amountUsd < minimum -> "Minimum withdrawal is $minimum"
+            usedTodayUsd(user).add(amountUsd) > config.dailyLimitUsd -> DAILY_LIMIT_EXCEEDED
+            else -> null
+        }
+    }
+
+    /**
      * The effective floor: never at or below the fee, whatever the configured
      * minimum says, so no configuration can produce a zero or negative send.
      */
@@ -180,7 +232,7 @@ class CryptoWithdrawalService(
         additionalUsd: BigDecimal,
     ) {
         if (usedTodayUsd(user).add(additionalUsd) > cryptoProperties.withdrawal.dailyLimitUsd) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "Daily withdrawal limit exceeded")
+            throw ApiException(HttpStatus.BAD_REQUEST, DAILY_LIMIT_EXCEEDED)
         }
     }
 
@@ -192,6 +244,9 @@ class CryptoWithdrawalService(
     companion object {
         /** The smallest net a signed transaction may carry. */
         private val MIN_NET_USD = BigDecimal("0.01")
+
+        private const val WITHDRAWALS_DISABLED = "Withdrawals are disabled"
+        private const val DAILY_LIMIT_EXCEEDED = "Daily withdrawal limit exceeded"
 
         private val DAILY_LIMIT_STATUSES =
             listOf(
