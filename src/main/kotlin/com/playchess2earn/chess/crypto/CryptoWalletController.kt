@@ -145,8 +145,7 @@ class CryptoWalletController(
     ): CryptoDepositIntentDto {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoDepositIntentService
-            .toDto(cryptoDepositIntentService.create(user, dto.network, dto.token, dto.expectedAmountUsd))
+        return cryptoDepositIntentService.create(user, dto.network, dto.token, dto.expectedAmountUsd)
     }
 
     /**
@@ -161,7 +160,7 @@ class CryptoWalletController(
     fun depositIntents(authentication: Authentication): List<CryptoDepositIntentDto> {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoDepositIntentService.active(user).map { cryptoDepositIntentService.toDto(it) }
+        return cryptoDepositIntentService.active(user)
     }
 
     /** One deposit request's current state. This is what the wizard polls. */
@@ -172,7 +171,7 @@ class CryptoWalletController(
     ): CryptoDepositIntentDto {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoDepositIntentService.toDto(cryptoDepositIntentService.get(user, id))
+        return cryptoDepositIntentService.status(user, id)
     }
 
     /** Closes a deposit request so the caller can start over. Idempotent. */
@@ -183,7 +182,7 @@ class CryptoWalletController(
     ): CryptoDepositIntentDto {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoDepositIntentService.toDto(cryptoDepositIntentService.cancel(user, id))
+        return cryptoDepositIntentService.cancel(user, id)
     }
 
     /** Requests a withdrawal to an external address; funds are held immediately. */

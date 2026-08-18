@@ -39,7 +39,7 @@ class CryptoDepositIntentService(
         network: CryptoNetwork,
         token: CryptoToken,
         expectedAmountUsd: BigDecimal,
-    ): CryptoDepositIntent {
+    ): CryptoDepositIntentDto {
         if (!cryptoProperties.network(network).enabled) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
         }
@@ -65,15 +65,18 @@ class CryptoDepositIntentService(
                 expiresAt = Date.from(Instant.now().plus(cryptoProperties.deposit.intentTtl)),
             )
 
-        return try {
-            cryptoDepositIntentRepository.saveAndFlush(intent)
-        } catch (_: DataIntegrityViolationException) {
-            // Two submissions raced on the partial unique index; the other one won.
-            openIntent(user, network, token) ?: throw ApiException(
-                HttpStatus.CONFLICT,
-                "A deposit request for this network is already open",
-            )
-        }
+        val saved =
+            try {
+                cryptoDepositIntentRepository.saveAndFlush(intent)
+            } catch (_: DataIntegrityViolationException) {
+                // Two submissions raced on the partial unique index; the other won.
+                openIntent(user, network, token) ?: throw ApiException(
+                    HttpStatus.CONFLICT,
+                    "A deposit request for this network is already open",
+                )
+            }
+
+        return toDto(saved)
     }
 
     /** Idempotent: the wizard can retry a cancel over a flaky connection. */
@@ -81,38 +84,48 @@ class CryptoDepositIntentService(
     fun cancel(
         user: User,
         id: Long,
-    ): CryptoDepositIntent {
+    ): CryptoDepositIntentDto {
         val intent = load(user, id)
 
-        if (intent.status != CryptoDepositIntentStatus.OPEN) return intent
+        if (intent.status != CryptoDepositIntentStatus.OPEN) return toDto(intent)
 
-        return cryptoDepositIntentRepository.save(
-            intent.copy(status = CryptoDepositIntentStatus.CANCELLED, closedAt = Date.from(Instant.now())),
+        return toDto(
+            cryptoDepositIntentRepository.save(
+                intent.copy(status = CryptoDepositIntentStatus.CANCELLED, closedAt = Date.from(Instant.now())),
+            ),
         )
     }
 
-    fun get(
+    /**
+     * One request's current state.
+     *
+     * Loading and mapping happen inside one transaction on purpose. The address
+     * and the deposits are lazy, `open-in-view` is off, and splitting the two
+     * across separate calls hands the controller a detached entity whose next
+     * field read is a `LazyInitializationException`.
+     */
+    @Transactional(readOnly = true)
+    fun status(
         user: User,
         id: Long,
-    ): CryptoDepositIntent = load(user, id)
+    ): CryptoDepositIntentDto = toDto(load(user, id))
 
     /**
-     * The caller's still-open intents, newest first. A list rather than a
+     * The caller's still-open requests, newest first. A list rather than a
      * nullable single because having none is the normal case when the wizard
      * opens cold — a 404 would be wrong and an empty body is awkward to decode.
      */
-    fun active(user: User): List<CryptoDepositIntent> =
-        cryptoDepositIntentRepository.findAllByUserIdAndStatusOrderByCreatedAtDesc(
-            user.id!!,
-            CryptoDepositIntentStatus.OPEN,
-            PageRequest.of(0, MAX_LISTED),
-        )
-
-    fun history(user: User): List<CryptoDepositIntent> =
-        cryptoDepositIntentRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!, PageRequest.of(0, MAX_LISTED))
+    @Transactional(readOnly = true)
+    fun active(user: User): List<CryptoDepositIntentDto> =
+        cryptoDepositIntentRepository
+            .findAllByUserIdAndStatusOrderByCreatedAtDesc(
+                user.id!!,
+                CryptoDepositIntentStatus.OPEN,
+                PageRequest.of(0, MAX_LISTED),
+            ).map { toDto(it) }
 
     /** Transfers matched to [intent], oldest first. */
-    fun depositsOf(intent: CryptoDepositIntent): List<CryptoDeposit> =
+    private fun depositsOf(intent: CryptoDepositIntent): List<CryptoDeposit> =
         cryptoDepositRepository.findAllByIntentIdOrderByCreatedAtAsc(intent.id!!)
 
     /**
@@ -120,7 +133,7 @@ class CryptoDepositIntentService(
      * wrong token, or after the window closed. Reported so the wizard never
      * sits on "waiting" while the balance visibly rises.
      */
-    fun unmatchedSince(intent: CryptoDepositIntent): List<CryptoDeposit> =
+    private fun unmatchedSince(intent: CryptoDepositIntent): List<CryptoDeposit> =
         cryptoDepositRepository.findAllByUserIdAndNetworkAndIntentIsNullAndCreatedAtAfterOrderByCreatedAtAsc(
             intent.user.id!!,
             intent.network,
@@ -158,7 +171,7 @@ class CryptoDepositIntentService(
      * seconds while the screen is open, so splitting the address, the transfers
      * and the balance across separate calls would be paid over and over.
      */
-    fun toDto(intent: CryptoDepositIntent): CryptoDepositIntentDto {
+    private fun toDto(intent: CryptoDepositIntent): CryptoDepositIntentDto {
         val deposits = depositsOf(intent)
         val required = cryptoProperties.network(intent.network).confirmationsRequired
         val pending = deposits.filter { it.status == CryptoDepositStatus.DETECTED }

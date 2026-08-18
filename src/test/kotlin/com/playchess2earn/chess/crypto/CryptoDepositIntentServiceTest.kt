@@ -25,6 +25,7 @@ class CryptoDepositIntentServiceTest {
     private val cryptoDepositIntentRepository = mock(CryptoDepositIntentRepository::class.java)
     private val cryptoDepositRepository = mock(CryptoDepositRepository::class.java)
     private val cryptoAddressService = mock(CryptoAddressService::class.java)
+    private val moneyService = mock(MoneyService::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -60,7 +61,7 @@ class CryptoDepositIntentServiceTest {
             cryptoDepositIntentRepository,
             cryptoDepositRepository,
             cryptoAddressService,
-            mock(MoneyService::class.java),
+            moneyService,
         )
     }
 
@@ -206,11 +207,39 @@ class CryptoDepositIntentServiceTest {
 
     // -------------------------------------------------------------- lifecycle
 
+    /** What `toDto` reads on its way out of every write path. */
+    private fun stubMapping() {
+        given(cryptoDepositRepository.findAllByIntentIdOrderByCreatedAtAsc(anyLong()))
+            .willReturn(emptyList())
+        given(
+            cryptoDepositRepository.findAllByUserIdAndNetworkAndIntentIsNullAndCreatedAtAfterOrderByCreatedAtAsc(
+                anyLong(),
+                nn(any(CryptoNetwork::class.java)),
+                nn(any(Date::class.java)),
+            ),
+        ).willReturn(emptyList())
+    }
+
     private fun stubCreate() {
+        stubMapping()
         given(cryptoAddressService.getOrCreate(nn(any(User::class.java)), nn(any(CryptoNetwork::class.java))))
             .willReturn(address)
+        // Standing in for the id the database assigns on insert.
         given(cryptoDepositIntentRepository.saveAndFlush(nn(any(CryptoDepositIntent::class.java))))
-            .willAnswer { inv -> inv.getArgument<CryptoDepositIntent>(0) }
+            .willAnswer { inv ->
+                val saved = inv.getArgument<CryptoDepositIntent>(0)
+
+                CryptoDepositIntent(
+                    id = 42L,
+                    user = saved.user,
+                    address = saved.address,
+                    network = saved.network,
+                    token = saved.token,
+                    expectedAmountUsd = saved.expectedAmountUsd,
+                    status = saved.status,
+                    expiresAt = saved.expiresAt,
+                )
+            }
         given(cryptoDepositIntentRepository.save(nn(any(CryptoDepositIntent::class.java))))
             .willAnswer { inv -> inv.getArgument<CryptoDepositIntent>(0) }
         given(
@@ -272,7 +301,8 @@ class CryptoDepositIntentServiceTest {
         val created = service().create(user, CryptoNetwork.ETH, CryptoToken.USDT, BigDecimal("25.00"))
 
         // The default window is 30 minutes.
-        assertThat(created.expiresAt.toInstant()).isBetween(before.plusSeconds(1740), Instant.now().plusSeconds(1801))
+        assertThat(Instant.ofEpochMilli(created.expiresAt))
+            .isBetween(before.plusSeconds(1740), Instant.now().plusSeconds(1801))
     }
 
     @Test
@@ -292,17 +322,18 @@ class CryptoDepositIntentServiceTest {
 
         val result = service().create(user, CryptoNetwork.ETH, CryptoToken.USDT, BigDecimal("25.00"))
 
-        assertThat(result).isSameAs(winner)
+        assertThat(result.id).isEqualTo(winner.id)
     }
 
     @Test
     fun `cancelling twice is not an error`() {
+        stubMapping()
         val cancelled = intent(status = CryptoDepositIntentStatus.CANCELLED)
         given(cryptoDepositIntentRepository.findById(42L)).willReturn(Optional.of(cancelled))
 
         val result = service().cancel(user, 42L)
 
-        assertThat(result).isSameAs(cancelled)
+        assertThat(result.state).isEqualTo(CryptoDepositIntentState.CANCELLED)
         verify(cryptoDepositIntentRepository, never()).save(nn(any(CryptoDepositIntent::class.java)))
     }
 
@@ -311,9 +342,22 @@ class CryptoDepositIntentServiceTest {
         // A 403 would confirm the row exists, which leaks their wallet activity.
         given(cryptoDepositIntentRepository.findById(42L)).willReturn(Optional.of(intent(owner = stranger)))
 
-        assertThatThrownBy { service().get(user, 42L) }
+        assertThatThrownBy { service().status(user, 42L) }
             .isInstanceOf(ApiException::class.java)
             .hasFieldOrPropertyWithValue("status", HttpStatus.NOT_FOUND)
+    }
+
+    @Test
+    fun `a request is read and mapped without touching a detached association`() {
+        // The address is lazy and open-in-view is off, so loading and mapping
+        // have to happen together or the response 500s on a proxy.
+        stubMapping()
+        given(cryptoDepositIntentRepository.findById(42L)).willReturn(Optional.of(intent()))
+
+        val dto = service().status(user, 42L)
+
+        assertThat(dto.address).isEqualTo("0xdeposit")
+        assertThat(dto.state).isEqualTo(CryptoDepositIntentState.AWAITING)
     }
 
     // ------------------------------------------------------------- attachment
