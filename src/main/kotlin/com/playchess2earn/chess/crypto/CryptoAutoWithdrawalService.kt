@@ -1,10 +1,13 @@
 package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 
 /**
  * Reads and writes a user's standing auto-withdrawal instruction, and decides
@@ -23,9 +26,9 @@ class CryptoAutoWithdrawalService(
     private val moneyService: MoneyService,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
-    // The auto-withdrawal repository, the money service and the publisher are
-    // not used until Tasks 3, 4 and 7. They are declared now so the test
-    // fixture built in this task compiles unchanged for the rest of the plan.
+    // The money service and the publisher are not used until Tasks 4 and 7.
+    // They are declared now so the test fixture built in this task compiles
+    // unchanged for the rest of the plan.
 
     /** Destinations this user has already been paid out to, deduplicated. */
     @Transactional(readOnly = true)
@@ -34,4 +37,63 @@ class CryptoAutoWithdrawalService(
             .findAllByUserIdAndStatus(user.id!!, CryptoWithdrawalStatus.COMPLETED)
             .map { CryptoPayoutAddress(it.network, it.token, it.toAddress) }
             .distinct()
+
+    /** This user's instruction, or null if they have never set one. */
+    @Transactional(readOnly = true)
+    fun find(user: User): CryptoAutoWithdrawal? = cryptoAutoWithdrawalRepository.findByUserId(user.id!!)
+
+    /** The lowest threshold that can be set — a smaller float than this is not reachable anyway. */
+    fun minThresholdUsd(): BigDecimal = cryptoWithdrawalService.minAmountUsd(cryptoProperties.withdrawal)
+
+    /**
+     * Stores the instruction, replacing any existing one.
+     *
+     * A disabled instruction is stored without checking the destination: turning
+     * the feature off must never be blocked by a destination that has since
+     * stopped qualifying.
+     */
+    @Transactional
+    fun save(
+        user: User,
+        enabled: Boolean,
+        thresholdUsd: BigDecimal,
+        network: CryptoNetwork,
+        token: CryptoToken,
+        toAddress: String,
+    ): CryptoAutoWithdrawal {
+        if (enabled) {
+            val minimum = minThresholdUsd()
+
+            if (thresholdUsd < minimum) {
+                throw ApiException(HttpStatus.BAD_REQUEST, "Minimum threshold is $minimum")
+            }
+
+            if (!cryptoProperties.network(network).enabled) {
+                throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
+            }
+
+            val destination = CryptoPayoutAddress(network, token, toAddress)
+
+            if (destination !in payoutAddresses(user)) {
+                throw ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Auto-withdrawal can only pay out to an address you have already been paid out to",
+                )
+            }
+        }
+
+        val existing = cryptoAutoWithdrawalRepository.findByUserId(user.id!!)
+
+        return cryptoAutoWithdrawalRepository.save(
+            CryptoAutoWithdrawal(
+                id = existing?.id,
+                user = user,
+                enabled = enabled,
+                thresholdUsd = thresholdUsd,
+                network = network,
+                token = token,
+                toAddress = toAddress,
+            ),
+        )
+    }
 }
