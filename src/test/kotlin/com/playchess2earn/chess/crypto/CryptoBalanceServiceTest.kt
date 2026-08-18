@@ -14,6 +14,8 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import java.math.BigDecimal
+import java.time.Instant
+import java.util.Date
 
 
 class CryptoBalanceServiceTest {
@@ -33,10 +35,15 @@ class CryptoBalanceServiceTest {
         derivationPath = "m/44'/60'/0'/0/1",
     )
 
-    private fun deposit(status: CryptoDepositStatus, amountUsd: String) = CryptoDeposit(
+    private fun deposit(
+        status: CryptoDepositStatus,
+        amountUsd: String,
+        intent: CryptoDepositIntent? = null,
+    ) = CryptoDeposit(
         id = 42L,
         user = user,
         address = address,
+        intent = intent,
         network = CryptoNetwork.ETH,
         token = CryptoToken.USDT,
         txHash = "0xtx",
@@ -83,5 +90,31 @@ class CryptoBalanceServiceTest {
             nn(any(BalanceTxType::class.java)), nn(any(String::class.java)), nn(any(String::class.java)),
         )
         verify(cryptoDepositRepository, never()).save(nn(any(CryptoDeposit::class.java)))
+    }
+
+    @Test
+    fun `crediting does not lose the deposit request the transfer was matched to`() {
+        // Crediting rebuilds the row through a hand-written `copy`. If the
+        // request were dropped there, the wizard would go blank at the exact
+        // moment it should say "credited".
+        given(cryptoDepositRepository.save(nn(any(CryptoDeposit::class.java))))
+            .willAnswer { inv -> inv.getArgument<CryptoDeposit>(0) }
+
+        val intent = CryptoDepositIntent(
+            id = 7L,
+            user = user,
+            address = address,
+            network = CryptoNetwork.ETH,
+            token = CryptoToken.USDT,
+            expectedAmountUsd = BigDecimal("10.00"),
+            expiresAt = Date.from(Instant.now().plusSeconds(600)),
+        )
+
+        service.creditDeposit(deposit(CryptoDepositStatus.CONFIRMED, "10.00", intent = intent))
+
+        val saved = ArgumentCaptor.forClass(CryptoDeposit::class.java)
+        verify(cryptoDepositRepository).save(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(CryptoDepositStatus.CREDITED)
+        assertThat(saved.value.intent).isSameAs(intent)
     }
 }

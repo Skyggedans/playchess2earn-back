@@ -54,6 +54,16 @@ class CryptoDeposit(
     @JoinColumn(name = "address_id", referencedColumnName = "id", nullable = false)
     val address: CryptoAddress,
 
+    /**
+     * The deposit intent this transfer was matched to, if any. Nullable and
+     * staying nullable — a transfer matching no intent is the ordinary case,
+     * not an error. Decided once at detection and never revisited, and never
+     * read on the crediting path.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "intent_id", referencedColumnName = "id")
+    val intent: CryptoDepositIntent? = null,
+
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     val network: CryptoNetwork,
@@ -102,6 +112,7 @@ class CryptoDeposit(
 
 fun CryptoDeposit.copy(
     status: CryptoDepositStatus = this.status,
+    intent: CryptoDepositIntent? = this.intent,
     confirmations: Int = this.confirmations,
     sweepTxHash: String? = this.sweepTxHash,
     gasTxHash: String? = this.gasTxHash,
@@ -112,6 +123,7 @@ fun CryptoDeposit.copy(
     id = this.id,
     user = this.user,
     address = this.address,
+    intent = intent,
     network = this.network,
     token = this.token,
     txHash = this.txHash,

@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
+import java.util.Date
 
 interface CryptoDepositRepository : JpaRepository<CryptoDeposit, Long> {
     fun findByNetworkAndTxHashAndLogIndex(
@@ -35,6 +36,20 @@ interface CryptoDepositRepository : JpaRepository<CryptoDeposit, Long> {
     fun findAllForSweep(
         @Param("network") network: CryptoNetwork,
         @Param("statuses") statuses: Collection<CryptoDepositStatus>,
+    ): List<CryptoDeposit>
+
+    fun findAllByIntentIdOrderByCreatedAtAsc(intentId: Long): List<CryptoDeposit>
+
+    /**
+     * Transfers onto this user's address for this network that landed after
+     * [createdAt] and matched no intent — the wrong-token and after-the-window
+     * arrivals. Without these the wizard would sit on "waiting" while the
+     * balance visibly rises, which reads as lost money.
+     */
+    fun findAllByUserIdAndNetworkAndIntentIsNullAndCreatedAtAfterOrderByCreatedAtAsc(
+        userId: Long,
+        network: CryptoNetwork,
+        createdAt: Date,
     ): List<CryptoDeposit>
 
     fun countByStatusIn(statuses: Collection<CryptoDepositStatus>): Long

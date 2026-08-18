@@ -2,6 +2,7 @@ package com.playchess2earn.chess.crypto
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.math.BigDecimal
+import java.time.Duration
 
 /**
  * All crypto-wallet configuration, bound from the `crypto:` block.
@@ -18,6 +19,7 @@ data class CryptoProperties(
     val mnemonicPassphrase: String = "",
     val networks: Networks = Networks(),
     val withdrawal: Withdrawal = Withdrawal(),
+    val deposit: Deposit = Deposit(),
 ) {
     fun network(network: CryptoNetwork): Network =
         when (network) {
@@ -46,6 +48,13 @@ data class CryptoProperties(
         val hotWalletPrivateKey: String = "",
         val pollIntervalSeconds: Long = 30,
         val sweepThresholdUsd: BigDecimal = BigDecimal("10.00"),
+        /**
+         * Advisory floor for a deposit intent — what the form refuses to promise.
+         * Never a gate on an inbound transfer: anything that arrives is credited
+         * in full. Worth tracking [sweepThresholdUsd], since a deposit below that
+         * sits unswept on the user's address indefinitely.
+         */
+        val minDepositUsd: BigDecimal = BigDecimal("10.00"),
         val syncLagBlocksWarn: Long = 50,
         val hotWalletMinNative: BigDecimal = BigDecimal.ZERO,
         /**
@@ -89,5 +98,17 @@ data class CryptoProperties(
          * so no configuration can produce a zero or negative broadcast.
          */
         val minAmountUsd: BigDecimal = BigDecimal("5.00"),
+    )
+
+    data class Deposit(
+        /** How long an intent accepts arrivals before it reads as expired. */
+        val intentTtl: Duration = Duration.ofMinutes(30),
+        /**
+         * How far off the promised amount still counts as matched. Needed
+         * because the USD value is floored to 4dp at detection and exchanges
+         * take their own cut — without it, a cent short reads as an
+         * underpayment forever.
+         */
+        val matchToleranceUsd: BigDecimal = BigDecimal("0.01"),
     )
 }

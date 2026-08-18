@@ -20,6 +20,7 @@ class CryptoTrxDepositMonitorTest {
         cryptoSyncStateRepository = mock(CryptoSyncStateRepository::class.java),
         cryptoPriceService = CryptoPriceService(),
         cryptoBalanceService = mock(CryptoBalanceService::class.java),
+        cryptoDepositIntentService = mock(CryptoDepositIntentService::class.java),
     )
 
     private val user = User(id = 3L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))

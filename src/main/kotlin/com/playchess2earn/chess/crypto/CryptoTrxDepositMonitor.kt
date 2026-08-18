@@ -66,6 +66,7 @@ class CryptoTrxDepositMonitor(
     private val cryptoSyncStateRepository: CryptoSyncStateRepository,
     private val cryptoPriceService: CryptoPriceService,
     private val cryptoBalanceService: CryptoBalanceService,
+    private val cryptoDepositIntentService: CryptoDepositIntentService,
 ) : CryptoDepositMonitor {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -187,7 +188,12 @@ class CryptoTrxDepositMonitor(
             return
         }
 
-        cryptoDepositRepository.save(deposit)
+        // Matched to an open request here, at detection, rather than at
+        // crediting: the wizard's whole job is to show the transfer arriving
+        // and its confirmations climbing, which is the window before it is
+        // credited. Best-effort by design — an unmatched transfer is credited
+        // exactly the same.
+        cryptoDepositRepository.save(cryptoDepositIntentService.attach(deposit))
     }
 
     private fun advanceConfirmations(
