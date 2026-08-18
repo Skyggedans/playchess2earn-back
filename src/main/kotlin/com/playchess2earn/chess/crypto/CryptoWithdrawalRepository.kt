@@ -13,6 +13,12 @@ interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
 
     fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<CryptoWithdrawal>
 
+    /** Every settled payout for a user — the source of the auto-withdrawal whitelist. */
+    fun findAllByUserIdAndStatus(
+        userId: Long,
+        status: CryptoWithdrawalStatus,
+    ): List<CryptoWithdrawal>
+
     /** Total USD requested by a user since [since] in the states that count toward the daily limit. */
     @Query(
         """
