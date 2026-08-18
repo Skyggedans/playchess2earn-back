@@ -23,7 +23,7 @@ import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-
+import java.math.BigDecimal
 
 @Service
 class NotificationService(
@@ -40,12 +40,16 @@ class NotificationService(
     @param:Value("\${urls.web-client:https://dev.playchess2earn.com}")
     private val webClientBaseUrl: String,
     @param:Lazy private val self: NotificationService,
-)  {
-    fun getById(authentication: Authentication, id: Long): StompNotificationDto {
+) {
+    fun getById(
+        authentication: Authentication,
+        id: Long,
+    ): StompNotificationDto {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository
-            .findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
+        val notification =
+            notificationRepository
+                .findByIdAndToUserId(id, user.id!!)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         return notificationMapper.mapToStompDto(notification)
     }
@@ -64,11 +68,15 @@ class NotificationService(
             }
 
     @Transactional
-    fun delete(authentication: Authentication, id: Long) {
+    fun delete(
+        authentication: Authentication,
+        id: Long,
+    ) {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository
-            .findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
+        val notification =
+            notificationRepository
+                .findByIdAndToUserId(id, user.id!!)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         notificationRepository.delete(notification)
     }
@@ -81,10 +89,14 @@ class NotificationService(
     }
 
     @Transactional
-    fun accept(authentication: Authentication, id: Long) {
+    fun accept(
+        authentication: Authentication,
+        id: Long,
+    ) {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository.findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
+        val notification =
+            notificationRepository.findByIdAndToUserId(id, user.id!!)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         when (notification.type) {
             NotificationType.INVITE_TO_GAME -> {
@@ -109,15 +121,20 @@ class NotificationService(
     }
 
     @Transactional
-    fun decline(authentication: Authentication, id: Long) {
+    fun decline(
+        authentication: Authentication,
+        id: Long,
+    ) {
         val user = userService.getAuthenticatedUser(authentication)
-        val notification = notificationRepository
-            .findByIdAndToUserId(id, user.id!!)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
+        val notification =
+            notificationRepository
+                .findByIdAndToUserId(id, user.id!!)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
 
         when (notification.type) {
             NotificationType.GAME_ACCEPTED,
-            NotificationType.INVITE_TO_GAME -> {
+            NotificationType.INVITE_TO_GAME,
+            -> {
                 val game = notification.lobbyGame!!
 
                 eventPublisher.publishEvent(NotificationInviteDeclinedEvent(user.id!!, game.id))
@@ -141,24 +158,28 @@ class NotificationService(
 
     @ApplicationModuleListener
     fun onLobbyGameInvited(event: LobbyGameInvitedEvent) {
-        val toUser = userRepository.findById(event.invitedUserId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.invitedUserId} not found")
-        }
-        val game = lobbyRepository.findById(event.lobbyGameId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
-        }
+        val toUser =
+            userRepository.findById(event.invitedUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.invitedUserId} not found")
+            }
+        val game =
+            lobbyRepository.findById(event.lobbyGameId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
+            }
 
         self.sendInviteToGame(toUser, game)
     }
 
     @ApplicationModuleListener
     fun onLobbyGameAccepted(event: LobbyGameAcceptedEvent) {
-        val byUser = userRepository.findById(event.acceptedByUserId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.acceptedByUserId} not found")
-        }
-        val game = lobbyRepository.findById(event.lobbyGameId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
-        }
+        val byUser =
+            userRepository.findById(event.acceptedByUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.acceptedByUserId} not found")
+            }
+        val game =
+            lobbyRepository.findById(event.lobbyGameId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
+            }
 
         self.deleteInviteNotifications(game.id)
         self.sendGameAccepted(byUser, game)
@@ -166,18 +187,20 @@ class NotificationService(
 
     @ApplicationModuleListener
     fun onLobbyGameCanceled(event: LobbyGameCanceledEvent) {
-        val game = lobbyRepository.findById(event.lobbyGameId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
-        }
+        val game =
+            lobbyRepository.findById(event.lobbyGameId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
+            }
 
         self.deleteInviteNotifications(game.id)
 
         // A challenge cancelled by the challenged user is a decline — tell the
         // challenger. Cancelled by the challenger themselves needs no reply.
         if (game.type == GameType.CHALLENGE && event.canceledByUserId != game.creator.id) {
-            val byUser = userRepository.findById(event.canceledByUserId).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "User ${event.canceledByUserId} not found")
-            }
+            val byUser =
+                userRepository.findById(event.canceledByUserId).orElseThrow {
+                    ApiException(HttpStatus.NOT_FOUND, "User ${event.canceledByUserId} not found")
+                }
 
             self.sendGameDeclined(byUser, game)
         }
@@ -199,13 +222,16 @@ class NotificationService(
     }
 
     @Transactional
-    fun deliverTournamentGameReady(user: User, lobbyGame: LobbyGame) {
+    fun deliverTournamentGameReady(
+        user: User,
+        lobbyGame: LobbyGame,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.TOURNAMENT_GAME_READY,
                 toUser = user,
                 lobbyGame = lobbyGame,
-            )
+            ),
         )
     }
 
@@ -217,24 +243,52 @@ class NotificationService(
     }
 
     @Transactional
-    fun deliverTournamentPrizeWon(user: User, tournamentName: String, place: Int) {
+    fun deliverTournamentPrizeWon(
+        user: User,
+        tournamentName: String,
+        place: Int,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.TOURNAMENT_PRIZE_WON,
                 toUser = user,
                 message = "$tournamentName · #$place",
-            )
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onAutoWithdrawalFiled(event: AutoWithdrawalFiledEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverAutoWithdrawalFiled(user, event.amountUsd)
+    }
+
+    @Transactional
+    fun deliverAutoWithdrawalFiled(
+        user: User,
+        amountUsd: BigDecimal,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.AUTO_WITHDRAWAL_FILED,
+                toUser = user,
+                // Escaped so the literal dollar sign survives the template.
+                message = "${'$'}$amountUsd",
+            ),
         )
     }
 
     @ApplicationModuleListener
     fun onFriendshipRequested(event: FriendshipRequestedEvent) {
-        val fromUser = userRepository.findById(event.requesterId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
-        }
-        val toUser = userRepository.findById(event.addresseeId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
-        }
+        val fromUser =
+            userRepository.findById(event.requesterId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+            }
+        val toUser =
+            userRepository.findById(event.addresseeId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+            }
 
         self.sendFriendshipRequest(fromUser, toUser)
     }
@@ -243,12 +297,14 @@ class NotificationService(
     fun onFriendshipRequestAccepted(event: FriendshipRequestAcceptedEvent) {
         deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
 
-        val requester = userRepository.findById(event.requesterId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
-        }
-        val addressee = userRepository.findById(event.addresseeId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
-        }
+        val requester =
+            userRepository.findById(event.requesterId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+            }
+        val addressee =
+            userRepository.findById(event.addresseeId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+            }
 
         self.sendFriendshipAccepted(addressee, requester)
     }
@@ -257,36 +313,42 @@ class NotificationService(
     fun onFriendshipRequestDeclined(event: FriendshipRequestDeclinedEvent) {
         deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
 
-        val byUser = userRepository.findById(event.addresseeId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
-        }
-        val toUser = userRepository.findById(event.requesterId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
-        }
+        val byUser =
+            userRepository.findById(event.addresseeId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
+            }
+        val toUser =
+            userRepository.findById(event.requesterId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
+            }
 
         self.sendFriendshipDeclined(byUser, toUser)
     }
 
     @ApplicationModuleListener
     fun onFriendshipRemoved(event: FriendshipRemovedEvent) {
-        val byUser = userRepository.findById(event.removedByUserId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.removedByUserId} not found")
-        }
-        val toUser = userRepository.findById(event.otherUserId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.otherUserId} not found")
-        }
+        val byUser =
+            userRepository.findById(event.removedByUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.removedByUserId} not found")
+            }
+        val toUser =
+            userRepository.findById(event.otherUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.otherUserId} not found")
+            }
 
         self.sendFriendshipRemoved(byUser, toUser)
     }
 
     @ApplicationModuleListener
     fun onFollowed(event: FollowedEvent) {
-        val fromUser = userRepository.findById(event.followerId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.followerId} not found")
-        }
-        val toUser = userRepository.findById(event.followeeId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.followeeId} not found")
-        }
+        val fromUser =
+            userRepository.findById(event.followerId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.followerId} not found")
+            }
+        val toUser =
+            userRepository.findById(event.followeeId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.followeeId} not found")
+            }
 
         self.sendFollowed(fromUser, toUser)
     }
@@ -297,72 +359,91 @@ class NotificationService(
      * linger after the request was handled from the friends screen — the other
      * accept surface. A no-op when the bell path already deleted it.
      */
-    private fun deleteRequestNotifications(toUserId: Long, fromUserId: Long) {
+    private fun deleteRequestNotifications(
+        toUserId: Long,
+        fromUserId: Long,
+    ) {
         notificationRepository
             .findAllByToUserIdAndFromUserIdAndType(toUserId, fromUserId, NotificationType.FRIENDSHIP_REQUESTED)
             .forEach(notificationRepository::delete)
     }
 
     @Transactional
-    fun sendFriendshipRequest(fromUser: User, toUser: User) {
+    fun sendFriendshipRequest(
+        fromUser: User,
+        toUser: User,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_REQUESTED,
                 fromUser = fromUser,
                 toUser = toUser,
-            )
+            ),
         )
     }
 
     @Transactional
-    fun sendFriendshipAccepted(byUser: User, toUser: User) {
+    fun sendFriendshipAccepted(
+        byUser: User,
+        toUser: User,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_ACCEPTED,
                 fromUser = byUser,
                 toUser = toUser,
-            )
+            ),
         )
     }
 
     @Transactional
-    fun sendFriendshipRemoved(byUser: User, toUser: User) {
+    fun sendFriendshipRemoved(
+        byUser: User,
+        toUser: User,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_REMOVED,
                 fromUser = byUser,
                 toUser = toUser,
-            )
+            ),
         )
     }
 
     @Transactional
-    fun sendFriendshipDeclined(byUser: User, toUser: User) {
+    fun sendFriendshipDeclined(
+        byUser: User,
+        toUser: User,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.FRIENDSHIP_DECLINED,
                 fromUser = byUser,
                 toUser = toUser,
-            )
+            ),
         )
     }
 
     @Transactional
-    fun sendFollowed(byUser: User, toUser: User) {
+    fun sendFollowed(
+        byUser: User,
+        toUser: User,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.FOLLOWED,
                 fromUser = byUser,
                 toUser = toUser,
-            )
+            ),
         )
     }
 
     @ApplicationModuleListener
     fun onTribunalVerdict(event: TribunalVerdictEvent) {
-        val accused = userRepository.findById(event.accusedUserId).orElseThrow {
-            ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
-        }
+        val accused =
+            userRepository.findById(event.accusedUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
+            }
 
         self.sendTribunalVerdict(accused, event.guilty)
     }
@@ -377,17 +458,21 @@ class NotificationService(
     }
 
     @Transactional
-    fun sendTribunalVerdict(toUser: User, guilty: Boolean) {
+    fun sendTribunalVerdict(
+        toUser: User,
+        guilty: Boolean,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.TRIBUNAL_VERDICT,
                 toUser = toUser,
-                message = if (guilty) {
-                    "A Tribunal upheld a case about you — see your reputation."
-                } else {
-                    "A Tribunal dismissed a case about you."
-                },
-            )
+                message =
+                    if (guilty) {
+                        "A Tribunal upheld a case about you — see your reputation."
+                    } else {
+                        "A Tribunal dismissed a case about you."
+                    },
+            ),
         )
     }
 
@@ -398,7 +483,7 @@ class NotificationService(
                 type = NotificationType.TRIBUNAL_CASE_OPENED,
                 toUser = toUser,
                 message = "A new Tribunal case is awaiting your review.",
-            )
+            ),
         )
     }
 
@@ -417,38 +502,47 @@ class NotificationService(
     }
 
     @Transactional
-    fun sendGameDeclined(byUser: User, game: LobbyGame) {
+    fun sendGameDeclined(
+        byUser: User,
+        game: LobbyGame,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.GAME_DECLINED,
                 fromUser = byUser,
                 toUser = game.creator,
-                lobbyGame = game
-            )
+                lobbyGame = game,
+            ),
         )
     }
 
     @Transactional
-    fun sendGameAccepted(byUser: User, game: LobbyGame) {
+    fun sendGameAccepted(
+        byUser: User,
+        game: LobbyGame,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.GAME_ACCEPTED,
                 fromUser = byUser,
                 toUser = game.creator,
-                lobbyGame = game
-            )
+                lobbyGame = game,
+            ),
         )
     }
 
     @Transactional
-    fun sendInviteToGame(toUser: User, game: LobbyGame) {
+    fun sendInviteToGame(
+        toUser: User,
+        game: LobbyGame,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.INVITE_TO_GAME,
                 fromUser = game.creator,
                 toUser = toUser,
                 lobbyGame = game,
-            )
+            ),
         )
     }
 
@@ -465,8 +559,9 @@ class NotificationService(
 
         if (category != null) {
             val recipientId = notification.toUser.id!!
-            val settings = userSettingsRepository.findByUserId(recipientId)
-                ?: UserSettings(userId = recipientId)
+            val settings =
+                userSettingsRepository.findByUserId(recipientId)
+                    ?: UserSettings(userId = recipientId)
 
             if (settings.emailEnabled(category)) {
                 sendEmail(notification)
@@ -481,7 +576,7 @@ class NotificationService(
         val dto = notificationMapper.mapToStompDto(saved)
 
         eventPublisher.publishEvent(
-            StompSendToUserEvent(saved.toUser.id.toString(), USER_NOTIFICATIONS, listOf(dto))
+            StompSendToUserEvent(saved.toUser.id.toString(), USER_NOTIFICATIONS, listOf(dto)),
         )
 
         // STOMP reaches a foregrounded client; gorush reaches backgrounded/closed
@@ -499,22 +594,57 @@ class NotificationService(
             // The push is the point for this one: it reaches a player who has
             // the tab in the background, which is exactly the case the FAQ says
             // is safe.
-            NotificationType.TOURNAMENT_GAME_READY ->
+            NotificationType.TOURNAMENT_GAME_READY -> {
                 "Your game is ready" to "The arena paired you — get to the board."
+            }
 
-            NotificationType.TOURNAMENT_PRIZE_WON ->
+            NotificationType.TOURNAMENT_PRIZE_WON -> {
                 "You won a prize" to "${notification.message.orEmpty()} — it is on your balance."
+            }
 
-            NotificationType.INVITE_TO_GAME -> "New challenge" to "$from invited you to play."
-            NotificationType.GAME_ACCEPTED -> "Challenge accepted" to "$from accepted your challenge."
-            NotificationType.GAME_DECLINED -> "Challenge declined" to "$from declined your challenge."
-            NotificationType.FRIENDSHIP_REQUESTED -> "New friend request" to "$from sent you a friend request."
-            NotificationType.FRIENDSHIP_ACCEPTED -> "Friend request accepted" to "$from accepted your friend request."
-            NotificationType.FRIENDSHIP_REMOVED -> "Friend removed" to "$from is no longer in your friends."
-            NotificationType.FRIENDSHIP_DECLINED -> "Friend request declined" to "$from declined your friend request."
-            NotificationType.FOLLOWED -> "New follower" to "$from started following you."
-            NotificationType.TRIBUNAL_VERDICT -> "Tribunal verdict" to (notification.message ?: "A Tribunal case about you was decided.")
-            NotificationType.TRIBUNAL_CASE_OPENED -> "Tribunal case to review" to "A new case is awaiting your review."
+            NotificationType.AUTO_WITHDRAWAL_FILED -> {
+                "Auto-withdrawal requested" to "${notification.message.orEmpty()} — awaiting review."
+            }
+
+            NotificationType.INVITE_TO_GAME -> {
+                "New challenge" to "$from invited you to play."
+            }
+
+            NotificationType.GAME_ACCEPTED -> {
+                "Challenge accepted" to "$from accepted your challenge."
+            }
+
+            NotificationType.GAME_DECLINED -> {
+                "Challenge declined" to "$from declined your challenge."
+            }
+
+            NotificationType.FRIENDSHIP_REQUESTED -> {
+                "New friend request" to "$from sent you a friend request."
+            }
+
+            NotificationType.FRIENDSHIP_ACCEPTED -> {
+                "Friend request accepted" to "$from accepted your friend request."
+            }
+
+            NotificationType.FRIENDSHIP_REMOVED -> {
+                "Friend removed" to "$from is no longer in your friends."
+            }
+
+            NotificationType.FRIENDSHIP_DECLINED -> {
+                "Friend request declined" to "$from declined your friend request."
+            }
+
+            NotificationType.FOLLOWED -> {
+                "New follower" to "$from started following you."
+            }
+
+            NotificationType.TRIBUNAL_VERDICT -> {
+                "Tribunal verdict" to (notification.message ?: "A Tribunal case about you was decided.")
+            }
+
+            NotificationType.TRIBUNAL_CASE_OPENED -> {
+                "Tribunal case to review" to "A new case is awaiting your review."
+            }
         }
     }
 
@@ -527,17 +657,19 @@ class NotificationService(
     private fun sendEmail(notification: Notification) {
         val content = emailContentFor(notification) ?: return
 
-        val email = EmailDto(
-            recipient = notification.toUser.email,
-            subject = content.subject,
-            templateName = "notification",
-            variables = mapOf(
-                "title" to content.title,
-                "body" to content.body,
-                "ctaLabel" to content.ctaLabel,
-                "ctaUrl" to webClientBaseUrl + content.ctaPath,
-            ),
-        )
+        val email =
+            EmailDto(
+                recipient = notification.toUser.email,
+                subject = content.subject,
+                templateName = "notification",
+                variables =
+                    mapOf(
+                        "title" to content.title,
+                        "body" to content.body,
+                        "ctaLabel" to content.ctaLabel,
+                        "ctaUrl" to webClientBaseUrl + content.ctaPath,
+                    ),
+            )
 
         eventPublisher.publishEvent(SendEmailEvent(email))
     }
@@ -546,71 +678,102 @@ class NotificationService(
         val from = notification.fromUser?.nickname ?: "Someone"
 
         return when (notification.type) {
-            NotificationType.INVITE_TO_GAME -> NotificationEmail(
-                subject = "New challenge on PlayChess2earn",
-                title = "You've been challenged",
-                body = "$from invited you to play. Open PlayChess2earn to accept or decline.",
-                ctaLabel = "View challenge",
-                ctaPath = "/",
-            )
+            NotificationType.INVITE_TO_GAME -> {
+                NotificationEmail(
+                    subject = "New challenge on PlayChess2earn",
+                    title = "You've been challenged",
+                    body = "$from invited you to play. Open PlayChess2earn to accept or decline.",
+                    ctaLabel = "View challenge",
+                    ctaPath = "/",
+                )
+            }
 
             // Deliberately no email: a board is open now, and an email that
             // lands after the clock has run out is worse than none. The in-app
             // notification and the push are the whole delivery.
-            NotificationType.TOURNAMENT_GAME_READY -> null
+            NotificationType.TOURNAMENT_GAME_READY -> {
+                null
+            }
 
-            NotificationType.TOURNAMENT_PRIZE_WON -> NotificationEmail(
-                subject = "You won a prize on PlayChess2earn",
-                title = "You finished in the money",
-                body = "${notification.message.orEmpty()} — the prize is on your balance.",
-                ctaLabel = "View balance",
-                ctaPath = "/@me/wallet",
-            )
+            NotificationType.TOURNAMENT_PRIZE_WON -> {
+                NotificationEmail(
+                    subject = "You won a prize on PlayChess2earn",
+                    title = "You finished in the money",
+                    body = "${notification.message.orEmpty()} — the prize is on your balance.",
+                    ctaLabel = "View balance",
+                    ctaPath = "/@me/wallet",
+                )
+            }
 
-            NotificationType.FRIENDSHIP_REQUESTED -> NotificationEmail(
-                subject = "New friend request on PlayChess2earn",
-                title = "New friend request",
-                body = "$from sent you a friend request.",
-                ctaLabel = "View request",
-                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
-            )
+            NotificationType.AUTO_WITHDRAWAL_FILED -> {
+                NotificationEmail(
+                    subject = "Auto-withdrawal requested on PlayChess2earn",
+                    title = "Auto-withdrawal requested",
+                    body =
+                        "Your standing instruction requested a withdrawal of " +
+                            "${notification.message.orEmpty()} — it is awaiting review.",
+                    ctaLabel = "View withdrawal",
+                    ctaPath = "/@me/wallet",
+                )
+            }
 
-            NotificationType.FRIENDSHIP_ACCEPTED -> NotificationEmail(
-                subject = "Friend request accepted on PlayChess2earn",
-                title = "Friend request accepted",
-                body = "$from accepted your friend request.",
-                ctaLabel = "View profile",
-                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
-            )
+            NotificationType.FRIENDSHIP_REQUESTED -> {
+                NotificationEmail(
+                    subject = "New friend request on PlayChess2earn",
+                    title = "New friend request",
+                    body = "$from sent you a friend request.",
+                    ctaLabel = "View request",
+                    ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+                )
+            }
 
-            NotificationType.FRIENDSHIP_DECLINED -> NotificationEmail(
-                subject = "Friend request declined on PlayChess2earn",
-                title = "Friend request declined",
-                body = "$from declined your friend request.",
-                ctaLabel = "Open PlayChess2earn",
-                ctaPath = "/",
-            )
+            NotificationType.FRIENDSHIP_ACCEPTED -> {
+                NotificationEmail(
+                    subject = "Friend request accepted on PlayChess2earn",
+                    title = "Friend request accepted",
+                    body = "$from accepted your friend request.",
+                    ctaLabel = "View profile",
+                    ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+                )
+            }
 
-            NotificationType.FRIENDSHIP_REMOVED -> NotificationEmail(
-                subject = "A friend was removed on PlayChess2earn",
-                title = "Friend removed",
-                body = "$from is no longer in your friends.",
-                ctaLabel = "Open PlayChess2earn",
-                ctaPath = "/",
-            )
+            NotificationType.FRIENDSHIP_DECLINED -> {
+                NotificationEmail(
+                    subject = "Friend request declined on PlayChess2earn",
+                    title = "Friend request declined",
+                    body = "$from declined your friend request.",
+                    ctaLabel = "Open PlayChess2earn",
+                    ctaPath = "/",
+                )
+            }
 
-            NotificationType.FOLLOWED -> NotificationEmail(
-                subject = "You have a new follower on PlayChess2earn",
-                title = "New follower",
-                body = "$from started following you.",
-                ctaLabel = "View profile",
-                ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
-            )
+            NotificationType.FRIENDSHIP_REMOVED -> {
+                NotificationEmail(
+                    subject = "A friend was removed on PlayChess2earn",
+                    title = "Friend removed",
+                    body = "$from is no longer in your friends.",
+                    ctaLabel = "Open PlayChess2earn",
+                    ctaPath = "/",
+                )
+            }
+
+            NotificationType.FOLLOWED -> {
+                NotificationEmail(
+                    subject = "You have a new follower on PlayChess2earn",
+                    title = "New follower",
+                    body = "$from started following you.",
+                    ctaLabel = "View profile",
+                    ctaPath = "/@${notification.fromUser?.nickname.orEmpty()}",
+                )
+            }
 
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
             NotificationType.TRIBUNAL_VERDICT,
-            NotificationType.TRIBUNAL_CASE_OPENED -> null
+            NotificationType.TRIBUNAL_CASE_OPENED,
+            -> {
+                null
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.shared.event
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.shared.chess.GameVariant
+import java.math.BigDecimal
 
 data class SendEmailEvent(
     val email: EmailDto,
@@ -156,4 +157,10 @@ data class TournamentPrizeWonEvent(
     val tournamentId: String,
     val tournamentName: String,
     val place: Int,
+)
+
+/** A standing instruction filed a withdrawal of [amountUsd] for [userId]. */
+data class AutoWithdrawalFiledEvent(
+    val userId: Long,
+    val amountUsd: BigDecimal,
 )

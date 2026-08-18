@@ -2,7 +2,6 @@ package com.playchess2earn.chess.notification
 
 import com.playchess2earn.chess.settings.UserSettings
 
-
 /**
  * The user-facing notification categories shown as rows in the Settings →
  * Notifications matrix. Each category carries an independent push/email switch
@@ -34,27 +33,34 @@ enum class NotificationCategory {
  * "friend challenge", so muting that category must not hide them.
  */
 val NotificationType.category: NotificationCategory?
-    get() = when (this) {
-        NotificationType.INVITE_TO_GAME -> NotificationCategory.FRIEND_CHALLENGES
+    get() =
+        when (this) {
+            NotificationType.INVITE_TO_GAME -> NotificationCategory.FRIEND_CHALLENGES
 
-        NotificationType.FRIENDSHIP_REQUESTED,
-        NotificationType.FRIENDSHIP_ACCEPTED,
-        NotificationType.FRIENDSHIP_REMOVED,
-        NotificationType.FRIENDSHIP_DECLINED,
-        NotificationType.FOLLOWED -> NotificationCategory.FRIENDS_SOCIAL
+            NotificationType.FRIENDSHIP_REQUESTED,
+            NotificationType.FRIENDSHIP_ACCEPTED,
+            NotificationType.FRIENDSHIP_REMOVED,
+            NotificationType.FRIENDSHIP_DECLINED,
+            NotificationType.FOLLOWED,
+            -> NotificationCategory.FRIENDS_SOCIAL
 
-        NotificationType.TRIBUNAL_VERDICT,
-        NotificationType.TRIBUNAL_CASE_OPENED -> NotificationCategory.TRIBUNAL
+            NotificationType.TRIBUNAL_VERDICT,
+            NotificationType.TRIBUNAL_CASE_OPENED,
+            -> NotificationCategory.TRIBUNAL
 
-        // The categories were pre-wired for this; the types simply arrived
-        // later. A pairing is the arena telling you a board is open, and a
-        // prize is a stake settling.
-        NotificationType.TOURNAMENT_GAME_READY -> NotificationCategory.PAIRINGS
-        NotificationType.TOURNAMENT_PRIZE_WON -> NotificationCategory.STAKE_SETTLED
+            // The categories were pre-wired for this; the types simply arrived
+            // later. A pairing is the arena telling you a board is open, and a
+            // prize is a stake settling.
+            NotificationType.TOURNAMENT_GAME_READY -> NotificationCategory.PAIRINGS
 
-        NotificationType.GAME_ACCEPTED,
-        NotificationType.GAME_DECLINED -> null
-    }
+            NotificationType.TOURNAMENT_PRIZE_WON -> NotificationCategory.STAKE_SETTLED
+
+            NotificationType.AUTO_WITHDRAWAL_FILED -> NotificationCategory.STAKE_SETTLED
+
+            NotificationType.GAME_ACCEPTED,
+            NotificationType.GAME_DECLINED,
+            -> null
+        }
 
 /**
  * Whether the user wants an in-app / device (push) alert for this [category].
@@ -63,25 +69,27 @@ val NotificationType.category: NotificationCategory?
  * settings module stays free of any notification-type dependency — the module
  * edge only ever points notification → settings.
  */
-fun UserSettings.pushEnabled(category: NotificationCategory): Boolean = when (category) {
-    NotificationCategory.YOUR_MOVE -> notifyYourMovePush
-    NotificationCategory.FRIEND_CHALLENGES -> notifyFriendChallengesPush
-    NotificationCategory.FRIENDS_SOCIAL -> notifyFriendsSocialPush
-    NotificationCategory.TOURNAMENT_STARTING -> notifyTournamentStartingPush
-    NotificationCategory.PAIRINGS -> notifyPairingsPush
-    NotificationCategory.STAKE_SETTLED -> notifyStakeSettledPush
-    NotificationCategory.DEPOSITS_WITHDRAWALS -> notifyDepositsWithdrawalsPush
-    NotificationCategory.TRIBUNAL -> notifyTribunalPush
-}
+fun UserSettings.pushEnabled(category: NotificationCategory): Boolean =
+    when (category) {
+        NotificationCategory.YOUR_MOVE -> notifyYourMovePush
+        NotificationCategory.FRIEND_CHALLENGES -> notifyFriendChallengesPush
+        NotificationCategory.FRIENDS_SOCIAL -> notifyFriendsSocialPush
+        NotificationCategory.TOURNAMENT_STARTING -> notifyTournamentStartingPush
+        NotificationCategory.PAIRINGS -> notifyPairingsPush
+        NotificationCategory.STAKE_SETTLED -> notifyStakeSettledPush
+        NotificationCategory.DEPOSITS_WITHDRAWALS -> notifyDepositsWithdrawalsPush
+        NotificationCategory.TRIBUNAL -> notifyTribunalPush
+    }
 
 /** Whether the user wants an email for this [category]. */
-fun UserSettings.emailEnabled(category: NotificationCategory): Boolean = when (category) {
-    NotificationCategory.YOUR_MOVE -> notifyYourMoveEmail
-    NotificationCategory.FRIEND_CHALLENGES -> notifyFriendChallengesEmail
-    NotificationCategory.FRIENDS_SOCIAL -> notifyFriendsSocialEmail
-    NotificationCategory.TOURNAMENT_STARTING -> notifyTournamentStartingEmail
-    NotificationCategory.PAIRINGS -> notifyPairingsEmail
-    NotificationCategory.STAKE_SETTLED -> notifyStakeSettledEmail
-    NotificationCategory.DEPOSITS_WITHDRAWALS -> notifyDepositsWithdrawalsEmail
-    NotificationCategory.TRIBUNAL -> notifyTribunalEmail
-}
+fun UserSettings.emailEnabled(category: NotificationCategory): Boolean =
+    when (category) {
+        NotificationCategory.YOUR_MOVE -> notifyYourMoveEmail
+        NotificationCategory.FRIEND_CHALLENGES -> notifyFriendChallengesEmail
+        NotificationCategory.FRIENDS_SOCIAL -> notifyFriendsSocialEmail
+        NotificationCategory.TOURNAMENT_STARTING -> notifyTournamentStartingEmail
+        NotificationCategory.PAIRINGS -> notifyPairingsEmail
+        NotificationCategory.STAKE_SETTLED -> notifyStakeSettledEmail
+        NotificationCategory.DEPOSITS_WITHDRAWALS -> notifyDepositsWithdrawalsEmail
+        NotificationCategory.TRIBUNAL -> notifyTribunalEmail
+    }

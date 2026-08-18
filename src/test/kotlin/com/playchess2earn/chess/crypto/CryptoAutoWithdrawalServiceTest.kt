@@ -4,6 +4,7 @@ import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
+import com.playchess2earn.chess.shared.event.AutoWithdrawalFiledEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -382,5 +383,27 @@ class CryptoAutoWithdrawalServiceTest {
         assertThat(service.runFor(instruction())).isNull()
 
         verify(withdrawalService, never()).create(nn(any()), nn(any()))
+    }
+
+    @Test
+    fun `money that moves says so`() {
+        // A payout the owner never hears about is the failure this prevents.
+        balance("180")
+        allowance("1000")
+        given(withdrawalService.create(nn(eq(user)), nn(any()))).willReturn(completed("0xa"))
+
+        service.runFor(instruction(threshold = "50"))
+
+        verify(eventPublisher).publishEvent(AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130")))
+    }
+
+    @Test
+    fun `nothing filed means nothing announced`() {
+        balance("52")
+        allowance("1000")
+
+        service.runFor(instruction(threshold = "50"))
+
+        verify(eventPublisher, never()).publishEvent(nn(any(AutoWithdrawalFiledEvent::class.java)))
     }
 }

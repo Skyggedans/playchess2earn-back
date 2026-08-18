@@ -2,6 +2,7 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.event.AutoWithdrawalFiledEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.context.ApplicationEventPublisher
@@ -27,9 +28,6 @@ class CryptoAutoWithdrawalService(
     private val moneyService: MoneyService,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
-    // The publisher is not used until Task 7. It is declared now so the test
-    // fixture built in this task compiles unchanged for the rest of the plan.
-
     /** Destinations this user has already been paid out to, deduplicated. */
     @Transactional(readOnly = true)
     fun payoutAddresses(user: User): List<CryptoPayoutAddress> =
@@ -110,6 +108,10 @@ class CryptoAutoWithdrawalService(
      * — the daily limit, the fair-play hold, a disabled service or network, and
      * the funds themselves. None of them is re-implemented here, so the two
      * paths can never drift apart.
+     *
+     * A successful filing publishes [AutoWithdrawalFiledEvent] so the owner is
+     * told — money that moves on a schedule with nobody watching must still say
+     * so.
      */
     @Transactional
     fun runFor(instruction: CryptoAutoWithdrawal): CryptoWithdrawal? {
@@ -126,15 +128,22 @@ class CryptoAutoWithdrawalService(
 
         if (amount < minThresholdUsd()) return null
 
-        return cryptoWithdrawalService.create(
-            instruction.user,
-            CryptoWithdrawalRequestDto(
-                network = instruction.network,
-                token = instruction.token,
-                toAddress = instruction.toAddress,
-                amount = amount,
-            ),
+        val withdrawal =
+            cryptoWithdrawalService.create(
+                instruction.user,
+                CryptoWithdrawalRequestDto(
+                    network = instruction.network,
+                    token = instruction.token,
+                    toAddress = instruction.toAddress,
+                    amount = amount,
+                ),
+            )
+
+        eventPublisher.publishEvent(
+            AutoWithdrawalFiledEvent(userId = instruction.user.id!!, amountUsd = amount),
         )
+
+        return withdrawal
     }
 
     /** Ids of every standing instruction currently switched on. */
