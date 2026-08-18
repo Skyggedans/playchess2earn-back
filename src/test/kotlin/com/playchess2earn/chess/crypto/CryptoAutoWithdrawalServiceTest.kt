@@ -60,10 +60,11 @@ class CryptoAutoWithdrawalServiceTest {
     private fun completed(
         address: String,
         token: CryptoToken = CryptoToken.USDT,
+        network: CryptoNetwork = CryptoNetwork.ETH,
     ) = CryptoWithdrawal(
         id = 1L,
         user = user,
-        network = CryptoNetwork.ETH,
+        network = network,
         token = token,
         toAddress = address,
         amount = BigDecimal("100"),
@@ -97,18 +98,23 @@ class CryptoAutoWithdrawalServiceTest {
         threshold: String = "50",
         address: String = "0xa",
         enabled: Boolean = true,
+        network: CryptoNetwork = CryptoNetwork.ETH,
+        token: CryptoToken = CryptoToken.USDT,
     ) = service.save(
         user = user,
         enabled = enabled,
         thresholdUsd = BigDecimal(threshold),
-        network = CryptoNetwork.ETH,
-        token = CryptoToken.USDT,
+        network = network,
+        token = token,
         toAddress = address,
     )
 
-    private fun whitelist(vararg addresses: String) {
+    private fun whitelist(
+        vararg addresses: String,
+        network: CryptoNetwork = CryptoNetwork.ETH,
+    ) {
         given(withdrawalRepository.findAllByUserIdAndStatus(1L, CryptoWithdrawalStatus.COMPLETED))
-            .willReturn(addresses.map { completed(it) })
+            .willReturn(addresses.map { completed(it, network = network) })
     }
 
     @Test
@@ -155,5 +161,62 @@ class CryptoAutoWithdrawalServiceTest {
         assertThat(saved.enabled).isTrue()
         assertThat(saved.thresholdUsd).isEqualByComparingTo(BigDecimal("50"))
         assertThat(saved.toAddress).isEqualTo("0xa")
+    }
+
+    @Test
+    fun `disabling with a non-positive threshold stores the minimum instead of failing`() {
+        // The client sends 0 for an empty threshold field. The column forbids a
+        // non-positive value, so a disable request must not write the caller's
+        // threshold verbatim — it must keep a positive one, or the off switch
+        // 400s and the instruction stays enabled.
+        given(autoWithdrawalRepository.findByUserId(1L)).willReturn(null)
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        val saved = save(threshold = "0", enabled = false)
+
+        assertThat(saved.thresholdUsd).isGreaterThan(BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `a disabled network is refused`() {
+        whitelist("0xa", network = CryptoNetwork.TRX)
+
+        assertThatThrownBy { save(network = CryptoNetwork.TRX, address = "0xa") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("not enabled")
+    }
+
+    @Test
+    fun `an address whitelisted for a different token is refused`() {
+        whitelist("0xa") // token defaults to USDT
+
+        assertThatThrownBy { save(token = CryptoToken.USDC) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("already been paid out")
+    }
+
+    @Test
+    fun `an existing instruction is updated in place, not duplicated`() {
+        whitelist("0xa")
+
+        val existing =
+            CryptoAutoWithdrawal(
+                id = 42L,
+                user = user,
+                enabled = true,
+                thresholdUsd = BigDecimal("20"),
+                network = CryptoNetwork.ETH,
+                token = CryptoToken.USDT,
+                toAddress = "0xa",
+            )
+
+        given(autoWithdrawalRepository.findByUserId(1L)).willReturn(existing)
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        val saved = save()
+
+        assertThat(saved.id).isEqualTo(42L)
     }
 }

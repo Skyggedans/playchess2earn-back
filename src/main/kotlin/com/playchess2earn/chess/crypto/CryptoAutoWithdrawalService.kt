@@ -84,12 +84,18 @@ class CryptoAutoWithdrawalService(
 
         val existing = cryptoAutoWithdrawalRepository.findByUserId(user.id!!)
 
+        // Disabling must never fail on a value the user is not setting. The column
+        // refuses a non-positive threshold and the client sends 0 for an empty field,
+        // so a disable request keeps the stored threshold rather than the caller's —
+        // otherwise the off switch 400s and the instruction stays live.
+        val threshold = if (enabled) thresholdUsd else existing?.thresholdUsd ?: minThresholdUsd()
+
         return cryptoAutoWithdrawalRepository.save(
             CryptoAutoWithdrawal(
                 id = existing?.id,
                 user = user,
                 enabled = enabled,
-                thresholdUsd = thresholdUsd,
+                thresholdUsd = threshold,
                 network = network,
                 token = token,
                 toAddress = toAddress,
