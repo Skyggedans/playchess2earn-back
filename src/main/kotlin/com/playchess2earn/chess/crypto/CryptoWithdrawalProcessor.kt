@@ -18,6 +18,7 @@ class CryptoWithdrawalProcessor(
     senders: List<CryptoWithdrawalSender>,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
     private val moneyService: MoneyService,
+    private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -80,8 +81,16 @@ class CryptoWithdrawalProcessor(
 
     private fun fail(withdrawal: CryptoWithdrawal) {
         moneyService.releaseWithdrawal(withdrawal.user, withdrawal.totalChargeUsd)
-        cryptoWithdrawalRepository.save(
-            withdrawal.copy(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted"),
-        )
+
+        val failed =
+            cryptoWithdrawalRepository.save(
+                withdrawal.copy(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted"),
+            )
+
+        // Unlike a rejection, nothing human stands in this path: left running,
+        // the same standing instruction would broadcast the identical request
+        // to the identical failing address every following tick, burning gas
+        // on each revert.
+        autoWithdrawalPauseService.pauseIfAutoFiled(failed, failed = true)
     }
 }

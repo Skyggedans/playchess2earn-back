@@ -34,6 +34,8 @@ class NotificationChannelTest {
             .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
         assertThat(NotificationType.AUTO_WITHDRAWAL_APPROVED.category)
             .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
+        assertThat(NotificationType.AUTO_WITHDRAWAL_PAUSED.category)
+            .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
     }
 
     @Test

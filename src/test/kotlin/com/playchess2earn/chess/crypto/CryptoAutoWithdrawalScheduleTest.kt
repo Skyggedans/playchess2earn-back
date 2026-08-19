@@ -55,4 +55,24 @@ class CryptoAutoWithdrawalScheduleTest {
         verify(service, never()).findAllEnabledIds()
         verify(service, never()).fileFor(anyLong())
     }
+
+    @Test
+    fun `auto-withdrawal's own flag stops the batch without touching manual withdrawals`() {
+        // The only other lever (withdrawal.enabled) also stops every manual
+        // withdrawal — a bigger hammer than an operator chasing one runaway
+        // standing instruction should have to reach for. This is the one that
+        // stops just this batch: withdrawal itself stays enabled.
+        val disabled =
+            CryptoAutoWithdrawalSchedule(
+                service,
+                CryptoProperties(autoWithdrawal = CryptoProperties.AutoWithdrawal(enabled = false)),
+            )
+
+        given(service.findAllEnabledIds()).willReturn(listOf(1L))
+
+        disabled.file()
+
+        verify(service, never()).findAllEnabledIds()
+        verify(service, never()).fileFor(anyLong())
+    }
 }

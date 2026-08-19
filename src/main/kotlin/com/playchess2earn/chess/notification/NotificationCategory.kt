@@ -63,6 +63,7 @@ val NotificationType.category: NotificationCategory?
             // left their account.
             NotificationType.AUTO_WITHDRAWAL_FILED,
             NotificationType.AUTO_WITHDRAWAL_APPROVED,
+            NotificationType.AUTO_WITHDRAWAL_PAUSED,
             -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
             NotificationType.GAME_ACCEPTED,

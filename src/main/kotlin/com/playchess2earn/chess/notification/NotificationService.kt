@@ -289,6 +289,27 @@ class NotificationService(
     }
 
     @ApplicationModuleListener
+    fun onAutoWithdrawalPaused(event: AutoWithdrawalPausedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverAutoWithdrawalPaused(user, event.failed)
+    }
+
+    @Transactional
+    fun deliverAutoWithdrawalPaused(
+        user: User,
+        failed: Boolean,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.AUTO_WITHDRAWAL_PAUSED,
+                toUser = user,
+                message = if (failed) "the on-chain send failed" else "it was rejected on review",
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
     fun onFriendshipRequested(event: FriendshipRequestedEvent) {
         val fromUser =
             userRepository.findById(event.requesterId).orElseThrow {
@@ -619,6 +640,12 @@ class NotificationService(
                 "Auto-withdrawal approved" to "${notification.message.orEmpty()} was approved — it will be sent shortly."
             }
 
+            NotificationType.AUTO_WITHDRAWAL_PAUSED -> {
+                "Auto-withdrawal paused" to
+                    "Your standing instruction was paused — ${notification.message.orEmpty()}. " +
+                    "Turn it back on in Settings once it's fixed."
+            }
+
             NotificationType.INVITE_TO_GAME -> {
                 "New challenge" to "$from invited you to play."
             }
@@ -739,6 +766,18 @@ class NotificationService(
                             "was auto-approved and will be sent shortly.",
                     ctaLabel = "View withdrawal",
                     ctaPath = "/@me/wallet",
+                )
+            }
+
+            NotificationType.AUTO_WITHDRAWAL_PAUSED -> {
+                NotificationEmail(
+                    subject = "Auto-withdrawal paused on PlayChess2earn",
+                    title = "Auto-withdrawal paused",
+                    body =
+                        "Your standing auto-withdrawal instruction was switched off because " +
+                            "${notification.message.orEmpty()}. Turn it back on in Settings once it's fixed.",
+                    ctaLabel = "Open Settings",
+                    ctaPath = "/settings",
                 )
             }
 

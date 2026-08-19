@@ -37,4 +37,15 @@ enum class NotificationType {
      * must not claim the funds have moved.
      */
     AUTO_WITHDRAWAL_APPROVED,
+
+    /**
+     * A standing auto-withdrawal instruction was switched off because the
+     * withdrawal it filed was rejected on review or failed on-chain — either
+     * way the reserved funds returned to the balance with nobody in the loop
+     * to notice, so left running the instruction would refile the identical
+     * request every following tick. This is what tells the owner it stopped,
+     * and that they can turn it back on in Settings once whatever caused it
+     * is fixed.
+     */
+    AUTO_WITHDRAWAL_PAUSED,
 }

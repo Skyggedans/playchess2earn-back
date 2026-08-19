@@ -30,11 +30,19 @@ class CryptoWithdrawalService(
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
     private val moneyService: MoneyService,
     private val payoutHoldPort: PayoutHoldPort,
+    private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
 ) {
+    /**
+     * [filedByAutoWithdrawal] is true only when [CryptoAutoWithdrawalService]
+     * is the caller — it stamps the resulting row so a later [reject] knows
+     * whether to pause the standing instruction that filed it. A manual
+     * submission through the wallet controller leaves it false.
+     */
     @Transactional
     fun create(
         user: User,
         dto: CryptoWithdrawalRequestDto,
+        filedByAutoWithdrawal: Boolean = false,
     ): CryptoWithdrawal {
         val config = cryptoProperties.withdrawal
 
@@ -76,6 +84,7 @@ class CryptoWithdrawalService(
                 feeMode = CryptoWithdrawalFeeMode.DEDUCTED,
                 status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
                 holdReason = hold,
+                filedByAutoWithdrawal = filedByAutoWithdrawal,
             ),
         )
     }
@@ -130,13 +139,22 @@ class CryptoWithdrawalService(
 
         moneyService.releaseWithdrawal(withdrawal.user, withdrawal.totalChargeUsd)
 
-        return cryptoWithdrawalRepository.save(
-            withdrawal.copy(
-                status = CryptoWithdrawalStatus.REJECTED,
-                rejectionReason = reason,
-                approvedBy = adminId,
-            ),
-        )
+        val rejected =
+            cryptoWithdrawalRepository.save(
+                withdrawal.copy(
+                    status = CryptoWithdrawalStatus.REJECTED,
+                    rejectionReason = reason,
+                    approvedBy = adminId,
+                ),
+            )
+
+        // The reserve this request held is the scheduler's only idempotency
+        // key; giving it back with nobody in the loop means the same excess
+        // re-files against the same destination every following tick unless
+        // the instruction that filed it is switched off here.
+        autoWithdrawalPauseService.pauseIfAutoFiled(rejected, failed = false)
+
+        return rejected
     }
 
     fun history(user: User): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
@@ -205,8 +223,7 @@ class CryptoWithdrawalService(
      * The effective floor: never at or below the fee, whatever the configured
      * minimum says, so no configuration can produce a zero or negative send.
      */
-    fun minAmountUsd(config: CryptoProperties.Withdrawal): BigDecimal =
-        config.minAmountUsd.max(config.feeUsd.add(MIN_NET_USD))
+    fun minAmountUsd(config: CryptoProperties.Withdrawal): BigDecimal = config.minAmountUsd.max(config.feeUsd.add(MIN_NET_USD))
 
     /**
      * What this user has already spent of today's limit. Public so a quote can

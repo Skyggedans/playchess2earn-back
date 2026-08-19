@@ -26,6 +26,7 @@ class CryptoWithdrawalServiceTest {
     private val cryptoWithdrawalRepository = mock(CryptoWithdrawalRepository::class.java)
     private val moneyService = mock(MoneyService::class.java)
     private val payoutHoldPort = mock(PayoutHoldPort::class.java)
+    private val autoWithdrawalPauseService = mock(AutoWithdrawalPauseService::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -42,6 +43,7 @@ class CryptoWithdrawalServiceTest {
     private fun withdrawal(
         id: Long,
         status: CryptoWithdrawalStatus,
+        filedByAutoWithdrawal: Boolean = false,
     ) = CryptoWithdrawal(
         id = id,
         user = user,
@@ -54,6 +56,7 @@ class CryptoWithdrawalServiceTest {
         totalChargeUsd = BigDecimal("100"),
         netAmount = BigDecimal("99"),
         status = status,
+        filedByAutoWithdrawal = filedByAutoWithdrawal,
     )
 
     private fun service(
@@ -78,7 +81,7 @@ class CryptoWithdrawalServiceTest {
                         minAmountUsd = BigDecimal(minAmount),
                     ),
             )
-        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort)
+        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort, autoWithdrawalPauseService)
     }
 
     /** Puts a fair-play review in the way of this user's payouts. */
@@ -252,6 +255,38 @@ class CryptoWithdrawalServiceTest {
         assertThat(refunded.value).isEqualByComparingTo("100")
     }
 
+    @Test
+    fun `rejecting a withdrawal an instruction filed asks the pause service to stop it`() {
+        // Whether the instruction actually gets switched off, and the owner
+        // told, is AutoWithdrawalPauseService's own behaviour (see its test) —
+        // this only pins that reject() calls it at all, and hands it the
+        // *rejected* row (status REJECTED), not the pre-reject one, so a
+        // check against stale state can never misfire.
+        given(cryptoWithdrawalRepository.findById(10L))
+            .willReturn(Optional.of(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, filedByAutoWithdrawal = true)))
+
+        val result = service().reject(10L, adminId = 99L, reason = "bad address")
+
+        verify(autoWithdrawalPauseService).pauseIfAutoFiled(result, failed = false)
+    }
+
+    @Test
+    fun `rejecting a manually-submitted withdrawal still calls the pause service, which is where the no-op lives`() {
+        // filedByAutoWithdrawal defaults to false here — a human typed this
+        // request, so nothing about pausing an instruction applies to it. The
+        // call still happens (AutoWithdrawalPauseServiceTest proves it is
+        // where the no-op is enforced); this test only guards against reject()
+        // itself growing a shortcut that skips the call for a manual row,
+        // which would silently stop covering the manual case at all.
+        given(cryptoWithdrawalRepository.findById(11L))
+            .willReturn(Optional.of(withdrawal(11L, CryptoWithdrawalStatus.REQUESTED)))
+
+        val result = service().reject(11L, adminId = 99L, reason = "bad address")
+
+        assertThat(result.filedByAutoWithdrawal).isFalse()
+        verify(autoWithdrawalPauseService).pauseIfAutoFiled(result, failed = false)
+    }
+
     // ------------------------------------------------------------------ quote
 
     /** What the ledger reports the user can spend. */
@@ -364,7 +399,7 @@ class CryptoWithdrawalServiceTest {
                 withdrawal = CryptoProperties.Withdrawal(enabled = false),
             )
 
-        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort)
+        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort, autoWithdrawalPauseService)
     }
 
     @Test

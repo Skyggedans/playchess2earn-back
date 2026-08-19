@@ -194,6 +194,12 @@ crypto:
     daily-limit-usd: ${CRYPTO_WITHDRAWAL_DAILY_LIMIT_USD:1000.00}
     fee-usd: ${CRYPTO_WITHDRAWAL_FEE_USD:1.00}
     min-amount-usd: ${CRYPTO_WITHDRAWAL_MIN_USD:5.00}
+  # Its own kill switch, independent of withdrawal.enabled above (which also
+  # stops every manual withdrawal): lets an operator halt the standing-
+  # instruction batch — e.g. one re-filing against a destination that keeps
+  # failing — without touching manual withdrawals at all.
+  auto-withdrawal:
+    enabled: ${CRYPTO_AUTO_WITHDRAWAL_ENABLED:true}
 
 device-auth:
   redirect-uris:

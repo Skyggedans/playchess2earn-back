@@ -174,3 +174,24 @@ data class AutoWithdrawalFiledEvent(
     val amountUsd: BigDecimal,
     val autoApproved: Boolean,
 )
+
+/**
+ * A standing auto-withdrawal instruction was switched off because the
+ * withdrawal it filed for [userId] ended without paying out.
+ *
+ * The instruction's reserve is the scheduler's whole idempotency mechanism —
+ * the next tick reads a lower balance and files nothing — but both terminal
+ * non-COMPLETED outcomes give the reserve back, with nobody in the loop for
+ * an on-chain failure. Left running, the same excess would re-file against
+ * the same destination on every following tick; this event both records that
+ * the instruction stopped and tells its owner why.
+ *
+ * [failed] mirrors the withdrawal's resulting status without this event — or
+ * its `notification`-module consumer — importing `crypto`'s own status type:
+ * `true` when the on-chain transaction reverted, `false` when an admin
+ * rejected the request.
+ */
+data class AutoWithdrawalPausedEvent(
+    val userId: Long,
+    val failed: Boolean,
+)

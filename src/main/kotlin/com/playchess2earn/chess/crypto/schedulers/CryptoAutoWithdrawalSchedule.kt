@@ -23,7 +23,12 @@ class CryptoAutoWithdrawalSchedule(
     @Scheduled(fixedDelayString = "\${crypto.auto-withdrawal.check-rate-ms:3600000}")
     @SchedulerLock(name = "cryptoAutoWithdrawal", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
     fun file() {
+        // Two independent switches: withdrawal.enabled also stops every manual
+        // withdrawal, a bigger hammer than stopping just the standing
+        // instructions should require. auto-withdrawal.enabled is the one an
+        // operator reaches for to halt this batch without touching the other.
         if (!cryptoProperties.withdrawal.enabled) return
+        if (!cryptoProperties.autoWithdrawal.enabled) return
 
         cryptoAutoWithdrawalService.findAllEnabledIds().forEach { id ->
             try {

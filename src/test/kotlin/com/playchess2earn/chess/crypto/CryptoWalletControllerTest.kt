@@ -25,6 +25,7 @@ class CryptoWalletControllerTest {
                 mock(CryptoWithdrawalRepository::class.java),
                 mock(MoneyService::class.java),
                 mock(PayoutHoldPort::class.java),
+                mock(AutoWithdrawalPauseService::class.java),
             ),
             mock(CryptoDepositIntentService::class.java),
             mock(CryptoDepositRepository::class.java),

@@ -19,6 +19,7 @@ data class CryptoProperties(
     val mnemonicPassphrase: String = "",
     val networks: Networks = Networks(),
     val withdrawal: Withdrawal = Withdrawal(),
+    val autoWithdrawal: AutoWithdrawal = AutoWithdrawal(),
     val deposit: Deposit = Deposit(),
 ) {
     fun network(network: CryptoNetwork): Network =
@@ -98,6 +99,17 @@ data class CryptoProperties(
          * so no configuration can produce a zero or negative broadcast.
          */
         val minAmountUsd: BigDecimal = BigDecimal("5.00"),
+    )
+
+    /**
+     * Its own kill switch, independent of [Withdrawal.enabled]: that one also
+     * stops every manual withdrawal, which is a bigger hammer than an operator
+     * chasing one runaway standing instruction (or every one of them) should
+     * have to reach for. [com.playchess2earn.chess.crypto.schedulers.CryptoAutoWithdrawalSchedule]
+     * checks both.
+     */
+    data class AutoWithdrawal(
+        val enabled: Boolean = true,
     )
 
     data class Deposit(

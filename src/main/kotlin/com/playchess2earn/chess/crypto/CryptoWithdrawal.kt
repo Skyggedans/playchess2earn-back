@@ -72,6 +72,20 @@ class CryptoWithdrawal(
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     val status: CryptoWithdrawalStatus = CryptoWithdrawalStatus.REQUESTED,
+    /**
+     * Whether a standing [CryptoAutoWithdrawal] instruction filed this request,
+     * as opposed to the user submitting it by hand.
+     *
+     * The whole reason this exists: [reserveForWithdrawal][com.playchess2earn.chess.money.MoneyService.reserveForWithdrawal]
+     * is the scheduler's entire idempotency mechanism (the next tick reads a
+     * lower balance and files nothing), but both terminal non-COMPLETED
+     * outcomes give the reserve back — a rejection and an on-chain failure.
+     * Without a way to tell those two apart from a manual withdrawal, neither
+     * `reject` nor the processor's `fail` could know to pause the instruction
+     * that keeps re-filing the identical request every following tick.
+     */
+    @Column(name = "filed_by_auto_withdrawal", nullable = false)
+    val filedByAutoWithdrawal: Boolean = false,
     @Column(name = "approved_by")
     val approvedBy: Long? = null,
     @Column(name = "rejection_reason")
@@ -126,6 +140,7 @@ fun CryptoWithdrawal.copy(
         totalChargeUsd = this.totalChargeUsd,
         netAmount = this.netAmount,
         feeMode = this.feeMode,
+        filedByAutoWithdrawal = this.filedByAutoWithdrawal,
         status = status,
         approvedBy = approvedBy,
         rejectionReason = rejectionReason,
