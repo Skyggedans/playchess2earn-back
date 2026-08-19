@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * Reads and writes a user's standing auto-withdrawal instruction, and decides
@@ -59,26 +60,46 @@ class CryptoAutoWithdrawalService(
         token: CryptoToken,
         toAddress: String,
     ): CryptoAutoWithdrawal {
-        if (enabled) {
-            val minimum = minThresholdUsd()
+        val normalizedThresholdUsd =
+            if (enabled) {
+                // The column is numeric(18,2), matching the ledger's own
+                // precision. A threshold with more than two decimal digits
+                // (e.g. 5.005, reachable from a plain money input) computes an
+                // excess like 94.9950, and reserveForWithdrawal writes that
+                // into available/pending columns that round independently —
+                // minting a cent of residue on every trigger. Rejected rather
+                // than silently rounded, so what gets stored is never a value
+                // the caller did not actually ask for.
+                val normalized =
+                    try {
+                        thresholdUsd.setScale(2, RoundingMode.UNNECESSARY)
+                    } catch (e: ArithmeticException) {
+                        throw ApiException(HttpStatus.BAD_REQUEST, "Threshold cannot carry sub-cent precision")
+                    }
 
-            if (thresholdUsd < minimum) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "Minimum threshold is $minimum")
+                val minimum = minThresholdUsd()
+
+                if (normalized < minimum) {
+                    throw ApiException(HttpStatus.BAD_REQUEST, "Minimum threshold is $minimum")
+                }
+
+                if (!cryptoProperties.network(network).enabled) {
+                    throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
+                }
+
+                val destination = CryptoPayoutAddress(network, token, toAddress)
+
+                if (destination !in payoutAddresses(user)) {
+                    throw ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Auto-withdrawal can only pay out to an address you have already been paid out to",
+                    )
+                }
+
+                normalized
+            } else {
+                null
             }
-
-            if (!cryptoProperties.network(network).enabled) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
-            }
-
-            val destination = CryptoPayoutAddress(network, token, toAddress)
-
-            if (destination !in payoutAddresses(user)) {
-                throw ApiException(
-                    HttpStatus.BAD_REQUEST,
-                    "Auto-withdrawal can only pay out to an address you have already been paid out to",
-                )
-            }
-        }
 
         val existing = cryptoAutoWithdrawalRepository.findByUserId(user.id!!)
 
@@ -86,7 +107,7 @@ class CryptoAutoWithdrawalService(
         // refuses a non-positive threshold and the client sends 0 for an empty field,
         // so a disable request keeps the stored threshold rather than the caller's —
         // otherwise the off switch 400s and the instruction stays live.
-        val threshold = if (enabled) thresholdUsd else existing?.thresholdUsd ?: minThresholdUsd()
+        val threshold = normalizedThresholdUsd ?: existing?.thresholdUsd ?: minThresholdUsd()
 
         return cryptoAutoWithdrawalRepository.save(
             CryptoAutoWithdrawal(

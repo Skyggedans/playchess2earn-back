@@ -146,6 +146,55 @@ class CryptoAutoWithdrawalServiceTest {
     }
 
     @Test
+    fun `a sub-cent threshold is refused rather than silently rounded`() {
+        // The column is numeric(18,2), matching the ledger's own precision. A
+        // sub-cent threshold like 5.005 computes an excess like 94.9950, and
+        // reserveForWithdrawal writes that into available/pending columns that
+        // round independently — minting a cent of residue on every trigger.
+        // Refused rather than rounded, so what gets stored is never a value
+        // the caller did not actually ask for.
+        whitelist("0xa")
+
+        assertThatThrownBy { save(threshold = "5.005") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("sub-cent")
+
+        verify(autoWithdrawalRepository, never()).save(nn(any()))
+    }
+
+    @Test
+    fun `a threshold with a trailing-zero third decimal is accepted and normalized to scale 2`() {
+        // 5.0500 carries no sub-cent information at all — it equals 5.05 to
+        // the cent — so it must not be refused the way 5.005 is. What is
+        // stored has to be exactly scale 2, matching the column, or the same
+        // residue this guard exists to prevent could still enter through a
+        // value like 5.0500 that nominally "passes".
+        whitelist("0xa")
+
+        given(autoWithdrawalRepository.findByUserId(1L)).willReturn(null)
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        val saved = save(threshold = "5.0500")
+
+        assertThat(saved.thresholdUsd).isEqualByComparingTo("5.05")
+        assertThat(saved.thresholdUsd.scale()).isEqualTo(2)
+    }
+
+    @Test
+    fun `a whole-dollar threshold is stored at exactly scale 2`() {
+        whitelist("0xa")
+
+        given(autoWithdrawalRepository.findByUserId(1L)).willReturn(null)
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        val saved = save(threshold = "50")
+
+        assertThat(saved.thresholdUsd.scale()).isEqualTo(2)
+    }
+
+    @Test
     fun `turning it off needs no destination check`() {
         whitelist()
 

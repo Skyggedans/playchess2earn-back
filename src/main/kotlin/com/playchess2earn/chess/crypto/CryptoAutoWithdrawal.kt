@@ -42,7 +42,7 @@ class CryptoAutoWithdrawal(
     val user: User,
     @Column(nullable = false)
     val enabled: Boolean = false,
-    @Column(name = "threshold_usd", nullable = false, precision = 18, scale = 4)
+    @Column(name = "threshold_usd", nullable = false, precision = 18, scale = 2)
     val thresholdUsd: BigDecimal,
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)

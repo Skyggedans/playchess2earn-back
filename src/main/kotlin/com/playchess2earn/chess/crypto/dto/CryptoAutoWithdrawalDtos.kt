@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto.dto
 import com.playchess2earn.chess.crypto.CryptoNetwork
 import com.playchess2earn.chess.crypto.CryptoPayoutAddress
 import com.playchess2earn.chess.crypto.CryptoToken
+import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.NotBlank
 import java.math.BigDecimal
 
@@ -16,6 +17,12 @@ fun CryptoPayoutAddress.toDto(): CryptoPayoutAddressDto = CryptoPayoutAddressDto
 
 data class CryptoAutoWithdrawalRequestDto(
     val enabled: Boolean,
+    // Matches the column's numeric(18,2): a threshold carrying sub-cent
+    // precision (e.g. 5.005) is not a value the ledger can hold — reserving
+    // its excess rounds available and pending independently, minting a cent
+    // of residue on every trigger. Rejected here rather than silently rounded,
+    // so a player never has their stated threshold quietly changed for them.
+    @field:Digits(integer = 16, fraction = 2)
     val thresholdUsd: BigDecimal,
     val network: CryptoNetwork,
     val token: CryptoToken,
