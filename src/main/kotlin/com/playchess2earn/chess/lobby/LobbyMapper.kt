@@ -4,6 +4,7 @@ import com.playchess2earn.chess.lobby.dto.LobbyFilterDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
+import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserMapper
 import org.mapstruct.*
 import org.springframework.beans.factory.annotation.Autowired
@@ -40,6 +41,22 @@ abstract class LobbyMapper {
         return lobbyGameDto.copy(
             whitePlayerOnline = whitePlayerOnline,
             blackPlayerOnline = blackPlayerOnline,
+            creatorOnline = isOnline(lobby.creator),
         )
     }
+
+    /**
+     * The entity -> STOMP path skips [checkOnlinePlayers], which only targets
+     * [LobbyGameDto]; without this the presence flags would silently go null on
+     * every frame built straight from the entity.
+     */
+    @AfterMapping
+    fun checkOnlinePlayers(lobby: LobbyGame, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto =
+        stompDto.copy(
+            whitePlayerOnline = lobby.whitePlayer?.let { isOnline(it) } ?: false,
+            blackPlayerOnline = lobby.blackPlayer?.let { isOnline(it) } ?: false,
+            creatorOnline = isOnline(lobby.creator),
+        )
+
+    private fun isOnline(user: User): Boolean = registry!!.getUser(user.email) != null
 }

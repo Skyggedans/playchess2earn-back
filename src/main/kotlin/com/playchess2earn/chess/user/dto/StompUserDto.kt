@@ -48,4 +48,7 @@ data class StompUserDto(
     val avatarUrl: String? = null,
     @param:JsonProperty("ra")
     val rating: Int = 1500,
+    /** Public 0-100 trust score; mirrors [UserDto.reputation]. `ra` is taken by the rating. */
+    @param:JsonProperty("rp")
+    val reputation: Int = 80,
 )

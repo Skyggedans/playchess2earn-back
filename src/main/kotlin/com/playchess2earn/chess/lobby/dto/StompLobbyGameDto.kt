@@ -62,6 +62,9 @@ data class StompLobbyGameDto(
     @param:JsonProperty("bo")
     val blackPlayerOnline: Boolean? = null,
 
+    @param:JsonProperty("co")
+    val creatorOnline: Boolean? = null,
+
     @param:JsonProperty("cn")
     val creatorNickname: String? = null,
 

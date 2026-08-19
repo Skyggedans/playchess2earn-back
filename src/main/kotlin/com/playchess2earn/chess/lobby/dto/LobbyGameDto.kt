@@ -63,6 +63,15 @@ data class LobbyGameDto(
     @param:JsonProperty("blackPlayerOnline")
     val blackPlayerOnline: Boolean,
 
+    /**
+     * Whether the creator has a live STOMP session. The only presence signal a
+     * WAIT row can carry: both player seats are still empty there, so
+     * [whitePlayerOnline]/[blackPlayerOnline] are always false until someone
+     * accepts. Computed in [com.playchess2earn.chess.lobby.LobbyMapper].
+     */
+    @param:JsonProperty("creatorOnline")
+    val creatorOnline: Boolean = false,
+
     @param:JsonProperty("creatorNickname")
     val creatorNickname: String,
 

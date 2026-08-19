@@ -415,6 +415,13 @@ class LobbyService(
             )
         }
 
+        // Commission is the owner's own bid for priority. Without this the caller
+        // could reserve THEIR money against SOMEONE ELSE'S lobby id — reordering a
+        // stranger's row, and sending the refund to the wrong person on cancel.
+        if (lobby.creatorNickname != user.nickname) {
+            throw ApiException(HttpStatus.FORBIDDEN, "Only the creator can boost this game")
+        }
+
         if (!moneyService.hasMoneyOnBalance(user, priorityDto.commission)) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
         }
