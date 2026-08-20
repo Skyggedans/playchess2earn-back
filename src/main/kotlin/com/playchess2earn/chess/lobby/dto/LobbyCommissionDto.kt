@@ -22,5 +22,6 @@ data class LobbyCommissionDto(
      * writes the row and broadcasts a position update.
      */
     @param:JsonProperty("commission")
-    val commission: @DecimalMin(value = "0.01", message = "") BigDecimal,
+    @field:DecimalMin(value = "0.01", message = "")
+    val commission: BigDecimal,
 )

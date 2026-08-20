@@ -6,20 +6,31 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Min
 import java.math.BigDecimal
 
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class LobbyGameCreateDto(
+    /**
+     * Zero is a real value -- a free game -- so the floor is zero, not a cent.
+     *
+     * A NEGATIVE bet was accepted here and only bit one step later: `acceptGame`
+     * hands it to `moneyService.reserve`, which subtracts it and so PAYS the
+     * player joining. Same defect the commission floor exists to stop.
+     */
     @param:JsonProperty("bet")
+    @field:DecimalMin(value = "0.0", message = "")
     val bet: BigDecimal,
 
     @param:JsonProperty("time")
-    val time: @Min(value = 0, message = "") Int,
+    @field:Min(value = 0, message = "")
+    val time: Int,
 
     @param:JsonProperty("timeIncrement")
-    val timeIncrement: @Min(value = 0, message = "") Int,
+    @field:Min(value = 0, message = "")
+    val timeIncrement: Int,
 
     @param:JsonProperty("timeLimit")
     val timeLimit: GameTimeLimit,

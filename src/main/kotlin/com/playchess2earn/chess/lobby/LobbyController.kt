@@ -60,7 +60,10 @@ class LobbyController(
     }
 
     @PostMapping
-    fun createGame(authentication: Authentication, @RequestBody createDto: @Valid LobbyGameCreateDto): LobbyGameDto {
+    fun createGame(
+        authentication: Authentication,
+        @Valid @RequestBody createDto: LobbyGameCreateDto,
+    ): LobbyGameDto {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
 
         return lobbyService.createGame(authenticatedUser, createDto)
@@ -75,7 +78,8 @@ class LobbyController(
 
     @PutMapping("/commission")
     fun setGameCommission(
-        authentication: Authentication, @RequestBody priorityDto: @Valid LobbyCommissionDto
+        authentication: Authentication,
+        @Valid @RequestBody priorityDto: LobbyCommissionDto,
     ): LobbyGameDto {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
 

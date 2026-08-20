@@ -31,7 +31,10 @@ class UserController(
     }
 
     @PutMapping("/@me")
-    fun update(authentication: Authentication, @RequestBody updateDto: @Valid UserUpdateDto): UserDto =
+    fun update(
+        authentication: Authentication,
+        @Valid @RequestBody updateDto: UserUpdateDto,
+    ): UserDto =
         userService.update(authentication, updateDto)
 
     @DeleteMapping("/@me")
@@ -56,7 +59,8 @@ class UserController(
 
     @PostMapping("/password/change")
     fun changePassword(
-        @RequestParam token: String, @RequestBody changePasswordDto: @Valid UserChangePasswordDto,
+        @RequestParam token: String,
+        @Valid @RequestBody changePasswordDto: UserChangePasswordDto,
     ) {
         userService.changePassword(token, changePasswordDto)
     }

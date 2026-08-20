@@ -27,9 +27,24 @@ class UserPrincipal(
 
     override fun isAccountNonExpired(): Boolean = true
 
+    /**
+     * Always true, deliberately. A Tribunal lock must NOT block authentication:
+     * a locked player has to sign in to read the lockout screen, appeal, and see
+     * where their money stands. Locks are enforced per-action instead, as 423 --
+     * see `LobbyService.requireUnlocked`.
+     */
     override fun isAccountNonLocked(): Boolean = true
 
     override fun isCredentialsNonExpired(): Boolean = true
 
-    override fun isEnabled(): Boolean = true
+    /**
+     * Whether the account is open. False for a closed (soft-deleted) one, which
+     * makes Spring throw `DisabledException` -- answered as 403 ACCOUNT_DISABLED.
+     *
+     * This used to be hardcoded true, so a deleted account kept working. It does
+     * NOT cover e-mail verification: that is a separate state ([User.emailConfirmedAt])
+     * checked in `AuthController.login`, because an unconfirmed user needs a
+     * different answer and a way to resend the link.
+     */
+    override fun isEnabled(): Boolean = user.enabled
 }

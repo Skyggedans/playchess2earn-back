@@ -10,6 +10,16 @@ interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<U
     fun findByEmail(email: String): User?
     fun findByNickname(nickname: String): User?
 
+    /**
+     * Case-insensitive, because the unique indexes are not: `Alex@x.com` and
+     * `alex@x.com` are the same mailbox to every mail server but two distinct
+     * rows to Postgres. Checking case-sensitively here would let the second one
+     * through the friendly 409 and into a duplicate account.
+     */
+    fun existsByEmailIgnoreCase(email: String): Boolean
+
+    fun existsByNicknameIgnoreCase(nickname: String): Boolean
+
     /** Active players — the leaderboard "players total". */
     fun countByEnabledTrue(): Long
 

@@ -51,8 +51,28 @@ class User(
     /** Verified chess.com handle (proven via profile-code challenge); profile badge. */
     @Column
     val chessdotcom: String? = null,
+    /**
+     * Whether the account is OPEN. False means closed -- `delete()` is a soft
+     * delete and flips this.
+     *
+     * This used to mean two things at once (open AND e-mail-verified), which is
+     * why verification could not be enforced: switching
+     * `UserPrincipal.isEnabled()` on would have offered a closed account a
+     * "confirm your e-mail" path back to life. Verification now lives in
+     * [emailConfirmedAt].
+     */
     @Column
     val enabled: Boolean = false,
+    /**
+     * When the e-mail was proven, or null if it never was. The sign-in path
+     * refuses a null here.
+     *
+     * Null for a fresh local sign-up; set by `confirm()`. Set at creation for
+     * providers that have already proven the address themselves (Google), since
+     * there is no inbox of ours to confirm.
+     */
+    @Column
+    val emailConfirmedAt: Date? = null,
     @Column
     val avatarUrl: String? = null,
     @Column
@@ -85,6 +105,7 @@ fun User.copy(
     lichess: String? = this.lichess,
     chessdotcom: String? = this.chessdotcom,
     enabled: Boolean = this.enabled,
+    emailConfirmedAt: Date? = this.emailConfirmedAt,
     avatarUrl: String? = this.avatarUrl,
     rating: Int = this.rating,
     reputation: Int = this.reputation,
@@ -113,6 +134,7 @@ fun User.copy(
         lichess = lichess,
         chessdotcom = chessdotcom,
         enabled = enabled,
+        emailConfirmedAt = emailConfirmedAt,
         avatarUrl = avatarUrl,
         rating = rating,
         reputation = reputation,

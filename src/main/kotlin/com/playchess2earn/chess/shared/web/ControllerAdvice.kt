@@ -1,9 +1,14 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.ApiExceptionDto
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.*
+import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.security.authentication.DisabledException
+import org.springframework.security.core.AuthenticationException
 import org.springframework.messaging.Message
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor
@@ -47,7 +52,13 @@ class ControllerAdvice(
         val apiExceptionDto =
             ApiExceptionDto(
                 exception.statusCode.value(),
-                exception.message,
+                // `reason`, not `message`: ResponseStatusException.message prefixes
+                // the status onto the text, so this used to answer
+                // `404 NOT_FOUND "User not found"` where the thrower wrote
+                // "User not found".
+                exception.reason ?: exception.message,
+                null,
+                (exception as? CodedApiException)?.code?.name,
             )
 
         return ResponseEntity
@@ -55,6 +66,48 @@ class ControllerAdvice(
             .contentType(MediaType.APPLICATION_JSON)
             .body(apiExceptionDto)
     }
+
+    /**
+     * Authentication failures raised INSIDE a controller -- in practice
+     * `AuthController.login`, the only caller of `AuthenticationManager` in this
+     * application. Failures raised in the filter chain never reach here; they go
+     * to `JwtAuthenticationEntryPoint`.
+     *
+     * Bad credentials stay a bare 401 with no code: telling a caller "that
+     * password was wrong for a real account" is a user-enumeration oracle, and
+     * `/auth/login` deliberately avoids one today.
+     *
+     * A disabled account is different. The caller already proved the password,
+     * so naming the reason leaks nothing -- and without it the client cannot
+     * tell "closed account" from "wrong password" and shows the wrong screen.
+     */
+    @ExceptionHandler(AuthenticationException::class)
+    fun handleAuthenticationException(exception: AuthenticationException): ResponseEntity<Any> =
+        when (exception) {
+            is DisabledException ->
+                ResponseEntity
+                    .status(HttpStatus.FORBIDDEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(
+                        ApiExceptionDto(
+                            HttpStatus.FORBIDDEN.value(),
+                            "This account has been closed",
+                            ApiErrorCode.ACCOUNT_DISABLED,
+                        ),
+                    )
+
+            is BadCredentialsException ->
+                ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(ApiExceptionDto(HttpStatus.UNAUTHORIZED.value(), "Unauthorized"))
+
+            else ->
+                ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(ApiExceptionDto(HttpStatus.UNAUTHORIZED.value(), "Unauthorized"))
+        }
 
     /**
      * A failed `require(...)`/`IllegalArgumentException` is a rejected input, not
@@ -75,16 +128,39 @@ class ControllerAdvice(
             .body(apiExceptionDto)
     }
 
+    /**
+     * A lost uniqueness race, answered as the conflict it is.
+     *
+     * This used to return `exception.message!!` verbatim, which put the Postgres
+     * constraint name, the table and a fragment of SQL into a public response
+     * body. It also answered 400, so a duplicate e-mail was indistinguishable
+     * from a malformed one.
+     *
+     * Services check uniqueness up front and raise a [CodedApiException]; this
+     * handler is the backstop for two concurrent writers, so it derives the same
+     * code from the violated constraint rather than guessing.
+     */
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun handleDataIntegrityViolationException(exception: DataIntegrityViolationException): ResponseEntity<Any> {
+        val constraint = exception.message?.lowercase().orEmpty()
+
+        val code =
+            when {
+                "email" in constraint -> ApiErrorCode.EMAIL_TAKEN
+                "nickname" in constraint -> ApiErrorCode.NICKNAME_TAKEN
+                else -> null
+            }
+
         val apiExceptionDto =
             ApiExceptionDto(
-                HttpStatus.BAD_REQUEST.value(),
-                exception.message!!,
+                HttpStatus.CONFLICT.value(),
+                "That value is already taken",
+                null,
+                code?.name,
             )
 
         return ResponseEntity
-            .status(HttpStatus.BAD_REQUEST.value())
+            .status(HttpStatus.CONFLICT)
             .contentType(MediaType.APPLICATION_JSON)
             .body(apiExceptionDto)
     }

@@ -57,7 +57,10 @@ spring:
       # so never meet the lock.
       transactional-lock: false
   mail:
-    domain: ${SPRING_MAIL_DOMAIN:playchess2earn.com}
+    # Absolute, WITH the scheme: this is prefixed onto a path to build the link
+    # in an e-mail, and a scheme-less "playchess2earn.com/..." is a relative URL
+    # that most mail clients will not resolve.
+    domain: ${SPRING_MAIL_DOMAIN:https://playchess2earn.com}
     host: ${SPRING_MAIL_HOST:}
     port: ${SPRING_MAIL_PORT:587}
     username: ${SPRING_MAIL_USERNAME:}

@@ -4,7 +4,9 @@ import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.event.SendEmailEvent
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
@@ -192,6 +194,12 @@ class UserService(
             nickname = oAuth2UserInfo.name!!,
             provider = AuthProvider.GOOGLE,
             roles = listOf(UserRole.USER),
+            // Open, and confirmed on arrival: Google verified this address, and
+            // there is no inbox of OURS to confirm. Both are explicit because the
+            // entity defaults `enabled` to false -- which, once sign-in enforces
+            // it, would lock every Google account out on its first visit.
+            enabled = true,
+            emailConfirmedAt = Date(),
         ).let {
             if (attributes.containsKey("picture")) {
                 it.copy(
@@ -211,8 +219,33 @@ class UserService(
         oAuth2UserInfo: OAuth2UserInfo,
     ): User = userRepository.save(user)
 
+    /**
+     * Registers a local account and sends its confirmation link.
+     *
+     * Uniqueness is checked here rather than left to the unique indexes, so a
+     * duplicate answers 409 with a code the client can branch on instead of a 400
+     * carrying a raw Postgres constraint violation. The indexes still decide the
+     * race between two simultaneous sign-ups -- `ControllerAdvice` turns that
+     * into the same 409.
+     */
     @Transactional
     fun create(createDto: UserCreateDto) {
+        if (userRepository.existsByEmailIgnoreCase(createDto.email)) {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.EMAIL_TAKEN,
+                "That e-mail is already registered",
+            )
+        }
+
+        if (userRepository.existsByNicknameIgnoreCase(createDto.nickname)) {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.NICKNAME_TAKEN,
+                "That username is already taken",
+            )
+        }
+
         val user =
             User(
                 email = createDto.email,
@@ -220,12 +253,21 @@ class UserService(
                 password = passwordEncoder.encode(createDto.password),
                 provider = AuthProvider.LOCAL,
                 roles = listOf(UserRole.USER),
-                enabled = true, // TODO: remove before commit
+                // Open, but NOT confirmed: `emailConfirmedAt` stays null until the
+                // link below is followed, and sign-in refuses until it is.
+                enabled = true,
             ).let {
                 userRepository.save(it)
             }
 
-        val token = tokenRepository.save(Token(user))
+        sendConfirmationEmail(user)
+    }
+
+    /** Mints a fresh confirmation token, retiring any earlier one, and mails it. */
+    private fun sendConfirmationEmail(user: User) {
+        tokenRepository.deleteByUserIdAndType(user.id!!, TokenType.EMAIL_CONFIRM)
+
+        val token = tokenRepository.save(Token(user, TokenType.EMAIL_CONFIRM))
 
         EmailDto(
             recipient = user.email,
@@ -271,12 +313,17 @@ class UserService(
         SecurityContextHolder.getContext().authentication.isAuthenticated = false
     }
 
+    /**
+     * Redeems an e-mail confirmation link.
+     *
+     * Expiry and kind are BOTH checked, and are reported apart: an expired link
+     * has a one-click way out ("send me a fresh one") that a bogus one does not,
+     * so collapsing them would show the wrong screen. The kind check is what stops
+     * a password-reset token from verifying an address.
+     */
     @Transactional
     fun confirm(token: String) {
-        val existsToken =
-            tokenRepository.findByToken(token).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Token not found")
-            }
+        val existsToken = requireRedeemableToken(token, TokenType.EMAIL_CONFIRM)
 
         val user =
             userRepository.findById(existsToken.userId).orElseThrow {
@@ -285,45 +332,82 @@ class UserService(
 
         userRepository.save(
             user.copy(
-                enabled = true,
+                emailConfirmedAt = user.emailConfirmedAt ?: Date(),
             ),
         )
 
         tokenRepository.deleteById(existsToken.id!!)
     }
 
-    @Transactional
-    fun resendConfirmation(email: String) {
-        val user =
-            userRepository
-                .findByEmail(email)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+    /**
+     * Loads a token and refuses it unless it is of [type] and still in date.
+     *
+     * An unknown token, a token of the wrong kind and an already-spent one are
+     * one answer on purpose: distinguishing them tells a guesser which of their
+     * guesses was close.
+     */
+    private fun requireRedeemableToken(
+        token: String,
+        type: TokenType,
+    ): Token {
+        val found =
+            tokenRepository
+                .findByToken(token)
+                .orElseThrow {
+                    CodedApiException(HttpStatus.NOT_FOUND, ApiErrorCode.TOKEN_INVALID, "Token not found")
+                }
 
-        val token = tokenRepository.save(Token(user))
-
-        EmailDto(
-            recipient = user.email,
-            subject = "Confirm your account on PlayChess2earn",
-            url = "/emailconfirm/" + token.token,
-            templateName = "registration",
-        ).also {
-            eventPublisher.publishEvent(SendEmailEvent(it))
+        if (found.type != type) {
+            throw CodedApiException(HttpStatus.NOT_FOUND, ApiErrorCode.TOKEN_INVALID, "Token not found")
         }
+
+        if (found.isExpired()) {
+            throw CodedApiException(HttpStatus.GONE, ApiErrorCode.TOKEN_EXPIRED, "Token expired")
+        }
+
+        return found
     }
 
+    /**
+     * Sends another confirmation link, if there is anything to confirm.
+     *
+     * Silent for an unknown address, a closed account and an already-confirmed
+     * one alike. It used to answer 404 for an unknown e-mail, which made this
+     * endpoint a free "is this person registered here?" oracle -- something
+     * `/auth/login` is careful not to be.
+     */
+    @Transactional
+    fun resendConfirmation(email: String) {
+        val user = userRepository.findByEmail(email) ?: return
+
+        if (!user.enabled || user.emailConfirmedAt != null) return
+
+        sendConfirmationEmail(user)
+    }
+
+    /**
+     * Mails a password-reset link. Silent for an unknown or closed account, for
+     * the same anti-enumeration reason as [resendConfirmation] -- and because the
+     * sign-in page deliberately shows "check your inbox" either way.
+     */
     @Transactional
     fun resetPassword(email: String) {
-        val user =
-            userRepository
-                .findByEmail(email)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+        val user = userRepository.findByEmail(email) ?: return
 
-        val token = tokenRepository.save(Token(user))
+        if (!user.enabled) return
+
+        tokenRepository.deleteByUserIdAndType(user.id!!, TokenType.PASSWORD_RESET)
+
+        val token = tokenRepository.save(Token(user, TokenType.PASSWORD_RESET))
 
         EmailDto(
             recipient = user.email,
             subject = "Change password your account on PlayChess2earn",
-            url = "/user/password/change?token=" + token.token,
+            // The APP's route, not the API's. This used to point at
+            // `/user/password/change?token=`, which is a POST endpoint -- so the
+            // link in the e-mail could not possibly complete a reset, and the
+            // three-step flow was broken at its last step.
+            url = "/reset-password/" + token.token,
             templateName = "reset-password",
         ).also {
             eventPublisher.publishEvent(SendEmailEvent(it))
@@ -335,14 +419,7 @@ class UserService(
         token: String,
         changePasswordDto: UserChangePasswordDto,
     ) {
-        val token =
-            tokenRepository.findByToken(token).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Token not found")
-            }
-
-        if (!Date(System.currentTimeMillis() - 3600 * 1000).before(token.createdAt)) {
-            throw ApiException(HttpStatus.NOT_FOUND, "Token expired")
-        }
+        val token = requireRedeemableToken(token, TokenType.PASSWORD_RESET)
 
         val user =
             userRepository.findById(token.userId).orElseThrow {

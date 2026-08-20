@@ -190,6 +190,16 @@ class LobbyService(
         createDto: LobbyGameCreateDto,
     ): LobbyGameDto {
         requireUnlocked(user)
+
+        // A stake can never be negative. `@DecimalMin` on the DTO says the same
+        // at the edge, but for the same reason the commission floor is repeated
+        // here: anything reaching the service directly would walk past it, and a
+        // negative bet is only spent one step later -- `acceptGame` hands it to
+        // `moneyService.reserve`, which subtracts it and so pays the joiner.
+        if (createDto.bet < BigDecimal.ZERO) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Bet cannot be negative")
+        }
+
         recordingPolicy.requireRecordingFor(createDto.bet, createDto.recordable)
 
         val lobbyGame =

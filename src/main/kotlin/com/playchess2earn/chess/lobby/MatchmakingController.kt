@@ -40,7 +40,7 @@ class MatchmakingController(
     @PostMapping
     fun startSearch(
         authentication: Authentication,
-        @RequestBody search: @Valid MatchmakingSearchDto,
+        @Valid @RequestBody search: MatchmakingSearchDto,
     ): MatchmakingStateDto = matchmakingService.startSearch(userService.getAuthenticatedUser(authentication), search)
 
     @DeleteMapping
@@ -65,6 +65,6 @@ class MatchmakingController(
      */
     @PostMapping("/pool")
     fun poolStats(
-        @RequestBody search: @Valid MatchmakingSearchDto,
+        @Valid @RequestBody search: MatchmakingSearchDto,
     ): MatchmakingPoolStatsDto = matchmakingService.poolStats(search)
 }
