@@ -213,6 +213,19 @@ services:
       - CRYPTO_SWEEP_INTERVAL_MS
       - CRYPTO_WITHDRAWAL_CHECK_RATE_MS
       - CRYPTO_RECONCILIATION_CHECK_RATE_MS
+      # Jurisdiction wall. Listed here or the container never sees them, and the
+      # wall silently stays off however the host env is set.
+      - GEO_ENABLED
+      - GEO_BLOCKED
+      - GEO_FREE_PLAY_ONLY
+      - GEO_ALLOWED
+      - GEO_ON_FAILURE
+      - GEOIP_DB_PATH
+      # Wallet sign-in.
+      - WALLET_AUTH_ENABLED
+      - WALLET_AUTH_CHAIN_ID
+      - WALLET_AUTH_EMAIL_DOMAIN
+      - WALLET_AUTH_NONCE_RATE_LIMIT
     depends_on:
       postgres:
         condition: service_healthy
