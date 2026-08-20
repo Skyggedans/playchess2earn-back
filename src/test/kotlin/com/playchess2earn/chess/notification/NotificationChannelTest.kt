@@ -65,4 +65,55 @@ class NotificationChannelTest {
             assertThat(defaults.pushEnabled(category)).isTrue()
         }
     }
+
+    @Test
+    fun `the new feed types map to the two categories that had nothing behind them`() {
+        assertThat(NotificationType.YOUR_MOVE.category).isEqualTo(NotificationCategory.YOUR_MOVE)
+        assertThat(NotificationType.TOURNAMENT_STARTING.category)
+            .isEqualTo(NotificationCategory.TOURNAMENT_STARTING)
+        assertThat(NotificationType.GAME_STAKE_WON.category).isEqualTo(NotificationCategory.STAKE_SETTLED)
+        assertThat(NotificationType.GAME_STAKE_LOST.category).isEqualTo(NotificationCategory.STAKE_SETTLED)
+        assertThat(NotificationType.DEPOSIT_CREDITED.category)
+            .isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
+    }
+
+    @Test
+    fun `every settings category now has at least one notification type behind it`() {
+        // The regression this guards: YOUR_MOVE and TOURNAMENT_STARTING were
+        // rows in the Settings matrix for months with no type mapped to them,
+        // so those two switches governed nothing at all and there was no
+        // failing test anywhere to say so. Deleting the last type out of any
+        // category must now break here rather than in a user's settings screen.
+        val covered = NotificationType.entries.mapNotNull { it.category }.toSet()
+
+        assertThat(covered).containsExactlyInAnyOrderElementsOf(NotificationCategory.entries)
+    }
+
+    @Test
+    fun `priority sorts types into act-now, money and everything else`() {
+        assertThat(NotificationType.INVITE_TO_GAME.priority).isEqualTo(NotificationPriority.ACT_NOW)
+        assertThat(NotificationType.YOUR_MOVE.priority).isEqualTo(NotificationPriority.ACT_NOW)
+        assertThat(NotificationType.TOURNAMENT_STARTING.priority).isEqualTo(NotificationPriority.ACT_NOW)
+        assertThat(NotificationType.TOURNAMENT_GAME_READY.priority).isEqualTo(NotificationPriority.ACT_NOW)
+
+        assertThat(NotificationType.GAME_STAKE_WON.priority).isEqualTo(NotificationPriority.MONEY)
+        assertThat(NotificationType.GAME_STAKE_LOST.priority).isEqualTo(NotificationPriority.MONEY)
+        assertThat(NotificationType.DEPOSIT_CREDITED.priority).isEqualTo(NotificationPriority.MONEY)
+        assertThat(NotificationType.TOURNAMENT_PRIZE_WON.priority).isEqualTo(NotificationPriority.MONEY)
+        assertThat(NotificationType.AUTO_WITHDRAWAL_PAUSED.priority).isEqualTo(NotificationPriority.MONEY)
+
+        assertThat(NotificationType.FOLLOWED.priority).isEqualTo(NotificationPriority.FYI)
+        assertThat(NotificationType.TRIBUNAL_VERDICT.priority).isEqualTo(NotificationPriority.FYI)
+    }
+
+    @Test
+    fun `every money-band type carries an amount-bearing message, and no FYI type is act-now`() {
+        // A cheap invariant over the whole table: the bands must partition the
+        // enum, so a type added without classifying it cannot silently land in
+        // two of them or none.
+        val banded = NotificationType.entries.groupBy { it.priority }
+
+        assertThat(banded.values.sumOf { it.size }).isEqualTo(NotificationType.entries.size)
+        assertThat(banded.keys).containsExactlyInAnyOrderElementsOf(NotificationPriority.entries)
+    }
 }

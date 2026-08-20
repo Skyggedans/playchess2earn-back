@@ -13,6 +13,21 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
     fun findBySlug(slug: String): Tournament?
 
     /**
+     * Scheduled tournaments inside the reminder window that have not been
+     * reminded about yet.
+     *
+     * The `startingNotifiedAt is null` clause is what keeps the reminder to one
+     * per tournament across ticks and across nodes; the lower bound keeps a
+     * tournament that was created five minutes before it starts — or one the
+     * scheduler was down for — from firing a reminder after the fact.
+     */
+    fun findAllByStatusAndStartsAtBetweenAndStartingNotifiedAtIsNull(
+        status: TournamentStatus,
+        from: Instant,
+        to: Instant,
+    ): List<Tournament>
+
+    /**
      * The lobby schedule for one window.
      *
      * The window predicate is an **overlap**, not containment: a tournament that

@@ -1,0 +1,70 @@
+package com.playchess2earn.chess.notification
+
+/**
+ * The client route a notification points at — the "every type leads to its own
+ * screen" map, kept on the server.
+ *
+ * It lives here rather than in the Flutter client for the same reason the
+ * notification email composes its own `ctaUrl`: a type's destination is one
+ * decision, and a copy of the table in each client drifts the first time a
+ * route moves. The client just follows [link].
+ *
+ * Paths are client routes, matching `lib/src/app/router/routes.dart`. Anything
+ * a row is missing — a `lobbyGame` that was deleted, a [Notification.targetId]
+ * that predates the column — degrades to [HOME] rather than producing a broken
+ * deep link.
+ */
+private const val HOME = "/"
+
+/** Profile tabs; the profile route is `/@me/:tab`. */
+private const val MY_WALLET = "/@me/wallet"
+private const val MY_TRIBUNAL = "/@me/tribunal"
+
+/** The Settings section holding the auto-withdrawal instruction. */
+private const val PAYMENT_SETTINGS = "/settings/payments"
+
+fun linkFor(notification: Notification): String {
+    val game = notification.lobbyGame?.id
+    val target = notification.targetId
+    val sender = notification.fromUser?.nickname
+
+    return when (notification.type) {
+        // Board-shaped: the game the notification is about. The invite opens
+        // the lobby game so the accept/decline buttons have something to act
+        // on; the rest open the board itself. Same route either way.
+        NotificationType.INVITE_TO_GAME,
+        NotificationType.GAME_ACCEPTED,
+        NotificationType.GAME_DECLINED,
+        NotificationType.YOUR_MOVE,
+        NotificationType.TOURNAMENT_GAME_READY,
+        NotificationType.GAME_STAKE_WON,
+        NotificationType.GAME_STAKE_LOST,
+        -> game?.let { "/$it" } ?: HOME
+
+        NotificationType.TOURNAMENT_STARTING,
+        NotificationType.TOURNAMENT_PRIZE_WON,
+        -> target?.let { "/tournament/$it" } ?: HOME
+
+        // Both tribunal types land on the reviewer's own Tribunal tab: a
+        // verdict is read there, and so is the case queue.
+        NotificationType.TRIBUNAL_VERDICT,
+        NotificationType.TRIBUNAL_CASE_OPENED,
+        -> MY_TRIBUNAL
+
+        NotificationType.AUTO_WITHDRAWAL_FILED,
+        NotificationType.AUTO_WITHDRAWAL_APPROVED,
+        NotificationType.DEPOSIT_CREDITED,
+        -> MY_WALLET
+
+        // Not the wallet: the instruction stopped, and the only useful thing to
+        // do about it is turn it back on, which happens in Settings.
+        NotificationType.AUTO_WITHDRAWAL_PAUSED -> PAYMENT_SETTINGS
+
+        NotificationType.FRIENDSHIP_REQUESTED,
+        NotificationType.FRIENDSHIP_ACCEPTED,
+        NotificationType.FRIENDSHIP_REMOVED,
+        NotificationType.FRIENDSHIP_DECLINED,
+        NotificationType.FOLLOWED,
+        -> sender?.let { "/@$it" } ?: HOME
+    }
+}

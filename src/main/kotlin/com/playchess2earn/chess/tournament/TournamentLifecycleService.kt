@@ -1,8 +1,11 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.shared.event.TournamentStartingEvent
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -29,7 +32,47 @@ class TournamentLifecycleService(
     private val settlementService: TournamentSettlementService,
     private val guard: TournamentGuard,
     private val properties: TournamentProperties,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
+    /**
+     * Tells everyone entered in [tournament] that it starts shortly.
+     *
+     * The stamp is written first and in the same transaction as the read that
+     * selected the tournament, so a failure anywhere after it costs one missed
+     * reminder rather than a repeated one — for a seat someone already paid an
+     * entry fee for, a duplicate nudge every minute until the tick succeeds is
+     * the worse of the two.
+     *
+     * An entrant list that has emptied out since the tournament was scheduled
+     * stamps and sends nothing; there is nobody to remind and the row should
+     * not be reconsidered every minute until it starts.
+     */
+    @Transactional
+    fun remindStartingSoon(
+        tournament: Tournament,
+        now: Instant,
+    ) {
+        val entrants =
+            playerRepository
+                .findAllByTournamentId(tournament.id)
+                .mapNotNull { it.user.id }
+
+        tournamentRepository.save(tournament.copy(startingNotifiedAt = now))
+
+        if (entrants.isEmpty()) return
+
+        val minutes = Duration.between(now, tournament.startsAt).toMinutes().coerceAtLeast(0)
+
+        eventPublisher.publishEvent(
+            TournamentStartingEvent(
+                userIds = entrants,
+                tournamentId = tournament.id,
+                tournamentName = tournament.name,
+                startsInMinutes = minutes,
+            ),
+        )
+    }
+
     /**
      * Moves a scheduled tournament to RUNNING, or cancels it if too few people
      * turned up.

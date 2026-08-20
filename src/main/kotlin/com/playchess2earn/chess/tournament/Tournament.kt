@@ -163,6 +163,15 @@ class Tournament(
     /** How the sponsor boost is spread over the places, best first, as CSV of absolute amounts. */
     @Column(name = "sponsor_split", length = 512)
     val sponsorSplit: String? = null,
+    /**
+     * When the "starts soon" reminder went out, or null if it has not.
+     *
+     * The reminder's only idempotency mechanism: the tick that sends it is
+     * cluster-locked but still retried, and a seat reminder that arrives three
+     * times is worse than the entry fee it is protecting.
+     */
+    @Column(name = "starting_notified_at")
+    val startingNotifiedAt: Instant? = null,
     @Column(name = "started_at")
     val startedAt: Instant? = null,
     @Column(name = "finished_at")
@@ -233,6 +242,7 @@ fun Tournament.copy(
     sponsorAccent: String? = this.sponsorAccent,
     sponsorAmount: BigDecimal = this.sponsorAmount,
     sponsorSplit: String? = this.sponsorSplit,
+    startingNotifiedAt: Instant? = this.startingNotifiedAt,
     startedAt: Instant? = this.startedAt,
     finishedAt: Instant? = this.finishedAt,
     settledAt: Instant? = this.settledAt,
@@ -280,6 +290,7 @@ fun Tournament.copy(
         sponsorAccent = sponsorAccent,
         sponsorAmount = sponsorAmount,
         sponsorSplit = sponsorSplit,
+        startingNotifiedAt = startingNotifiedAt,
         startedAt = startedAt,
         finishedAt = finishedAt,
         settledAt = settledAt,

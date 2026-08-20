@@ -13,6 +13,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.Date
@@ -22,7 +23,8 @@ class CryptoBalanceServiceTest {
 
     private val moneyService = mock(MoneyService::class.java)
     private val cryptoDepositRepository = mock(CryptoDepositRepository::class.java)
-    private val service = CryptoBalanceService(moneyService, cryptoDepositRepository)
+    private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+    private val service = CryptoBalanceService(moneyService, cryptoDepositRepository, eventPublisher)
 
     private fun <T> nn(value: T?): T = value as T
 

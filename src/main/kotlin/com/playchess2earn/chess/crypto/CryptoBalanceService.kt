@@ -2,6 +2,8 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.event.DepositCreditedEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.RoundingMode
@@ -22,6 +24,7 @@ import java.math.RoundingMode
 class CryptoBalanceService(
     private val moneyService: MoneyService,
     private val cryptoDepositRepository: CryptoDepositRepository,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     @Transactional
     fun creditDeposit(deposit: CryptoDeposit) {
@@ -40,5 +43,17 @@ class CryptoBalanceService(
         )
 
         cryptoDepositRepository.save(deposit.copy(status = CryptoDepositStatus.CREDITED))
+
+        // The chain confirms on its own schedule, long after the user closed the
+        // deposit screen. Without this the only way to learn the money landed is
+        // to keep reloading the wallet page.
+        eventPublisher.publishEvent(
+            DepositCreditedEvent(
+                userId = deposit.user.id!!,
+                amountUsd = creditUsd,
+                token = deposit.token.name,
+                network = deposit.network.name,
+            ),
+        )
     }
 }

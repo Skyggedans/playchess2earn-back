@@ -18,6 +18,8 @@ import com.playchess2earn.chess.user.UserService
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
@@ -66,6 +68,62 @@ class NotificationService(
             .map { notification ->
                 notificationMapper.mapToStompDto(notification)
             }
+
+    /**
+     * The inbox feed behind the bell and the notifications page: read and
+     * unread together, newest first.
+     *
+     * Separate from [getAllUnread], which stays unread-only because it backs
+     * the STOMP seed and the badge. Without a feed that keeps read rows, "mark
+     * as read" and "delete" would be the same gesture — which is why the `read`
+     * column sat unused for as long as it did.
+     */
+    fun getRecent(
+        authentication: Authentication,
+        pageable: Pageable,
+    ): Page<StompNotificationDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return notificationRepository
+            .findAllByToUserIdOrderByCreatedAtDesc(user.id!!, pageable)
+            .map { notificationMapper.mapToStompDto(it) }
+    }
+
+    /** What the bell badge shows. */
+    fun unreadCount(authentication: Authentication): Long {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return notificationRepository.countByToUserIdAndRead(user.id!!, false)
+    }
+
+    /**
+     * Marks one notification read.
+     *
+     * Ownership is enforced inside the update statement rather than by loading
+     * the row first, so there is no window between the check and the write. A
+     * zero row count means the id is not this user's (or no longer exists),
+     * which is a 404 for the same reason [getById] is: telling a caller their
+     * guess named somebody else's real notification is itself a leak.
+     */
+    @Transactional
+    fun markRead(
+        authentication: Authentication,
+        id: Long,
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        if (notificationRepository.markRead(id, user.id!!) == 0) {
+            throw ApiException(HttpStatus.NOT_FOUND, "Notification not found")
+        }
+    }
+
+    /** Clears the badge in one statement. A no-op when nothing is unread. */
+    @Transactional
+    fun markAllRead(authentication: Authentication) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        notificationRepository.markAllRead(user.id!!)
+    }
 
     @Transactional
     fun delete(
@@ -239,12 +297,13 @@ class NotificationService(
     fun onTournamentPrizeWon(event: TournamentPrizeWonEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverTournamentPrizeWon(user, event.tournamentName, event.place)
+        self.deliverTournamentPrizeWon(user, event.tournamentId, event.tournamentName, event.place)
     }
 
     @Transactional
     fun deliverTournamentPrizeWon(
         user: User,
+        tournamentId: String,
         tournamentName: String,
         place: Int,
     ) {
@@ -252,9 +311,157 @@ class NotificationService(
             Notification(
                 type = NotificationType.TOURNAMENT_PRIZE_WON,
                 toUser = user,
+                targetId = tournamentId,
                 message = "$tournamentName · #$place",
             ),
         )
+    }
+
+    @ApplicationModuleListener
+    fun onTournamentStarting(event: TournamentStartingEvent) {
+        event.userIds.forEach { userId ->
+            val user = userRepository.findById(userId).orElse(null) ?: return@forEach
+
+            self.deliverTournamentStarting(user, event.tournamentId, event.tournamentName, event.startsInMinutes)
+        }
+    }
+
+    @Transactional
+    fun deliverTournamentStarting(
+        user: User,
+        tournamentId: String,
+        tournamentName: String,
+        startsInMinutes: Long,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TOURNAMENT_STARTING,
+                toUser = user,
+                targetId = tournamentId,
+                message = "$tournamentName starts in $startsInMinutes min",
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onYourMove(event: YourMoveEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+        val fromUser = userRepository.findById(event.fromUserId).orElse(null) ?: return
+        val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
+
+        self.deliverYourMove(user, fromUser, lobbyGame)
+    }
+
+    /**
+     * One outstanding "your move" per board, not one per move.
+     *
+     * A correspondence game runs for days; without the sweep, a player who does
+     * not open the bell for a week comes back to a row for every half-move the
+     * opponent made, all of them saying the same thing about the same board.
+     * The old ones are deleted rather than left read, because a superseded
+     * nudge is not history — it is the same nudge.
+     */
+    @Transactional
+    fun deliverYourMove(
+        user: User,
+        fromUser: User,
+        lobbyGame: LobbyGame,
+    ) {
+        notificationRepository
+            .findAllByLobbyGameIdAndType(lobbyGame.id, NotificationType.YOUR_MOVE)
+            .filter { it.toUser.id == user.id }
+            .forEach(notificationRepository::delete)
+
+        deliverInApp(
+            Notification(
+                type = NotificationType.YOUR_MOVE,
+                toUser = user,
+                fromUser = fromUser,
+                lobbyGame = lobbyGame,
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onGameStakeSettled(event: GameStakeSettledEvent) {
+        val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
+
+        // A draw refunds both stakes untouched. There is no winner to
+        // congratulate and no loser to console, and "your stake came back" is
+        // not worth an interruption — the result screen already says so.
+        if (event.isDraw) return
+
+        val winner = event.winnerUserId?.let { userRepository.findById(it).orElse(null) }
+        val loser = event.loserUserId?.let { userRepository.findById(it).orElse(null) }
+
+        if (winner != null) {
+            self.deliverStakeSettled(
+                user = winner,
+                lobbyGame = lobbyGame,
+                type = NotificationType.GAME_STAKE_WON,
+                // What actually landed: the opponent's stake less the house cut.
+                amount = event.stake.subtract(event.rake),
+            )
+        }
+
+        if (loser != null) {
+            self.deliverStakeSettled(
+                user = loser,
+                lobbyGame = lobbyGame,
+                type = NotificationType.GAME_STAKE_LOST,
+                amount = event.stake.negate(),
+            )
+        }
+    }
+
+    @Transactional
+    fun deliverStakeSettled(
+        user: User,
+        lobbyGame: LobbyGame,
+        type: NotificationType,
+        amount: BigDecimal,
+    ) {
+        deliverInApp(
+            Notification(
+                type = type,
+                toUser = user,
+                lobbyGame = lobbyGame,
+                message = formatSignedUsd(amount),
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onDepositCredited(event: DepositCreditedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverDepositCredited(user, event.amountUsd, event.token, event.network)
+    }
+
+    @Transactional
+    fun deliverDepositCredited(
+        user: User,
+        amountUsd: BigDecimal,
+        token: String,
+        network: String,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.DEPOSIT_CREDITED,
+                toUser = user,
+                message = "${formatSignedUsd(amountUsd)} · $token $network",
+            ),
+        )
+    }
+
+    /**
+     * Money as the tile shows it: always signed, so the row's copy never has to
+     * say which direction it went.
+     */
+    private fun formatSignedUsd(amount: BigDecimal): String {
+        val scaled = amount.setScale(2, java.math.RoundingMode.HALF_UP)
+
+        return if (scaled.signum() < 0) "-$${scaled.abs()}" else "+$$scaled"
     }
 
     @ApplicationModuleListener
@@ -685,6 +892,28 @@ class NotificationService(
             NotificationType.TRIBUNAL_CASE_OPENED -> {
                 "Tribunal case to review" to "A new case is awaiting your review."
             }
+
+            // Only ever fired for an untimed board, so "your turn" is the whole
+            // message — there is no clock to report against.
+            NotificationType.YOUR_MOVE -> {
+                "It's your move" to "$from moved. The board is waiting on you."
+            }
+
+            NotificationType.TOURNAMENT_STARTING -> {
+                "Tournament starting" to "${notification.message.orEmpty()} — take your seat."
+            }
+
+            NotificationType.GAME_STAKE_WON -> {
+                "You won the pot" to "${notification.message.orEmpty()} is on your balance."
+            }
+
+            NotificationType.GAME_STAKE_LOST -> {
+                "Stake settled" to "${notification.message.orEmpty()} — the pot went to your opponent."
+            }
+
+            NotificationType.DEPOSIT_CREDITED -> {
+                "Deposit credited" to "${notification.message.orEmpty()} is available to stake."
+            }
         }
     }
 
@@ -831,6 +1060,48 @@ class NotificationService(
                 )
             }
 
+            NotificationType.TOURNAMENT_STARTING -> {
+                NotificationEmail(
+                    subject = "Your tournament starts soon on PlayChess2earn",
+                    title = "Your tournament starts soon",
+                    body = "${notification.message.orEmpty()} — take your seat before the first pairing.",
+                    ctaLabel = "Go to the lobby",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            NotificationType.GAME_STAKE_WON -> {
+                NotificationEmail(
+                    subject = "You won the pot on PlayChess2earn",
+                    title = "You won the pot",
+                    body = "${notification.message.orEmpty()} is on your balance, after the house rake.",
+                    ctaLabel = "View the game",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            NotificationType.DEPOSIT_CREDITED -> {
+                NotificationEmail(
+                    subject = "Deposit credited on PlayChess2earn",
+                    title = "Your deposit arrived",
+                    body = "${notification.message.orEmpty()} was credited and is available to stake.",
+                    ctaLabel = "View balance",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            // Deliberately no email.
+            //
+            // YOUR_MOVE fires on every half-move of a correspondence game: as
+            // an email that is a mailbox full of one-line nudges, and the push
+            // already reaches the player who is not looking at the board.
+            //
+            // GAME_STAKE_LOST is a loss the player watched happen on the board
+            // they were sitting at. Mailing it is rubbing it in, and it is the
+            // one notification most likely to make someone mute the category
+            // that also carries their winnings.
+            NotificationType.YOUR_MOVE,
+            NotificationType.GAME_STAKE_LOST,
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
             NotificationType.TRIBUNAL_VERDICT,

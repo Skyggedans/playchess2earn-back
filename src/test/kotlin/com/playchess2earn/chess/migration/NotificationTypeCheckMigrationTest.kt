@@ -1,0 +1,128 @@
+package com.playchess2earn.chess.migration
+
+import com.playchess2earn.chess.notification.NotificationType
+import org.assertj.core.api.Assertions.assertThat
+import org.flywaydb.core.Flyway
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.testcontainers.containers.PostgreSQLContainer
+import java.sql.Connection
+import java.sql.DriverManager
+
+/**
+ * V79, run against a real Postgres.
+ *
+ * `notifications.type` carries a CHECK constraint that Hibernate wrote once and
+ * never widens again, so every new enum value needs a migration or its insert
+ * fails and the notification is silently never delivered. That failure mode has
+ * cost this project eight previous migrations
+ * (V13/V14/V15/V20/V21/V29/V50/V72/V74) and it is invisible to every other kind
+ * of test: `ddl-auto` rebuilds the table without the constraint, so a
+ * `@DataJpaTest` happily inserts a value production would reject.
+ *
+ * The assertion is written against [NotificationType.entries] rather than a
+ * hard-coded list on purpose — adding a value without widening the constraint
+ * must break here, which is the whole point.
+ */
+class NotificationTypeCheckMigrationTest {
+    private lateinit var connection: Connection
+
+    @BeforeEach
+    fun setUp() {
+        connection = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
+        connection.autoCommit = true
+
+        connection.createStatement().use { statement ->
+            statement.execute("DROP TABLE IF EXISTS notifications CASCADE")
+            statement.execute("DROP TABLE IF EXISTS users CASCADE")
+            statement.execute("DROP TABLE IF EXISTS flyway_schema_history CASCADE")
+        }
+    }
+
+    /**
+     * Stands in for the Hibernate-managed table. Only the columns the
+     * constraint and the inserts below touch — the migration recreates the
+     * constraint wholesale, so nothing else is load-bearing.
+     */
+    private fun migrate() {
+        connection.createStatement().use { statement ->
+            statement.execute("CREATE TABLE users (id bigint PRIMARY KEY)")
+            statement.execute("INSERT INTO users (id) VALUES (1)")
+            statement.execute(
+                """
+                CREATE TABLE notifications (
+                    id bigserial PRIMARY KEY,
+                    type varchar(255),
+                    to_user_id bigint NOT NULL REFERENCES users (id),
+                    read boolean NOT NULL DEFAULT false,
+                    created_at timestamp,
+                    CONSTRAINT notifications_type_check CHECK (type IN ('INVITE_TO_GAME'))
+                )
+                """.trimIndent(),
+            )
+        }
+
+        Flyway
+            .configure()
+            .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+            .locations("classpath:db/migration")
+            .baselineVersion("78")
+            .target("79")
+            .load()
+            .also { it.baseline() }
+            .migrate()
+    }
+
+    private fun insert(type: String): Result<Unit> =
+        runCatching {
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    "INSERT INTO notifications (type, to_user_id) VALUES ('$type', 1)",
+                )
+            }
+        }
+
+    @Test
+    fun `every notification type the code can emit survives the constraint`() {
+        migrate()
+
+        val rejected = NotificationType.entries.filter { insert(it.name).isFailure }
+
+        assertThat(rejected)
+            .`as`("types the widened CHECK still rejects — their notifications would never persist")
+            .isEmpty()
+    }
+
+    @Test
+    fun `the five types the notification centre added are the ones V79 is for`() {
+        migrate()
+
+        listOf(
+            NotificationType.YOUR_MOVE,
+            NotificationType.TOURNAMENT_STARTING,
+            NotificationType.GAME_STAKE_WON,
+            NotificationType.GAME_STAKE_LOST,
+            NotificationType.DEPOSIT_CREDITED,
+        ).forEach { type ->
+            assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
+        }
+    }
+
+    @Test
+    fun `the constraint is still a constraint`() {
+        // A migration that dropped the CHECK and forgot to add it back would
+        // pass both tests above.
+        migrate()
+
+        assertThat(insert("SOME_TYPE_THAT_IS_NOT_IN_THE_ENUM").isFailure).isTrue()
+    }
+
+    companion object {
+        private val postgres =
+            PostgreSQLContainer("postgres:18-alpine")
+                .withDatabaseName("notificationtypemigration")
+                .withUsername("postgres")
+                .withPassword("postgres")
+                .apply { start() }
+    }
+}

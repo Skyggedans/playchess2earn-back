@@ -14,6 +14,7 @@ import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -23,10 +24,12 @@ import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.event.GameConcludedEvent
+import com.playchess2earn.chess.shared.event.GameStakeSettledEvent
 import com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent
 import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
+import com.playchess2earn.chess.shared.event.YourMoveEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
@@ -533,7 +536,32 @@ class GameService(
 
         publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
         publishEvaluationEvent(outcome.updatedGame, outcome.updatedGame.lastMove?.number)
+        publishYourMove(outcome.updatedGame, outcome.nextMoveSide)
         runningGamesService.updateCachesAndSend(outcome.updatedGame)
+    }
+
+    /**
+     * Nudge the player whose turn it now is — but only on an untimed board.
+     *
+     * A clocked game has both players sitting in front of it, so a notification
+     * per half-move would be a database row, a STOMP frame and a device push
+     * every few seconds, for nothing. `GameTimeLimit.UNLIMITED` is exactly what
+     * `SpeedClassifier` calls CORRESPONDENCE: the board nobody is watching,
+     * where the move can otherwise sit unnoticed for a day.
+     */
+    private fun publishYourMove(
+        game: Game,
+        nextMoveSide: GameSide,
+    ) {
+        if (game.lobby.timeLimit != GameTimeLimit.UNLIMITED) return
+        if (game.status != GameStatus.PROGRESS) return
+
+        val toPlay = if (nextMoveSide == GameSide.WHITE) game.lobby.whitePlayer else game.lobby.blackPlayer
+        val justMoved = if (nextMoveSide == GameSide.WHITE) game.lobby.blackPlayer else game.lobby.whitePlayer
+        val toPlayId = toPlay?.id ?: return
+        val justMovedId = justMoved?.id ?: return
+
+        eventPublisher.publishEvent(YourMoveEvent(toPlayId, game.id, justMovedId))
     }
 
     @Transactional
@@ -1198,12 +1226,57 @@ class GameService(
                     },
             )
 
+        publishStakeSettled(game, lobby.id, lobby.bet, payout, whiteId, blackId)
+
         return game.copy(
             whiteRatingDelta = (game.whiteRatingDelta ?: 0) + settlement.whiteDelta,
             blackRatingDelta = (game.blackRatingDelta ?: 0) + settlement.blackDelta,
             stakeAmount = payout.stake,
             rakeAmount = payout.rake,
             settled = payout.settled,
+        )
+    }
+
+    /**
+     * Tell both players their money moved.
+     *
+     * Only for a per-game stake: a tournament board carries none — the
+     * tournament holds the pot and settles it once at the end — so publishing
+     * here for an arena game would announce a payout of zero.
+     *
+     * Published regardless of [SettlementSummary.settled]. With `money.enforce`
+     * off the ledger does not move but the arithmetic is identical, and the
+     * result screen already shows that same breakdown; a notification that
+     * stayed silent would disagree with the screen it links to.
+     */
+    private fun publishStakeSettled(
+        game: Game,
+        lobbyGameId: String,
+        stake: BigDecimal,
+        payout: SettlementSummary,
+        whiteId: Long,
+        blackId: Long,
+    ) {
+        if (stake <= BigDecimal.ZERO) return
+
+        val winnerUserId =
+            when (game.winnerSide) {
+                GameSide.WHITE -> whiteId
+                GameSide.BLACK -> blackId
+                null -> null
+            }
+
+        eventPublisher.publishEvent(
+            GameStakeSettledEvent(
+                lobbyGameId = lobbyGameId,
+                winnerUserId = winnerUserId,
+                loserUserId = winnerUserId?.let { if (it == whiteId) blackId else whiteId },
+                whiteUserId = whiteId,
+                blackUserId = blackId,
+                stake = payout.stake,
+                rake = payout.rake,
+                isDraw = winnerUserId == null,
+            ),
         )
     }
 

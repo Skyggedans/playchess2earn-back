@@ -48,4 +48,42 @@ enum class NotificationType {
      * is fixed.
      */
     AUTO_WITHDRAWAL_PAUSED,
+
+    /**
+     * The opponent moved and the board is waiting on you.
+     *
+     * Deliberately restricted to untimed (correspondence) games at the
+     * publisher. On a clocked board both players are already sitting there and
+     * a notification per half-move would be one row, one STOMP frame and one
+     * device push every few seconds — the notification that fires on every
+     * blitz move is the notification a user turns off, taking the useful ones
+     * with it. The correspondence board is the one nobody is watching, which
+     * is the only case where this earns its interruption.
+     */
+    YOUR_MOVE,
+
+    /**
+     * A tournament you entered starts shortly. Sent once per tournament, from
+     * the schedule tick, to everyone on the entrant list — a seat nobody
+     * remembers to claim is an entry fee paid for nothing.
+     */
+    TOURNAMENT_STARTING,
+
+    /**
+     * A staked game settled in your favour: the pot is on your balance, minus
+     * the house rake. Split from [GAME_STAKE_LOST] rather than carrying a sign
+     * in the message so the tile's colour, icon and copy are decided by the
+     * type instead of by parsing money out of a string.
+     */
+    GAME_STAKE_WON,
+
+    /** A staked game settled against you and your stake went to the opponent. */
+    GAME_STAKE_LOST,
+
+    /**
+     * An on-chain deposit confirmed and was credited to the balance. The chain
+     * confirms on its own schedule, so without this the user is left refreshing
+     * the wallet page to find out whether their money arrived.
+     */
+    DEPOSIT_CREDITED,
 }

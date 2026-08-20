@@ -195,3 +195,68 @@ data class AutoWithdrawalPausedEvent(
     val userId: Long,
     val failed: Boolean,
 )
+
+/**
+ * The opponent moved and [userId]'s board is waiting on them.
+ *
+ * Published **only for untimed (correspondence) boards** — see
+ * [com.playchess2earn.chess.notification.NotificationType.YOUR_MOVE]. The gate
+ * lives at the publisher rather than in the notification module so the event
+ * itself never has to be filtered: if this fires, it is worth an interruption.
+ */
+data class YourMoveEvent(
+    val userId: Long,
+    val lobbyGameId: String,
+    val fromUserId: Long,
+)
+
+/**
+ * [tournamentId] starts shortly and [userIds] are entered in it.
+ *
+ * Fanned out as one event rather than one per entrant so the schedule tick can
+ * stamp the tournament as reminded in the same transaction that decides who to
+ * remind — the alternative leaks a duplicate reminder to everybody whenever the
+ * tick is retried.
+ */
+data class TournamentStartingEvent(
+    val userIds: List<Long>,
+    val tournamentId: String,
+    val tournamentName: String,
+    val startsInMinutes: Long,
+)
+
+/**
+ * A staked game settled: [winnerUserId] took the pot from [loserUserId], or
+ * both got their stake back when [isDraw].
+ *
+ * [stake] and [rake] are carried rather than looked up so a consumer never has
+ * to reach into `lobby` for the economics — the same reasoning as
+ * [GameConcludedEvent.staked]. Published whether or not the ledger actually
+ * moved: with `money.enforce` off the arithmetic is identical and the result
+ * screen already shows the same breakdown, so the notification would otherwise
+ * disagree with the screen it links to.
+ */
+data class GameStakeSettledEvent(
+    val lobbyGameId: String,
+    val winnerUserId: Long?,
+    val loserUserId: Long?,
+    val whiteUserId: Long,
+    val blackUserId: Long,
+    val stake: BigDecimal,
+    val rake: BigDecimal,
+    val isDraw: Boolean,
+)
+
+/**
+ * A confirmed on-chain deposit of [amountUsd] was credited to [userId].
+ *
+ * The chain confirms on its own schedule, long after the user closed the
+ * deposit screen — without this the only way to find out the money landed is to
+ * keep reloading the wallet.
+ */
+data class DepositCreditedEvent(
+    val userId: Long,
+    val amountUsd: BigDecimal,
+    val token: String,
+    val network: String,
+)

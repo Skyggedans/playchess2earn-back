@@ -7,6 +7,7 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -66,6 +67,36 @@ class TournamentSchedule(
                 log.warn("Failed to advance tournament {}: {}", tournamentId, it.message)
             }
         }
+    }
+
+    /**
+     * The "starts soon" reminder.
+     *
+     * Cluster-locked, unlike the two ticks above: those are idempotent and a
+     * duplicate is a no-op, while this one sends. A minute of granularity is
+     * fine for a ten-minute warning, and the query is a single indexed range
+     * over SCHEDULED rows.
+     *
+     * Stamping `startingNotifiedAt` is what makes it once-per-tournament — the
+     * lock only stops two nodes racing, not the same node retrying after a
+     * failure downstream of the send.
+     */
+    @Scheduled(fixedDelayString = "\${tournament.starting-reminder.rate-ms:60000}")
+    @SchedulerLock(name = "tournamentStartingReminder", lockAtLeastFor = "PT30S", lockAtMostFor = "PT5M")
+    fun tickStartingSoon() {
+        val now = Instant.now()
+
+        tournamentRepository
+            .findAllByStatusAndStartsAtBetweenAndStartingNotifiedAtIsNull(
+                TournamentStatus.SCHEDULED,
+                now,
+                now.plus(STARTING_REMINDER_LEAD),
+            ).forEach { tournament ->
+                runCatching { lifecycleService.remindStartingSoon(tournament, now) }
+                    .onFailure {
+                        log.warn("Failed to remind for tournament {}: {}", tournament.id, it.message)
+                    }
+            }
     }
 
     /**
@@ -147,6 +178,9 @@ class TournamentSchedule(
 
         const val PAIRING_TICK_MS = 1000L
         const val LIFECYCLE_TICK_MS = 5000L
+
+        /** How far ahead the "starts soon" reminder looks (mockup: 10 minutes). */
+        val STARTING_REMINDER_LEAD: Duration = Duration.ofMinutes(10)
 
         /** Anything the clocks still owe something to. */
         val LIVE_STATUSES =
