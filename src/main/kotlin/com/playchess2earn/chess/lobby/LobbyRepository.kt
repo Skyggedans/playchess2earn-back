@@ -24,26 +24,6 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
 
     @Query(
         value = """
-            SELECT pos
-            FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos FROM lobby l
-            WHERE l.type = 'PUBLIC'
-                AND (:#{#filter.status == null} = true OR l.status = :#{#filter.status?.name()})
-                AND (:#{#filter.variant == null} = true OR l.variant = :#{#filter.variant?.name()})
-                AND (:#{#filter.time == null} = true OR l.time = :#{#filter.time})
-                AND (:#{#filter.timeIncrement == null} = true OR l.time_increment = :#{#filter.timeIncrement})
-                AND (:#{#filter.bet == null} = true OR l.bet = :#{#filter.bet})
-                AND (:#{#filter.recordable == null} = true OR l.recordable = :#{#filter.recordable}))
-            AS ranked WHERE ranked.id = :#{#gameId}
-        """,
-        nativeQuery = true,
-    )
-    fun findFilterPosition(
-        @Param("filter") filter: LobbyFilterDto,
-        @Param("gameId") gameId: String,
-    ): Int?
-
-    @Query(
-        value = """
             SELECT l
             FROM LobbyGame l
             WHERE l.type = com.playchess2earn.chess.shared.chess.GameType.PUBLIC

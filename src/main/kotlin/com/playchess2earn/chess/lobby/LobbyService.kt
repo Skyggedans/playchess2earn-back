@@ -157,10 +157,15 @@ class LobbyService(
             .filter(pageable, requestedFilter)
             .map {
                 val lobbyGameDto = lobbyMapper.mapToDto(it)
-                val lobbyFilterDto = lobbyMapper.mapToFilter(lobbyGameDto)
 
+                // Rank within the waiting list — the same population
+                // `setGameCommission` reports back, so a row's "#5 of 23" and
+                // the number a boost returns describe one ordering. It used to
+                // rank over every public game of any status, which is why a
+                // 23-game lobby showed ranks up to #57 and the top places
+                // belonged to games that had already been accepted.
                 lobbyGameDto.copy(
-                    position = lobbyRepository.findFilterPosition(lobbyFilterDto, lobbyGameDto.id),
+                    position = lobbyRepository.findPosition(lobbyGameDto.id, LobbyGameStatus.WAIT.name),
                 )
             }.let {
                 LobbyResponseDto(
@@ -581,9 +586,9 @@ class LobbyService(
                 lobbyGameDto
                     .copy(
                         position =
-                            lobbyRepository.findFilterPosition(
-                                resultFilter,
+                            lobbyRepository.findPosition(
                                 lobbyGameDto.id,
+                                LobbyGameStatus.WAIT.name,
                             ),
                     ).also {
                         eventPublisher.publishEvent(
