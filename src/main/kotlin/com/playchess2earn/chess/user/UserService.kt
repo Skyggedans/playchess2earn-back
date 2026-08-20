@@ -213,6 +213,45 @@ class UserService(
         }
     }
 
+    /**
+     * Registers an account whose only credential is a proven Ethereum address.
+     *
+     * [email] is synthetic and deliberately undeliverable. It is NOT optional:
+     * the JWT subject is the e-mail (`JwtProvider` builds it from
+     * `UserPrincipal.getName()` and resolves it back with `findByEmail`), and
+     * `users.email` is unique -- an account without one 404s on its first
+     * authenticated request.
+     *
+     * Confirmed on arrival, because a key signature IS the proof of identity
+     * here; there is no inbox of ours to verify, and an unconfirmed wallet
+     * account would meet the sign-in gate it can never satisfy.
+     *
+     * `onboardingCompletedAt` stays null, so the router sends the new player
+     * through onboarding, where the derived nickname gets replaced by a real one.
+     */
+    @Transactional
+    fun createWalletUser(
+        email: String,
+        nickname: String,
+    ): User =
+        userRepository.save(
+            User(
+                email = email,
+                nickname = nickname,
+                // No password. `User.password` is already nullable, and a random
+                // one would be a credential nobody can use and everybody can try.
+                password = null,
+                provider = AuthProvider.WALLET,
+                roles = listOf(UserRole.USER),
+                enabled = true,
+                emailConfirmedAt = Date(),
+            ),
+        )
+
+    fun existsByNickname(nickname: String): Boolean = userRepository.existsByNicknameIgnoreCase(nickname)
+
+    fun findById(id: Long): User? = userRepository.findById(id).orElse(null)
+
     @Transactional
     fun updateOauth2User(
         user: User,

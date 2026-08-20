@@ -31,6 +31,7 @@ import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
 import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
 import com.playchess2earn.chess.tribunal.TribunalProperties
 import com.playchess2earn.chess.trophy.TrophyProperties
+import com.playchess2earn.chess.walletauth.WalletAuthProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -75,6 +76,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     TribunalModeratorProperties::class,
     TribunalAutoDetectProperties::class,
     TrophyProperties::class,
+    WalletAuthProperties::class,
 )
 class ChessApplication
 

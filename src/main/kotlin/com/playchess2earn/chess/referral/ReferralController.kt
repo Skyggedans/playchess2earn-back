@@ -3,6 +3,7 @@ package com.playchess2earn.chess.referral
 import com.playchess2earn.chess.referral.dto.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.util.ClientIpUtil
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
@@ -65,7 +66,7 @@ class ReferralController(
     fun visit(@PathVariable code: String, request: HttpServletRequest) {
         referralService.recordVisit(
             code = code,
-            ip = request.remoteAddr,
+            ip = ClientIpUtil.resolve(request),
             userAgent = request.getHeader("User-Agent"),
         )
     }

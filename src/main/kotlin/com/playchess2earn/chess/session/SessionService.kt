@@ -2,6 +2,7 @@ package com.playchess2earn.chess.session
 
 import com.playchess2earn.chess.session.dto.SessionDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.util.ClientIpUtil
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
@@ -36,7 +37,7 @@ class SessionService(
         userId = userId,
         deviceName = request.getHeader(DEVICE_NAME_HEADER)?.take(MAX_DEVICE_NAME),
         userAgent = request.getHeader("User-Agent")?.take(MAX_USER_AGENT),
-        ipAddress = clientIp(request),
+        ipAddress = ClientIpUtil.resolve(request),
     )
 
     /**
@@ -121,20 +122,10 @@ class SessionService(
         throw ApiException(HttpStatus.NOT_FOUND, "Session not found")
     }
 
-    /**
-     * Best-effort client IP: the first hop of `X-Forwarded-For` (Traefik sits in
-     * front) else the socket address. Untrusted and spoofable — display only.
-     */
-    private fun clientIp(request: HttpServletRequest): String? =
-        (request.getHeader("X-Forwarded-For")?.substringBefore(',')?.trim()?.takeIf { it.isNotEmpty() }
-            ?: request.remoteAddr)
-            ?.take(MAX_IP)
-
     companion object {
         const val DEVICE_NAME_HEADER = "X-Device-Name"
 
         private const val MAX_DEVICE_NAME = 255
         private const val MAX_USER_AGENT = 1024
-        private const val MAX_IP = 45
     }
 }

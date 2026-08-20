@@ -68,6 +68,13 @@ class WebSecurityConfig(
                 // probing and scraping, not external clients.
                 authorize("/actuator/**", permitAll)
                 authorize("/auth/*", permitAll)
+                // Two segments, so the single-segment `/auth/*` above does NOT
+                // cover them -- they would fall to the authenticated catch-all
+                // and 401. Both are anonymous by definition: the challenge is
+                // issued before anyone is authenticated, and redeeming it IS the
+                // authentication.
+                authorize("/auth/wallet/nonce", permitAll)
+                authorize("/auth/wallet/verify", permitAll)
                 authorize("/game/{gameId}", permitAll)
                 authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/narrative", permitAll)

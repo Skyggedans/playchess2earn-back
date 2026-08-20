@@ -204,6 +204,26 @@ crypto:
   auto-withdrawal:
     enabled: ${CRYPTO_AUTO_WITHDRAWAL_ENABLED:true}
 
+wallet-auth:
+  enabled: ${WALLET_AUTH_ENABLED:true}
+  # What the user's wallet DISPLAYS in the signing dialog. Config-driven and
+  # matched against the request Origin -- never the Host header, which a caller
+  # controls and could use to mint a challenge that reads as us.
+  domains:
+    - domain: playchess2earn.com
+      uri: https://playchess2earn.com
+      is-default: true
+    - domain: dev.playchess2earn.com
+      uri: https://dev.playchess2earn.com
+    - domain: localhost:8090
+      uri: http://localhost:8090
+  chain-id: ${WALLET_AUTH_CHAIN_ID:1}
+  nonce-ttl: ${WALLET_AUTH_NONCE_TTL:PT5M}
+  # RFC 2606 reserved TLD: provably undeliverable, so a synthetic address can
+  # never collide with or leak to a real inbox.
+  synthetic-email-domain: ${WALLET_AUTH_EMAIL_DOMAIN:wallet.playchess2earn.invalid}
+  nonce-rate-limit: ${WALLET_AUTH_NONCE_RATE_LIMIT:30}
+
 device-auth:
   redirect-uris:
     desktop:
