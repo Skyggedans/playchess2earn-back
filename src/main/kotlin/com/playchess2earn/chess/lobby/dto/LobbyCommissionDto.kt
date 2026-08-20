@@ -2,6 +2,7 @@ package com.playchess2earn.chess.lobby.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import jakarta.validation.constraints.DecimalMin
 import java.math.BigDecimal
 
 
@@ -10,6 +11,16 @@ data class LobbyCommissionDto(
     @param:JsonProperty("id")
     val id: String,
 
+    /**
+     * The amount ADDED to the game's standing bid — never the new total.
+     *
+     * The floor is what keeps this from running backwards. A negative amount
+     * used to pass every check: `hasMoneyOnBalance` compares `availableAmount >=
+     * amount`, which any balance clears against a negative, and `reserve` then
+     * subtracts it — crediting the caller and lowering their own game's bid.
+     * Zero is refused too: it moves no money and changes no rank, but still
+     * writes the row and broadcasts a position update.
+     */
     @param:JsonProperty("commission")
-    val commission: BigDecimal,
+    val commission: @DecimalMin(value = "0.01", message = "") BigDecimal,
 )

@@ -27,6 +27,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
@@ -189,5 +190,38 @@ class LobbyCommissionTest {
             .isEqualTo(HttpStatus.BAD_REQUEST)
 
         verifyNoInteractions(moneyService)
+    }
+
+    @Test
+    fun `a negative amount is refused instead of paying the caller`() {
+        given(accountLockProvider.lockFor(7L)).willReturn(null)
+        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame()))
+
+        assertThatThrownBy {
+            service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal("-50")))
+        }.isInstanceOf(ApiException::class.java)
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.BAD_REQUEST)
+
+        // `hasMoneyOnBalance` would have said yes — any balance is >= a negative —
+        // and `reserve` would then have subtracted it, crediting the owner and
+        // dropping their own bid. Nothing may reach the ledger.
+        verifyNoInteractions(moneyService)
+        verify(lobbyRepository, never()).saveAndFlush(anyLobbyGame())
+    }
+
+    @Test
+    fun `a zero amount is refused rather than writing a no-op boost`() {
+        given(accountLockProvider.lockFor(7L)).willReturn(null)
+        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame()))
+
+        assertThatThrownBy {
+            service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal.ZERO))
+        }.isInstanceOf(ApiException::class.java)
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.BAD_REQUEST)
+
+        verifyNoInteractions(moneyService)
+        verify(lobbyRepository, never()).saveAndFlush(anyLobbyGame())
     }
 }

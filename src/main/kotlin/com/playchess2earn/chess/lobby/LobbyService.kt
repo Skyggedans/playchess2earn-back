@@ -422,6 +422,15 @@ class LobbyService(
             throw ApiException(HttpStatus.FORBIDDEN, "Only the creator can boost this game")
         }
 
+        // A bid can only ever go up. `@DecimalMin` on the DTO says the same thing
+        // at the edge, but the annotation only fires on the `@Valid` controller
+        // boundary — anything calling the service directly would walk straight
+        // past it into `reserve`, where a negative amount is subtracted from the
+        // balance and so pays the caller.
+        if (priorityDto.commission <= BigDecimal.ZERO) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Commission must be positive")
+        }
+
         if (!moneyService.hasMoneyOnBalance(user, priorityDto.commission)) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
         }
