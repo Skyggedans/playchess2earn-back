@@ -41,6 +41,29 @@ class SiweMessageTest {
         )
     }
 
+    /**
+     * Millisecond precision, matching what every SIWE library emits. Wallets
+     * pattern-match on the shape to decide whether to render the friendly
+     * sign-in card, and `Instant.now()` on Linux would otherwise print nine
+     * fractional digits.
+     */
+    @Test
+    fun `timestamps carry exactly three fractional digits`() {
+        val built = SiweMessage.build(
+            domain = "playchess2earn.com",
+            address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            statement = "Sign in",
+            uri = "https://playchess2earn.com",
+            chainId = 1,
+            nonce = "abc123",
+            issuedAt = Instant.parse("2026-08-20T17:00:00Z").plusNanos(123_456_789),
+            expirationTime = Instant.parse("2026-08-20T17:05:00Z").plusNanos(987_654_321),
+        )
+
+        assertThat(built).contains("Issued At: 2026-08-20T17:00:00.123Z")
+        assertThat(built).contains("Expiration Time: 2026-08-20T17:05:00.987Z")
+    }
+
     @Test
     fun `has no trailing newline, so the signed bytes are unambiguous`() {
         assertThat(message).doesNotEndWith("\n")

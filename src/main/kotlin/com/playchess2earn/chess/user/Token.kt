@@ -6,7 +6,16 @@ import java.util.*
 
 
 @Entity
-@Table(name = "tokens")
+@Table(
+    name = "tokens",
+    // Declared here rather than in a migration: `tokens` is created by
+    // ddl-auto, and Flyway runs first -- so on a fresh database a migration
+    // indexing this table would find nothing there and skip forever.
+    // Redemption looks a token up by value on every click; expiry sweeps and
+    // re-issues read (user_id, type). Neither had an index.
+    uniqueConstraints = [UniqueConstraint(name = "uq_tokens_token", columnNames = ["token"])],
+    indexes = [Index(name = "idx_tokens_user_type", columnList = "user_id, type")],
+)
 class Token(
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)

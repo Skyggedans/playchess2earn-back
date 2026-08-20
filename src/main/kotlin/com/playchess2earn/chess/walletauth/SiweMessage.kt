@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.walletauth
 
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -16,6 +17,19 @@ import java.time.format.DateTimeFormatter
  */
 object SiweMessage {
     private val iso: DateTimeFormatter = DateTimeFormatter.ISO_INSTANT.withZone(ZoneOffset.UTC)
+
+    /**
+     * Timestamps are cut to milliseconds before formatting.
+     *
+     * `Instant.now()` carries nanoseconds on Linux, and `ISO_INSTANT` prints
+     * all nine digits. That is valid RFC 3339 and our own parser reads it back
+     * fine — but every SIWE library in the wild produces
+     * `new Date().toISOString()`, i.e. exactly three, and wallets pattern-match
+     * on that when deciding whether to render the friendly "Sign-in request"
+     * card instead of a wall of raw text. Matching the ecosystem costs nothing
+     * and is the difference between a legible prompt and an alarming one.
+     */
+    private fun Instant.canonical(): String = iso.format(truncatedTo(ChronoUnit.MILLIS))
 
     fun build(
         domain: String,
@@ -38,8 +52,8 @@ object SiweMessage {
             appendLine("Version: 1")
             appendLine("Chain ID: $chainId")
             appendLine("Nonce: $nonce")
-            appendLine("Issued At: ${iso.format(issuedAt)}")
-            append("Expiration Time: ${iso.format(expirationTime)}")
+            appendLine("Issued At: ${issuedAt.canonical()}")
+            append("Expiration Time: ${expirationTime.canonical()}")
         }
 
     /**
