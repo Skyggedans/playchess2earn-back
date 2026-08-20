@@ -75,6 +75,11 @@ class WebSecurityConfig(
                 // authentication.
                 authorize("/auth/wallet/nonce", permitAll)
                 authorize("/auth/wallet/verify", permitAll)
+                // The jurisdiction wall is the first thing a blocked visitor sees,
+                // before any account exists.
+                authorize("/geo/status", permitAll)
+                authorize("/geo/jurisdictions", permitAll)
+                authorize("/geo/notify", permitAll)
                 authorize("/game/{gameId}", permitAll)
                 authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/narrative", permitAll)

@@ -14,6 +14,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -57,6 +58,7 @@ class LobbyPairLimitTest {
             userRepository = userRepository,
             accountLockProvider = accountLockProvider,
             recordingPolicy = RecordingPolicy(RecordingProperties(enforceForStakes = false), AntiCheatProperties()),
+            geoGuard = mock(GeoGuard::class.java),
             limits = properties,
             antiCheat = AntiCheatProperties(),
             self = mock(LobbyService::class.java),

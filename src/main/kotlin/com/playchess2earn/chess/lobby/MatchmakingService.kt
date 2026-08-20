@@ -17,6 +17,7 @@ import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.redisson.api.RedissonClient
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
@@ -67,6 +68,7 @@ class MatchmakingService(
     private val userMapper: UserMapper,
     private val accountLockProvider: AccountLockProvider,
     private val recordingPolicy: RecordingPolicy,
+    private val geoGuard: GeoGuard,
     private val antiCheat: AntiCheatProperties,
     private val eventPublisher: ApplicationEventPublisher,
     private val redissonClient: RedissonClient,
@@ -83,6 +85,7 @@ class MatchmakingService(
         search: MatchmakingSearchDto,
     ): MatchmakingStateDto {
         requireUnlocked(user)
+        geoGuard.requireStakesAllowed(search.bet)
         recordingPolicy.requireRecordingFor(search.bet, search.recordable)
 
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Sign in to play")

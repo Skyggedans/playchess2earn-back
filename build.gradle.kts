@@ -90,6 +90,10 @@ dependencies {
     // for Tron signing) and ABI encode/decode. core only — no web3j:contracts (ABI
     // is hand-encoded) and no Tron SDK (TronGrid is hit over Spring RestClient).
     implementation("org.web3j:core:4.12.0")
+    // Offline IP -> country lookup for the jurisdiction wall. The mmdb file is
+    // NOT bundled: a geoipupdate sidecar keeps it fresh on a shared volume, so
+    // the MaxMind licence key never enters the application.
+    implementation("com.maxmind.geoip2:geoip2:4.2.1")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")

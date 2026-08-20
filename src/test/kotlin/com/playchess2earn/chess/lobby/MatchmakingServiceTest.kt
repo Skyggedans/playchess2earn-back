@@ -18,6 +18,7 @@ import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.dto.UserDto
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -86,6 +87,7 @@ class MatchmakingServiceTest {
             // stakes money without asking for a camera. RecordingPolicyTest and
             // MatchmakingRecordingTest cover the rule itself.
             recordingPolicy = RecordingPolicy(RecordingProperties(enforceForStakes = false), AntiCheatProperties()),
+            geoGuard = mock(GeoGuard::class.java),
             antiCheat = AntiCheatProperties(),
             eventPublisher = eventPublisher,
             redissonClient = redissonClient,

@@ -16,6 +16,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -52,6 +53,7 @@ class LobbyServiceLockTest {
             userRepository = mock(UserRepository::class.java),
             accountLockProvider = accountLockProvider,
             recordingPolicy = RecordingPolicy(RecordingProperties(), AntiCheatProperties()),
+            geoGuard = mock(GeoGuard::class.java),
             limits = LobbyLimitsProperties(),
             antiCheat = AntiCheatProperties(),
             self = mock(LobbyService::class.java),

@@ -16,6 +16,7 @@ import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.data.domain.Pageable
@@ -42,6 +43,7 @@ class LobbyService(
     private val userRepository: UserRepository,
     private val accountLockProvider: AccountLockProvider,
     private val recordingPolicy: RecordingPolicy,
+    private val geoGuard: GeoGuard,
     private val limits: LobbyLimitsProperties,
     private val antiCheat: AntiCheatProperties,
     @param:Lazy private val self: LobbyService,
@@ -191,6 +193,8 @@ class LobbyService(
     ): LobbyGameDto {
         requireUnlocked(user)
 
+        geoGuard.requireStakesAllowed(createDto.bet)
+
         // A stake can never be negative. `@DecimalMin` on the DTO says the same
         // at the edge, but for the same reason the commission floor is repeated
         // here: anything reaching the service directly would walk past it, and a
@@ -286,6 +290,11 @@ class LobbyService(
         if (lobby.type == GameType.CHALLENGE && lobby.nicknameToChallenge != user.nickname) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Unable to accept game")
         }
+
+        // The one that gets forgotten. Joining somebody else's staked board is the
+        // same act as posting one, and it is the path a blocked visitor reaches
+        // from a shared lobby link.
+        geoGuard.requireStakesAllowed(lobby.bet)
 
         moneyService.reserve(user, lobby.id, lobby.bet)
 

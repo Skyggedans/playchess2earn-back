@@ -204,6 +204,25 @@ crypto:
   auto-withdrawal:
     enabled: ${CRYPTO_AUTO_WITHDRAWAL_ENABLED:true}
 
+geo:
+  # Off by default. Turning the wall on is a legal decision, and a deployment
+  # that has not made it must not start refusing people because a default said so.
+  enabled: ${GEO_ENABLED:false}
+  database-path: ${GEOIP_DB_PATH:/app/geoip/GeoLite2-Country.mmdb}
+  reload-check: ${GEO_RELOAD_CHECK:PT1H}
+  # What an unresolvable IP gets. ALLOWED so a missing or corrupt database cannot
+  # lock every paying player out of a product that works; a deployment under an
+  # actual licence sets FREE_PLAY_ONLY, which fails safe without stranding anyone.
+  # Watch the `geo.database.loaded` gauge either way.
+  on-resolution-failure: ${GEO_ON_FAILURE:ALLOWED}
+  # ISO alpha-2, comma-separated. `blocked` wins over both others, so a country
+  # written into two lists by mistake is refused rather than admitted.
+  blocked: ${GEO_BLOCKED:}
+  free-play-only: ${GEO_FREE_PLAY_ONLY:}
+  # Empty = denylist mode (anything unlisted is allowed). Non-empty flips to
+  # allowlist mode (anything unlisted is blocked).
+  allowed: ${GEO_ALLOWED:}
+
 wallet-auth:
   enabled: ${WALLET_AUTH_ENABLED:true}
   # What the user's wallet DISPLAYS in the signing dialog. Config-driven and

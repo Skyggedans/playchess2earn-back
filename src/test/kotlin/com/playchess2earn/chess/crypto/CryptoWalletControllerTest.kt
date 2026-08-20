@@ -5,6 +5,7 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -33,6 +34,7 @@ class CryptoWalletControllerTest {
             mock(MoneyService::class.java),
             mock(UserService::class.java),
             mock(CryptoAutoWithdrawalService::class.java),
+            mock(GeoGuard::class.java),
         )
 
     @Test
@@ -154,6 +156,7 @@ class CryptoWalletControllerTest {
                 mock(MoneyService::class.java),
                 userService,
                 mock(CryptoAutoWithdrawalService::class.java),
+                mock(GeoGuard::class.java),
             )
 
         assertThat(controller.depositAddresses(mock(Authentication::class.java)))
@@ -193,6 +196,7 @@ class CryptoWalletControllerTest {
                 mock(MoneyService::class.java),
                 userService,
                 autoWithdrawalService,
+                mock(GeoGuard::class.java),
             )
 
         assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(
@@ -238,6 +242,7 @@ class CryptoWalletControllerTest {
                 mock(MoneyService::class.java),
                 userService,
                 autoWithdrawalService,
+                mock(GeoGuard::class.java),
             )
 
         assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(

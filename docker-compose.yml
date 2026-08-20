@@ -95,6 +95,8 @@ services:
     # Mount a credentials file only when GCP features need it.
     volumes:
       - ./credentials.json:/app/credentials.json:ro
+      # Read-only: the sidecar owns this file, the app only reads it.
+      - geoip:/app/geoip:ro
     environment:
       # Short DNS TTL and no negative-cache so the JVM doesn't pin a transient
       # UnknownHostException — useful when the upstream resolver is flaky.
@@ -375,6 +377,29 @@ services:
         mc anonymous set download local/pc2e-recordings
       "
     restart: "no"
+
+  # Keeps the GeoLite2 country database current on a volume the app reads.
+  #
+  # A sidecar rather than a downloader inside the JVM: the MaxMind licence key
+  # never enters the application, and the tar/checksum/atomic-rename dance is the
+  # vendor's problem rather than ours. The app only notices the file's mtime move.
+  #
+  # Without MAXMIND credentials it exits and geo resolution stays inert, which is
+  # exactly what `geo.enabled: false` expects — see `geo.on-resolution-failure`.
+  geoipupdate:
+    image: ghcr.io/maxmind/geoipupdate:v7
+    environment:
+      GEOIPUPDATE_ACCOUNT_ID: ${MAXMIND_ACCOUNT_ID:-}
+      GEOIPUPDATE_LICENSE_KEY: ${MAXMIND_LICENSE_KEY:-}
+      GEOIPUPDATE_EDITION_IDS: GeoLite2-Country
+      # Hours between refreshes; 0 runs once and exits.
+      GEOIPUPDATE_FREQUENCY: ${MAXMIND_FREQUENCY:-72}
+    volumes:
+      - geoip:/usr/share/GeoIP
+    restart: unless-stopped
+
+volumes:
+  geoip:
 
 networks:
   # Shared with the frontend compose project (nginx SSI → pc2e:8080). Create once

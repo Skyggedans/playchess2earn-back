@@ -16,6 +16,7 @@ import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.crypto.dto.toWalletDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -44,6 +45,7 @@ class CryptoWalletController(
     private val moneyService: MoneyService,
     private val userService: UserService,
     private val cryptoAutoWithdrawalService: CryptoAutoWithdrawalService,
+    private val geoGuard: GeoGuard,
 ) {
     /** The caller's off-chain USD balance (available + held). */
     @GetMapping("/balance")
@@ -121,6 +123,8 @@ class CryptoWalletController(
         authentication: Authentication,
         @RequestParam network: CryptoNetwork,
     ): CryptoDepositAddressDto {
+        geoGuard.requireRealMoneyAllowed()
+
         val user = userService.getAuthenticatedUser(authentication)
 
         return toDto(cryptoAddressService.getOrCreate(user, network))
@@ -147,6 +151,13 @@ class CryptoWalletController(
         authentication: Authentication,
         @Valid @RequestBody dto: CryptoDepositIntentRequestDto,
     ): CryptoDepositIntentDto {
+        // Money IN is gated; money OUT deliberately is not. A player who has
+        // travelled into a closed jurisdiction must still be able to take their
+        // own balance with them -- otherwise a compliance wall becomes a freeze,
+        // which is the exact thing the lockout screen's money card promises
+        // against.
+        geoGuard.requireRealMoneyAllowed()
+
         val user = userService.getAuthenticatedUser(authentication)
 
         return cryptoDepositIntentService.create(user, dto.network, dto.token, dto.expectedAmountUsd)

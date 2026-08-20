@@ -32,6 +32,7 @@ import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
 import com.playchess2earn.chess.tribunal.TribunalProperties
 import com.playchess2earn.chess.trophy.TrophyProperties
 import com.playchess2earn.chess.walletauth.WalletAuthProperties
+import com.playchess2earn.chess.shared.geo.GeoProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -58,6 +59,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     GameLimitsProperties::class,
     LobbyLimitsProperties::class,
     GeminiProperties::class,
+    GeoProperties::class,
     JwtProperties::class,
     LiveKitProperties::class,
     MailProperties::class,

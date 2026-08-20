@@ -30,4 +30,10 @@ enum class ApiErrorCode {
 
     /** A confirmation or reset token is unknown, already used, or of the wrong kind. */
     TOKEN_INVALID,
+
+    /** Real-money play is not offered in the caller's region at all. */
+    GEO_BLOCKED,
+
+    /** The caller's region may play, but never for money. */
+    GEO_FREE_PLAY_ONLY,
 }
