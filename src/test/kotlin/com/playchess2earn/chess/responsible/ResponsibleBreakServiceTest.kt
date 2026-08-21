@@ -77,6 +77,20 @@ class ResponsibleBreakServiceTest {
     }
 
     @Test
+    fun `picking the same length again is refused rather than adding a minute`() {
+        service.startTimeout(userId, 7)
+
+        // The clock has moved since the first one started, so a second 7-day
+        // timeout ends marginally later — longer by arithmetic, a no-op in
+        // every way that matters. Answering 400 beats writing another row.
+        assertThatThrownBy { service.startTimeout(userId, 7) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("longer")
+
+        assertThat(breakRepository.all()).hasSize(1)
+    }
+
+    @Test
     fun `an unsupported timeout length is refused`() {
         assertThatThrownBy { service.startTimeout(userId, 3) }
             .isInstanceOf(ApiException::class.java)

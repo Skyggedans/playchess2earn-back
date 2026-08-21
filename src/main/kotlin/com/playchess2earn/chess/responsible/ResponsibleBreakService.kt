@@ -177,6 +177,11 @@ class ResponsibleBreakService(
     fun endedTimeoutIds(now: Date = Date()): List<Long> =
         responsibleBreakRepository.findEndedTimeoutIds(now)
 
+    private companion object {
+        /** Below this, an "extension" is just the clock having moved. */
+        const val MEANINGFUL_EXTENSION_MS = 60L * 60 * 1000
+    }
+
     private fun requireLonger(userId: Long, endsAt: Date?, now: Date) {
         val standing = activeBreak(userId, now) ?: return
 
@@ -187,7 +192,14 @@ class ResponsibleBreakService(
         val standingEnd = standing.endsAt?.time ?: Long.MAX_VALUE
         val proposedEnd = endsAt?.time ?: Long.MAX_VALUE
 
-        if (proposedEnd <= standingEnd) {
+        // By a meaningful margin, not by arithmetic. Picking "24 hours" again
+        // during a 24-hour timeout lands a minute or so past the standing end
+        // simply because time has passed since it started — which is longer,
+        // technically, and a no-op in every way that matters. Answering 400
+        // says so; silently writing another row and adding ninety seconds is
+        // the one outcome that helps nobody. Every offered option is a whole
+        // number of days, so a real extension clears this by a mile.
+        if (proposedEnd - standingEnd < MEANINGFUL_EXTENSION_MS) {
             throw ApiException(HttpStatus.BAD_REQUEST, "A break can be made longer, never shorter")
         }
     }
