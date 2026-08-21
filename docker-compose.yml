@@ -318,6 +318,18 @@ services:
       redis:
         condition: service_started
     restart: unless-stopped
+    # Membership spelled out rather than left implicit (Compose resolves the two
+    # identically) to record that the SFU MUST sit on the bridge network: it
+    # reaches Redis by the `redis` service name. A livekit container that ends up
+    # with NetworkMode set but no endpoint attached — e.g. after the network is
+    # recreated under it — crash-loops on
+    #   unable to connect to redis: lookup redis ... network is unreachable
+    # because the name falls through to the daemon's fallback DNS. `up -d` alone
+    # does NOT reattach such a container; recreate it:
+    #   docker compose up -d --force-recreate livekit
+    # The prod overlay resets this — host networking excludes `networks:`.
+    networks:
+      - default
 
   # Headless Chromium recorder. Reads composite layout from LiveKit, renders to
   # mp4, uploads to S3 (MinIO locally). Needs SYS_ADMIN for Chrome sandbox.

@@ -115,6 +115,9 @@ services:
     # Drop the base file's `ports:` — under host networking published ports are
     # discarded (Compose warns), and the server binds host interfaces directly.
     ports: !reset []
+    # ...and its `networks:` — `network_mode` and `networks` are mutually
+    # exclusive, so leaving both in fails config validation outright.
+    networks: !reset null
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
