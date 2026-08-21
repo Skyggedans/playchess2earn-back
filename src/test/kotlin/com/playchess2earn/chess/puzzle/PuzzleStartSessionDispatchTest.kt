@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionCreateDto
@@ -64,6 +65,7 @@ class PuzzleStartSessionDispatchTest {
             broadcaster = broadcaster,
             guard = guard,
             moneyService = moneyService,
+            responsibleGuard = mock(ResponsibleGuard::class.java),
             accountLockProvider = accountLockProvider,
             mapper = PuzzleMapper(properties),
             properties = properties,

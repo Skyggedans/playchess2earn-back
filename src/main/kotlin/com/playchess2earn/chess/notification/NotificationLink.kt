@@ -23,6 +23,9 @@ private const val MY_TRIBUNAL = "/@me/tribunal"
 /** The Settings section holding the auto-withdrawal instruction. */
 private const val PAYMENT_SETTINGS = "/settings/payments"
 
+/** The Settings section holding the limits, timeouts and self-exclusion. */
+private const val RESPONSIBLE_SETTINGS = "/settings/responsible-play"
+
 fun linkFor(notification: Notification): String {
     val game = notification.lobbyGame?.id
     val target = notification.targetId
@@ -55,6 +58,12 @@ fun linkFor(notification: Notification): String {
         NotificationType.AUTO_WITHDRAWAL_APPROVED,
         NotificationType.DEPOSIT_CREDITED,
         -> MY_WALLET
+
+        // Where the limit was set is where its consequence is read, and where a
+        // player who has changed their mind about a raise goes to undo it.
+        NotificationType.RESPONSIBLE_LIMIT_RAISED,
+        NotificationType.RESPONSIBLE_BREAK_ENDED,
+        -> RESPONSIBLE_SETTINGS
 
         // Not the wallet: the instruction stopped, and the only useful thing to
         // do about it is turn it back on, which happens in Settings.

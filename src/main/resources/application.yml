@@ -104,6 +104,29 @@ money:
   cancel-penalty: ${MONEY_CANCEL_PENALTY:1.00}
   settlement-rake: ${MONEY_SETTLEMENT_RAKE:0.05}
 
+responsible:
+  # Responsible-gaming limits, timeouts and self-exclusion. Defaults to ON,
+  # unlike money.enforce and the paid-mode switches above: a feature that
+  # promises "yours to set, ours to enforce" and then enforces nothing is worse
+  # than one not shipped. This exists to switch enforcement off in an incident,
+  # not to ship the feature dark.
+  enforce: ${RESPONSIBLE_ENFORCE:true}
+  # A lowering applies at once; a raise waits this long. Configurable only so a
+  # test environment can stop waiting a day to see the other side of it.
+  raise-delay-hours: ${RESPONSIBLE_RAISE_DELAY_HOURS:24}
+  # The further wait after a reopening is asked for.
+  reopen-delay-hours: ${RESPONSIBLE_REOPEN_DELAY_HOURS:24}
+  # How far back a reality-check pulse may ask about. Bounds the ledger scan on
+  # a screen that polls; it is not a privacy boundary (the wallet already hands
+  # the same caller their whole history).
+  pulse-max-window-hours: ${RESPONSIBLE_PULSE_MAX_WINDOW_HOURS:24}
+  # How often the "your raise is live" / "your timeout ended" notices go out.
+  # NOT what makes a raise take effect — that is computed on read.
+  raise-notice-rate-ms: ${RESPONSIBLE_NOTICE_RATE_MS:60000}
+  # The ladders each limit offers are ResponsibleProperties' defaults; override
+  # here (e.g. responsible.stake-per-game-usd) to change what is on offer
+  # without a deploy.
+
 puzzle:
   # Product-side switch for staked puzzle modes, ANDed with money.enforce above.
   # Both must be on before a paid mode is offered: with enforcement off every

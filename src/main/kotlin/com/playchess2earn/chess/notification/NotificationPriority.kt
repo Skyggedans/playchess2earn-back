@@ -51,6 +51,13 @@ val NotificationType.priority: NotificationPriority
             NotificationType.AUTO_WITHDRAWAL_PAUSED,
             -> NotificationPriority.MONEY
 
+            // Not MONEY: no money moved. Not ACT_NOW either — nothing is
+            // waiting on the player, and dressing a responsible-gaming notice
+            // as urgent would be the opposite of what it is for.
+            NotificationType.RESPONSIBLE_LIMIT_RAISED,
+            NotificationType.RESPONSIBLE_BREAK_ENDED,
+            -> NotificationPriority.FYI
+
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
             NotificationType.FRIENDSHIP_REQUESTED,

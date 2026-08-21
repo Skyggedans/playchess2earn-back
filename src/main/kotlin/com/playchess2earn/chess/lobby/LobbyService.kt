@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.lobby.dto.*
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -44,6 +45,7 @@ class LobbyService(
     private val accountLockProvider: AccountLockProvider,
     private val recordingPolicy: RecordingPolicy,
     private val geoGuard: GeoGuard,
+    private val responsibleGuard: ResponsibleGuard,
     private val limits: LobbyLimitsProperties,
     private val antiCheat: AntiCheatProperties,
     @param:Lazy private val self: LobbyService,
@@ -194,6 +196,7 @@ class LobbyService(
         requireUnlocked(user)
 
         geoGuard.requireStakesAllowed(createDto.bet)
+        responsibleGuard.requireStakeAllowed(user.id, createDto.bet)
 
         // A stake can never be negative. `@DecimalMin` on the DTO says the same
         // at the edge, but for the same reason the commission floor is repeated
@@ -295,6 +298,9 @@ class LobbyService(
         // same act as posting one, and it is the path a blocked visitor reaches
         // from a shared lobby link.
         geoGuard.requireStakesAllowed(lobby.bet)
+        // Joining somebody else's staked board is the same act as posting
+        // one, so it meets the same cap.
+        responsibleGuard.requireStakeAllowed(user.id, lobby.bet)
 
         moneyService.reserve(user, lobby.id, lobby.bet)
 

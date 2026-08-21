@@ -20,6 +20,7 @@ import com.playchess2earn.chess.onboarding.ChessComProperties
 import com.playchess2earn.chess.onboarding.LichessProperties
 import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.referral.ReferralProperties
+import com.playchess2earn.chess.responsible.ResponsibleProperties
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.JwtProperties
@@ -70,6 +71,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     LichessProperties::class,
     ChessComProperties::class,
     ReferralProperties::class,
+    ResponsibleProperties::class,
     StaleGameProperties::class,
     S3Properties::class,
     StompRelayProperties::class,

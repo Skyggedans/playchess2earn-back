@@ -6,6 +6,7 @@ import com.playchess2earn.chess.crypto.dto.CryptoBalanceDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositAddressDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentDto
+import com.playchess2earn.chess.crypto.dto.CryptoDepositLimitDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentRequestDto
 import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
@@ -17,6 +18,8 @@ import com.playchess2earn.chess.crypto.dto.toWalletDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.chess.shared.geo.GeoGuard
+import com.playchess2earn.chess.shared.responsible.ResponsibleDepositHeadroom
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -46,6 +49,7 @@ class CryptoWalletController(
     private val userService: UserService,
     private val cryptoAutoWithdrawalService: CryptoAutoWithdrawalService,
     private val geoGuard: GeoGuard,
+    private val responsiblePlayPort: ResponsiblePlayPort,
 ) {
     /** The caller's off-chain USD balance (available + held). */
     @GetMapping("/balance")
@@ -127,7 +131,14 @@ class CryptoWalletController(
 
         val user = userService.getAuthenticatedUser(authentication)
 
-        return toDto(cryptoAddressService.getOrCreate(user, network))
+        // The caller's own deposit cap rides along, so the amount step can draw
+        // its usage bar and refuse over-cap amounts without a second request.
+        // The address list below deliberately does not carry it: it is a
+        // reference view, and the cap belongs to the form that is about to use it.
+        return toDto(
+            cryptoAddressService.getOrCreate(user, network),
+            user.id?.let { responsiblePlayPort.bindingDepositHeadroom(it) },
+        )
     }
 
     /** Every address already issued to the caller. */
@@ -265,12 +276,24 @@ class CryptoWalletController(
         return autoWithdrawal(authentication)
     }
 
-    private fun toDto(address: CryptoAddress) =
-        CryptoDepositAddressDto(
+    private fun toDto(
+        address: CryptoAddress,
+        headroom: ResponsibleDepositHeadroom? = null,
+    ) = CryptoDepositAddressDto(
             network = address.network,
             address = address.address,
             supportedTokens = listOf(CryptoToken.USDT, CryptoToken.USDC),
             confirmationsRequired = cryptoProperties.network(address.network).confirmationsRequired,
             minDepositUsd = cryptoProperties.network(address.network).minDepositUsd,
+            responsible = headroom?.let {
+                CryptoDepositLimitDto(
+                    period = it.period,
+                    capUsd = it.capUsd,
+                    usedUsd = it.usedUsd,
+                    remainingUsd = it.remainingUsd,
+                    resetsAt = it.resetsAt.time,
+                    setAt = it.setAt?.time,
+                )
+            },
         )
 }

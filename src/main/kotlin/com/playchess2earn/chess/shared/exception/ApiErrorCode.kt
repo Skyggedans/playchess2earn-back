@@ -36,4 +36,19 @@ enum class ApiErrorCode {
 
     /** The caller's region may play, but never for money. */
     GEO_FREE_PLAY_ONLY,
+
+    /** A deposit would pass a deposit cap the player set for themselves. */
+    RG_DEPOSIT_LIMIT,
+
+    /** A stake is over the per-game cap the player set for themselves. */
+    RG_STAKE_LIMIT,
+
+    /** The player is down to the loss limit they set for themselves. */
+    RG_LOSS_LIMIT,
+
+    /** The player is inside a timeout they started. Ends on its own. */
+    RG_TIMEOUT_ACTIVE,
+
+    /** The player is self-excluded. Does not end on its own. */
+    RG_SELF_EXCLUDED,
 }

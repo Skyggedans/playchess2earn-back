@@ -1,10 +1,15 @@
 package com.playchess2earn.chess.lobby
 
+import org.mockito.BDDMockito.willThrow
+import org.junit.jupiter.api.Assertions.assertThrows
+import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.lobby.dto.MatchmakingPhase
 import com.playchess2earn.chess.lobby.dto.MatchmakingSearchDto
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -62,6 +67,7 @@ class MatchmakingServiceTest {
     private val userMapper = mock(UserMapper::class.java)
     private val accountLockProvider = mock(AccountLockProvider::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+    private val responsibleGuard = mock(ResponsibleGuard::class.java)
 
     private val properties =
         MatchmakingProperties(
@@ -88,6 +94,7 @@ class MatchmakingServiceTest {
             // MatchmakingRecordingTest cover the rule itself.
             recordingPolicy = RecordingPolicy(RecordingProperties(enforceForStakes = false), AntiCheatProperties()),
             geoGuard = mock(GeoGuard::class.java),
+            responsibleGuard = responsibleGuard,
             antiCheat = AntiCheatProperties(),
             eventPublisher = eventPublisher,
             redissonClient = redissonClient,
@@ -221,6 +228,42 @@ class MatchmakingServiceTest {
         assertThatThrownBy { service.startSearch(alice, search()) }
             .isInstanceOf(ApiException::class.java)
             .hasMessageContaining("Not enough money")
+    }
+
+    // ---------- the player's own limits ----------
+
+    @Test
+    fun `a stake over the player's own cap never joins the queue`() {
+        willThrow(CodedApiException(HttpStatus.CONFLICT, ApiErrorCode.RG_STAKE_LIMIT, "nope"))
+            .given(responsibleGuard)
+            .requireStakeAllowed(nn(ArgumentMatchers.anyLong()), nn(ArgumentMatchers.any()))
+
+        assertThrows(CodedApiException::class.java) { service.startSearch(alice, search()) }
+
+        verify(moneyService, never()).reserve(
+            nn(ArgumentMatchers.any()),
+            nn(ArgumentMatchers.anyString()),
+            nn(ArgumentMatchers.anyString()),
+            nn(ArgumentMatchers.any()),
+        )
+    }
+
+    @Test
+    fun `a paired player may still accept after a break begins`() {
+        val pairingId = pairUp()
+
+        // The stake cleared when the search started. A break that begins in the
+        // seconds before confirmation must not strand two players with their
+        // money already reserved — the same stance GeoGuard.currentDecision
+        // takes, and for the same reason.
+        willThrow(CodedApiException(HttpStatus.LOCKED, ApiErrorCode.RG_TIMEOUT_ACTIVE, "paused"))
+            .given(responsibleGuard)
+            .requireStakeAllowed(nn(ArgumentMatchers.anyLong()), nn(ArgumentMatchers.any()))
+
+        val state = service.accept(alice, pairingId)
+
+        assertThat(state.phase).isEqualTo(MatchmakingPhase.AWAITING_OPPONENT)
+        verify(moneyService).reserve(alice, MoneyService.REF_MATCHMAKING, pairingId, BigDecimal.TEN)
     }
 
     // ---------- confirming ----------

@@ -260,3 +260,61 @@ data class DepositCreditedEvent(
     val token: String,
     val network: String,
 )
+
+/**
+ * [userId] self-excluded. [breakId] identifies the row so the answer can be
+ * stamped back onto it without the answering module reading the table.
+ *
+ * Carries [permanent] rather than an end date because that is the only part of
+ * the term the money side cares about; the exclusion's own module owns the rest.
+ * `crypto` listens and returns the balance — an event rather than a port so
+ * `responsible` never imports a network or a token type, and `crypto` never
+ * learns what a limit is.
+ */
+data class SelfExclusionStartedEvent(
+    val userId: Long,
+    val breakId: Long,
+    val permanent: Boolean,
+)
+
+/**
+ * What became of the balance a self-exclusion tried to return.
+ *
+ * The other half of [SelfExclusionStartedEvent]: it travels back so the
+ * takeover panel can say what actually happened — filed, held for want of a
+ * destination, or under the payout minimum — instead of promising a payout that
+ * never left. [state] is the name of a `ResponsibleBreakPayoutState`, as a
+ * String, so neither module has to own the other's enum.
+ */
+data class SelfExclusionPayoutSettledEvent(
+    val userId: Long,
+    val breakId: Long,
+    val state: String,
+    val withdrawalId: Long?,
+    val amountUsd: BigDecimal?,
+)
+
+/**
+ * A limit raise the player asked for 24 hours ago is now in force.
+ *
+ * Published by the schedule that tidies the change row — NOT by anything that
+ * makes the raise take effect, which is computed on read. Without this the only
+ * way to learn a raise landed is to open the settings screen and notice the
+ * chip is gone.
+ */
+data class ResponsibleLimitRaiseAppliedEvent(
+    val userId: Long,
+    val field: String,
+    val toUsd: BigDecimal?,
+)
+
+/**
+ * A timeout ran out, so money play is open again.
+ *
+ * Only ever fires for a timeout: a self-exclusion does not end on its own, and
+ * telling someone their exclusion "ended" when it has not would be worse than
+ * silence.
+ */
+data class ResponsibleBreakEndedEvent(
+    val userId: Long,
+)

@@ -10,19 +10,20 @@ import java.sql.Connection
 import java.sql.DriverManager
 
 /**
- * V79, run against a real Postgres.
+ * The `notifications.type` widenings, run against a real Postgres.
  *
  * `notifications.type` carries a CHECK constraint that Hibernate wrote once and
  * never widens again, so every new enum value needs a migration or its insert
  * fails and the notification is silently never delivered. That failure mode has
- * cost this project eight previous migrations
- * (V13/V14/V15/V20/V21/V29/V50/V72/V74) and it is invisible to every other kind
+ * cost this project nine previous migrations
+ * (V13/V14/V15/V20/V21/V29/V50/V72/V74/V79) and it is invisible to every other kind
  * of test: `ddl-auto` rebuilds the table without the constraint, so a
  * `@DataJpaTest` happily inserts a value production would reject.
  *
  * The assertion is written against [NotificationType.entries] rather than a
  * hard-coded list on purpose — adding a value without widening the constraint
- * must break here, which is the whole point.
+ * must break here, which is the whole point. When a new widening lands, move
+ * [migrate]'s target to it; that is the only edit this file should ever need.
  */
 class NotificationTypeCheckMigrationTest {
     private lateinit var connection: Connection
@@ -67,7 +68,7 @@ class NotificationTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("78")
-            .target("79")
+            .target("81")
             .load()
             .also { it.baseline() }
             .migrate()
@@ -103,6 +104,18 @@ class NotificationTypeCheckMigrationTest {
             NotificationType.GAME_STAKE_WON,
             NotificationType.GAME_STAKE_LOST,
             NotificationType.DEPOSIT_CREDITED,
+        ).forEach { type ->
+            assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
+        }
+    }
+
+    @Test
+    fun `the two responsible-gaming notices are the ones V81 is for`() {
+        migrate()
+
+        listOf(
+            NotificationType.RESPONSIBLE_LIMIT_RAISED,
+            NotificationType.RESPONSIBLE_BREAK_ENDED,
         ).forEach { type ->
             assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
         }

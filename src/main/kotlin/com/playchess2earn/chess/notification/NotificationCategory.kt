@@ -79,6 +79,16 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.DEPOSIT_CREDITED -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
+            // Deliberately unmapped, so `category == null` and these are always
+            // delivered. A responsible-gaming notice is not product noise the
+            // player can be allowed to mute: `deliverInApp` skips PERSISTING
+            // the row when a category's push switch is off, and a compliance
+            // message with no record anywhere is the one outcome that is not
+            // acceptable.
+            NotificationType.RESPONSIBLE_LIMIT_RAISED,
+            NotificationType.RESPONSIBLE_BREAK_ENDED,
+            -> null
+
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
             -> null

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
@@ -45,6 +46,7 @@ class UserServiceTest {
         sessionService = mock(SessionService::class.java),
         accountLockProvider = mock(AccountLockProvider::class.java),
         chatMuteProvider = mock(ChatMuteProvider::class.java),
+        responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.

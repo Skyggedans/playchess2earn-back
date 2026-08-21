@@ -8,6 +8,7 @@ import com.playchess2earn.chess.lobby.dto.MatchmakingStateDto
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
@@ -69,6 +70,7 @@ class MatchmakingService(
     private val accountLockProvider: AccountLockProvider,
     private val recordingPolicy: RecordingPolicy,
     private val geoGuard: GeoGuard,
+    private val responsibleGuard: ResponsibleGuard,
     private val antiCheat: AntiCheatProperties,
     private val eventPublisher: ApplicationEventPublisher,
     private val redissonClient: RedissonClient,
@@ -86,6 +88,10 @@ class MatchmakingService(
     ): MatchmakingStateDto {
         requireUnlocked(user)
         geoGuard.requireStakesAllowed(search.bet)
+        // Only the search. `accept` is deliberately left unguarded, for the
+        // reason GeoGuard.currentDecision spells out: refusing there would
+        // strand two paired players with their money already reserved.
+        responsibleGuard.requireStakeAllowed(user.id, search.bet)
         recordingPolicy.requireRecordingFor(search.bet, search.recordable)
 
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Sign in to play")

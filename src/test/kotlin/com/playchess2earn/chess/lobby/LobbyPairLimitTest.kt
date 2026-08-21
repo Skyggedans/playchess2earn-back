@@ -3,6 +3,7 @@ package com.playchess2earn.chess.lobby
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -59,6 +60,7 @@ class LobbyPairLimitTest {
             accountLockProvider = accountLockProvider,
             recordingPolicy = RecordingPolicy(RecordingProperties(enforceForStakes = false), AntiCheatProperties()),
             geoGuard = mock(GeoGuard::class.java),
+            responsibleGuard = mock(ResponsibleGuard::class.java),
             limits = properties,
             antiCheat = AntiCheatProperties(),
             self = mock(LobbyService::class.java),

@@ -86,4 +86,22 @@ enum class NotificationType {
      * the wallet page to find out whether their money arrived.
      */
     DEPOSIT_CREDITED,
+
+    /**
+     * A limit raise the player asked for 24 hours ago is now in force.
+     *
+     * Earns its interruption because the wait is the whole mechanism: the
+     * player deliberately deferred a decision, and the only other way to learn
+     * it landed is to happen to reopen the settings screen. Never sent for a
+     * lowering — that one takes effect while they are looking at it.
+     */
+    RESPONSIBLE_LIMIT_RAISED,
+
+    /**
+     * A timeout the player started has run out, so money play is open again.
+     *
+     * Only ever for a timeout. A self-exclusion does not end on its own, and
+     * telling somebody theirs had "ended" would be worse than saying nothing.
+     */
+    RESPONSIBLE_BREAK_ENDED,
 }

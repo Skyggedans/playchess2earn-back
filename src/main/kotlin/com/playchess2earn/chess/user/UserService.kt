@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
@@ -40,6 +41,7 @@ class UserService(
     private val sessionService: SessionService,
     private val accountLockProvider: AccountLockProvider,
     private val chatMuteProvider: ChatMuteProvider,
+    private val responsiblePlayPort: ResponsiblePlayPort,
 ) {
     /**
      * Overlays the caller's OWN standing account lock. Called from
@@ -79,6 +81,27 @@ class UserService(
                     mutedAt = mute.mutedAt.time,
                     mutedUntil = mute.mutedUntil?.time,
                     caseId = mute.caseId,
+                ),
+        )
+    }
+
+    /**
+     * Overlays the caller's OWN standing responsible-gaming pause, on the same
+     * terms as [withAccountLock]: the client needs it to know the money side is
+     * closed, and nobody else's client needs it at all.
+     */
+    private fun withResponsibleBreak(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        val standing = responsiblePlayPort.breakFor(userId) ?: return dto
+
+        return dto.copy(
+            responsibleBreak =
+                ResponsibleBreakDto(
+                    kind = standing.kind.name,
+                    startedAt = standing.startedAt.time,
+                    endsAt = standing.endsAt?.time,
+                    reopenEffectiveAt = standing.reopenEffectiveAt?.time,
                 ),
         )
     }
@@ -182,7 +205,9 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = userMapper.mapToDto(user)
 
-        return withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles))))
+        return withResponsibleBreak(
+            withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles)))),
+        )
     }
 
     @Transactional

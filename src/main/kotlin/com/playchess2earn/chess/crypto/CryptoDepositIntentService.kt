@@ -4,6 +4,7 @@ import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentDto
 import com.playchess2earn.chess.crypto.dto.toWalletDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.user.User
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
@@ -32,6 +33,7 @@ class CryptoDepositIntentService(
     private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoAddressService: CryptoAddressService,
     private val moneyService: MoneyService,
+    private val responsibleGuard: ResponsibleGuard,
 ) {
     @Transactional
     fun create(
@@ -49,6 +51,15 @@ class CryptoDepositIntentService(
         if (expectedAmountUsd < minimum) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Minimum deposit is $minimum")
         }
+
+        // The player's own deposit cap, and any pause they put themselves on.
+        // Open intents on OTHER network/token pairs count too: the cap is on
+        // what lands, and each of three $500 promises would otherwise pass.
+        responsibleGuard.requireDepositAllowed(
+            userId = user.id,
+            amountUsd = expectedAmountUsd,
+            alreadyPromisedUsd = openPromisedUsd(user, network, token),
+        )
 
         // Also the one place a disabled network is refused an address.
         val address = cryptoAddressService.getOrCreate(user, network)
@@ -237,6 +248,20 @@ class CryptoDepositIntentService(
             else -> CryptoDepositIntentState.AWAITING
         }
     }
+
+    /** What is promised elsewhere and still uncredited. See the repository. */
+    private fun openPromisedUsd(
+        user: User,
+        network: CryptoNetwork,
+        token: CryptoToken,
+    ): BigDecimal =
+        cryptoDepositIntentRepository.sumOpenExpectedUsdExcluding(
+            userId = user.id ?: return BigDecimal.ZERO,
+            status = CryptoDepositIntentStatus.OPEN,
+            now = Date(),
+            network = network,
+            token = token,
+        )
 
     private fun supersedeOpen(
         user: User,

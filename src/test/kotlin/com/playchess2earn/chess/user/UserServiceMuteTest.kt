@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
@@ -43,6 +44,7 @@ class UserServiceMuteTest {
             sessionService = mock(SessionService::class.java),
             accountLockProvider = mock(AccountLockProvider::class.java),
             chatMuteProvider = chatMuteProvider,
+            responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
         )
 
     @Suppress("UNCHECKED_CAST")

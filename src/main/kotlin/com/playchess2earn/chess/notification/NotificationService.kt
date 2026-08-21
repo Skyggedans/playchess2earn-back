@@ -10,6 +10,8 @@ import com.playchess2earn.chess.notification.push.PushService
 import com.playchess2earn.chess.settings.UserSettings
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
+import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
@@ -495,6 +497,53 @@ class NotificationService(
         )
     }
 
+    /**
+     * A limit raise the player deferred 24 hours ago has landed.
+     *
+     * Delivered whatever their notification preferences say — see
+     * [com.playchess2earn.chess.notification.category], where these two types
+     * are deliberately left unmapped.
+     */
+    @ApplicationModuleListener
+    fun onResponsibleLimitRaiseApplied(event: ResponsibleLimitRaiseAppliedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverResponsibleLimitRaised(user, event.field, event.toUsd)
+    }
+
+    @Transactional
+    fun deliverResponsibleLimitRaised(
+        user: User,
+        field: String,
+        toUsd: BigDecimal?,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.RESPONSIBLE_LIMIT_RAISED,
+                toUser = user,
+                message = "${responsibleLimitLabel(field)} of ${responsibleLimitValue(toUsd)}",
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onResponsibleBreakEnded(event: ResponsibleBreakEndedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverResponsibleBreakEnded(user)
+    }
+
+    @Transactional
+    fun deliverResponsibleBreakEnded(user: User) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.RESPONSIBLE_BREAK_ENDED,
+                toUser = user,
+                message = "your timeout has run out",
+            ),
+        )
+    }
+
     @ApplicationModuleListener
     fun onAutoWithdrawalPaused(event: AutoWithdrawalPausedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
@@ -824,6 +873,26 @@ class NotificationService(
         pushService.sendToUser(saved.toUser.id!!, dto, title, body)
     }
 
+    /**
+     * A limit field's name in words. Kept here rather than in `responsible`
+     * because the event carries a String precisely so the two modules do not
+     * share an enum, and this is the only place the wording is read.
+     */
+    private fun responsibleLimitLabel(field: String): String =
+        when (field) {
+            "DEPOSIT_DAILY" -> "Your daily deposit limit"
+            "DEPOSIT_WEEKLY" -> "Your weekly deposit limit"
+            "DEPOSIT_MONTHLY" -> "Your monthly deposit limit"
+            "STAKE_PER_GAME" -> "Your per-game stake limit"
+            "LOSS_DAILY" -> "Your daily loss limit"
+            "LOSS_WEEKLY" -> "Your weekly loss limit"
+            else -> "Your limit"
+        }
+
+    /** Null is "No limit", which is a setting, not a missing value. */
+    private fun responsibleLimitValue(toUsd: BigDecimal?): String =
+        toUsd?.let { "$" + it.stripTrailingZeros().toPlainString() } ?: "No limit"
+
     private fun pushCopyFor(notification: Notification): Pair<String, String> {
         val from = notification.fromUser?.nickname ?: "Someone"
 
@@ -841,6 +910,14 @@ class NotificationService(
 
             NotificationType.AUTO_WITHDRAWAL_FILED -> {
                 "Auto-withdrawal requested" to "${notification.message.orEmpty()} — awaiting review."
+            }
+
+            NotificationType.RESPONSIBLE_LIMIT_RAISED -> {
+                "Your limit changed" to "${notification.message.orEmpty()} is now in effect."
+            }
+
+            NotificationType.RESPONSIBLE_BREAK_ENDED -> {
+                "Your break is over" to "Money play is open again — whenever you want it."
             }
 
             NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
@@ -961,6 +1038,25 @@ class NotificationService(
             // lands after the clock has run out is worse than none. The in-app
             // notification and the push are the whole delivery.
             NotificationType.TOURNAMENT_GAME_READY -> {
+                null
+            }
+
+            NotificationType.RESPONSIBLE_LIMIT_RAISED -> {
+                NotificationEmail(
+                    subject = "Your limit change is now in effect",
+                    title = "The change you asked for has landed",
+                    body = "${notification.message.orEmpty()} is now in effect. " +
+                        "You can lower it again at any time, and that takes effect straight away.",
+                    ctaLabel = "Review your limits",
+                    ctaPath = "/settings/responsible-play",
+                )
+            }
+
+            // Deliberately no email: nothing has to be done about it, and an
+            // inbox reminder that the money side is open again is exactly the
+            // nudge a player taking a break did not ask for. The in-app row is
+            // there when they look.
+            NotificationType.RESPONSIBLE_BREAK_ENDED -> {
                 null
             }
 

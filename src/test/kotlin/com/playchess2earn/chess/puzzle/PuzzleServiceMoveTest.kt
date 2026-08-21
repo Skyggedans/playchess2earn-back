@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
@@ -54,6 +55,7 @@ class PuzzleServiceMoveTest {
             broadcaster = mock(PuzzleBroadcaster::class.java),
             guard = guard,
             moneyService = moneyService,
+            responsibleGuard = mock(ResponsibleGuard::class.java),
             accountLockProvider = accountLockProvider,
             mapper = mapper,
             properties = properties,

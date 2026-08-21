@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
@@ -41,6 +42,7 @@ class TournamentServiceTest {
         playerRepository,
         entrantResolver,
         moneyService,
+        mock(ResponsibleGuard::class.java),
         MoneyProperties(enforce = enforce),
         TournamentProperties(paidEnabled = paidEnabled),
         guard,

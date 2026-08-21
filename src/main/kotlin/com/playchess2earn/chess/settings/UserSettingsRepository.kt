@@ -25,4 +25,36 @@ interface UserSettingsRepository : JpaRepository<UserSettings, Long> {
         @Param("camera") camera: Boolean,
         @Param("screen") screen: Boolean,
     ): Int
+
+    /**
+     * What a self-exclusion does to a player's visibility and their inbox.
+     *
+     * A targeted update rather than a rebuilt entity, for the reason
+     * [updateRecordingDefaults] gives — and because this runs from an event
+     * listener, where quietly rewriting fifteen unrelated columns from a stale
+     * read would be a real risk.
+     *
+     * The one email left on is deposits/withdrawals: the exclusion dialog
+     * promises "all emails stop, except payout confirmations", and that is the
+     * category the payout confirmation belongs to.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(
+        """
+        update UserSettings s
+        set s.onlineVisibility = com.playchess2earn.chess.shared.privacy.AudiencePolicy.NOBODY,
+            s.challengePolicy = com.playchess2earn.chess.shared.privacy.AudiencePolicy.NOBODY,
+            s.messagePolicy = com.playchess2earn.chess.shared.privacy.AudiencePolicy.NOBODY,
+            s.weeklyDigest = false,
+            s.notifyYourMoveEmail = false,
+            s.notifyFriendChallengesEmail = false,
+            s.notifyFriendsSocialEmail = false,
+            s.notifyTournamentStartingEmail = false,
+            s.notifyPairingsEmail = false,
+            s.notifyStakeSettledEmail = false,
+            s.notifyTribunalEmail = false
+        where s.userId = :userId
+        """,
+    )
+    fun withdrawFromView(@Param("userId") userId: Long): Int
 }

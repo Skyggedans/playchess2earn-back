@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
@@ -33,6 +34,7 @@ class TournamentService(
     private val tournamentPlayerRepository: TournamentPlayerRepository,
     private val tournamentEntrantResolver: TournamentEntrantResolver,
     private val moneyService: MoneyService,
+    private val responsibleGuard: ResponsibleGuard,
     private val moneyProperties: MoneyProperties,
     private val properties: TournamentProperties,
     private val guard: TournamentGuard,
@@ -120,6 +122,8 @@ class TournamentService(
         val deposit = fundTotal.add(sponsorAmount)
 
         if (deposit > BigDecimal.ZERO) {
+            responsibleGuard.requireStakeAllowed(organizer.id, deposit)
+
             if (!moneyService.hasMoneyOnBalance(organizer, deposit)) {
                 throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money to fund the prize")
             }
@@ -184,6 +188,7 @@ class TournamentService(
         val fee = if (tournament.prizeModel.chargesEntry) tournament.entryFee else BigDecimal.ZERO
 
         if (fee > BigDecimal.ZERO) {
+            responsibleGuard.requireStakeAllowed(user.id, fee)
             moneyService.reserve(user, MoneyService.REF_TOURNAMENT, tournament.id, fee)
         }
 

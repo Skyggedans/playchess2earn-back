@@ -7,6 +7,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleMoveDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleMoveResultDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionCreateDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
@@ -49,6 +50,7 @@ class PuzzleService(
     private val broadcaster: PuzzleBroadcaster,
     private val guard: PuzzleGuard,
     private val moneyService: MoneyService,
+    private val responsibleGuard: ResponsibleGuard,
     private val accountLockProvider: AccountLockProvider,
     private val mapper: PuzzleMapper,
     private val properties: PuzzleProperties,
@@ -100,6 +102,7 @@ class PuzzleService(
 
         requireStake(terms, dto.stake)
         requireUnlocked(user)
+        responsibleGuard.requireStakeAllowed(user.id, dto.stake)
 
         if (!moneyService.hasMoneyOnBalance(user, dto.stake)) {
             throw ApiException(HttpStatus.PAYMENT_REQUIRED, "Not enough balance")
@@ -235,6 +238,8 @@ class PuzzleService(
         session: PuzzleSession,
         terms: PuzzleModeProperties,
     ): Pair<PuzzleSessionDto, Boolean> {
+        // Taking a seat at somebody else's staked table is the same stake.
+        responsibleGuard.requireStakeAllowed(userId, session.stake)
         guard.claimActiveSession(userId, session.id)
         moneyService.reserve(user, MoneyService.REF_PUZZLE_SESSION, session.id, session.stake)
 

@@ -96,4 +96,12 @@ data class UserDto(
      */
     @param:JsonProperty("mute")
     val mute: ChatMuteDto? = null,
+    /**
+     * The caller's OWN standing responsible-gaming pause, on exactly the same
+     * terms as [lock]: `getCurrentUser` only, nullable so MapStruct may leave
+     * it unset, omitted from the payload entirely for everybody who is not
+     * paused.
+     */
+    @param:JsonProperty("responsibleBreak")
+    val responsibleBreak: ResponsibleBreakDto? = null,
 )

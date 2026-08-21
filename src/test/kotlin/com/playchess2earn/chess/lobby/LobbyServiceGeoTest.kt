@@ -2,6 +2,7 @@ package com.playchess2earn.chess.lobby
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -51,6 +52,7 @@ class LobbyServiceGeoTest {
         accountLockProvider = mock(AccountLockProvider::class.java),
         recordingPolicy = RecordingPolicy(RecordingProperties(), AntiCheatProperties()),
         geoGuard = geoGuard,
+        responsibleGuard = mock(ResponsibleGuard::class.java),
         limits = LobbyLimitsProperties(),
         antiCheat = AntiCheatProperties(),
         self = mock(LobbyService::class.java),

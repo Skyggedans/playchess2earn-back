@@ -5,6 +5,7 @@ import com.playchess2earn.chess.lobby.dto.LobbyCommissionDto
 import com.playchess2earn.chess.lobby.dto.LobbyFilterDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -71,6 +72,7 @@ class LobbyCommissionTest {
             accountLockProvider = accountLockProvider,
             recordingPolicy = RecordingPolicy(RecordingProperties(), AntiCheatProperties()),
             geoGuard = mock(GeoGuard::class.java),
+            responsibleGuard = mock(ResponsibleGuard::class.java),
             limits = LobbyLimitsProperties(),
             antiCheat = AntiCheatProperties(),
             self = mock(LobbyService::class.java),
