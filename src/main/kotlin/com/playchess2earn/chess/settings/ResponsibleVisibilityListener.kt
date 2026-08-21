@@ -3,7 +3,6 @@ package com.playchess2earn.chess.settings
 import com.playchess2earn.chess.shared.event.SelfExclusionStartedEvent
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 
 /**
  * Takes a self-excluded player out of view.
@@ -26,8 +25,12 @@ import org.springframework.transaction.annotation.Transactional
 class ResponsibleVisibilityListener(
     private val userSettingsRepository: UserSettingsRepository,
 ) {
+    // No @Transactional of its own: @ApplicationModuleListener already carries
+    // `@Transactional(propagation = REQUIRES_NEW)`, and adding a plain one on
+    // top overrides it with REQUIRED — which Spring refuses outright on a
+    // @TransactionalEventListener, taking the whole application context down at
+    // startup. There is no @SpringBootTest in this suite to catch that.
     @ApplicationModuleListener
-    @Transactional
     fun onSelfExclusionStarted(event: SelfExclusionStartedEvent) {
         // Create the row first if it has never been written: a player who never
         // opened Settings still has a profile to withdraw.
