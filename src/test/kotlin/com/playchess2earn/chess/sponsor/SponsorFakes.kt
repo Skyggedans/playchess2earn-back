@@ -119,6 +119,22 @@ class FakeSponsorAuditEventRepository :
     }
 }
 
+class FakeSponsorSettlementRepository :
+    SponsorSettlementRepository by mock(SponsorSettlementRepository::class.java) {
+    private val rows = mutableListOf<SponsorSettlement>()
+
+    fun all(): List<SponsorSettlement> = rows.toList()
+
+    override fun existsByTournamentId(tournamentId: String): Boolean =
+        rows.any { it.tournamentId == tournamentId }
+
+    override fun <S : SponsorSettlement> save(entity: S): S {
+        rows.add(entity)
+
+        return entity
+    }
+}
+
 class FakeUserRepository : UserRepository by mock(UserRepository::class.java) {
     private val rows = mutableMapOf<Long, User>()
 

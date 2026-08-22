@@ -39,6 +39,7 @@ class TournamentService(
     private val properties: TournamentProperties,
     private val guard: TournamentGuard,
     private val settlementService: TournamentSettlementService,
+    private val sponsorPort: SponsorPort,
 ) {
     /**
      * Creates a tournament and, for a money model, escrows the organizer's
@@ -69,7 +70,8 @@ class TournamentService(
             } else {
                 BigDecimal.ZERO
             }
-        val sponsorAmount = dto.sponsorAmount.takeIf { dto.sponsorName != null } ?: BigDecimal.ZERO
+        val funding = resolveSponsorFunding(organizer, dto)
+        val sponsorAmount = sponsorBoostFor(funding, dto)
         val splitBps = parseSplit(properties.defaultSplitBps)
 
         val tournament =
@@ -107,9 +109,15 @@ class TournamentService(
                     prizeFund = fundTotal,
                     prizeFundSplit = fundAmounts.joinToString(",").takeIf { fundAmounts.isNotEmpty() },
                     prizeSplitBps = properties.defaultSplitBps,
-                    sponsorName = dto.sponsorName?.trim()?.takeIf { it.isNotEmpty() },
-                    sponsorLogoUrl = dto.sponsorLogoUrl,
-                    sponsorAccent = dto.sponsorAccent,
+                    // With a registered brand the kit comes from the brand,
+                    // not from the client: a create request must not be able to
+                    // paint somebody else's logo onto an event.
+                    sponsorId = funding?.sponsorId,
+                    sponsorSlug = funding?.slug,
+                    sponsorFunderUserId = funding?.funder?.id.takeIf { sponsorAmount > BigDecimal.ZERO },
+                    sponsorName = funding?.name ?: dto.sponsorName?.trim()?.takeIf { it.isNotEmpty() },
+                    sponsorLogoUrl = funding?.logoUrl ?: dto.sponsorLogoUrl,
+                    sponsorAccent = funding?.accent ?: dto.sponsorAccent,
                     sponsorAmount = sponsorAmount,
                     sponsorSplit =
                         TournamentPrizes
@@ -119,16 +127,32 @@ class TournamentService(
                 ),
             )
 
-        val deposit = fundTotal.add(sponsorAmount)
+        // The organizer funds the prizes; the brand funds its own contribution.
+        // Two holds under one reference, so settlement releases and charges both
+        // in a single `settlePot` with no second path to keep in step.
+        if (fundTotal > BigDecimal.ZERO) {
+            responsibleGuard.requireStakeAllowed(organizer.id, fundTotal)
 
-        if (deposit > BigDecimal.ZERO) {
-            responsibleGuard.requireStakeAllowed(organizer.id, deposit)
-
-            if (!moneyService.hasMoneyOnBalance(organizer, deposit)) {
+            if (!moneyService.hasMoneyOnBalance(organizer, fundTotal)) {
                 throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money to fund the prize")
             }
 
-            moneyService.reserve(organizer, MoneyService.REF_TOURNAMENT, tournament.id, deposit)
+            moneyService.reserve(organizer, MoneyService.REF_TOURNAMENT, tournament.id, fundTotal)
+        }
+
+        if (funding != null && sponsorAmount > BigDecimal.ZERO) {
+            // Deliberately NOT behind `responsibleGuard`. A prize contribution
+            // is not a wager — the brand cannot play and cannot win — and
+            // `responsible` has no notion of spending, only of staking,
+            // depositing and losing. The brand's own ceilings do this job.
+            if (!moneyService.hasMoneyOnBalance(funding.funder, sponsorAmount)) {
+                throw ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "${funding.name} does not have enough to fund the contribution",
+                )
+            }
+
+            moneyService.reserve(funding.funder, MoneyService.REF_TOURNAMENT, tournament.id, sponsorAmount)
         }
 
         // Hand the tournament to the clock that will start it. The stale sweep
@@ -382,6 +406,68 @@ class TournamentService(
         if (created >= properties.maxPerOrganizerPerDay) {
             throw ApiException(HttpStatus.TOO_MANY_REQUESTS, "You have created too many tournaments today")
         }
+    }
+
+    /**
+     * The brand this request may spend for, or null when there is none.
+     *
+     * A refused brand is a refused request, not a request carried on without
+     * the brand: the event would go out advertising a contribution nobody was
+     * charged for. The adapter behind this port is deliberately not fail-soft
+     * for the same reason.
+     */
+    private fun resolveSponsorFunding(
+        organizer: User,
+        dto: TournamentCreateDto,
+    ): SponsorFunding? {
+        val sponsorId = dto.sponsorId ?: return null
+
+        return sponsorPort.resolveFunding(sponsorId, organizer.id!!)
+            ?: throw ApiException(HttpStatus.FORBIDDEN, "You cannot create a tournament for that brand")
+    }
+
+    /**
+     * What the brand is actually held for.
+     *
+     * Zero when money is switched off, rather than a refusal: the client hides
+     * the amount in that configuration and a stale tab must not become an
+     * error. The brand still appears on the event — the header, the badge and
+     * the link to its page all work — it simply funds nothing.
+     */
+    private fun sponsorBoostFor(
+        funding: SponsorFunding?,
+        dto: TournamentCreateDto,
+    ): BigDecimal {
+        if (funding == null) {
+            // A free-text sponsor name is credit-only: a thank-you, not a
+            // payer. Prize money needs somebody to charge, and a string is not
+            // somebody — this is also what closes the hole where any
+            // authenticated caller could name an arbitrary brand and a sum.
+            if (dto.sponsorAmount > BigDecimal.ZERO) {
+                throw ApiException(HttpStatus.BAD_REQUEST, "Prize money needs a registered brand")
+            }
+
+            return BigDecimal.ZERO
+        }
+
+        if (!funding.moneyAllowed) return BigDecimal.ZERO
+        if (dto.sponsorAmount <= BigDecimal.ZERO) return BigDecimal.ZERO
+
+        if (dto.sponsorAmount < funding.minBoostUsd) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "A contribution starts at ${funding.minBoostUsd}",
+            )
+        }
+
+        if (dto.sponsorAmount > funding.maxBoostUsd) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "${funding.name} cannot contribute more than ${funding.maxBoostUsd} to one event",
+            )
+        }
+
+        return dto.sponsorAmount.setScale(2, RoundingMode.HALF_UP)
     }
 
     private fun validateMoney(

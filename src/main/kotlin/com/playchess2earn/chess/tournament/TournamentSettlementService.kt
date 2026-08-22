@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tournament
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.event.TournamentPrizeWonEvent
+import com.playchess2earn.chess.shared.event.TournamentSponsorSettledEvent
 import org.springframework.context.ApplicationEventPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
@@ -86,15 +87,50 @@ class TournamentSettlementService(
     }
 
     /**
+     * How much of the brand's contribution actually reached a filled place.
+     *
+     * Pure, and zipped exactly as [payoutsFor] zips, so the two can never
+     * disagree about which places were filled. Whatever this does not cover is
+     * what comes back to the brand — there is no separate refund path to get
+     * wrong, because `settlePot` releases the whole hold first and only then
+     * charges this much of it.
+     */
+    fun sponsorPaidFor(
+        tournament: Tournament,
+        ranked: List<TournamentPlayer>,
+    ): BigDecimal {
+        if (tournament.sponsorAmount <= BigDecimal.ZERO) return BigDecimal.ZERO
+
+        val pool = TournamentPrizes.poolFor(tournament, ranked.size.toLong())
+
+        return TournamentPrizes
+            .placesFor(tournament, pool)
+            .zip(ranked)
+            .filter { (place, _) -> place.amount > BigDecimal.ZERO }
+            .fold(BigDecimal.ZERO) { sum, (place, _) -> sum.add(place.sponsorBoost) }
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+    }
+
+    /**
      * A tournament that never really happened. Every escrow goes back
-     * untouched — the organizer's deposit and every entry fee alike.
+     * untouched — the organizer's deposit, every entry fee, and the brand's
+     * contribution alike.
+     *
+     * The brand's money is escrowed whatever the prize model, so the release
+     * cannot be conditioned on [TournamentPrizeModel.hasMoney]. It used to be,
+     * and a cancelled FREE event with a boost left the hold in place forever
+     * with `settled_at` already stamped — past the reach of any sweep.
      */
     private fun refund(tournament: Tournament) {
-        if (tournament.prizeModel.hasMoney) {
+        val boost = tournament.sponsorAmount
+
+        if (tournament.prizeModel.hasMoney || boost > BigDecimal.ZERO) {
             moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
         }
 
         tournamentRepository.save(tournament.copy(settledAt = Instant.now()))
+
+        publishSponsorSettled(tournament, paid = BigDecimal.ZERO, refunded = boost)
     }
 
     private fun pay(
@@ -104,11 +140,19 @@ class TournamentSettlementService(
         val payouts = payoutsFor(tournament, ranked)
         val byUser = payouts.associateBy { it.userId }
 
+        // A brand's contribution is real money on a real balance, so an event
+        // with a boost pays out even under a prize model that otherwise would
+        // not. Reading only `hasMoney` here is what left a boosted FREE event
+        // holding escrow forever.
+        val paysMoney = tournament.prizeModel.hasMoney || tournament.sponsorAmount > BigDecimal.ZERO
+
         // Placements are recorded for everyone, not only the paid — the final
         // standings show where each player came, and a free tournament has no
-        // payouts at all.
+        // payouts at all. `paidAt` is stamped only when something was actually
+        // paid: it used to be written before the early return below, telling
+        // players they had been paid a prize that never moved.
         ranked.forEachIndexed { index, player ->
-            val payout = byUser[player.user.id]
+            val payout = byUser[player.user.id].takeIf { paysMoney }
 
             playerRepository.save(
                 player.copy(
@@ -119,7 +163,7 @@ class TournamentSettlementService(
             )
         }
 
-        if (!tournament.prizeModel.hasMoney) {
+        if (!paysMoney) {
             tournamentRepository.save(tournament.copy(settledAt = Instant.now()))
 
             return
@@ -142,16 +186,26 @@ class TournamentSettlementService(
             return
         }
 
+        val entries = entriesFor(tournament, ranked, total)
+        val sponsorPaid = sponsorPaidFor(tournament, ranked)
+
         moneyService.settlePot(
             referenceType = MoneyService.REF_TOURNAMENT,
             referenceId = tournament.id,
-            entries = entriesFor(tournament, ranked, total),
+            entries = entries,
             payouts = payouts.associate { it.userId to it.amount },
             winType = BalanceTxType.TOURNAMENT_WIN,
             lossType = BalanceTxType.TOURNAMENT_LOSS,
+            types = sponsorTypeOverride(tournament, entries, sponsorPaid),
         )
 
         tournamentRepository.save(tournament.copy(settledAt = Instant.now(), pot = pot))
+
+        publishSponsorSettled(
+            tournament,
+            paid = sponsorPaid,
+            refunded = tournament.sponsorAmount.subtract(sponsorPaid),
+        )
 
         payouts.forEach {
             eventPublisher.publishEvent(
@@ -179,19 +233,91 @@ class TournamentSettlementService(
      * out** rather than the whole fund. That is what makes undistributed prize
      * money — fewer finishers than paying places — stay with them, with no
      * separate refund path to get wrong.
+     *
+     * A brand's contribution is charged to whoever was billing when the event
+     * was created, and only for the part of it that reached a filled place. It
+     * is **added** to whatever that person already owes rather than replacing
+     * it, because the billing member may be the organizer — overwriting would
+     * leave the prize fund uncharged, and a separate entry would charge them
+     * twice for the same event.
      */
-    private fun entriesFor(
+    fun entriesFor(
         tournament: Tournament,
         ranked: List<TournamentPlayer>,
         totalPaid: BigDecimal,
-    ): Map<Long, BigDecimal> =
-        if (tournament.prizeModel.chargesEntry) {
-            ranked
-                .filter { it.entryPaid > BigDecimal.ZERO }
-                .associate { it.user.id!! to it.entryPaid }
-        } else {
-            mapOf(tournament.organizer.id!! to totalPaid)
+    ): Map<Long, BigDecimal> {
+        val sponsorPaid = sponsorPaidFor(tournament, ranked)
+        val base = totalPaid.subtract(sponsorPaid)
+
+        val entries: MutableMap<Long, BigDecimal> =
+            if (tournament.prizeModel.chargesEntry) {
+                ranked
+                    .filter { it.entryPaid > BigDecimal.ZERO }
+                    .associate { it.user.id!! to it.entryPaid }
+                    .toMutableMap()
+            } else if (base > BigDecimal.ZERO) {
+                mutableMapOf(tournament.organizer.id!! to base)
+            } else {
+                mutableMapOf()
+            }
+
+        val funderId = tournament.sponsorFunderUserId
+
+        if (funderId != null && sponsorPaid > BigDecimal.ZERO) {
+            entries[funderId] = (entries[funderId] ?: BigDecimal.ZERO).add(sponsorPaid)
         }
+
+        return entries
+    }
+
+    /**
+     * Labels the brand's ledger row `SPONSORSHIP_SPEND` instead of
+     * `TOURNAMENT_LOSS`, which is what a brand would otherwise read on a paid
+     * dashboard about an event it never entered.
+     *
+     * Applied only when the funder owes nothing else. A billing member who is
+     * also the organizer nets to a single row, and one row cannot carry two
+     * types — so it keeps the tournament label, which is the truer of the two
+     * for somebody who did both.
+     */
+    private fun sponsorTypeOverride(
+        tournament: Tournament,
+        entries: Map<Long, BigDecimal>,
+        sponsorPaid: BigDecimal,
+    ): Map<Long, BalanceTxType> {
+        val funderId = tournament.sponsorFunderUserId ?: return emptyMap()
+
+        if (sponsorPaid <= BigDecimal.ZERO) return emptyMap()
+        if ((entries[funderId] ?: BigDecimal.ZERO) > sponsorPaid) return emptyMap()
+
+        return mapOf(funderId to BalanceTxType.SPONSORSHIP_SPEND)
+    }
+
+    /**
+     * Tells `sponsor` what became of the contribution, once the money has
+     * already moved. It writes the receipt down; it does not decide it.
+     */
+    private fun publishSponsorSettled(
+        tournament: Tournament,
+        paid: BigDecimal,
+        refunded: BigDecimal,
+    ) {
+        val sponsorId = tournament.sponsorId ?: return
+        val funderId = tournament.sponsorFunderUserId ?: return
+
+        if (tournament.sponsorAmount <= BigDecimal.ZERO) return
+
+        eventPublisher.publishEvent(
+            TournamentSponsorSettledEvent(
+                tournamentId = tournament.id,
+                sponsorId = sponsorId,
+                funderUserId = funderId,
+                boostPromised = tournament.sponsorAmount.setScale(2, java.math.RoundingMode.HALF_UP),
+                boostPaid = paid.setScale(2, java.math.RoundingMode.HALF_UP),
+                boostRefunded = refunded.setScale(2, java.math.RoundingMode.HALF_UP),
+            ),
+        )
+    }
 
     private companion object {
         val log = LoggerFactory.getLogger(TournamentSettlementService::class.java)

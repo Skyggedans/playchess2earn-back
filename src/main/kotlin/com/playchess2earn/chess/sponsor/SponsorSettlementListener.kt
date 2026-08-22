@@ -1,0 +1,87 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.shared.event.TournamentSponsorSettledEvent
+import org.slf4j.LoggerFactory
+import org.springframework.modulith.events.ApplicationModuleListener
+import org.springframework.stereotype.Component
+import java.util.Date
+
+/**
+ * Writes down what a settled tournament did with a brand's contribution.
+ *
+ * The money has already moved by the time this runs — `tournament` decides,
+ * `sponsor` records. That is why it is an event and not a port: the bookkeeping
+ * must not be able to break settlement, and if a listener ever drops one the
+ * ledger still has the truth to rebuild from.
+ *
+ * **No `@Transactional` here.** `@ApplicationModuleListener` already implies
+ * `REQUIRES_NEW`, and a second one stops the application context from starting
+ * — `ModuleListenerAnnotationTest` fails the build rather than letting that
+ * reach a deploy.
+ *
+ * Idempotent on the receipt's `UNIQUE(tournament_id)`: events re-publish, and a
+ * second receipt would double every figure the brand's dashboard shows.
+ */
+@Component
+class SponsorSettlementListener(
+    private val sponsorRepository: SponsorRepository,
+    private val settlementRepository: SponsorSettlementRepository,
+    private val campaignRepository: SponsorCampaignRepository,
+    private val campaignEventRepository: SponsorCampaignEventRepository,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    @ApplicationModuleListener
+    fun onTournamentSponsorSettled(event: TournamentSponsorSettledEvent) {
+        if (settlementRepository.existsByTournamentId(event.tournamentId)) {
+            log.debug("Sponsorship for {} is already recorded", event.tournamentId)
+
+            return
+        }
+
+        val sponsor = sponsorRepository.findById(event.sponsorId).orElse(null)
+
+        if (sponsor == null) {
+            log.warn("Settled tournament {} names brand {}, which is gone", event.tournamentId, event.sponsorId)
+
+            return
+        }
+
+        val now = Date()
+        val campaignEvent = campaignEventRepository.findByTournamentId(event.tournamentId)
+
+        settlementRepository.save(
+            SponsorSettlement(
+                sponsorId = event.sponsorId,
+                campaignId = campaignEvent?.campaign?.id,
+                tournamentId = event.tournamentId,
+                funderUserId = event.funderUserId,
+                boostPromised = event.boostPromised,
+                boostPaid = event.boostPaid,
+                boostRefunded = event.boostRefunded,
+                paidAt = now,
+            ),
+        )
+
+        campaignEvent?.let { attached ->
+            campaignEventRepository.save(
+                attached.copy(paidAmount = event.boostPaid, refundedAmount = event.boostRefunded),
+            )
+
+            val campaign = attached.campaign
+
+            campaignRepository.save(
+                campaign.copy(
+                    spentBoost = campaign.spentBoost.add(event.boostPaid),
+                    refundedBoost = campaign.refundedBoost.add(event.boostRefunded),
+                ),
+            )
+        }
+
+        // "Sponsor since March 2024" dates from the first event a brand
+        // actually funded, not from the day it filled in a form. Only set once.
+        if (sponsor.sponsorSince == null && event.boostPaid > java.math.BigDecimal.ZERO) {
+            sponsorRepository.save(sponsor.copy(sponsorSince = now))
+        }
+    }
+}

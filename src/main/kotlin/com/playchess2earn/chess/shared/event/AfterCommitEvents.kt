@@ -354,3 +354,24 @@ data class ResponsibleLimitRaiseAppliedEvent(
 data class ResponsibleBreakEndedEvent(
     val userId: Long,
 )
+
+/**
+ * A sponsored tournament has settled, and this is what became of the brand's
+ * contribution.
+ *
+ * An event rather than a port because the receipt is bookkeeping: it must not
+ * be able to break settlement, and it is reconstructible from the ledger if a
+ * listener ever drops one. The money has already moved by the time this
+ * travels — `sponsor` writes down what happened, it does not decide it.
+ *
+ * [boostPromised] always equals [boostPaid] plus [boostRefunded]. They are kept
+ * apart rather than netted because a brand reconciles against all three.
+ */
+data class TournamentSponsorSettledEvent(
+    val tournamentId: String,
+    val sponsorId: Long,
+    val funderUserId: Long,
+    val boostPromised: BigDecimal,
+    val boostPaid: BigDecimal,
+    val boostRefunded: BigDecimal,
+)

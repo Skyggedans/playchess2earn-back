@@ -34,6 +34,18 @@ class TournamentServiceTest {
     private val guard = mock(TournamentGuard::class.java)
     private val settlementService = mock(TournamentSettlementService::class.java)
 
+    /**
+     * Stands in for the `sponsor` module. Returning null is the refusal path,
+     * and it is the default because most tournaments have no brand at all.
+     */
+    private var funding: SponsorFunding? = null
+
+    private val sponsorPort =
+        object : SponsorPort {
+            override fun resolveFunding(sponsorId: Long, actorUserId: Long): SponsorFunding? =
+                funding?.takeIf { it.sponsorId == sponsorId }
+        }
+
     private fun service(
         paidEnabled: Boolean = false,
         enforce: Boolean = false,
@@ -47,6 +59,7 @@ class TournamentServiceTest {
         TournamentProperties(paidEnabled = paidEnabled),
         guard,
         settlementService,
+        sponsorPort,
     )
 
     @Test
@@ -339,6 +352,169 @@ class TournamentServiceTest {
     /** Mockito's `any()` hands back null, which a non-null Kotlin parameter rejects. */
     private fun <T> nn(value: T?): T = value as T
 
+    // ---- sponsorship -----------------------------------------------------
+
+    @Test
+    fun theBoostIsEscrowedAgainstTheBrandNotTheOrganizer() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(true)
+        funding = brandFunding()
+
+        service(paidEnabled = true, enforce = true).create(
+            organizer(),
+            createDto(
+                prizeModel = TournamentPrizeModel.FUNDED,
+                prizeFund = listOf(BigDecimal("500"), BigDecimal("250"), BigDecimal("100")),
+                sponsorId = BRAND_ID,
+                sponsorAmount = BigDecimal("300"),
+            ),
+        )
+
+        val reserved = reserveCalls()
+
+        // Two holds, one reference: 850 off the organizer, 300 off the brand's
+        // billing member. Before this the organizer was charged all 1150.
+        assertThat(reserved).containsExactly(
+            ORGANIZER_ID to BigDecimal("850.00"),
+            FUNDER_ID to BigDecimal("300.00"),
+        )
+    }
+
+    @Test
+    fun prizeMoneyWithoutARegisteredBrandIsRefused() {
+        // The hole this closes: any authenticated caller could name an
+        // arbitrary brand and an arbitrary sum, and it was escrowed.
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorName = "NORDWING", sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("needs a registered brand")
+    }
+
+    @Test
+    fun aBrandTheCallerDoesNotActForIsRefused() {
+        funding = null
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("cannot create a tournament for that brand")
+    }
+
+    @Test
+    fun aContributionAboveTheBrandsCeilingIsRefused() {
+        funding = brandFunding(maxBoost = BigDecimal("250"))
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("cannot contribute more than")
+    }
+
+    @Test
+    fun theBrandKitOverridesWhateverTheClientSent() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(true)
+        funding = brandFunding()
+
+        val created =
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(
+                    sponsorId = BRAND_ID,
+                    sponsorName = "SOMEBODY ELSE",
+                    sponsorAmount = BigDecimal("300"),
+                ),
+            )
+
+        assertThat(created.sponsorName).isEqualTo("NORDWING")
+        assertThat(created.sponsorSlug).isEqualTo("nordwing")
+        assertThat(created.sponsorId).isEqualTo(BRAND_ID)
+        assertThat(created.sponsorFunderUserId).isEqualTo(FUNDER_ID)
+    }
+
+    @Test
+    fun withBrandMoneyOffTheBrandIsStillNamedAndNothingIsHeld() {
+        // A stale tab must not become a 500. The header, the badge and the link
+        // all work; the event simply funds nothing.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        funding = brandFunding(moneyAllowed = false)
+
+        val created =
+            service().create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+            )
+
+        assertThat(created.sponsorName).isEqualTo("NORDWING")
+        assertThat(created.sponsorAmount).isEqualByComparingTo("0.00")
+        assertThat(created.sponsorFunderUserId).isNull()
+        assertThat(reserveCalls()).isEmpty()
+    }
+
+    @Test
+    fun aCreditOnlySponsorIsKeptButCanNeverCarryMoney() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val created = service().create(organizer(), createDto(sponsorName = "NORDWING"))
+
+        assertThat(created.sponsorName).isEqualTo("NORDWING")
+        assertThat(created.sponsorId).isNull()
+        assertThat(created.sponsorAmount).isEqualByComparingTo("0.00")
+        assertThat(reserveCalls()).isEmpty()
+    }
+
+    @Test
+    fun aBrandThatCannotCoverItsOwnContributionIsRefusedByName() {
+        // The refusal must name the brand, not the organizer — it is not the
+        // organizer's balance that came up short.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(false)
+        funding = brandFunding()
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("NORDWING does not have enough")
+    }
+
+    /** (userId, amount) of every escrow taken, in the order it was taken. */
+    private fun reserveCalls(): List<Pair<Long, BigDecimal>> =
+        org.mockito.Mockito
+            .mockingDetails(moneyService)
+            .invocations
+            .filter { it.method.name == "reserve" && it.arguments.size == 4 }
+            .map { (it.arguments[0] as User).id!! to (it.arguments[3] as BigDecimal) }
+
+    private fun brandFunding(
+        maxBoost: BigDecimal = BigDecimal("25000"),
+        moneyAllowed: Boolean = true,
+    ) = SponsorFunding(
+        sponsorId = BRAND_ID,
+        slug = "nordwing",
+        name = "NORDWING",
+        logoUrl = null,
+        accent = "#c9d645",
+        funder = User(id = FUNDER_ID, email = "f@example.com", nickname = "billing", roles = listOf(UserRole.USER)),
+        maxBoostUsd = maxBoost,
+        minBoostUsd = BigDecimal("50"),
+        moneyAllowed = moneyAllowed,
+    )
+
     private fun createDto(
         startsAt: Instant = Instant.now().plus(Duration.ofHours(1)),
         durationMins: Int = 60,
@@ -351,6 +527,9 @@ class TournamentServiceTest {
         prizeModel: TournamentPrizeModel = TournamentPrizeModel.FREE,
         entryFee: BigDecimal = BigDecimal.ZERO,
         prizeFund: List<BigDecimal> = emptyList(),
+        sponsorId: Long? = null,
+        sponsorName: String? = null,
+        sponsorAmount: BigDecimal = BigDecimal.ZERO,
     ) = TournamentCreateDto(
         name = "Friday Night Blitz",
         visibility = visibility,
@@ -364,6 +543,9 @@ class TournamentServiceTest {
         prizeModel = prizeModel,
         entryFee = entryFee,
         prizeFund = prizeFund,
+        sponsorId = sponsorId,
+        sponsorName = sponsorName,
+        sponsorAmount = sponsorAmount,
     )
 
     private fun saved(
@@ -436,5 +618,9 @@ class TournamentServiceTest {
     private companion object {
         const val ORGANIZER_ID = 1L
         const val PLAYER_ID = 7L
+        const val BRAND_ID = 42L
+
+        /** The brand's billing member — a different person from the organizer. */
+        const val FUNDER_ID = 77L
     }
 }

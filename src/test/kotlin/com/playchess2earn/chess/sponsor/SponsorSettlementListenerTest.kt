@@ -1,0 +1,137 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.shared.event.TournamentSponsorSettledEvent
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import java.math.BigDecimal
+import java.util.Date
+
+/**
+ * Recording what a settled tournament did with a brand's contribution.
+ *
+ * The listener is bookkeeping downstream of money that has already moved, so
+ * the properties worth pinning are all about not corrupting the record: not
+ * writing twice, not inventing a "sponsor since" date, and surviving a brand
+ * that has since been deleted.
+ */
+class SponsorSettlementListenerTest {
+    private lateinit var sponsors: FakeSponsorRepository
+    private lateinit var settlements: FakeSponsorSettlementRepository
+    private lateinit var listener: SponsorSettlementListener
+
+    @BeforeEach
+    fun setUp() {
+        sponsors = FakeSponsorRepository()
+        settlements = FakeSponsorSettlementRepository()
+
+        listener = SponsorSettlementListener(
+            sponsorRepository = sponsors,
+            settlementRepository = settlements,
+            campaignRepository = mock(SponsorCampaignRepository::class.java),
+            campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
+        )
+    }
+
+    private fun brand(sponsorSince: Date? = null): Sponsor =
+        sponsors.save(
+            Sponsor(
+                slug = "nordwing",
+                name = "NORDWING",
+                status = SponsorStatus.VERIFIED,
+                sponsorSince = sponsorSince,
+            ),
+        )
+
+    private fun event(
+        sponsorId: Long,
+        tournamentId: String = "t1",
+        promised: String = "500.00",
+        paid: String = "400.00",
+        refunded: String = "100.00",
+    ) = TournamentSponsorSettledEvent(
+        tournamentId = tournamentId,
+        sponsorId = sponsorId,
+        funderUserId = 77L,
+        boostPromised = BigDecimal(promised),
+        boostPaid = BigDecimal(paid),
+        boostRefunded = BigDecimal(refunded),
+    )
+
+    @Test
+    fun `the receipt keeps promised, paid and refunded apart`() {
+        val sponsor = brand()
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        val receipt = settlements.all().single()
+
+        assertThat(receipt.boostPromised).isEqualByComparingTo("500.00")
+        assertThat(receipt.boostPaid).isEqualByComparingTo("400.00")
+        assertThat(receipt.boostRefunded).isEqualByComparingTo("100.00")
+        assertThat(receipt.funderUserId).isEqualTo(77L)
+    }
+
+    @Test
+    fun `a replayed event does not write a second receipt`() {
+        // Events re-publish. A second receipt would double every figure the
+        // brand's dashboard shows.
+        val sponsorId = brand().id!!
+
+        listener.onTournamentSponsorSettled(event(sponsorId))
+        listener.onTournamentSponsorSettled(event(sponsorId))
+
+        assertThat(settlements.all()).hasSize(1)
+    }
+
+    @Test
+    fun `a second event for a different tournament is recorded`() {
+        val sponsorId = brand().id!!
+
+        listener.onTournamentSponsorSettled(event(sponsorId, tournamentId = "t1"))
+        listener.onTournamentSponsorSettled(event(sponsorId, tournamentId = "t2"))
+
+        assertThat(settlements.all().map { it.tournamentId }).containsExactly("t1", "t2")
+    }
+
+    @Test
+    fun `the brand has been a sponsor since the first event it actually funded`() {
+        // Not since the day it filled in a form.
+        val sponsor = brand()
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        assertThat(sponsors.findBySlug("nordwing")?.sponsorSince).isNotNull()
+    }
+
+    @Test
+    fun `an event that paid the brand's money back does not make it a sponsor`() {
+        val sponsor = brand()
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!, paid = "0.00", refunded = "500.00"))
+
+        assertThat(sponsors.findBySlug("nordwing")?.sponsorSince).isNull()
+        // The receipt is still written: the brand needs to see the money came back.
+        assertThat(settlements.all()).hasSize(1)
+    }
+
+    @Test
+    fun `a brand that has already been sponsoring keeps its original date`() {
+        val original = Date(1_700_000_000_000)
+        val sponsor = brand(sponsorSince = original)
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        assertThat(sponsors.findBySlug("nordwing")?.sponsorSince).isEqualTo(original)
+    }
+
+    @Test
+    fun `an event naming a brand that is gone is logged rather than thrown`() {
+        // Bookkeeping must not be able to break anything: the money has already
+        // moved by the time this runs.
+        listener.onTournamentSponsorSettled(event(sponsorId = 999L))
+
+        assertThat(settlements.all()).isEmpty()
+    }
+}

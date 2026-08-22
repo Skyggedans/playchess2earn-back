@@ -52,6 +52,8 @@ data class TournamentCardDto(
     val rated: Boolean,
     val sponsorName: String?,
     val sponsorAccent: String?,
+    /** Set only for a registered brand, so the row can link to its page. */
+    val sponsorSlug: String?,
     /** Whether the viewer is registered. Always false for a guest. */
     val joined: Boolean,
     val serverNow: Long,
@@ -168,6 +170,8 @@ data class TournamentDetailDto(
     val sponsorName: String?,
     val sponsorLogoUrl: String?,
     val sponsorAccent: String?,
+    /** Set only for a registered brand, so the header can link to its page. */
+    val sponsorSlug: String?,
     /** Present only for the organizer, so they can share the private link. */
     val inviteToken: String?,
     val me: TournamentMeDto?,
@@ -315,6 +319,18 @@ data class TournamentCreateDto(
     @field:DecimalMin("0.0") val entryFee: BigDecimal = BigDecimal.ZERO,
     /** Guaranteed prize fund, best place first. Only for [TournamentPrizeModel.FUNDED]. */
     val prizeFund: List<BigDecimal> = emptyList(),
+    /**
+     * The registered brand funding this event.
+     *
+     * With it set, [sponsorName], [sponsorLogoUrl] and [sponsorAccent] sent by
+     * the client are **ignored** — the brand kit is taken from the brand — and
+     * [sponsorAmount] is escrowed against the brand's billing member.
+     *
+     * Without it, a [sponsorName] is credit-only: the header and the badge still
+     * appear, but [sponsorAmount] must be zero. Prize money needs somebody to
+     * charge, and a free-text string is not somebody.
+     */
+    val sponsorId: Long? = null,
     val sponsorName: String? = null,
     val sponsorLogoUrl: String? = null,
     @field:Size(max = 16) val sponsorAccent: String? = null,

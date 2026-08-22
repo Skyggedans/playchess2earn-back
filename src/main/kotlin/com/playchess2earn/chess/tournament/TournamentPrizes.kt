@@ -45,7 +45,12 @@ object TournamentPrizes {
     ): BigDecimal =
         when (tournament.prizeModel) {
             TournamentPrizeModel.FREE -> {
-                BigDecimal.ZERO
+                // Zero unless a brand put money in. A free event with a boost
+                // still advertises a pool and still pays a ladder, and
+                // settlement refuses to distribute more than the pool it is
+                // told about — reading this as a flat zero made a boosted free
+                // event unsettleable.
+                tournament.sponsorAmount.setScale(2, RoundingMode.HALF_UP)
             }
 
             TournamentPrizeModel.FUNDED -> {

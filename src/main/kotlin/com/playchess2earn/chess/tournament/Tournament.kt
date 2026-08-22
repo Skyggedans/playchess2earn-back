@@ -151,6 +151,29 @@ class Tournament(
      */
     @Column(name = "prize_split_bps", nullable = false, length = 255)
     val prizeSplitBps: String = DEFAULT_SPLIT_BPS,
+    /**
+     * The registered brand behind [sponsorName], when there is one.
+     *
+     * A plain scalar, not a `@ManyToOne`: `tournament` must not be able to walk
+     * into `sponsor` state from a read path, and the module edge points the
+     * other way. The name, logo and accent beside it stay as a snapshot taken at
+     * create time — a brand that rebrands must not repaint an event that already
+     * ran under the old mark.
+     *
+     * Null with a [sponsorName] set is the credit-only case: an organizer
+     * thanking a brand that has no account here. It can never carry money.
+     */
+    @Column(name = "sponsor_id")
+    val sponsorId: Long? = null,
+    /** Snapshotted so the header can link to `/sponsor/{slug}` without a join. */
+    @Column(name = "sponsor_slug", length = 64)
+    val sponsorSlug: String? = null,
+    /**
+     * Whose balance the contribution was escrowed against, captured at create
+     * time. Billing changes hands; the person actually charged must not.
+     */
+    @Column(name = "sponsor_funder_user_id")
+    val sponsorFunderUserId: Long? = null,
     @Column(name = "sponsor_name")
     val sponsorName: String? = null,
     @Column(name = "sponsor_logo_url")
@@ -237,6 +260,9 @@ fun Tournament.copy(
     prizeFund: BigDecimal = this.prizeFund,
     prizeFundSplit: String? = this.prizeFundSplit,
     prizeSplitBps: String = this.prizeSplitBps,
+    sponsorId: Long? = this.sponsorId,
+    sponsorSlug: String? = this.sponsorSlug,
+    sponsorFunderUserId: Long? = this.sponsorFunderUserId,
     sponsorName: String? = this.sponsorName,
     sponsorLogoUrl: String? = this.sponsorLogoUrl,
     sponsorAccent: String? = this.sponsorAccent,
@@ -285,6 +311,9 @@ fun Tournament.copy(
         prizeFund = prizeFund,
         prizeFundSplit = prizeFundSplit,
         prizeSplitBps = prizeSplitBps,
+        sponsorId = sponsorId,
+        sponsorSlug = sponsorSlug,
+        sponsorFunderUserId = sponsorFunderUserId,
         sponsorName = sponsorName,
         sponsorLogoUrl = sponsorLogoUrl,
         sponsorAccent = sponsorAccent,

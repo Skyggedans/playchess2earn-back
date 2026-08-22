@@ -61,6 +61,7 @@ class TournamentMapper {
             rated = tournament.rated,
             sponsorName = tournament.sponsorName,
             sponsorAccent = tournament.sponsorAccent,
+            sponsorSlug = tournament.sponsorSlug,
             joined = joined,
             serverNow = now.toEpochMilli(),
         )
@@ -120,6 +121,7 @@ class TournamentMapper {
             sponsorName = tournament.sponsorName,
             sponsorLogoUrl = tournament.sponsorLogoUrl,
             sponsorAccent = tournament.sponsorAccent,
+            sponsorSlug = tournament.sponsorSlug,
             inviteToken = tournament.inviteToken.takeIf { viewerIsOrganizer },
             me = me?.let { toMeDto(it, myRank, pointsToPrizeZone) },
             serverNow = now.toEpochMilli(),
@@ -149,7 +151,11 @@ class TournamentMapper {
                     )
                 },
             sponsorBoost = tournament.sponsorAmount,
-            escrowed = tournament.prizeModel.hasMoney && !paidOut,
+            // A brand's contribution is escrowed whatever the prize model, so a
+            // FREE event with a boost is genuinely holding money. Reading only
+            // hasMoney here said "nothing is held" while somebody's balance was
+            // short by the whole boost.
+            escrowed = (tournament.prizeModel.hasMoney || tournament.sponsorAmount > BigDecimal.ZERO) && !paidOut,
             paidOut = paidOut,
         )
     }
