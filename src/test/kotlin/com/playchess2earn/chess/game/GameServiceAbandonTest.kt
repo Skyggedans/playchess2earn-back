@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -36,6 +37,7 @@ class GameServiceAbandonTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java)
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
     private val self = mock(GameService::class.java)
     private val reputationPort = mock(ReputationPort::class.java)
@@ -56,6 +58,7 @@ class GameServiceAbandonTest {
             eventPublisher = eventPublisher,
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
+            fairPlayRefundRepository = fairPlayRefundRepository,
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
             runningGamesService = mock(RunningGamesService::class.java),

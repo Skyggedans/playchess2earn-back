@@ -7,12 +7,19 @@ import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
+import com.playchess2earn.chess.crypto.PayoutHold
+import com.playchess2earn.chess.shared.reputation.ReputationStandingPort
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
+import com.playchess2earn.chess.shared.reputation.ReputationGatingProperties
+import com.playchess2earn.chess.shared.reputation.ReputationBand
+import com.playchess2earn.chess.shared.reputation.ReputationStanding
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
 import java.util.Optional
+import java.time.Duration
 
 /**
  * Whether a withdrawal approves itself or waits for a human.
@@ -29,9 +36,15 @@ class PayoutHoldAdapterTest {
 
     private val suspect = User(id = 1L, email = "s@example.com", nickname = "suspect", roles = listOf(UserRole.USER))
 
+    private val standingPort = mock(ReputationStandingPort::class.java)
+
+    private fun reputationGuard(enforce: Boolean = true) =
+        ReputationGuard(standingPort, ReputationGatingProperties(enforce = enforce))
+
     private fun adapter(
         autodetect: Boolean = true,
         antiCheat: Boolean = true,
+        gatingEnforced: Boolean = true,
     ) = PayoutHoldAdapter(
         tribunalCaseRepository = caseRepository,
         riskService = riskService,
@@ -39,6 +52,7 @@ class PayoutHoldAdapterTest {
         userRepository = userRepository,
         properties = TribunalAutoDetectProperties(enabled = autodetect),
         antiCheat = AntiCheatProperties(enabled = antiCheat),
+        reputationGuard = reputationGuard(enforce = gatingEnforced),
     )
 
     private fun knownUser() {
@@ -47,7 +61,7 @@ class PayoutHoldAdapterTest {
 
     private fun openCase(open: Boolean) {
         given(
-            caseRepository.existsByAccusedNicknameAndTypeAndStatus(
+            caseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
                 "suspect",
                 TribunalCaseType.ENGINE_ASSISTANCE,
                 CaseStatus.OPEN,
@@ -74,7 +88,7 @@ class PayoutHoldAdapterTest {
         knownUser()
         openCase(true)
 
-        assertThat(adapter().holdReason(1L)).isNotNull()
+        assertThat(adapter().hold(1L)).isNotNull()
     }
 
     @Test
@@ -85,7 +99,7 @@ class PayoutHoldAdapterTest {
         openCase(false)
         risk(TribunalAutoDetectProperties().holdRisk + 0.05)
 
-        assertThat(adapter().holdReason(1L)).isNotNull()
+        assertThat(adapter().hold(1L)).isNotNull()
     }
 
     @Test
@@ -102,7 +116,7 @@ class PayoutHoldAdapterTest {
 
         given(collusionHoldService.isUnderReview(1L)).willReturn(false)
 
-        assertThat(adapter(autodetect = false).holdReason(1L)).isNull()
+        assertThat(adapter(autodetect = false).hold(1L)).isNull()
 
         verifyNoInteractions(riskService)
     }
@@ -114,7 +128,7 @@ class PayoutHoldAdapterTest {
         knownUser()
         openCase(true)
 
-        assertThat(adapter(autodetect = false).holdReason(1L)).isNotNull()
+        assertThat(adapter(autodetect = false).hold(1L)).isNotNull()
     }
 
     @Test
@@ -125,14 +139,14 @@ class PayoutHoldAdapterTest {
 
         given(collusionHoldService.isUnderReview(1L)).willReturn(true)
 
-        assertThat(adapter().holdReason(1L)).isNotNull()
+        assertThat(adapter().hold(1L)).isNotNull()
     }
 
     @Test
     fun `the master switch releases every hold and costs nothing`() {
         // A kill switch that leaves the effect players actually notice still
         // running is not a kill switch. Nothing is even looked up.
-        assertThat(adapter(antiCheat = false).holdReason(1L)).isNull()
+        assertThat(adapter(antiCheat = false).hold(1L)).isNull()
 
         verifyNoInteractions(userRepository)
         verifyNoInteractions(caseRepository)
@@ -148,7 +162,7 @@ class PayoutHoldAdapterTest {
 
         given(collusionHoldService.isUnderReview(1L)).willReturn(false)
 
-        assertThat(adapter().holdReason(1L)).isNull()
+        assertThat(adapter().hold(1L)).isNull()
     }
 
     @Test
@@ -160,20 +174,90 @@ class PayoutHoldAdapterTest {
         val reasons = mutableListOf<String>()
 
         openCase(true)
-        adapter().holdReason(1L)?.let(reasons::add)
+        adapter().hold(1L)?.reason?.let(reasons::add)
 
         openCase(false)
         risk(0.99)
-        adapter().holdReason(1L)?.let(reasons::add)
+        adapter().hold(1L)?.reason?.let(reasons::add)
 
         risk(0.0)
         given(collusionHoldService.isUnderReview(1L)).willReturn(true)
-        adapter().holdReason(1L)?.let(reasons::add)
+        adapter().hold(1L)?.reason?.let(reasons::add)
 
         assertThat(reasons).hasSize(3)
         reasons.forEach {
             assertThat(it).doesNotContainPattern("[0-9]")
             assertThat(it.lowercase()).doesNotContain("address", "cluster", "0x")
         }
+    }
+
+    // ------------------------------------------------------ reputation band
+
+    private fun band(b: ReputationBand) {
+        given(standingPort.standingFor(1L)).willReturn(ReputationStanding(score = b.min, band = b))
+    }
+
+    @Test
+    fun `a warning band carries a delayed hold`() {
+        knownUser()
+        openCase(false)
+        risk(0.0)
+        band(ReputationBand.WARNING)
+
+        val hold = adapter().hold(1L)
+
+        assertThat(hold).isNotNull()
+        // A term, not a queue. This is what makes "held 48 h" literally true.
+        assertThat(hold?.delay).isEqualTo(Duration.ofHours(48))
+    }
+
+    @Test
+    fun `a restricted band carries an indefinite hold`() {
+        knownUser()
+        openCase(false)
+        risk(0.0)
+        band(ReputationBand.RESTRICTED)
+
+        val hold = adapter().hold(1L)
+
+        assertThat(hold).isNotNull()
+        assertThat(hold?.delay).isNull()
+    }
+
+    /**
+     * A live review is never turned into a countdown: the fair-play reasons come
+     * first and carry no delay, so the money cannot release itself mid-review.
+     */
+    @Test
+    fun `an open engine case outranks the band hold`() {
+        knownUser()
+        openCase(true)
+        band(ReputationBand.WARNING)
+
+        assertThat(adapter().hold(1L)?.delay).isNull()
+    }
+
+    /**
+     * The band is a consequence of decisions humans and panels already made, so
+     * it is gated on `reputation.gating.enforce` rather than on the detector's
+     * master switch.
+     */
+    @Test
+    fun `the band hold survives anti-cheat being off but not gating being off`() {
+        knownUser()
+        band(ReputationBand.RESTRICTED)
+
+        assertThat(adapter(antiCheat = false).hold(1L)).isNotNull()
+        assertThat(adapter(gatingEnforced = false).hold(1L)).isNull()
+    }
+
+    @Test
+    fun `a good band is not held at all`() {
+        knownUser()
+        openCase(false)
+        risk(0.0)
+        band(ReputationBand.GOOD)
+
+        assertThat(adapter().hold(1L)).isNull()
     }
 }

@@ -100,6 +100,15 @@ class CryptoWithdrawal(
      */
     @Column(name = "hold_reason")
     val holdReason: String? = null,
+    /**
+     * When a delayed hold stops applying and the request may approve itself.
+     *
+     * Null on every other row, including one held for a fair-play review: those
+     * wait for a human and have no clock. Only a reputation-band hold sets this —
+     * it is what makes "withdrawals held 48 h" a term rather than a queue.
+     */
+    @Column(name = "auto_approve_after")
+    val autoApproveAfter: Date? = null,
     @Column(name = "failure_reason")
     val failureReason: String? = null,
     @Column(name = "tx_hash")
@@ -119,6 +128,7 @@ fun CryptoWithdrawal.copy(
     approvedBy: Long? = this.approvedBy,
     rejectionReason: String? = this.rejectionReason,
     holdReason: String? = this.holdReason,
+    autoApproveAfter: Date? = this.autoApproveAfter,
     failureReason: String? = this.failureReason,
     txHash: String? = this.txHash,
     replacementTxHash: String? = this.replacementTxHash,
@@ -145,6 +155,7 @@ fun CryptoWithdrawal.copy(
         approvedBy = approvedBy,
         rejectionReason = rejectionReason,
         holdReason = holdReason,
+        autoApproveAfter = autoApproveAfter,
         failureReason = failureReason,
         txHash = txHash,
         replacementTxHash = replacementTxHash,

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.reputation
 
 import com.playchess2earn.chess.reputation.dto.ReputationDto
 import com.playchess2earn.chess.reputation.dto.ReputationEventDto
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given

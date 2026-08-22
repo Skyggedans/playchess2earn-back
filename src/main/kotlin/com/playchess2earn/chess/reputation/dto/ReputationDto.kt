@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.reputation.dto
 
-import com.playchess2earn.chess.reputation.ReputationBand
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 
 
 /**

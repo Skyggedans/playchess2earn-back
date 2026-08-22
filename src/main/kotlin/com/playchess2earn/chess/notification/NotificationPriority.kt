@@ -42,6 +42,7 @@ val NotificationType.priority: NotificationPriority
 
             // Money moved, or is about to. Every one of these carries an amount
             // in `message`.
+            NotificationType.FAIRPLAY_REFUND_PAID,
             NotificationType.GAME_STAKE_WON,
             NotificationType.GAME_STAKE_LOST,
             NotificationType.DEPOSIT_CREDITED,
@@ -67,5 +68,6 @@ val NotificationType.priority: NotificationPriority
             NotificationType.FOLLOWED,
             NotificationType.TRIBUNAL_VERDICT,
             NotificationType.TRIBUNAL_CASE_OPENED,
+            NotificationType.TRIBUNAL_APPEAL_DECIDED,
             -> NotificationPriority.FYI
         }

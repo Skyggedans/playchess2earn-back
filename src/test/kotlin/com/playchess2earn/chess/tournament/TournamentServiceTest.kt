@@ -412,6 +412,7 @@ class TournamentServiceTest {
             gamesPlayed = 100,
             reputation = reputation,
             accountLocked = false,
+            bandAllowsTournaments = true,
             balanceCovers = true,
             hasRecordingConsent = true,
         )

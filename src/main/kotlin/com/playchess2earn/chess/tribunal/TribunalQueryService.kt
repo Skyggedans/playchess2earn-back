@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tribunal
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
@@ -12,6 +13,7 @@ import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import java.util.Date
 
 /**
  * Read side of the Tribunal. Open cases are anonymized and blind — only the
@@ -25,6 +27,8 @@ class TribunalQueryService(
     private val moderatorService: TribunalModeratorService,
     private val userRepository: UserRepository,
     private val fairPlayQueryService: FairPlayQueryService,
+    private val appealPolicy: TribunalAppealPolicy,
+    private val props: TribunalProperties,
 ) {
     fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
         val cases = tribunalCaseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN)
@@ -52,6 +56,8 @@ class TribunalQueryService(
                 closesAt = case.closesAt?.time ?: 0L,
                 canReview = myVote != null && myVote.sealedAt == null,
                 hasVoted = myVote?.sealedAt != null,
+                appealOfCaseId = case.appealOfCaseId,
+                statement = case.statement,
             )
         }
     }
@@ -123,7 +129,77 @@ class TribunalQueryService(
             agree = panel.count { agrees(it.vote, verdict) },
             total = panel.size,
             panel = panel,
+            appealOfCaseId = case.appealOfCaseId,
+            overturnedAt = case.overturnedAt?.time,
+            overturnedByCaseId = case.overturnedByCaseId,
+            timedOut = case.timedOut,
         )
+    }
+
+    /**
+     * One case's appeal state, for the person the case is about.
+     *
+     * 403 to everyone else. The archive is public, but whether somebody appealed
+     * — and how their hearing is going — is not: it is a live legal position, and
+     * publishing it would let anybody watch a stranger's second chance in real
+     * time.
+     *
+     * Survives the lock being lifted on purpose. Somebody who WON their appeal has
+     * no lock left and still has to be able to read the decision, which is exactly
+     * why this hangs off the case rather than off the account-lock payload.
+     */
+    fun appealState(
+        caseId: Long,
+        viewerNickname: String,
+    ): AppealStateDto {
+        val case =
+            tribunalCaseRepository
+                .findById(caseId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+
+        if (case.accusedNickname != viewerNickname) {
+            throw ApiException(HttpStatus.FORBIDDEN, "This case is not about you")
+        }
+
+        val appeal = tribunalCaseRepository.findByAppealOfCaseId(caseId)
+        val votes = appeal?.id?.let { tribunalVoteRepository.findAllByCaseId(it) }.orEmpty()
+        val blockedBy = appealPolicy.blockReason(case, Date())
+
+        return AppealStateDto(
+            originalCaseId = caseId,
+            canAppeal = blockedBy == null,
+            blockedBy = blockedBy,
+            appealDeadline = appealPolicy.deadline(case)?.time,
+            minStatementChars = props.minStatementChars,
+            appealCaseId = appeal?.id,
+            appealStatus = appeal?.status,
+            appealFiledAt = appeal?.openedAt?.time,
+            // Blind, exactly like an open case in the tab: counts only, never who
+            // voted or how, until the panel has finished.
+            appealVotesIn = appeal?.let { votes.count { v -> v.sealedAt != null } },
+            appealVotesNeeded = appeal?.let { votes.size },
+            appealClosesAt = appeal?.closesAt?.time,
+            appealOutcome = appeal?.verdict,
+            overturnedAt = case.overturnedAt?.time,
+        )
+    }
+
+    /**
+     * The viewer's most recent appeal, whichever case it was against, or null if
+     * they have never filed one.
+     *
+     * The counterpart to [appealState], which needs a case id the client can only
+     * get from a standing lock. An UPHELD appeal lifts that lock — so without this
+     * the decision becomes unreadable at the exact moment it takes effect, and the
+     * e-mail announcing it would land on a page saying there is nothing to appeal.
+     */
+    fun myLatestAppeal(viewerNickname: String): AppealStateDto? {
+        val appeal =
+            tribunalCaseRepository
+                .findFirstByAccusedNicknameAndAppealOfCaseIdIsNotNullOrderByOpenedAtDesc(viewerNickname)
+                ?: return null
+
+        return appealState(appeal.appealOfCaseId!!, viewerNickname)
     }
 
     /**

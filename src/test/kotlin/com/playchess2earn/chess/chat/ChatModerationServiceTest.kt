@@ -126,4 +126,45 @@ class ChatModerationServiceTest {
 
         assertThat(service.hideReportedMessages(104L)).isZero()
     }
+
+    // --------------------------------------------------------------- unhide
+
+    @Test
+    fun `an overturned case puts its messages back`() {
+        given(chatRepository.findAllByHiddenByCaseId(104L)).willReturn(listOf(message(hidden = true)))
+
+        assertThat(service.unhideMessages(104L)).isEqualTo(1)
+
+        val captor = ArgumentCaptor.forClass(ChatMessage::class.java)
+
+        verify(chatRepository).save(nn(captor.capture()))
+        assertThat(captor.value.hidden).isFalse()
+        assertThat(captor.value.hiddenByCaseId).isNull()
+        // The JPA trap again: a dropped id would insert a visible duplicate
+        // alongside the hidden original.
+        assertThat(captor.value.id).isEqualTo(messageId)
+    }
+
+    /**
+     * A player can have lines taken down by more than one case. Overturning one
+     * verdict is not a licence to undo another, and the query is keyed by case
+     * precisely so it cannot be.
+     */
+    @Test
+    fun `unhide restores only the messages this case hid`() {
+        given(chatRepository.findAllByHiddenByCaseId(104L)).willReturn(emptyList())
+
+        assertThat(service.unhideMessages(104L)).isZero()
+
+        verify(chatRepository, never()).save(nn(any(ChatMessage::class.java)))
+    }
+
+    @Test
+    fun `unhide never throws`() {
+        given(chatRepository.findAllByHiddenByCaseId(anyLong())).willThrow(RuntimeException("db is down"))
+
+        // It runs inside the appeal's transaction; a message left hidden is untidy,
+        // losing the overturn over it is not acceptable.
+        assertThat(service.unhideMessages(104L)).isZero()
+    }
 }

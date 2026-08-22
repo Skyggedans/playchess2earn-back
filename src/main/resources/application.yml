@@ -450,7 +450,21 @@ analysis:
     sweep-batch: ${ANALYSIS_AUTO_SWEEP_BATCH:20}
     backfill-window: ${ANALYSIS_AUTO_BACKFILL_WINDOW:P30D}
 
+# What a low reputation band actually costs an account. These are the profile's
+# perks table, made enforceable -- until this block existed the band was a
+# coloured label and nothing anywhere honoured it. The copy on the profile is
+# generated from the same numbers, so the two cannot drift.
+reputation:
+  gating:
+    # Kill switch. Off, the band is a label again.
+    enforce: ${REPUTATION_GATING_ENFORCED:true}
+
 tribunal:
+  # What a panel gets to decide a case, stamped onto closes_at when the case
+  # opens -- so lowering it never shortens a hearing already under way, and
+  # raising it never extends one. 72h is the term the appeal screen promises in
+  # writing; changing it here without changing that copy makes the product lie.
+  voting-window: ${TRIBUNAL_VOTING_WINDOW:PT72H}
   # SHADOW MODE. The fair-play thresholds are priors, not numbers fitted to this
   # platform's players, so the detector writes its reports but opens no cases.
   # Read the risk distribution off live data, tune `fairplay.*`, and only then

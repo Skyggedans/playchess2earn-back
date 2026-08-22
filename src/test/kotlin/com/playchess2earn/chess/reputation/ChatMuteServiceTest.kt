@@ -120,4 +120,31 @@ class ChatMuteServiceTest {
 
         assertThat(service.activeMute(1L)).isNull()
     }
+
+    // ------------------------------------------------------------------ lift
+
+    @Test
+    fun `lift clears the mute a case created`() {
+        val standing = ChatMute(id = 3L, user = user, reason = "Chat abuse confirmed by Tribunal", caseId = 104L, mutedAt = Date(0))
+
+        given(chatMuteRepository.findByCaseIdAndLiftedAtIsNull(104L)).willReturn(standing)
+        given(chatMuteRepository.save(nn(any(ChatMute::class.java)))).willAnswer { it.arguments[0] }
+
+        val lifted = service.lift(caseId = 104L, reason = "Overturned on appeal (case #1600)")
+
+        assertThat(lifted?.liftedAt).isNotNull()
+        assertThat(lifted?.liftReason).isEqualTo("Overturned on appeal (case #1600)")
+        // Same JPA trap as AccountLock: a dropped id inserts a second mute.
+        assertThat(lifted?.id).isEqualTo(3L)
+        assertThat(lifted?.isInForce(Date())).isFalse()
+    }
+
+    @Test
+    fun `lift on a case that muted nobody is a no-op`() {
+        given(chatMuteRepository.findByCaseIdAndLiftedAtIsNull(104L)).willReturn(null)
+
+        assertThat(service.lift(caseId = 104L, reason = "Overturned on appeal")).isNull()
+
+        verify(chatMuteRepository, never()).save(nn(any(ChatMute::class.java)))
+    }
 }

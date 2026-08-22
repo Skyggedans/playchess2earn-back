@@ -734,6 +734,32 @@ class NotificationService(
         self.sendTribunalVerdict(accused, event.guilty)
     }
 
+    /**
+     * No `@Transactional` here, and there must not be one: `@ApplicationModuleListener`
+     * already implies REQUIRES_NEW, and adding a second annotation stops the whole
+     * application from starting — a failure no test catches.
+     */
+    @ApplicationModuleListener
+    fun onTribunalAppealDecided(event: TribunalAppealDecidedEvent) {
+        val accused =
+            userRepository.findById(event.accusedUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
+            }
+
+        self.sendTribunalAppealDecided(accused, event.overturned)
+    }
+
+    /** No `@Transactional` — `@ApplicationModuleListener` already implies REQUIRES_NEW. */
+    @ApplicationModuleListener
+    fun onFairPlayRefundPaid(event: FairPlayRefundPaidEvent) {
+        val victim =
+            userRepository.findById(event.victimUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.victimUserId} not found")
+            }
+
+        self.sendFairPlayRefund(victim, event.gameId, event.amountUsd, event.ratingRestored)
+    }
+
     @ApplicationModuleListener
     fun onTribunalCaseOpened(event: TribunalCaseOpenedEvent) {
         event.reviewerUserIds.forEach { reviewerId ->
@@ -758,6 +784,46 @@ class NotificationService(
                     } else {
                         "A Tribunal dismissed a case about you."
                     },
+            ),
+        )
+    }
+
+    @Transactional
+    fun sendTribunalAppealDecided(
+        toUser: User,
+        overturned: Boolean,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.TRIBUNAL_APPEAL_DECIDED,
+                toUser = toUser,
+                message =
+                    if (overturned) {
+                        "Your appeal was upheld — the verdict against you has been overturned."
+                    } else {
+                        "Your appeal was reviewed by a fresh panel, and the original verdict stands."
+                    },
+            ),
+        )
+    }
+
+    @Transactional
+    fun sendFairPlayRefund(
+        toUser: User,
+        gameId: String,
+        amountUsd: java.math.BigDecimal,
+        ratingRestored: Int?,
+    ) {
+        // "Credited back", never "corrected": rd, volatility, games played and
+        // every game since are untouched — see RatingService.adjust.
+        val rating = ratingRestored?.let { " and $it rating points credited back" }.orEmpty()
+
+        deliverInApp(
+            Notification(
+                type = NotificationType.FAIRPLAY_REFUND_PAID,
+                toUser = toUser,
+                targetId = gameId,
+                message = "A Tribunal confirmed cheating in one of your games — \$$amountUsd is back on your balance$rating.",
             ),
         )
     }
@@ -970,6 +1036,14 @@ class NotificationService(
                 "Tribunal case to review" to "A new case is awaiting your review."
             }
 
+            NotificationType.TRIBUNAL_APPEAL_DECIDED -> {
+                "Your appeal was decided" to (notification.message ?: "A fresh panel has decided your appeal.")
+            }
+
+            NotificationType.FAIRPLAY_REFUND_PAID -> {
+                "Fair play — your stake is back" to (notification.message ?: "A game you lost was found unfair.")
+            }
+
             // Only ever fired for an untimed board, so "your turn" is the whole
             // message — there is no clock to report against.
             NotificationType.YOUR_MOVE -> {
@@ -1171,6 +1245,35 @@ class NotificationService(
                     subject = "You won the pot on PlayChess2earn",
                     title = "You won the pot",
                     body = "${notification.message.orEmpty()} is on your balance, after the house rake.",
+                    ctaLabel = "View the game",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            // The one Tribunal type that DOES get an e-mail. The appeal screen
+            // promises the decision "by email and on this page", and unlike the
+            // other two this is the answer to a question the player asked and may
+            // well be waiting on while logged out — a permanent lock has no other
+            // reason to bring them back.
+            NotificationType.TRIBUNAL_APPEAL_DECIDED -> {
+                NotificationEmail(
+                    subject = "Your appeal was decided on PlayChess2earn",
+                    title = "Your appeal was decided",
+                    body = notification.message.orEmpty(),
+                    ctaLabel = "Read the decision",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            // Money the player did not ask for and cannot have been expecting,
+            // about a game they lost weeks ago. Unlike GAME_STAKE_LOST there is
+            // nothing to rub in here, and unlike the other Tribunal types this
+            // one carries an amount.
+            NotificationType.FAIRPLAY_REFUND_PAID -> {
+                NotificationEmail(
+                    subject = "Fair play — your stake is back on PlayChess2earn",
+                    title = "A game you lost was found unfair",
+                    body = notification.message.orEmpty(),
                     ctaLabel = "View the game",
                     ctaPath = linkFor(notification),
                 )

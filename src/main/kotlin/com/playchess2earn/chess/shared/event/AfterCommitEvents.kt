@@ -140,6 +140,42 @@ data class TribunalVerdictEvent(
 )
 
 /**
+ * An appeal has been decided.
+ *
+ * Deliberately NOT a [TribunalVerdictEvent] on the appeal case, even though an
+ * appeal IS a case. That event's only consumer says "A Tribunal upheld a case
+ * about you" / "dismissed a case about you", and neither sentence is true of an
+ * appeal: upholding an appeal is good news for the accused, and dismissing one
+ * is not the case being dropped. Same shape, opposite meaning, so it needs its
+ * own event rather than a boolean nobody reading the listener would notice.
+ *
+ * [overturned] is the appellant's outcome, not the panel's verdict: it is true
+ * when the appeal panel voted NOT_GUILTY on the original accusation.
+ */
+data class TribunalAppealDecidedEvent(
+    val appealCaseId: Long,
+    val originalCaseId: Long,
+    val accusedUserId: Long,
+    val overturned: Boolean,
+)
+
+/**
+ * A confirmed cheat's victim has been paid back.
+ *
+ * Carries [gameId] rather than the case, because the game is what the player
+ * remembers and what the notification links to. [ratingRestored] is null when
+ * there was nothing to work from — a casual game, or no rating history row for
+ * it — and the copy must then simply not mention rating.
+ */
+data class FairPlayRefundPaidEvent(
+    val caseId: Long,
+    val victimUserId: Long,
+    val gameId: String,
+    val amountUsd: java.math.BigDecimal,
+    val ratingRestored: Int?,
+)
+
+/**
  * The arena opened a board for [userId].
  *
  * Carries the lobby game id rather than the tournament, because what the player

@@ -6,6 +6,7 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import kotlin.math.roundToInt
@@ -24,6 +25,7 @@ class TournamentEntrantResolver(
     private val gameRepository: GameRepository,
     private val accountLockProvider: AccountLockProvider,
     private val moneyService: MoneyService,
+    private val reputationGuard: ReputationGuard,
 ) {
     fun resolve(
         tournament: Tournament,
@@ -38,6 +40,7 @@ class TournamentEntrantResolver(
             gamesPlayed = gameRepository.countByUserAndStatuses(userId, GameStatus.FINISHED).toInt(),
             reputation = user.reputation,
             accountLocked = accountLockProvider.lockFor(userId) != null,
+            bandAllowsTournaments = reputationGuard.tournamentsAllowed(userId),
             balanceCovers = fee <= BigDecimal.ZERO || moneyService.hasMoneyOnBalance(user, fee),
             // Consent is collected and enforced from the recording stage on; until
             // then requiring it would lock every player out of a REC tournament.

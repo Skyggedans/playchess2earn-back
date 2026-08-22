@@ -61,7 +61,7 @@ class TribunalAutoDetectService(
     }
 
     private fun hasOpenCase(nickname: String): Boolean =
-        tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+        tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
             nickname,
             TribunalCaseType.ENGINE_ASSISTANCE,
             CaseStatus.OPEN,
@@ -81,7 +81,7 @@ class TribunalAutoDetectService(
         assessment: FairPlayAssessment,
     ): Boolean {
         val acquittal =
-            tribunalCaseRepository.findFirstByAccusedNicknameAndTypeAndVerdictOrderByResolvedAtDesc(
+            tribunalCaseRepository.findFirstByAccusedNicknameAndTypeAndVerdictAndTimedOutFalseOrderByResolvedAtDesc(
                 nickname,
                 TribunalCaseType.ENGINE_ASSISTANCE,
                 Verdict.NOT_GUILTY,

@@ -277,6 +277,51 @@ class MoneyService(
     }
 
     /**
+     * Takes at most [amount] off [user]'s available balance and returns what was
+     * actually taken — never negative, never below zero, never touching pending.
+     * The shortfall is the caller's problem to cover.
+     *
+     * This is the only debit primitive in the service, and it is deliberately the
+     * forgiving kind. Everything else that moves money down ([settle], [settlePot])
+     * does so against an escrow it put there itself, so it knows the funds are
+     * present. A clawback has no such guarantee: it reverses a settlement from
+     * weeks ago, and the money may have been staked, lost or withdrawn since.
+     * Failing, or driving the balance negative, would turn one player's sanction
+     * into a debt the platform then has to collect.
+     *
+     * Not gated by [MoneyProperties.enforce], like [credit] and for the same
+     * reason: the caller gates on whether the transaction being reversed actually
+     * moved, not on what the flag says today.
+     *
+     * Writes no ledger row when there is nothing to take — a zero-amount movement
+     * is not a movement.
+     */
+    @Transactional
+    fun debitUpTo(
+        user: User,
+        amount: BigDecimal,
+        type: BalanceTxType,
+        referenceType: String?,
+        referenceId: String?,
+    ): BigDecimal {
+        if (amount <= BigDecimal.ZERO) return BigDecimal.ZERO
+
+        val balance = getOrCreate(user)
+        val charge = balance.availableAmount.min(amount)
+
+        if (charge <= BigDecimal.ZERO) return BigDecimal.ZERO
+
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(availableAmount = balance.availableAmount.subtract(charge)),
+            )
+
+        record(user, type, charge.negate(), updated.availableAmount, referenceType, referenceId)
+
+        return charge
+    }
+
+    /**
      * Holds funds for a pending withdrawal: available → pending. No ledger row —
      * pending is a hold, not a settled move (mirrors a game reserve's economics,
      * finalised only on completion). Throws if the balance can't cover it. Not
@@ -439,5 +484,13 @@ class MoneyService(
          * releases under this reference and leaves nothing behind.
          */
         const val REF_MATCHMAKING = "MatchmakingPairing"
+
+        /**
+         * A Tribunal case, for the clawback and refund a guilty verdict produces.
+         * Not [REF_LOBBY_GAME]: those rows are replayed by `heldByUser` to work
+         * out what escrow is still outstanding, and a fair-play movement is not
+         * escrow — filing it there would corrupt that arithmetic.
+         */
+        const val REF_TRIBUNAL_CASE = "TribunalCase"
     }
 }

@@ -67,6 +67,20 @@ data class ResponsibleStatusDto(
     @param:JsonProperty("selfExclusionMonths") val selfExclusionMonths: List<Int>,
     @param:JsonProperty("activeBreak") val activeBreak: ResponsibleBreakDto?,
     @param:JsonProperty("lossLimitsAdvisory") val lossLimitsAdvisory: Boolean,
+    /**
+     * A per-game stake ceiling the PLATFORM imposes because of the account's
+     * reputation band, or null when none applies.
+     *
+     * Reported beside [limits] rather than inside it, because it is categorically
+     * different: the limits in that list are the player's own and the screen lets
+     * them be edited, and a cap they cannot move must not appear among them. The
+     * staking form takes the lower of the two.
+     *
+     * Here at all because of the doctrine `ResponsiblePlayPort` states: every
+     * number a refusal panel draws comes from the status payload, never out of an
+     * error body — so the form can decline before the request rather than after.
+     */
+    @param:JsonProperty("platformStakeCapUsd") val platformStakeCapUsd: BigDecimal? = null,
 )
 
 /** The numbers the reality-check reminder prints. */

@@ -26,4 +26,21 @@ enum class BalanceTxType {
     COMMISSION,
     REFERRAL_BONUS,
     ADJUSTMENT,
+
+    /**
+     * Taken back off a player a Tribunal convicted of cheating in a staked game.
+     *
+     * Best-effort by design: it takes whatever the available balance still holds
+     * and never goes below zero, because by the time a panel decides, the money
+     * has long since settled and may well have been withdrawn. The shortfall is
+     * the platform's, and the victim is paid in full either way.
+     */
+    FAIRPLAY_CLAWBACK,
+
+    /**
+     * Paid to the player who lost a staked game to a confirmed cheat: their stake
+     * plus the service fee the platform took on a game it should never have
+     * settled.
+     */
+    FAIRPLAY_REFUND,
 }

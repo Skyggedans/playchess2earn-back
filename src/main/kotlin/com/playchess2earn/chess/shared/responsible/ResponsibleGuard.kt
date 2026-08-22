@@ -2,6 +2,7 @@ package com.playchess2earn.chess.shared.responsible
 
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.context.request.RequestContextHolder
@@ -9,7 +10,12 @@ import org.springframework.web.context.request.ServletRequestAttributes
 import java.math.BigDecimal
 
 /**
- * Throws on the limits and breaks a player set for themselves.
+ * Throws on the limits a stake has to clear: the ones the player set for
+ * themselves, and the one their reputation band imposes on them.
+ *
+ * It carries both because six staking paths call [requireStakeAllowed], and each
+ * growing a second call to a second guard is how one of them ends up missing it.
+ * Two different decisions, one throw site.
  *
  * The throw site, so every staking path is one call and the mapping from reason
  * to HTTP status lives in one place. Modelled on
@@ -27,6 +33,7 @@ import java.math.BigDecimal
 @Component
 class ResponsibleGuard(
     private val responsiblePlayPort: ResponsiblePlayPort,
+    private val reputationGuard: ReputationGuard,
 ) {
     /**
      * Refuses a stake over the player's own cap, past their loss limit, or
@@ -41,6 +48,11 @@ class ResponsibleGuard(
      */
     fun requireStakeAllowed(userId: Long?, betUsd: BigDecimal) {
         if (userId == null || betUsd <= BigDecimal.ZERO) return
+
+        // The platform's rule outranks the player's own: a warned account is
+        // capped at $10 whatever limit they set themselves, and being told about
+        // their own limit first would be the less useful of two true answers.
+        reputationGuard.requireStakeAllowed(userId, betUsd)
 
         responsiblePlayPort.stakeRefusal(userId, betUsd)?.let { throw it.toException() }
     }

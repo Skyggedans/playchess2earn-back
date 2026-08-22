@@ -6,9 +6,13 @@ import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
+import com.playchess2earn.chess.shared.event.TribunalAppealDecidedEvent
 import com.playchess2earn.chess.shared.event.TribunalCaseOpenedEvent
 import com.playchess2earn.chess.shared.event.TribunalVerdictEvent
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
@@ -39,6 +43,8 @@ class TribunalService(
     private val chatMuteService: ChatMuteService,
     private val chatModerationService: ChatModerationService,
     private val eventPublisher: ApplicationEventPublisher,
+    private val appealPolicy: TribunalAppealPolicy,
+    private val fairPlayRefundService: FairPlayRefundService,
     private val props: TribunalProperties,
 ) {
     /**
@@ -55,7 +61,7 @@ class TribunalService(
         reason: String,
     ): TribunalCase? {
         val hasOpenCase =
-            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
                 accusedNickname,
                 TribunalCaseType.CHAT_ABUSE,
                 CaseStatus.OPEN,
@@ -93,7 +99,7 @@ class TribunalService(
         evidence: String,
     ): TribunalCase? {
         val hasOpenCase =
-            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
                 accusedNickname,
                 TribunalCaseType.CHAT_ABUSE,
                 CaseStatus.OPEN,
@@ -169,8 +175,26 @@ class TribunalService(
         evidence: String?,
         stake: BigDecimal?,
         findingId: Long? = null,
+        appealOfCaseId: Long? = null,
+        statement: String? = null,
+        excludeReviewers: Set<String> = emptySet(),
+        minimumPanel: Int? = null,
     ): TribunalCase {
         val now = Date()
+
+        // Drawn BEFORE anything is written, so a panel that cannot be seated
+        // refuses without leaving a case behind. Ordinary intake does not care —
+        // it passes no [minimumPanel] and keeps today's behaviour — but an appeal
+        // must not burn its one shot on a hearing that can never reach a verdict.
+        val reviewers = assignReviewers(accusedNickname, excludeReviewers)
+
+        if (minimumPanel != null && reviewers.size < minimumPanel) {
+            throw CodedApiException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                ApiErrorCode.APPEAL_NO_REVIEWERS,
+                "Not enough independent reviewers are available right now — please try again later",
+            )
+        }
 
         val case =
             tribunalCaseRepository.save(
@@ -186,10 +210,10 @@ class TribunalService(
                     openedAt = now,
                     closesAt = Date(now.time + props.votingWindow.toMillis()),
                     findingId = findingId,
+                    appealOfCaseId = appealOfCaseId,
+                    statement = statement,
                 ),
             )
-
-        val reviewers = assignReviewers(accusedNickname)
 
         reviewers.forEach { nickname ->
             tribunalVoteRepository.save(TribunalVote(caseId = case.id!!, reviewerNickname = nickname))
@@ -201,7 +225,19 @@ class TribunalService(
         return case
     }
 
-    private fun assignReviewers(accusedNickname: String): List<String> {
+    /**
+     * Draws a panel: eligible moderators, minus the accused, minus anyone they
+     * have faced recently, minus [exclude].
+     *
+     * [exclude] is how an appeal gets a genuinely fresh panel. It carries every
+     * reviewer ASSIGNED to the original case, not merely those who sealed a vote:
+     * a reviewer who sat the first hearing out has still read it, and the promise
+     * made to the appellant in writing is "nobody from the original panel".
+     */
+    private fun assignReviewers(
+        accusedNickname: String,
+        exclude: Set<String> = emptySet(),
+    ): List<String> {
         val since = Date.from(Instant.now().minus(props.opponentExclusionWindow))
 
         val recentOpponents =
@@ -212,9 +248,95 @@ class TribunalService(
 
         return moderatorService
             .moderatorNicknames()
-            .filter { it != accusedNickname && it !in recentOpponents }
+            .filter { it != accusedNickname && it !in recentOpponents && it !in exclude }
             .shuffled()
             .take(props.panelSize)
+    }
+
+    /**
+     * Files the one appeal a case gets, as a second [TribunalCase] pointing at the
+     * first.
+     *
+     * An appeal is the same object as the thing it appeals — an accusation put to
+     * five reviewers who vote blind — so it reuses this entity, the panel draw,
+     * the sealing rules, [castVote] and the public archive rather than growing a
+     * parallel set of all of them.
+     *
+     * The 403 comes BEFORE the state guards on purpose: a stranger must not be
+     * able to learn whether a case is resolved, guilty or already appealed by
+     * reading which refusal they get.
+     *
+     * "One appeal per case" is promised to the appellant in writing. It is
+     * guaranteed by `uq_tribunal_cases_appeal_of`, not by the check here — two
+     * submissions racing would both pass this one.
+     */
+    @Transactional
+    fun openAppeal(
+        caseId: Long,
+        appellantNickname: String,
+        statement: String,
+    ): TribunalCase {
+        val case =
+            tribunalCaseRepository
+                .findById(caseId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+
+        if (case.accusedNickname != appellantNickname) {
+            throw ApiException(HttpStatus.FORBIDDEN, "This case is not about you")
+        }
+
+        when (appealPolicy.blockReason(case, Date())) {
+            AppealBlockReason.IS_AN_APPEAL ->
+                throw ApiException(HttpStatus.CONFLICT, "An appeal cannot itself be appealed")
+
+            AppealBlockReason.NOT_RESOLVED ->
+                throw ApiException(HttpStatus.CONFLICT, "This case has not been decided yet")
+
+            AppealBlockReason.NOT_GUILTY_VERDICT ->
+                throw ApiException(HttpStatus.CONFLICT, "This case was dismissed — there is nothing to appeal")
+
+            AppealBlockReason.ALREADY_APPEALED ->
+                throw ApiException(HttpStatus.CONFLICT, "This case has already had its one appeal")
+
+            AppealBlockReason.WINDOW_CLOSED ->
+                throw ApiException(HttpStatus.CONFLICT, "The window for appealing this case has closed")
+
+            AppealBlockReason.NOT_THE_ACCUSED -> throw ApiException(HttpStatus.FORBIDDEN, "This case is not about you")
+
+            null -> Unit
+        }
+
+        val trimmed = statement.trim()
+
+        // Enforced here as well as by the request annotations: the service is
+        // called directly by its tests, with no web layer to validate anything.
+        if (trimmed.length < props.minStatementChars) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "An appeal statement of at least ${props.minStatementChars} characters is required",
+            )
+        }
+
+        val originalPanel =
+            tribunalVoteRepository
+                .findAllByCaseId(caseId)
+                .map { it.reviewerNickname }
+                .toSet()
+
+        return openCase(
+            type = case.type,
+            gameId = case.gameId,
+            complaintId = case.complaintId,
+            accusedNickname = case.accusedNickname,
+            reporterNickname = case.reporterNickname,
+            evidence = case.evidence,
+            stake = case.stake,
+            findingId = case.findingId,
+            appealOfCaseId = caseId,
+            statement = trimmed,
+            excludeReviewers = originalPanel,
+            minimumPanel = props.verdictThreshold,
+        )
     }
 
     @Transactional
@@ -264,20 +386,196 @@ class TribunalService(
         resolve(case, votes)
     }
 
+    /**
+     * Dispatches on what kind of case this is. An appeal is scored, sentenced and
+     * announced by different rules, and folding both into one body is how an
+     * appeal ends up applying the penalty a second time.
+     */
     private fun resolve(
         case: TribunalCase,
         votes: List<TribunalVote>,
+        timedOut: Boolean = false,
+    ) {
+        if (case.appealOfCaseId != null) {
+            resolveAppeal(case, votes, timedOut)
+        } else {
+            resolveOriginal(case, votes, timedOut)
+        }
+    }
+
+    /**
+     * The one place a tally becomes a verdict, shared by the vote path and the
+     * sweeper so the two can never disagree.
+     *
+     * | | guilty >= T | notGuilty >= T | neither |
+     * |---|---|---|---|
+     * | all sealed | GUILTY | NOT_GUILTY | null -> ESCALATED |
+     * | timed out | GUILTY | NOT_GUILTY | **NOT_GUILTY** |
+     *
+     * A case that runs out of time without the panel carrying the accusation
+     * falls apart, exactly as it would in front of any other tribunal: the burden
+     * is on the accusation, and reviewers not turning up is not evidence.
+     *
+     * Appeals never come through here — see [resolveAppeal], which has no `null`
+     * branch at all.
+     */
+    private fun verdictFor(
+        guilty: Int,
+        notGuilty: Int,
+        timedOut: Boolean,
+    ): Verdict? =
+        when {
+            guilty >= props.verdictThreshold -> Verdict.GUILTY
+            notGuilty >= props.verdictThreshold -> Verdict.NOT_GUILTY
+            timedOut -> Verdict.NOT_GUILTY
+            else -> null
+        }
+
+    /**
+     * Ids of cases nobody is going to finish: past their term, plus escalations
+     * that have waited out [TribunalProperties.escalationGrace].
+     *
+     * Read-only and outside a transaction — the sweeper re-reads each case inside
+     * its own before touching it.
+     */
+    fun timedOutCaseIds(now: Date = Date()): List<Long> =
+        tribunalCaseRepository.findIdsByStatusAndClosesAtBefore(CaseStatus.OPEN, now) +
+            tribunalCaseRepository.findIdsByStatusAndResolvedAtBefore(
+                CaseStatus.ESCALATED,
+                Date(now.time - props.escalationGrace.toMillis()),
+            )
+
+    /**
+     * Closes one case whose clock has run out. Returns false when there was
+     * nothing to do.
+     *
+     * The re-read inside this transaction is the whole safety story: between the
+     * scan and here, the fifth reviewer may have sealed their vote and resolved
+     * the case the ordinary way. Then the status no longer matches and this backs
+     * out, rather than stamping a second verdict over a real one.
+     */
+    @Transactional
+    fun resolveOnTimeout(caseId: Long): Boolean {
+        val case = tribunalCaseRepository.findById(caseId).orElse(null) ?: return false
+
+        if (case.status != CaseStatus.OPEN && case.status != CaseStatus.ESCALATED) return false
+
+        resolve(case, tribunalVoteRepository.findAllByCaseId(caseId), timedOut = true)
+
+        return true
+    }
+
+    /**
+     * Decides an appeal, and never punishes anybody.
+     *
+     * Three differences from [resolveOriginal], all deliberate:
+     *
+     * 1. **No penalty, ever.** The appellant has already been sentenced by the
+     *    case being appealed. Applying [TribunalCaseType.penaltyDelta] again — or
+     *    locking, muting or hiding again — would mean losing an appeal costs a
+     *    second conviction. This is the load-bearing invariant of the whole
+     *    feature and has a test of its own.
+     * 2. **Never escalates.** "Fewer than [TribunalProperties.verdictThreshold]
+     *    votes to overturn" and "the panel split" are the same answer to the only
+     *    question being asked, so there is no `null` branch to fall into. The
+     *    appellant is told the verdict stands rather than left in a status with no
+     *    exit.
+     * 3. **Its own event.** See [TribunalAppealDecidedEvent].
+     */
+    private fun resolveAppeal(
+        case: TribunalCase,
+        votes: List<TribunalVote>,
+        timedOut: Boolean,
+    ) {
+        val notGuilty = votes.count { it.vote == VoteChoice.NOT_GUILTY }
+        val overturned = notGuilty >= props.verdictThreshold
+        val now = Date()
+
+        tribunalCaseRepository.save(
+            case.copy(
+                status = CaseStatus.RESOLVED,
+                verdict = if (overturned) Verdict.NOT_GUILTY else Verdict.GUILTY,
+                penaltySummary = if (overturned) "Original verdict overturned" else "Original verdict stands",
+                resolvedAt = now,
+                timedOut = timedOut,
+            ),
+        )
+
+        val accusedUserId = userRepository.findByNickname(case.accusedNickname)?.id
+
+        if (overturned) {
+            undoVerdict(case, accusedUserId, now)
+        }
+
+        if (accusedUserId != null) {
+            eventPublisher.publishEvent(
+                TribunalAppealDecidedEvent(
+                    appealCaseId = case.id!!,
+                    originalCaseId = case.appealOfCaseId!!,
+                    accusedUserId = accusedUserId,
+                    overturned = overturned,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Puts back everything the original verdict took, and says so in public.
+     *
+     * Note the deliberate asymmetry with sentencing. `AccountLockService.lock` and
+     * `ChatMuteService.mute` swallow every failure, because a sanction that fails
+     * must not cost the platform a verdict. Lifting is the mirror image: an
+     * overturn recorded in the public archive while the account stays locked is
+     * the worst outcome this flow has, so [AccountLockService.lift] propagates and
+     * takes the whole overturn down with it. Only `unhideMessages` stays
+     * best-effort — a message still hidden is untidy, a player still locked is a
+     * broken promise.
+     */
+    private fun undoVerdict(
+        appeal: TribunalCase,
+        accusedUserId: Long?,
+        now: Date,
+    ) {
+        val originalCaseId = appeal.appealOfCaseId!!
+        val original = tribunalCaseRepository.findById(originalCaseId).orElse(null) ?: return
+        val reason = "Overturned on appeal (case #${appeal.id})"
+
+        accountLockService.lift(caseId = originalCaseId, reason = reason)
+        chatMuteService.lift(caseId = originalCaseId, reason = reason)
+        chatModerationService.unhideMessages(originalCaseId)
+
+        if (accusedUserId != null) {
+            // The exact inverse of what the verdict applied. `applyEvent` clamps
+            // the score to 0..100, so a reversal is not always arithmetically
+            // exact — it cannot restore points above the ceiling the score has
+            // since climbed to. SYSTEM rather than TRIBUNAL because no panel
+            // judged the player here; this is the platform correcting itself, and
+            // ReputationSource.SYSTEM already documents "correction" as its use.
+            reputationService.applyEvent(
+                userId = accusedUserId,
+                delta = -original.type.penaltyDelta,
+                reason = "Tribunal verdict overturned on appeal",
+                source = ReputationSource.SYSTEM,
+                caseId = appeal.id,
+            )
+        }
+
+        // The archive is where the verdict was published, so it is where the
+        // correction has to appear. Leaving it out would let the original stand
+        // for every reader but the appellant.
+        tribunalCaseRepository.save(
+            original.copy(overturnedAt = now, overturnedByCaseId = appeal.id),
+        )
+    }
+
+    private fun resolveOriginal(
+        case: TribunalCase,
+        votes: List<TribunalVote>,
+        timedOut: Boolean,
     ) {
         val guilty = votes.count { it.vote == VoteChoice.GUILTY }
         val notGuilty = votes.count { it.vote == VoteChoice.NOT_GUILTY }
-
-        val verdict =
-            when {
-                guilty >= props.verdictThreshold -> Verdict.GUILTY
-                notGuilty >= props.verdictThreshold -> Verdict.NOT_GUILTY
-                else -> null
-            }
-
+        val verdict = verdictFor(guilty, notGuilty, timedOut)
         val now = Date()
 
         if (verdict == null) {
@@ -294,6 +592,7 @@ class TribunalService(
                 verdict = verdict,
                 penaltySummary = if (verdict == Verdict.GUILTY) case.type.penaltySummary else "Case dismissed",
                 resolvedAt = now,
+                timedOut = timedOut,
             ),
         )
 
@@ -309,6 +608,10 @@ class TribunalService(
             lockFromVerdict(case, accusedUserId, now)
             muteFromVerdict(case, accusedUserId, now)
             hideFromVerdict(case)
+            // The other half of the sentence. Punishing the cheat and leaving the
+            // person they beat out of pocket was the outcome of every guilty
+            // engine verdict until this call existed.
+            fairPlayRefundService.refundFromVerdict(case, accusedUserId, now)
         }
 
         if (accusedUserId != null) {

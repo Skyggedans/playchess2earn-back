@@ -92,10 +92,18 @@ class TribunalModeratorService(
         return resolvedVerdicts(caseIds).size
     }
 
+    /**
+     * The verdicts a reviewer's votes are scored against.
+     *
+     * Timed-out cases are excluded on purpose. A case the sweeper closed reached
+     * a verdict because the clock ran out, not because a panel agreed — scoring
+     * anyone against it would mark down every reviewer who did their job on a
+     * case the others never finished.
+     */
     private fun resolvedVerdicts(caseIds: List<Long>): Map<Long, Verdict> =
         tribunalCaseRepository
             .findAllById(caseIds.distinct())
-            .filter { it.status == CaseStatus.RESOLVED && it.verdict != null }
+            .filter { it.status == CaseStatus.RESOLVED && it.verdict != null && !it.timedOut }
             .associate { it.id!! to it.verdict!! }
 
     private fun agrees(vote: VoteChoice?, verdict: Verdict?): Boolean =

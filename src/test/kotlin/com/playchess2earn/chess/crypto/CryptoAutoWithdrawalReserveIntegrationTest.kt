@@ -72,7 +72,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
 
     private val noHold =
         object : PayoutHoldPort {
-            override fun holdReason(userId: Long) = null
+            override fun hold(userId: Long): PayoutHold? = null
         }
 
     @BeforeEach
@@ -127,7 +127,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
     @Test
     fun `a payout hold does not block the scheduler from reserving funds`() {
         // The spec's Testing section originally claimed "a payout hold blocks
-        // filing". It does not: payoutHoldPort.holdReason() only suppresses
+        // filing". It does not: payoutHoldPort.hold() only suppresses
         // create()'s auto-approval and stamps holdReason — the reserve above
         // it runs exactly the same either way. An account under fair-play
         // review still has its balance reserved by the scheduler every hour;
@@ -135,7 +135,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
         // instruction — see AutoWithdrawalPauseServiceTest) stops it.
         val held =
             object : PayoutHoldPort {
-                override fun holdReason(userId: Long) = "fair-play review in progress"
+                override fun hold(userId: Long) = PayoutHold("fair-play review in progress", null)
             }
         val service = autoWithdrawalService(held)
 

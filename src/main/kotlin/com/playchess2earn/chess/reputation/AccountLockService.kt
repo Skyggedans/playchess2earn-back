@@ -54,6 +54,28 @@ class AccountLockService(
     }
 
     /**
+     * Lifts the lock [caseId] created, recording [reason]. Returns the lifted
+     * row, or null when that case locked nothing — a NONE-lockPolicy verdict, or
+     * a lock already lifted. Both are ordinary outcomes, not failures.
+     *
+     * Keyed by case, not by user: `uq_account_locks_case` guarantees at most one
+     * row per case, and the caller (a won appeal) knows which case it overturned,
+     * not which of the player's locks that case produced.
+     *
+     * Unlike [lock], this DOES propagate. [lock] swallows everything because a
+     * sanction that fails must not cost the platform a verdict; lifting is the
+     * mirror image — an overturn that records a win in the public archive while
+     * the account stays locked is the worst outcome the appeal flow has, so a
+     * failure here must roll the whole overturn back.
+     */
+    @Transactional
+    fun lift(caseId: Long, reason: String): AccountLock? {
+        val standing = accountLockRepository.findByCaseIdAndLiftedAtIsNull(caseId) ?: return null
+
+        return accountLockRepository.save(standing.copyLifted(liftedAt = Date(), liftReason = reason))
+    }
+
+    /**
      * [userId]'s lock in force, or null.
      *
      * Expiry is COMPUTED, never swept: no scheduler, no window in which a

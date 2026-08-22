@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -22,6 +23,9 @@ class TribunalQueryServiceTest {
     private val userRepository = mock(UserRepository::class.java)
     private val fairPlayQueryService = mock(FairPlayQueryService::class.java)
 
+    private val props = TribunalProperties()
+    private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
+
     private val service =
         TribunalQueryService(
             caseRepository,
@@ -29,6 +33,8 @@ class TribunalQueryServiceTest {
             moderatorService,
             userRepository,
             fairPlayQueryService,
+            appealPolicy,
+            props,
         )
 
     @Suppress("UNCHECKED_CAST")
@@ -217,5 +223,160 @@ class TribunalQueryServiceTest {
         assertThat(dto.reviewedCount).isEqualTo(117)
         assertThat(dto.eligibility.meetsAll).isTrue()
         assertThat(dto.eligibility.gamesHave).isEqualTo(4101)
+    }
+
+    // --------------------------------------------------------- appeal state
+
+    private fun convicted() =
+        TribunalCase(
+            id = 1531L,
+            type = TribunalCaseType.ENGINE_ASSISTANCE,
+            accusedNickname = "winged004",
+            status = CaseStatus.RESOLVED,
+            verdict = Verdict.GUILTY,
+            resolvedAt = Date(),
+        )
+
+    @Test
+    fun `the appeal state is refused to anyone but the accused`() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+
+        assertThatThrownBy { service.appealState(1531L, "a_stranger") }
+            .isInstanceOf(ApiException::class.java)
+    }
+
+    @Test
+    fun `a convicted case inside the window can be appealed`() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(false)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(null)
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.canAppeal).isTrue()
+        assertThat(state.blockedBy).isNull()
+        assertThat(state.appealDeadline).isNotNull()
+        assertThat(state.minStatementChars).isEqualTo(props.minStatementChars)
+        assertThat(state.appealCaseId).isNull()
+    }
+
+    @Test
+    fun `a case that has already been appealed says so`() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(true)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(null)
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.canAppeal).isFalse()
+        assertThat(state.blockedBy).isEqualTo(AppealBlockReason.ALREADY_APPEALED)
+    }
+
+    /** Blind while it is open: counts, never who voted or how. */
+    @Test
+    fun `the appeal state reports blind vote counts only`() {
+        val appeal =
+            TribunalCase(
+                id = 1600L,
+                type = TribunalCaseType.ENGINE_ASSISTANCE,
+                accusedNickname = "winged004",
+                status = CaseStatus.OPEN,
+                appealOfCaseId = 1531L,
+                statement = "the study file predates the games",
+                openedAt = Date(),
+                closesAt = Date(),
+            )
+
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(true)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(appeal)
+        given(voteRepository.findAllByCaseId(1600L)).willReturn(
+            listOf(
+                TribunalVote(caseId = 1600L, reviewerNickname = "n1", vote = VoteChoice.NOT_GUILTY, sealedAt = Date()),
+                TribunalVote(caseId = 1600L, reviewerNickname = "n2", vote = VoteChoice.GUILTY, sealedAt = Date()),
+                TribunalVote(caseId = 1600L, reviewerNickname = "n3"),
+                TribunalVote(caseId = 1600L, reviewerNickname = "n4"),
+                TribunalVote(caseId = 1600L, reviewerNickname = "n5"),
+            ),
+        )
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.appealCaseId).isEqualTo(1600L)
+        assertThat(state.appealStatus).isEqualTo(CaseStatus.OPEN)
+        assertThat(state.appealVotesIn).isEqualTo(2)
+        assertThat(state.appealVotesNeeded).isEqualTo(5)
+        assertThat(state.appealOutcome).isNull()
+    }
+
+    @Test
+    fun `an overturned case says so in the archive`() {
+        val overturned =
+            convicted().copy(overturnedAt = Date(1_700_000_000_000), overturnedByCaseId = 1600L)
+
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(overturned))
+        given(voteRepository.findAllByCaseIdIn(listOf(1531L))).willReturn(emptyList())
+
+        val dto = service.archivedCase(1531L)
+
+        assertThat(dto.overturnedAt).isEqualTo(1_700_000_000_000)
+        assertThat(dto.overturnedByCaseId).isEqualTo(1600L)
+    }
+
+    /**
+     * `total` counts reviewers who actually sealed a vote, so a timed-out case can
+     * honestly read "2 of 2". Without the flag beside it, nothing distinguishes
+     * that from a full hearing by a panel of two.
+     */
+    @Test
+    fun `a timed-out case says so in the archive`() {
+        given(caseRepository.findById(1531L))
+            .willReturn(Optional.of(convicted().copy(timedOut = true)))
+        given(voteRepository.findAllByCaseIdIn(listOf(1531L))).willReturn(emptyList())
+
+        assertThat(service.archivedCase(1531L).timedOut).isTrue()
+    }
+
+    /**
+     * The whole point of this endpoint: winning an appeal lifts the lock, and the
+     * lock is where the client gets the case id. Without it the decision becomes
+     * unreadable at the exact moment it takes effect.
+     */
+    @Test
+    fun `a won appeal is still readable once the lock it lifted is gone`() {
+        val appeal =
+            TribunalCase(
+                id = 1600L,
+                type = TribunalCaseType.ENGINE_ASSISTANCE,
+                accusedNickname = "winged004",
+                status = CaseStatus.RESOLVED,
+                verdict = Verdict.NOT_GUILTY,
+                appealOfCaseId = 1531L,
+                openedAt = Date(),
+                resolvedAt = Date(),
+            )
+
+        given(caseRepository.findFirstByAccusedNicknameAndAppealOfCaseIdIsNotNullOrderByOpenedAtDesc("winged004"))
+            .willReturn(appeal)
+        given(caseRepository.findById(1531L))
+            .willReturn(Optional.of(convicted().copy(overturnedAt = Date(1_700_000_000_000), overturnedByCaseId = 1600L)))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(true)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(appeal)
+        given(voteRepository.findAllByCaseId(1600L)).willReturn(emptyList())
+
+        val state = service.myLatestAppeal("winged004")
+
+        assertThat(state?.originalCaseId).isEqualTo(1531L)
+        assertThat(state?.appealCaseId).isEqualTo(1600L)
+        assertThat(state?.appealOutcome).isEqualTo(Verdict.NOT_GUILTY)
+        assertThat(state?.overturnedAt).isEqualTo(1_700_000_000_000)
+    }
+
+    @Test
+    fun `a player who never appealed has no latest appeal`() {
+        given(caseRepository.findFirstByAccusedNicknameAndAppealOfCaseIdIsNotNullOrderByOpenedAtDesc("winged004"))
+            .willReturn(null)
+
+        assertThat(service.myLatestAppeal("winged004")).isNull()
     }
 }

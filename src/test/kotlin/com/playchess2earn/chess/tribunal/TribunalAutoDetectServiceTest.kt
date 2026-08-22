@@ -66,7 +66,7 @@ class TribunalAutoDetectServiceTest {
         open: Boolean,
     ) {
         given(
-            caseRepository.existsByAccusedNicknameAndTypeAndStatus(
+            caseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
                 nickname,
                 TribunalCaseType.ENGINE_ASSISTANCE,
                 CaseStatus.OPEN,
@@ -82,7 +82,7 @@ class TribunalAutoDetectServiceTest {
 
         given(case.resolvedAt).willReturn(resolvedAt?.let { Date.from(it) })
         given(
-            caseRepository.findFirstByAccusedNicknameAndTypeAndVerdictOrderByResolvedAtDesc(
+            caseRepository.findFirstByAccusedNicknameAndTypeAndVerdictAndTimedOutFalseOrderByResolvedAtDesc(
                 nickname,
                 TribunalCaseType.ENGINE_ASSISTANCE,
                 Verdict.NOT_GUILTY,
@@ -268,5 +268,35 @@ class TribunalAutoDetectServiceTest {
 
         verifyNoInteractions(riskService)
         verify(tribunalService, never()).openEngineAssistanceCase(nn(any()), anyString(), anyString(), isNull())
+    }
+
+    /**
+     * A cheat must not buy 30 days' immunity by the panel simply not showing up.
+     *
+     * The filter lives in the derived query name, so this pins that the detector
+     * asks for a real acquittal — revert the name and this stops being called.
+     */
+    @Test
+    fun `a timed-out acquittal does not buy a reopen cooldown`() {
+        candidates("cleared")
+        assessed("cleared", assessment(nickname = "cleared", aggregateRisk = 0.7))
+        hasOpenCase("cleared", false)
+        // What the repository returns once timed-out rows are excluded.
+        given(
+            caseRepository.findFirstByAccusedNicknameAndTypeAndVerdictAndTimedOutFalseOrderByResolvedAtDesc(
+                "cleared",
+                TribunalCaseType.ENGINE_ASSISTANCE,
+                Verdict.NOT_GUILTY,
+            ),
+        ).willReturn(null)
+
+        service.scan()
+
+        verify(tribunalService).openEngineAssistanceCase(nn(any()), nn(eq("cleared")), anyString(), isNull())
+        verify(caseRepository).findFirstByAccusedNicknameAndTypeAndVerdictAndTimedOutFalseOrderByResolvedAtDesc(
+            "cleared",
+            TribunalCaseType.ENGINE_ASSISTANCE,
+            Verdict.NOT_GUILTY,
+        )
     }
 }

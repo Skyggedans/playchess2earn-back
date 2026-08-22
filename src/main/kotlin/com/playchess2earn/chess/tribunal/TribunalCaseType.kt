@@ -14,8 +14,8 @@ enum class TribunalCaseType(
     val penaltySummary: String,
     /**
      * What a GUILTY verdict does to account access. The NONE types promise a
-     * mute or a clawback in their [penaltySummary], not a lock. The mute now
-     * exists — see [chatMuteDays] — the clawback still does not. Pinned by
+     * mute or a clawback in their [penaltySummary], not a lock. Both now exist —
+     * see [chatMuteDays] and [refundsVictim]. Pinned by
      * `TribunalCaseTypeTest`: a sentencing change should require editing a test
      * that says so.
      */
@@ -29,6 +29,20 @@ enum class TribunalCaseType(
      * platform would promise one thing and serve another.
      */
     val chatMuteDays: Long? = null,
+    /**
+     * Whether a GUILTY verdict pays the player on the other side of the board
+     * back their stake and the platform's fee on it.
+     *
+     * Beside [chatMuteDays] and for the same reason: it IS the published
+     * sentence. ENGINE_ASSISTANCE's summary has promised "winnings from the
+     * flagged games returned" since the type shipped, and until now nothing
+     * carried it out.
+     *
+     * Only ENGINE_ASSISTANCE. Sandbagging is deliberate LOSING, so there is no
+     * beaten opponent to repay; win-trading and multi-accounting are collusion
+     * between accounts rather than a victim on the far side of one game.
+     */
+    val refundsVictim: Boolean = false,
 ) {
     CHAT_ABUSE(
         "Chat abuse",
@@ -42,7 +56,10 @@ enum class TribunalCaseType(
         "Sandbagging",
         -15,
         "Sandbagging confirmed by Tribunal",
-        "−15 reputation · winnings from the flagged pool returned",
+        // Was "· winnings from the flagged pool returned". There is no pool in
+        // the schema and no victim to repay — sandbagging is losing on purpose —
+        // so the promise was retired rather than left standing unkept.
+        "−15 reputation",
         TribunalLockPolicy.NONE,
     ),
     WIN_TRADING(
@@ -65,5 +82,6 @@ enum class TribunalCaseType(
         "Engine assistance confirmed by Tribunal",
         "−40 reputation · winnings from the flagged games returned",
         TribunalLockPolicy.PERMANENT,
+        refundsVictim = true,
     ),
 }

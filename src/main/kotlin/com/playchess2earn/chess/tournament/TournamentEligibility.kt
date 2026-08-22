@@ -12,6 +12,16 @@ enum class TournamentRequirementKey {
     RECORDING_CONSENT,
     BALANCE,
     ACCOUNT_NOT_LOCKED,
+
+    /**
+     * The viewer's reputation band bars them from tournaments entirely.
+     *
+     * Distinct from [MIN_REPUTATION], which is a floor the ORGANISER set on their
+     * own event and which most tournaments do not set at all. This one is the
+     * platform's, it is unconditional, and it needs its own copy — "the host wants
+     * 80+" and "your account is restricted" are not the same sentence.
+     */
+    REPUTATION_BAND,
 }
 
 /**
@@ -38,6 +48,14 @@ data class TournamentEntrant(
     val gamesPlayed: Int,
     val reputation: Int,
     val accountLocked: Boolean,
+    /**
+     * Whether the viewer's reputation band lets them into tournaments at all.
+     *
+     * A resolved boolean, not a threshold to compare here, so [TournamentEligibility]
+     * stays a pure object with no properties and no port — which is its whole
+     * design. The band and the cutoff are the resolver's business.
+     */
+    val bandAllowsTournaments: Boolean,
     val balanceCovers: Boolean,
     val hasRecordingConsent: Boolean,
 )
@@ -80,6 +98,15 @@ object TournamentEligibility {
             TournamentRequirement(
                 key = TournamentRequirementKey.ACCOUNT_NOT_LOCKED,
                 met = !entrant.accountLocked,
+            )
+
+        // Unconditional, unlike MIN_REPUTATION below: that one is gated on the
+        // organiser having set a floor, and this is the platform's rule about who
+        // may enter any tournament at all.
+        requirements +=
+            TournamentRequirement(
+                key = TournamentRequirementKey.REPUTATION_BAND,
+                met = entrant.bandAllowsTournaments,
             )
 
         if (tournament.minGamesPlayed > 0) {

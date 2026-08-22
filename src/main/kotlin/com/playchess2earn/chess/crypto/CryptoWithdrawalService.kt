@@ -63,7 +63,7 @@ class CryptoWithdrawalService(
         // A hold does not reject the request or touch the reserve — it only
         // withholds the automatic approval, so the payout waits for a human
         // while a fair-play question about the account is open.
-        val hold = payoutHoldPort.holdReason(user.id!!)
+        val hold = payoutHoldPort.hold(user.id!!)
 
         val autoApprove =
             hold == null &&
@@ -83,10 +83,65 @@ class CryptoWithdrawalService(
                 netAmount = netAmount,
                 feeMode = CryptoWithdrawalFeeMode.DEDUCTED,
                 status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
-                holdReason = hold,
+                holdReason = hold?.reason,
+                // Only a hold that carries a term gets a clock. Everything else
+                // waits for a human, which is what a null here means.
+                autoApproveAfter = hold?.delay?.let { Date(System.currentTimeMillis() + it.toMillis()) },
                 filedByAutoWithdrawal = filedByAutoWithdrawal,
             ),
         )
+    }
+
+    /**
+     * Requests whose timed hold has run out. Read-only; the release re-reads each
+     * one inside its own transaction.
+     */
+    fun expiredHoldIds(): List<Long> =
+        cryptoWithdrawalRepository
+            .findAllByStatusAndAutoApproveAfterLessThanEqual(CryptoWithdrawalStatus.REQUESTED, Date())
+            .mapNotNull { it.id }
+
+    /**
+     * Approves one request whose delayed hold has expired, if nothing new stands
+     * in its way. Returns false when there was nothing to do.
+     *
+     * `approvedBy = null` on purpose: nobody approved this. The clock did, and the
+     * audit trail should say so rather than name an administrator who never looked
+     * at it.
+     *
+     * The hold is re-checked, and any hold at all stops the release — including a
+     * fresh fair-play review opened while the request waited. A clock running out
+     * is permission to look again, not permission to pay.
+     */
+    @Transactional
+    fun releaseExpiredHold(id: Long): Boolean {
+        val withdrawal = load(id)
+
+        if (withdrawal.status != CryptoWithdrawalStatus.REQUESTED) return false
+
+        val deadline = withdrawal.autoApproveAfter ?: return false
+
+        if (deadline.after(Date())) return false
+
+        val hold = payoutHoldPort.hold(withdrawal.user.id!!)
+
+        // A hold with no term is a human's to lift. A hold with a term is this
+        // one, already served.
+        if (hold != null && hold.delay == null) {
+            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = hold.reason, autoApproveAfter = null))
+
+            return false
+        }
+
+        cryptoWithdrawalRepository.save(
+            withdrawal.copy(
+                status = CryptoWithdrawalStatus.APPROVED,
+                holdReason = null,
+                autoApproveAfter = null,
+            ),
+        )
+
+        return true
     }
 
     @Transactional
@@ -108,12 +163,18 @@ class CryptoWithdrawalService(
         // review may have opened after it was filed — approving on the strength
         // of a stale row is exactly how the money leaves during a review. The
         // hold lifts by itself when the case resolves, either way.
-        val hold = payoutHoldPort.holdReason(withdrawal.user.id!!)
+        val hold = payoutHoldPort.hold(withdrawal.user.id!!)
 
-        if (hold != null) {
-            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = hold))
+        // A hold whose term has already passed is spent: it says "hold for 48
+        // hours", and the request has waited them. Treating it as live here would
+        // mean an admin could not approve a payout the sweeper is about to release
+        // by itself.
+        val standing = hold?.takeUnless { it.delay != null && withdrawal.autoApproveAfter?.after(Date()) == false }
 
-            throw ApiException(HttpStatus.CONFLICT, hold)
+        if (standing != null) {
+            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = standing.reason))
+
+            throw ApiException(HttpStatus.CONFLICT, standing.reason)
         }
 
         return cryptoWithdrawalRepository.save(

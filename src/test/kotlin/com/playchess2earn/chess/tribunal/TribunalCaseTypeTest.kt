@@ -27,7 +27,8 @@ class TribunalCaseTypeTest {
      * so a sentencing change should require editing a test that says so.
      *
      * The three NONE types promise a mute or a clawback in their penaltySummary,
-     * not a lock — and neither mechanism exists yet.
+     * not a lock. Both mechanisms exist now — see `chatMuteDays` and
+     * `refundsVictim`.
      */
     @Test
     fun mapsTheAccessSanctionEachVerdictCarries() {
@@ -43,5 +44,38 @@ class TribunalCaseTypeTest {
     fun bothLockTermsAreReachableByARealVerdict() {
         assertThat(TribunalCaseType.entries.map { it.lockPolicy })
             .contains(TribunalLockPolicy.PERMANENT, TribunalLockPolicy.TEMPORARY)
+    }
+
+    /**
+     * Who gets paid back when a verdict lands, and who does not.
+     *
+     * Only engine assistance. Sandbagging is deliberate LOSING — there is no
+     * beaten opponent to repay — and the collusion types are agreements between
+     * accounts rather than a victim on the far side of one board.
+     */
+    @Test
+    fun onlyEngineAssistanceRefundsTheVictim() {
+        assertThat(TribunalCaseType.ENGINE_ASSISTANCE.refundsVictim).isTrue()
+        assertThat(
+            TribunalCaseType.entries.filter { it.refundsVictim },
+        ).containsExactly(TribunalCaseType.ENGINE_ASSISTANCE)
+    }
+
+    /**
+     * The published sentence must be one the code carries out.
+     *
+     * SANDBAGGING used to read "· winnings from the flagged pool returned". There
+     * is no pool in the schema and nobody to repay, so the promise was retired
+     * rather than left standing unkept. ENGINE_ASSISTANCE keeps its clawback
+     * clause because [onlyEngineAssistanceRefundsTheVictim] now makes it true.
+     */
+    @Test
+    fun onlyASentenceThatIsCarriedOutMayPromiseAClawback() {
+        assertThat(TribunalCaseType.SANDBAGGING.penaltySummary).isEqualTo("−15 reputation")
+
+        val promising = TribunalCaseType.entries.filter { "returned" in it.penaltySummary }
+
+        assertThat(promising).containsExactly(TribunalCaseType.ENGINE_ASSISTANCE)
+        assertThat(promising).allMatch { it.refundsVictim }
     }
 }

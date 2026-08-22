@@ -1,4 +1,4 @@
-package com.playchess2earn.chess.reputation
+package com.playchess2earn.chess.shared.reputation
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test

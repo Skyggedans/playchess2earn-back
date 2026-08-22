@@ -13,6 +13,22 @@ enum class NotificationType {
     TRIBUNAL_CASE_OPENED,
 
     /**
+     * The appeal you filed has been decided, either way.
+     *
+     * Separate from [TRIBUNAL_VERDICT] because it is the answer to a question the
+     * player asked, not a judgement passed on them — and because the appeal screen
+     * promises in writing that the decision arrives by e-mail as well as on the
+     * page, which is a promise only its own type can keep.
+     */
+    TRIBUNAL_APPEAL_DECIDED,
+
+    /**
+     * A Tribunal confirmed that somebody cheated you, and your stake and rating
+     * have been put back. Nothing is asked of the player — it is a receipt.
+     */
+    FAIRPLAY_REFUND_PAID,
+
+    /**
      * The arena paired you and your board is open. The tournament FAQ tells
      * players it is safe to play in another tab while they wait, which is a
      * promise only this notification keeps.

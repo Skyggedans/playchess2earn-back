@@ -25,4 +25,22 @@ data class GameHistoryDto(
     val stake: BigDecimal,
     val money: BigDecimal,
     val playedAt: Long,
+    /**
+     * Set only when a Tribunal confirmed the opponent cheated in THIS game and
+     * the stake plus the platform's fee were paid back.
+     *
+     * Null for essentially every game ever played, which is why it is nullable
+     * rather than zero: absent and "nothing was returned" are different claims,
+     * and only the first is true of an ordinary game.
+     */
+    val fairPlayRefund: BigDecimal? = null,
+    val fairPlayCaseId: Long? = null,
+    /**
+     * Rating points credited back, when there were any to credit.
+     *
+     * "Credited back", never "corrected" — rd, volatility, games played and every
+     * game since are untouched (see `RatingService.adjust`). The client copy has
+     * to say the same.
+     */
+    val fairPlayRatingRestored: Int? = null,
 )

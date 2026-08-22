@@ -22,7 +22,7 @@ class CollusionCaseAdapter(
         findingId: Long?,
     ): Long? {
         val hasOpenCase =
-            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+            tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
                 accusedNickname,
                 TribunalCaseType.WIN_TRADING,
                 CaseStatus.OPEN,

@@ -26,6 +26,9 @@ class TribunalDossierTest {
     private val userRepository = mock(UserRepository::class.java)
     private val fairPlayQueryService = mock(FairPlayQueryService::class.java)
 
+    private val props = TribunalProperties()
+    private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
+
     private val service =
         TribunalQueryService(
             caseRepository,
@@ -33,6 +36,8 @@ class TribunalDossierTest {
             moderatorService,
             userRepository,
             fairPlayQueryService,
+            appealPolicy,
+            props,
         )
 
     private val dossier =

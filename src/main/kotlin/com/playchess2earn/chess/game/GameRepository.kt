@@ -8,6 +8,24 @@ import java.util.Date
 
 
 interface GameRepository : JpaRepository<Game, String> {
+    /**
+     * The two players, the result and the settled money for one game.
+     *
+     * A constructor expression, so a caller outside this module gets seven scalars
+     * instead of the whole entity graph — see [SettledGameParties].
+     */
+    @Query(
+        """
+        select new com.playchess2earn.chess.game.SettledGameParties(
+            g.id, g.whitePlayerNickname, g.blackPlayerNickname, g.winnerSide,
+            g.stakeAmount, g.rakeAmount, g.settled
+        )
+        from Game g
+        where g.id = :gameId
+        """
+    )
+    fun findSettledParties(gameId: String): SettledGameParties?
+
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
 
     /**

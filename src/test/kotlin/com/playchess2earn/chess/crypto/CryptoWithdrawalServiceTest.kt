@@ -86,7 +86,7 @@ class CryptoWithdrawalServiceTest {
 
     /** Puts a fair-play review in the way of this user's payouts. */
     private fun underReview(reason: String = "A fair-play review of this account is in progress") {
-        given(payoutHoldPort.holdReason(1L)).willReturn(reason)
+        given(payoutHoldPort.hold(1L)).willReturn(PayoutHold(reason, null))
     }
 
     @Test
@@ -117,7 +117,7 @@ class CryptoWithdrawalServiceTest {
 
     @Test
     fun `with nothing in the way a small payout still auto-approves`() {
-        given(payoutHoldPort.holdReason(1L)).willReturn(null)
+        given(payoutHoldPort.hold(1L)).willReturn(null)
 
         val result = service(autoApprove = "1000").create(user, request("100"))
 
@@ -142,7 +142,7 @@ class CryptoWithdrawalServiceTest {
     fun `once the review clears, the same request approves normally`() {
         given(cryptoWithdrawalRepository.findById(7L))
             .willReturn(Optional.of(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)))
-        given(payoutHoldPort.holdReason(1L)).willReturn(null)
+        given(payoutHoldPort.hold(1L)).willReturn(null)
 
         val result = service().approve(7L, adminId = 9L)
 
@@ -409,5 +409,86 @@ class CryptoWithdrawalServiceTest {
 
         assertThatThrownBy { service().approve(11L, adminId = 99L) }
             .isInstanceOf(ApiException::class.java)
+    }
+
+    // -------------------------------------------------- timed holds release
+
+    private fun held(
+        deadline: Date?,
+        status: CryptoWithdrawalStatus = CryptoWithdrawalStatus.REQUESTED,
+    ): CryptoWithdrawal {
+        val row = withdrawal(9L, status).copy(holdReason = "held briefly", autoApproveAfter = deadline)
+
+        given(cryptoWithdrawalRepository.findById(9L)).willReturn(Optional.of(row))
+
+        return row
+    }
+
+    private fun released(): CryptoWithdrawal {
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        verify(cryptoWithdrawalRepository).save(nn(captor.capture()))
+
+        return captor.value
+    }
+
+    /** What makes "withdrawals held 48 h" a term rather than a queue. */
+    @Test
+    fun `a delayed hold approves once its term has passed`() {
+        held(deadline = Date(System.currentTimeMillis() - 1_000))
+        given(payoutHoldPort.hold(1L)).willReturn(PayoutHold("held briefly", java.time.Duration.ofHours(48)))
+
+        assertThat(service().releaseExpiredHold(9L)).isTrue()
+
+        val saved = released()
+
+        assertThat(saved.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
+        assertThat(saved.holdReason).isNull()
+        assertThat(saved.autoApproveAfter).isNull()
+        // Nobody approved this. The clock did, and the audit trail should not
+        // name an administrator who never looked at it.
+        assertThat(saved.approvedBy).isNull()
+    }
+
+    @Test
+    fun `a row still inside its term is left alone`() {
+        held(deadline = Date(System.currentTimeMillis() + 60_000))
+
+        assertThat(service().releaseExpiredHold(9L)).isFalse()
+
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+    }
+
+    @Test
+    fun `a hold with no term is never released by the clock`() {
+        held(deadline = null)
+
+        assertThat(service().releaseExpiredHold(9L)).isFalse()
+    }
+
+    /**
+     * A request can wait two days, and a review may open in the meantime. A clock
+     * running out is permission to look again, not permission to pay.
+     */
+    @Test
+    fun `a review that opened while the request waited blocks the release`() {
+        held(deadline = Date(System.currentTimeMillis() - 1_000))
+        underReview()
+
+        assertThat(service().releaseExpiredHold(9L)).isFalse()
+
+        val saved = released()
+
+        assertThat(saved.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+        assertThat(saved.holdReason).isEqualTo("A fair-play review of this account is in progress")
+        // The clock is cleared: this now waits for a human, not for a deadline.
+        assertThat(saved.autoApproveAfter).isNull()
+    }
+
+    @Test
+    fun `an already-approved row is not released twice`() {
+        held(deadline = Date(System.currentTimeMillis() - 1_000), status = CryptoWithdrawalStatus.APPROVED)
+
+        assertThat(service().releaseExpiredHold(9L)).isFalse()
     }
 }

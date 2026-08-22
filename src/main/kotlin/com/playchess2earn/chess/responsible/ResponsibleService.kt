@@ -10,6 +10,7 @@ import com.playchess2earn.chess.responsible.dto.ResponsibleSessionPulseDto
 import com.playchess2earn.chess.responsible.dto.ResponsibleStatusDto
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.responsible.ResponsibleBreakKind
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -29,6 +30,7 @@ class ResponsibleService(
     private val responsibleUsageService: ResponsibleUsageService,
     private val responsibleProperties: ResponsibleProperties,
     private val moneyProperties: MoneyProperties,
+    private val reputationGuard: ReputationGuard,
 ) {
     @Transactional
     fun status(userId: Long): ResponsibleStatusDto {
@@ -52,6 +54,7 @@ class ResponsibleService(
             // can never fire — say so rather than promise an enforcement that
             // is not happening.
             lossLimitsAdvisory = !moneyProperties.enforce,
+            platformStakeCapUsd = reputationGuard.stakeCapFor(userId),
         )
     }
 

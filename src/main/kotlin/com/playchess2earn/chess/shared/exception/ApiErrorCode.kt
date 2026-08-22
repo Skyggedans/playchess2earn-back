@@ -51,4 +51,31 @@ enum class ApiErrorCode {
 
     /** The player is self-excluded. Does not end on its own. */
     RG_SELF_EXCLUDED,
+
+    /**
+     * An appeal could not be opened because too few reviewers are independent of
+     * the original panel right now. Transient: the client should say "try again
+     * later" rather than "you cannot appeal", and nothing has been spent.
+     */
+    APPEAL_NO_REVIEWERS,
+
+    /**
+     * A stake is over the cap the player's reputation band imposes.
+     *
+     * Distinct from [RG_STAKE_LIMIT], which is a limit the player chose. They
+     * share a status, so the client needs the code to tell "you set this" from
+     * "the platform set this" — and the two panels say very different things.
+     */
+    REPUTATION_STAKE_CAP,
+
+    /**
+     * A restricted account must confirm its e-mail again before it may stake.
+     *
+     * Named for what it actually is. The profile used to promise "re-verification
+     * required", which nothing in this product can deliver — there is no KYC, no
+     * identity provider and no 2FA — so the mechanism became a fresh confirmation
+     * on the address of record, and the copy was changed to match rather than the
+     * other way round.
+     */
+    REPUTATION_REVERIFY_EMAIL,
 }

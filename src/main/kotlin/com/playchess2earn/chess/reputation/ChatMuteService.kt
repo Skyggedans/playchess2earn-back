@@ -53,6 +53,18 @@ class ChatMuteService(
     }
 
     /**
+     * Lifts the mute [caseId] created, recording [reason]. Returns the lifted
+     * row, or null when that case muted nobody. Mirrors `AccountLockService.lift`
+     * exactly, because it is the same kind of object.
+     */
+    @Transactional
+    fun lift(caseId: Long, reason: String): ChatMute? {
+        val standing = chatMuteRepository.findByCaseIdAndLiftedAtIsNull(caseId) ?: return null
+
+        return chatMuteRepository.save(standing.copyLifted(liftedAt = Date(), liftReason = reason))
+    }
+
+    /**
      * [userId]'s mute in force, or null.
      *
      * Expiry is COMPUTED, never swept: no scheduler, no window in which a

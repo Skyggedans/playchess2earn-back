@@ -1,9 +1,12 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.collusion.CollusionHoldService
+import com.playchess2earn.chess.crypto.PayoutHold
 import com.playchess2earn.chess.crypto.PayoutHoldPort
 import com.playchess2earn.chess.fairplay.FairPlayRiskService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
+import com.playchess2earn.chess.shared.reputation.ReputationPayoutPolicy
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.stereotype.Component
 
@@ -28,8 +31,20 @@ import org.springframework.stereotype.Component
  * its link cluster. That second clause is the point of having a cluster: money
  * leaving through a linked account is the same money.
  *
+ * A fourth reason, the **reputation band**, is different in kind: it is not a
+ * question about a particular game but a standing consequence of the account's
+ * score, and it is the only one that can carry a clock. WARNING delays a payout
+ * by the configured term and then lets it through by itself; RESTRICTED means
+ * every payout waits for a human, whatever the amount. The three fair-play
+ * reasons outrank it — they return no delay, so a real review is never turned
+ * into a countdown.
+ *
+ * It lives here, in an adapter owned by `tribunal`, rather than in a second
+ * `@Component`: `CryptoWithdrawalService` injects ONE [PayoutHoldPort], and a
+ * second bean implementing it fails context startup outright.
+ *
  * None is a punishment: nothing is rejected, no balance is frozen, and the
- * request simply waits for a human instead of approving itself.
+ * request simply waits for a human — or a clock — instead of approving itself.
  *
  * ## Why the second reason is gated on `autodetect.enabled`
  *
@@ -53,8 +68,16 @@ class PayoutHoldAdapter(
     private val userRepository: UserRepository,
     private val properties: TribunalAutoDetectProperties,
     private val antiCheat: AntiCheatProperties,
+    private val reputationGuard: ReputationGuard,
 ) : PayoutHoldPort {
-    override fun holdReason(userId: Long): String? {
+    override fun hold(userId: Long): PayoutHold? = fairPlayHold(userId) ?: bandHold(userId)
+
+    /**
+     * The three case-shaped reasons. None carries a delay: each ends when the
+     * question behind it is answered, and putting a countdown on a live review
+     * would release the money mid-review.
+     */
+    private fun fairPlayHold(userId: Long): PayoutHold? {
         // Before the user lookup: with the system off this must cost nothing,
         // because it runs on every withdrawal request and every approval.
         if (!antiCheat.enabled) return null
@@ -62,11 +85,11 @@ class PayoutHoldAdapter(
         val nickname = userRepository.findById(userId).orElse(null)?.nickname ?: return null
 
         if (hasOpenEngineCase(nickname)) {
-            return "A fair-play review of this account is in progress"
+            return PayoutHold("A fair-play review of this account is in progress", null)
         }
 
         if (properties.enabled && isAwaitingFairPlayReview(nickname)) {
-            return "Recent staked games are still being reviewed for fair play"
+            return PayoutHold("Recent staked games are still being reviewed for fair play", null)
         }
 
         // Collusion: this account, or an account the link graph puts with it.
@@ -74,14 +97,32 @@ class PayoutHoldAdapter(
         // and stored on the withdrawal, and "we matched your payout address to
         // another account" is a tuning oracle.
         if (collusionHoldService.isUnderReview(userId)) {
-            return "Account activity is under review"
+            return PayoutHold("Account activity is under review", null)
         }
 
         return null
     }
 
+    /**
+     * The standing consequence of a low reputation score.
+     *
+     * Not gated on `antiCheat.enabled`: that flag governs the detector, and a
+     * band is the outcome of decisions humans and panels already made. Gated
+     * instead on `reputation.gating.enforce`, inside [ReputationGuard].
+     */
+    private fun bandHold(userId: Long): PayoutHold? =
+        when (reputationGuard.payoutPolicy(userId)) {
+            ReputationPayoutPolicy.MANUAL ->
+                PayoutHold("Payouts from this account are reviewed before release", null)
+
+            ReputationPayoutPolicy.DELAYED ->
+                PayoutHold("Payouts from this account are held briefly before release", reputationGuard.payoutDelay)
+
+            ReputationPayoutPolicy.NORMAL -> null
+        }
+
     private fun hasOpenEngineCase(nickname: String): Boolean =
-        tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatus(
+        tribunalCaseRepository.existsByAccusedNicknameAndTypeAndStatusAndAppealOfCaseIdIsNull(
             nickname,
             TribunalCaseType.ENGINE_ASSISTANCE,
             CaseStatus.OPEN,

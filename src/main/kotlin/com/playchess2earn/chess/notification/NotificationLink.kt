@@ -19,6 +19,7 @@ private const val HOME = "/"
 /** Profile tabs; the profile route is `/@me/:tab`. */
 private const val MY_WALLET = "/@me/wallet"
 private const val MY_TRIBUNAL = "/@me/tribunal"
+private const val APPEAL = "/appeal"
 
 /** The Settings section holding the auto-withdrawal instruction. */
 private const val PAYMENT_SETTINGS = "/settings/payments"
@@ -44,6 +45,12 @@ fun linkFor(notification: Notification): String {
         NotificationType.GAME_STAKE_LOST,
         -> game?.let { "/$it" } ?: HOME
 
+        // The game the refund is for, carried in targetId rather than through a
+        // LobbyGame relation — the refund knows a game id, and hanging a JPA
+        // association off the notification row for one type is not worth it.
+        NotificationType.FAIRPLAY_REFUND_PAID,
+        -> target?.let { "/$it" } ?: MY_WALLET
+
         NotificationType.TOURNAMENT_STARTING,
         NotificationType.TOURNAMENT_PRIZE_WON,
         -> target?.let { "/tournament/$it" } ?: HOME
@@ -53,6 +60,11 @@ fun linkFor(notification: Notification): String {
         NotificationType.TRIBUNAL_VERDICT,
         NotificationType.TRIBUNAL_CASE_OPENED,
         -> MY_TRIBUNAL
+
+        // The appeal screen, not the Tribunal tab: this is the one page that
+        // renders the decision, and it stays reachable after the lock is lifted.
+        NotificationType.TRIBUNAL_APPEAL_DECIDED,
+        -> APPEAL
 
         NotificationType.AUTO_WITHDRAWAL_FILED,
         NotificationType.AUTO_WITHDRAWAL_APPROVED,

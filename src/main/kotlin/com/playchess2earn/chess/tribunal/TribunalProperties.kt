@@ -2,17 +2,66 @@ package com.playchess2earn.chess.tribunal
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
+import java.time.Instant
 
 /** Case voting parameters. */
 @ConfigurationProperties(prefix = "tribunal")
 data class TribunalProperties(
-    val votingWindow: Duration = Duration.ofHours(48),
+    /**
+     * How long a panel has. Stamped onto `closes_at` at open, so changing it
+     * never moves a case already in flight.
+     *
+     * 72 hours because that is what the appeal screen promises in writing
+     * ("Answer within 72 hours"), and the two must not disagree — the design and
+     * the code had drifted 24 hours apart.
+     */
+    val votingWindow: Duration = Duration.ofHours(72),
     val panelSize: Int = 5,
     val verdictThreshold: Int = 4,
     val opponentExclusionWindow: Duration = Duration.ofDays(90),
     val minRationaleChars: Int = 20,
     /** Days a [TribunalLockPolicy.TEMPORARY] account lock stands for. */
     val temporaryLockDays: Long = 30,
+    /**
+     * How long after a GUILTY verdict the accused may still appeal.
+     *
+     * An appeal is a re-hearing, not an indefinite right of reply: a panel drawn
+     * a year later is judging games nobody remembers, and the reviewer pool has
+     * turned over. Long enough that somebody who was away for a fortnight is not
+     * shut out.
+     */
+    val appealWindow: Duration = Duration.ofDays(14),
+    /**
+     * The floor on an appeal statement, in characters.
+     *
+     * Higher than [minRationaleChars] on purpose. A reviewer's rationale explains
+     * a vote to people who have already read the case; an appeal has to give five
+     * strangers something they did not have, and "I didn't cheat" is not that.
+     */
+    val minStatementChars: Int = 40,
+    /**
+     * One-off amnesty: cases resolved before this instant stay appealable
+     * regardless of [appealWindow].
+     *
+     * Without it, the day appeals ship, not one already-decided case can be
+     * appealed — including every permanent lock currently in force, whose only
+     * documented way out has always been "a successful appeal". Set it to the
+     * deploy time in config, leave it null once the backlog has drained.
+     */
+    val appealGraceUntil: Instant? = null,
+    /**
+     * How long an ESCALATED case waits for a human before the sweeper drains it.
+     *
+     * ZERO by default, which is honest: there is no staff queue, no admin
+     * endpoint and no notification behind an escalation, so a case sent there
+     * waits forever. Until one exists, a split panel means the accusation did not
+     * carry, and saying so within a tick is better than a status with no exit
+     * that also holds the player's payouts. The knob is here for the day a queue
+     * appears.
+     */
+    val escalationGrace: Duration = Duration.ZERO,
+    /** How often the timeout sweeper looks for cases past their term. */
+    val timeoutSweepRate: Duration = Duration.ofMinutes(5),
 )
 
 /** Requirements to become a moderator (checked live; the role is the membership). */

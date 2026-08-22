@@ -46,6 +46,7 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.TRIBUNAL_VERDICT,
             NotificationType.TRIBUNAL_CASE_OPENED,
+            NotificationType.TRIBUNAL_APPEAL_DECIDED,
             -> NotificationCategory.TRIBUNAL
 
             // The categories were pre-wired for this; the types simply arrived
@@ -78,6 +79,13 @@ val NotificationType.category: NotificationCategory?
             -> NotificationCategory.STAKE_SETTLED
 
             NotificationType.DEPOSIT_CREDITED -> NotificationCategory.DEPOSITS_WITHDRAWALS
+
+            // Filed with deposits, not with STAKE_SETTLED, for exactly the reason
+            // spelled out above: deliverInApp() skips PERSISTING the row when a
+            // category's push switch is off, and STAKE_SETTLED is the per-game
+            // noise people mute. Money arriving unannounced, with no record
+            // anywhere, is not an acceptable outcome.
+            NotificationType.FAIRPLAY_REFUND_PAID -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
             // Deliberately unmapped, so `category == null` and these are always
             // delivered. A responsible-gaming notice is not product noise the

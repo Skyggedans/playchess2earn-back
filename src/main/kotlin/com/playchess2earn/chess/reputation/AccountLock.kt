@@ -2,6 +2,7 @@ package com.playchess2earn.chess.reputation
 
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 import jakarta.persistence.*
 import java.util.Date
 
@@ -67,3 +68,27 @@ class AccountLock(
         return liftedAt == null && (until == null || until.after(now))
     }
 }
+
+/**
+ * A copy with the lift recorded.
+ *
+ * Spelled out rather than a Kotlin `copy()` because [AccountLock] is a JPA
+ * entity, not a data class, and [id] has to be carried over or the save INSERTS
+ * a second lock instead of lifting this one — leaving the player locked by the
+ * new row while the archive says they won their appeal. Same trap, same
+ * reasoning as `ChatMessage.copyHidden` in the chat module.
+ */
+fun AccountLock.copyLifted(liftedAt: Date, liftReason: String): AccountLock =
+    AccountLock(
+        id = id,
+        user = user,
+        reason = reason,
+        caseId = caseId,
+        lockedAt = lockedAt,
+        lockedUntil = lockedUntil,
+        liftedAt = liftedAt,
+        liftReason = liftReason,
+    ).apply {
+        this.createdAt = this@copyLifted.createdAt
+        this.updatedAt = this@copyLifted.updatedAt
+    }

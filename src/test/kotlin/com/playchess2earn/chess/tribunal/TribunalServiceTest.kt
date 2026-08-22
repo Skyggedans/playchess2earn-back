@@ -37,7 +37,12 @@ class TribunalServiceTest {
     private val chatMuteService = mock(ChatMuteService::class.java)
     private val chatModerationService = mock(com.playchess2earn.chess.chat.ChatModerationService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
-    private val props = TribunalProperties() // window 48h, panel 5, threshold 4, rationale 20
+    private val props = TribunalProperties() // window 72h, panel 5, threshold 4, rationale 20
+
+    // Real, not a mock: it is pure policy over the (mocked) repository and the
+    // real defaulted properties, the same way `props` itself is real here.
+    private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
+    private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
 
     private val service =
         TribunalService(
@@ -51,6 +56,8 @@ class TribunalServiceTest {
             chatMuteService,
             chatModerationService,
             eventPublisher,
+            appealPolicy,
+            fairPlayRefundService,
             props,
         )
 
@@ -391,5 +398,27 @@ class TribunalServiceTest {
         assertThatThrownBy { service.castVote("m1", 1L, VoteChoice.GUILTY, validRationale) }
             .isInstanceOf(ApiException::class.java)
         verify(voteRepository, never()).save(nn(any(TribunalVote::class.java)))
+    }
+
+    /**
+     * The term is stamped at open, so changing the property never moves a hearing
+     * already under way — and 72h is what the appeal screen promises in writing.
+     */
+    @Test
+    fun openCaseStampsClosesAtSeventyTwoHoursOut() {
+        given(moderatorService.moderatorNicknames()).willReturn(listOf("m1", "m2", "m3", "m4", "m5"))
+        given(gameRepository.findOpponentNicknamesSince(nn(anyString()), nn(any(Date::class.java))))
+            .willReturn(emptyList())
+        given(caseRepository.save(nn(any(TribunalCase::class.java)))).willReturn(openCaseEntity())
+        given(userRepository.findByNickname(nn(anyString()))).willReturn(accusedUser())
+
+        val before = Date()
+
+        service.openEngineAssistanceCase(gameId = "g1", accusedNickname = "accused", evidence = "94% match", stake = null)
+
+        val saved = ArgumentCaptor.forClass(TribunalCase::class.java)
+
+        verify(caseRepository).save(nn(saved.capture()))
+        assertThat(saved.value.closesAt).isCloseTo(Date(before.time + props.votingWindow.toMillis()), 5000)
     }
 }

@@ -34,6 +34,7 @@ import com.playchess2earn.chess.tribunal.TribunalProperties
 import com.playchess2earn.chess.trophy.TrophyProperties
 import com.playchess2earn.chess.walletauth.WalletAuthProperties
 import com.playchess2earn.chess.shared.geo.GeoProperties
+import com.playchess2earn.chess.shared.reputation.ReputationGatingProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
@@ -71,6 +72,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     LichessProperties::class,
     ChessComProperties::class,
     ReferralProperties::class,
+    ReputationGatingProperties::class,
     ResponsibleProperties::class,
     StaleGameProperties::class,
     S3Properties::class,

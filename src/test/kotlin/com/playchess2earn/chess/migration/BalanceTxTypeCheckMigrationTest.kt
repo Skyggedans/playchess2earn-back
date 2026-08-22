@@ -1,0 +1,128 @@
+package com.playchess2earn.chess.migration
+
+import com.playchess2earn.chess.money.BalanceTxType
+import org.assertj.core.api.Assertions.assertThat
+import org.flywaydb.core.Flyway
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.testcontainers.containers.PostgreSQLContainer
+import java.sql.Connection
+import java.sql.DriverManager
+
+/**
+ * The `balance_transactions.type` widenings, run against a real Postgres.
+ *
+ * Same trap as `notifications.type`, with a worse blast radius. Hibernate writes
+ * this CHECK once and never widens it, so a new [BalanceTxType] value whose
+ * migration is forgotten makes every insert of it fail — and the thing that fails
+ * to be written is a money movement. It has been widened three times
+ * (V38/V46/V49) with **no test guarding it at all**; this is that test.
+ *
+ * Invisible to every other kind of test: `ddl-auto` rebuilds the table without
+ * the constraint, so a `@DataJpaTest` happily inserts a value production would
+ * reject.
+ *
+ * Asserted against [BalanceTxType.entries] rather than a hard-coded list on
+ * purpose — adding a value without widening the constraint must break HERE.
+ * When a new widening lands, move [migrate]'s target to it; that is the only
+ * edit this file should ever need.
+ */
+class BalanceTxTypeCheckMigrationTest {
+    private lateinit var connection: Connection
+
+    @BeforeEach
+    fun setUp() {
+        connection = DriverManager.getConnection(postgres.jdbcUrl, postgres.username, postgres.password)
+        connection.autoCommit = true
+
+        connection.createStatement().use { statement ->
+            statement.execute("DROP TABLE IF EXISTS balance_transactions CASCADE")
+            statement.execute("DROP TABLE IF EXISTS users CASCADE")
+            statement.execute("DROP TABLE IF EXISTS flyway_schema_history CASCADE")
+        }
+    }
+
+    /**
+     * Stands in for the Hibernate-managed table, with only the columns the
+     * constraint and the inserts below touch — the migration recreates the
+     * constraint wholesale, so nothing else is load-bearing.
+     */
+    private fun migrate() {
+        connection.createStatement().use { statement ->
+            statement.execute("CREATE TABLE users (id bigint PRIMARY KEY)")
+            statement.execute("INSERT INTO users (id) VALUES (1)")
+            statement.execute(
+                """
+                CREATE TABLE balance_transactions (
+                    id bigserial PRIMARY KEY,
+                    user_id bigint NOT NULL REFERENCES users (id),
+                    currency varchar(255) NOT NULL DEFAULT 'USD',
+                    type varchar(255),
+                    amount numeric(19, 2) NOT NULL,
+                    balance_after numeric(19, 2) NOT NULL,
+                    created_at timestamp,
+                    CONSTRAINT balance_transactions_type_check CHECK (type IN ('CRYPTO_DEPOSIT'))
+                )
+                """.trimIndent(),
+            )
+        }
+
+        Flyway
+            .configure()
+            .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
+            .locations("classpath:db/migration")
+            .baselineVersion("84")
+            .target("86")
+            .load()
+            .also { it.baseline() }
+            .migrate()
+    }
+
+    private fun insert(type: String): Result<Unit> =
+        runCatching {
+            connection.createStatement().use { statement ->
+                statement.execute(
+                    "INSERT INTO balance_transactions (user_id, type, amount, balance_after) " +
+                        "VALUES (1, '$type', 1.00, 1.00)",
+                )
+            }
+        }
+
+    @Test
+    fun `every balance movement the code can record survives the constraint`() {
+        migrate()
+
+        val rejected = BalanceTxType.entries.filter { insert(it.name).isFailure }
+
+        assertThat(rejected)
+            .`as`("types the widened CHECK still rejects — these money movements would silently fail")
+            .isEmpty()
+    }
+
+    @Test
+    fun `the two fair-play movements are the ones V86 is for`() {
+        migrate()
+
+        listOf(BalanceTxType.FAIRPLAY_CLAWBACK, BalanceTxType.FAIRPLAY_REFUND).forEach { type ->
+            assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
+        }
+    }
+
+    @Test
+    fun `the constraint is still a constraint`() {
+        // A migration that dropped the CHECK and forgot to add it back would pass
+        // both tests above.
+        migrate()
+
+        assertThat(insert("SOME_TYPE_THAT_IS_NOT_IN_THE_ENUM").isFailure).isTrue()
+    }
+
+    companion object {
+        private val postgres =
+            PostgreSQLContainer("postgres:18-alpine")
+                .withDatabaseName("balancetxtypemigration")
+                .withUsername("postgres")
+                .withPassword("postgres")
+                .apply { start() }
+    }
+}

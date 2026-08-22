@@ -10,4 +10,7 @@ interface ChatMuteRepository : JpaRepository<ChatMute, Long> {
     fun findAllByUserIdAndLiftedAtIsNull(userId: Long): List<ChatMute>
 
     fun existsByCaseId(caseId: Long): Boolean
+
+    /** The standing mute a case created, if it created one and it has not been lifted. */
+    fun findByCaseIdAndLiftedAtIsNull(caseId: Long): ChatMute?
 }

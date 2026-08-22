@@ -1,5 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
+import com.playchess2earn.chess.tribunal.dto.AppealRequest
+import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
@@ -78,5 +81,61 @@ class TribunalControllerTest {
 
         verify(moderatorService).becomeModerator(9L)
         assertThat(dto.isModerator).isTrue()
+    }
+
+    @Test
+    fun appealDelegatesToTheServiceWithTheAuthenticatedNickname() {
+        val authentication = mock(Authentication::class.java)
+        val state =
+            AppealStateDto(
+                originalCaseId = 1531L,
+                canAppeal = false,
+                blockedBy = AppealBlockReason.ALREADY_APPEALED,
+                appealDeadline = null,
+                minStatementChars = 40,
+                appealCaseId = 1600L,
+                appealStatus = CaseStatus.OPEN,
+                appealFiledAt = 1_700_000_000_000,
+                appealVotesIn = 0,
+                appealVotesNeeded = 5,
+                appealClosesAt = 1_700_259_200_000,
+                appealOutcome = null,
+                overturnedAt = null,
+            )
+
+        given(userService.getAuthenticatedUser(authentication)).willReturn(user(7L, "winged004"))
+        given(queryService.appealState(1531L, "winged004")).willReturn(state)
+
+        // The appellant is never taken from the request body — only from the
+        // session, or anyone could appeal on anyone's behalf.
+        assertThat(controller.appeal(authentication, 1531L, AppealRequest("my statement, at length"))).isEqualTo(state)
+        verify(tribunalService).openAppeal(1531L, "winged004", "my statement, at length")
+    }
+
+    @Test
+    fun appealStateDelegatesToTheQueryServiceWithTheAuthenticatedNickname() {
+        val authentication = mock(Authentication::class.java)
+
+        given(userService.getAuthenticatedUser(authentication)).willReturn(user(7L, "winged004"))
+        given(queryService.appealState(1531L, "winged004")).willReturn(
+            AppealStateDto(
+                originalCaseId = 1531L,
+                canAppeal = true,
+                blockedBy = null,
+                appealDeadline = 1_701_000_000_000,
+                minStatementChars = 40,
+                appealCaseId = null,
+                appealStatus = null,
+                appealFiledAt = null,
+                appealVotesIn = null,
+                appealVotesNeeded = null,
+                appealClosesAt = null,
+                appealOutcome = null,
+                overturnedAt = null,
+            ),
+        )
+
+        assertThat(controller.appealState(authentication, 1531L).canAppeal).isTrue()
+        verify(queryService).appealState(1531L, "winged004")
     }
 }

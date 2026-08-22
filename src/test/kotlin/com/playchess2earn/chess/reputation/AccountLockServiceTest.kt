@@ -148,4 +148,73 @@ class AccountLockServiceTest {
 
         verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
     }
+
+    // ------------------------------------------------------------------ lift
+
+    @Test
+    fun `lift clears the lock a case created`() {
+        given(accountLockRepository.findByCaseIdAndLiftedAtIsNull(1531L)).willReturn(lock())
+        given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
+
+        service.lift(caseId = 1531L, reason = "Overturned on appeal (case #1600)")
+
+        val captor = ArgumentCaptor.forClass(AccountLock::class.java)
+
+        verify(accountLockRepository).save(nn(captor.capture()))
+        assertThat(captor.value.liftedAt).isNotNull()
+        assertThat(captor.value.isInForce(Date())).isFalse()
+    }
+
+    @Test
+    fun `lift records the reason and keeps the row as history`() {
+        given(accountLockRepository.findByCaseIdAndLiftedAtIsNull(1531L)).willReturn(lock())
+        given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
+
+        service.lift(caseId = 1531L, reason = "Overturned on appeal (case #1600)")
+
+        val captor = ArgumentCaptor.forClass(AccountLock::class.java)
+
+        verify(accountLockRepository).save(nn(captor.capture()))
+        assertThat(captor.value.liftReason).isEqualTo("Overturned on appeal (case #1600)")
+        // The original sentence is still readable: a lift is a correction, not an
+        // erasure, and the archive says what happened.
+        assertThat(captor.value.reason).isEqualTo("Engine assistance confirmed by Tribunal")
+        assertThat(captor.value.lockedAt).isEqualTo(yesterday)
+    }
+
+    /**
+     * The JPA trap: [AccountLock] is an entity, not a data class, so a copy that
+     * dropped the id would INSERT a second lock and leave the player locked by the
+     * new row while the archive says they won their appeal.
+     */
+    @Test
+    fun `lift updates the row rather than inserting a second one`() {
+        given(accountLockRepository.findByCaseIdAndLiftedAtIsNull(1531L)).willReturn(lock())
+        given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
+
+        service.lift(caseId = 1531L, reason = "Overturned on appeal (case #1600)")
+
+        val captor = ArgumentCaptor.forClass(AccountLock::class.java)
+
+        verify(accountLockRepository).save(nn(captor.capture()))
+        assertThat(captor.value.id).isEqualTo(1L)
+    }
+
+    @Test
+    fun `lift on a case that locked nothing is a no-op`() {
+        given(accountLockRepository.findByCaseIdAndLiftedAtIsNull(1531L)).willReturn(null)
+
+        assertThat(service.lift(caseId = 1531L, reason = "Overturned on appeal")).isNull()
+
+        verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
+    }
+
+    @Test
+    fun `lift never touches a lock from another case`() {
+        given(accountLockRepository.findByCaseIdAndLiftedAtIsNull(9999L)).willReturn(null)
+
+        service.lift(caseId = 9999L, reason = "Overturned on appeal")
+
+        verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
+    }
 }

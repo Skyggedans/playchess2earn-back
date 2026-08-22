@@ -11,4 +11,14 @@ interface RatingHistoryRepository : JpaRepository<RatingHistory, Long> {
         variant: GameVariant,
         speed: Speed,
     ): List<RatingHistory>
+
+    /**
+     * The snapshot(s) written for one game. A list rather than a single row
+     * because [RatingHistory.gameId] carries no unique constraint — a backfill
+     * re-run could leave more than one.
+     */
+    fun findAllByUserIdAndGameId(
+        userId: Long,
+        gameId: String,
+    ): List<RatingHistory>
 }

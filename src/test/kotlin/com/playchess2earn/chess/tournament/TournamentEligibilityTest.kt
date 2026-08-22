@@ -17,13 +17,40 @@ class TournamentEligibilityTest {
     private val now: Instant = Instant.parse("2026-08-03T18:00:00Z")
 
     @Test
-    fun anUnrestrictedTournamentAdmitsAnyoneWhoIsNotLocked() {
+    fun anUnrestrictedTournamentAdmitsAnyoneWhoIsNotLockedOrBanded() {
         val result = evaluate(tournament(), entrant())
 
         assertThat(result.eligible).isTrue()
-        assertThat(result.requirements).singleElement().satisfies({
-            assertThat(it.key).isEqualTo(TournamentRequirementKey.ACCOUNT_NOT_LOCKED)
-        })
+        // The two platform rules, which every tournament carries whatever the
+        // organiser set. Everything else below is opt-in.
+        assertThat(result.requirements.map { it.key })
+            .containsExactly(
+                TournamentRequirementKey.ACCOUNT_NOT_LOCKED,
+                TournamentRequirementKey.REPUTATION_BAND,
+            )
+    }
+
+    @Test
+    fun aRestrictedBandAccountFailsTheBandRequirement() {
+        val result = evaluate(tournament(), entrant(bandAllowsTournaments = false))
+
+        assertThat(result.eligible).isFalse()
+        assertThat(result.requirements.single { it.key == TournamentRequirementKey.REPUTATION_BAND }.met)
+            .isFalse()
+    }
+
+    /**
+     * Unlike MIN_REPUTATION, which only appears when the organiser sets a floor.
+     * The band gate is the platform's rule, not the host's, so it is always
+     * reported — and the popover that explains a refusal must be able to name it.
+     */
+    @Test
+    fun theBandRequirementIsReportedEvenWhenTheTournamentSetsNoMinimumReputation() {
+        val result = evaluate(tournament(), entrant())
+
+        assertThat(result.requirements.map { it.key })
+            .contains(TournamentRequirementKey.REPUTATION_BAND)
+            .doesNotContain(TournamentRequirementKey.MIN_REPUTATION)
     }
 
     @Test
@@ -208,6 +235,7 @@ class TournamentEligibilityTest {
         gamesPlayed: Int = 100,
         reputation: Int = 80,
         accountLocked: Boolean = false,
+        bandAllowsTournaments: Boolean = true,
         balanceCovers: Boolean = true,
     ) = TournamentEntrant(
         userId = 7L,
@@ -215,6 +243,7 @@ class TournamentEligibilityTest {
         gamesPlayed = gamesPlayed,
         reputation = reputation,
         accountLocked = accountLocked,
+        bandAllowsTournaments = bandAllowsTournaments,
         balanceCovers = balanceCovers,
         hasRecordingConsent = true,
     )

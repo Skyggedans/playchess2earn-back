@@ -59,3 +59,23 @@ class ChatMute(
         return liftedAt == null && (until == null || until.after(now))
     }
 }
+
+/**
+ * A copy with the lift recorded. Spelled out rather than a Kotlin `copy()` for
+ * the same reason as `AccountLock.copyLifted`: [ChatMute] is a JPA entity and a
+ * dropped [id] would insert a second mute instead of lifting this one.
+ */
+fun ChatMute.copyLifted(liftedAt: Date, liftReason: String): ChatMute =
+    ChatMute(
+        id = id,
+        user = user,
+        reason = reason,
+        caseId = caseId,
+        mutedAt = mutedAt,
+        mutedUntil = mutedUntil,
+        liftedAt = liftedAt,
+        liftReason = liftReason,
+    ).apply {
+        this.createdAt = this@copyLifted.createdAt
+        this.updatedAt = this@copyLifted.updatedAt
+    }

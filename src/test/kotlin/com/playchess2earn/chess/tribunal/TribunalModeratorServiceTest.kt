@@ -141,17 +141,41 @@ class TribunalModeratorServiceTest {
         assertThat(service.accuracyPct("mod")).isNull()
     }
 
+    /**
+     * A case the sweeper closed reached its verdict because the clock ran out,
+     * not because a panel agreed. Scoring anyone against it marks down the
+     * reviewers who did turn up for the ones who did not.
+     */
+    @Test
+    fun aTimedOutVerdictDoesNotCountAgainstAReviewersAccuracy() {
+        given(voteRepository.findAllByReviewerNickname("mod")).willReturn(
+            listOf(
+                sealedVote(1, VoteChoice.GUILTY),
+                sealedVote(2, VoteChoice.GUILTY), // "wrong", but only because nobody else voted
+            ),
+        )
+        given(caseRepository.findAllById(nn(any()))).willReturn(
+            listOf(
+                resolvedCase(1, Verdict.GUILTY),
+                resolvedCase(2, Verdict.NOT_GUILTY, timedOut = true),
+            ),
+        )
+
+        assertThat(service.accuracyPct("mod")).isEqualTo(100)
+    }
+
     private fun sealedVote(caseId: Long, choice: VoteChoice) =
         TribunalVote(caseId = caseId, reviewerNickname = "mod", vote = choice, sealedAt = Date())
 
     private fun openVote(caseId: Long, choice: VoteChoice) =
         TribunalVote(caseId = caseId, reviewerNickname = "mod", vote = choice, sealedAt = null)
 
-    private fun resolvedCase(id: Long, verdict: Verdict) = TribunalCase(
+    private fun resolvedCase(id: Long, verdict: Verdict, timedOut: Boolean = false) = TribunalCase(
         id = id,
         type = TribunalCaseType.CHAT_ABUSE,
         accusedNickname = "x",
         status = CaseStatus.RESOLVED,
         verdict = verdict,
+        timedOut = timedOut,
     )
 }

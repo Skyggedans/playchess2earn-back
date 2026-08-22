@@ -4,6 +4,7 @@ import com.playchess2earn.chess.reputation.dto.ReputationDto
 import com.playchess2earn.chess.reputation.dto.ReputationEventDto
 import com.playchess2earn.chess.reputation.dto.ReputationTrendPointDto
 import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.ZoneOffset
@@ -32,6 +33,15 @@ class ReputationQueryService(
             trend = buildTrend(score, events),
         )
     }
+
+    /**
+     * Just the score, for the gating guard.
+     *
+     * Separate from [getReputation] because that one also builds a twelve-month
+     * trend out of the full event history, and a stake check runs on every
+     * staking request.
+     */
+    fun scoreFor(userId: Long): Int? = userRepository.findById(userId).orElse(null)?.reputation
 
     fun getEvents(userId: Long): List<ReputationEventDto> =
         reputationEventRepository.findAllByUserIdOrderByCreatedAtDesc(userId).map { e ->

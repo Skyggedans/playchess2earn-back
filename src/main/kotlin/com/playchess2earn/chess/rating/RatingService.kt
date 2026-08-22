@@ -124,6 +124,66 @@ class RatingService(
         userService.updateHeadlineRating(user, headline)
     }
 
+    /**
+     * Credits [points] back to a player's rating in one category.
+     *
+     * **This is a compensating adjustment, not an undo, and the difference is not
+     * cosmetic.** [persist] is strictly forward-only and Glicko-2's volatility
+     * update is path-dependent, so the only exact reversal of a game is a replay
+     * of every game since — which would rewrite the ratings of everyone the player
+     * has faced. So this moves the number and leaves the machinery alone: rd,
+     * volatility, gamesCount, peak and lowest are all untouched.
+     *
+     * What that means, and what the copy must therefore say:
+     *
+     *  - The player's rating NUMBER is made whole; their rating HISTORY is not.
+     *  - Their rd stays where the tainted game left it, so the rating is
+     *    permanently a little less certain than it would have been.
+     *  - `gamesCount` still counts that game. It must — the game happened.
+     *  - Every rated game played AFTER the tainted one was computed against a
+     *    wrong pre-game rating, and is not recomputed.
+     *
+     * Say "we credited back the points that game cost you". Never "your rating
+     * has been corrected".
+     *
+     * A history row is appended under [reasonGameId] so the profile chart shows a
+     * labelled correction rather than an unexplained step. That id is synthetic
+     * and collides with nothing: [RatingHistory.gameId] is a plain non-unique
+     * String.
+     *
+     * Returns the points actually applied — zero when the player has no rating
+     * row in that category, which is a no-op rather than a failure.
+     */
+    @Transactional
+    fun adjust(
+        user: User,
+        variant: GameVariant,
+        speed: Speed,
+        points: Int,
+        reasonGameId: String,
+    ): Int {
+        if (points <= 0) return 0
+
+        val row = userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, variant, speed) ?: return 0
+        val corrected = row.rating + points
+
+        userRatingRepository.save(row.copy(rating = corrected))
+        ratingHistoryRepository.save(
+            RatingHistory(
+                user = row.user,
+                variant = row.variant,
+                speed = row.speed,
+                rating = corrected,
+                rd = row.rd,
+                volatility = row.volatility,
+                gameId = reasonGameId,
+            ),
+        )
+        refreshHeadline(user)
+
+        return points
+    }
+
     private fun loadOrDefault(
         user: User,
         category: GameCategory,

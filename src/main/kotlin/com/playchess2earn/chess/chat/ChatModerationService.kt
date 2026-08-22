@@ -53,6 +53,34 @@ class ChatModerationService(
 
             messages.size
         }.getOrDefault(0)
+
+    /**
+     * Restore every message [caseId] hid. Returns how many came back.
+     *
+     * The mirror of [hideReportedMessages], and the reason that one hides rather
+     * than deletes: a case is appealable, and a row that is gone cannot be
+     * restored.
+     *
+     * Only what THIS case hid. A player can have lines taken down by more than
+     * one case, and overturning one verdict is not a licence to undo another.
+     *
+     * Never throws, for the same reason [hideReportedMessages] does not — it runs
+     * inside the appeal's transaction, and a stale hidden message is not worth
+     * losing an overturn over. Note the asymmetry with the account lock, which
+     * the same transaction lifts and which deliberately DOES propagate: a
+     * still-hidden message is untidy, a still-locked account is a broken promise.
+     */
+    @Transactional
+    fun unhideMessages(caseId: Long): Int =
+        runCatching {
+            val messages = chatRepository.findAllByHiddenByCaseId(caseId).filter { it.hidden }
+
+            messages.forEach { message ->
+                chatRepository.save(message.copyUnhidden())
+            }
+
+            messages.size
+        }.getOrDefault(0)
 }
 
 /**
@@ -78,4 +106,23 @@ private fun ChatMessage.copyHidden(caseId: Long) =
         read = read,
         hidden = true,
         hiddenByCaseId = caseId,
+    )
+
+/** The inverse of [copyHidden]; the same JPA-entity id caveat applies. */
+private fun ChatMessage.copyUnhidden() =
+    ChatMessage(
+        id = id,
+        type = type,
+        content = content,
+        game = game,
+        lobbyGameId = lobbyGameId,
+        systemCode = systemCode,
+        params = params,
+        fromUser = fromUser,
+        toUser = toUser,
+        gameMove = gameMove,
+        replyTo = replyTo,
+        read = read,
+        hidden = false,
+        hiddenByCaseId = null,
     )

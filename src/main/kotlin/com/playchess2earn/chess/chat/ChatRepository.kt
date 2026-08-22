@@ -31,4 +31,14 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
      * over all of it is worse than several passes.
      */
     fun findTop500ByCreatedAtBefore(cutoff: Date): List<ChatMessage>
+
+    /**
+     * Every message a given Tribunal case hid.
+     *
+     * Exists so a successful appeal has something to reverse — which is the
+     * reason [ChatMessage.hiddenByCaseId] was recorded in the first place, and
+     * why hiding was never deletion. Keyed by case, so an overturn restores only
+     * what THIS case took down and never a line some other case hid.
+     */
+    fun findAllByHiddenByCaseId(caseId: Long): List<ChatMessage>
 }

@@ -9,6 +9,16 @@ import java.util.Date
 interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
     fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
+    /**
+     * Requests whose delayed hold has run out and which may now approve
+     * themselves. Only a reputation-band hold sets `autoApproveAfter`, so this is
+     * a narrow, mostly-empty set.
+     */
+    fun findAllByStatusAndAutoApproveAfterLessThanEqual(
+        status: CryptoWithdrawalStatus,
+        now: java.util.Date,
+    ): List<CryptoWithdrawal>
+
     fun findAllByStatusIn(statuses: Collection<CryptoWithdrawalStatus>): List<CryptoWithdrawal>
 
     fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<CryptoWithdrawal>

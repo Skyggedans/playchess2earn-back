@@ -13,6 +13,7 @@ import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
+import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
@@ -88,6 +89,7 @@ class GameService(
     private val eventPublisher: ApplicationEventPublisher,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
+    private val fairPlayRefundRepository: FairPlayRefundRepository,
     private val ratingService: RatingService,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val runningGamesService: RunningGamesService,
@@ -395,8 +397,18 @@ class GameService(
     }
 
     /** Finished games for [userId], expressed relative to that user. */
-    fun getUserHistory(userId: Long): List<GameHistoryDto> =
-        gameRepository.findUserHistory(userId, GameStatus.FINISHED).map { game ->
+    fun getUserHistory(userId: Long): List<GameHistoryDto> {
+        val games = gameRepository.findUserHistory(userId, GameStatus.FINISHED)
+
+        // One batched lookup for the whole page, never one per row: a fair-play
+        // refund is null for essentially every game ever played, and a query
+        // inside the loop would cost a round trip per game to say "no".
+        val refunds =
+            fairPlayRefundRepository
+                .findAllByGameIdInAndVictimId(games.map { it.id }, userId)
+                .associateBy { it.gameId }
+
+        return games.map { game ->
             val lobby = game.lobby
             val isWhite = lobby.whitePlayer?.id == userId
             val opponent = if (isWhite) lobby.blackPlayer else lobby.whitePlayer
@@ -429,8 +441,12 @@ class GameService(
                 stake = stake,
                 money = money,
                 playedAt = (game.updatedAt ?: game.createdAt)?.time ?: 0L,
+                fairPlayRefund = refunds[game.id]?.refundedAmount,
+                fairPlayCaseId = refunds[game.id]?.caseId,
+                fairPlayRatingRestored = refunds[game.id]?.ratingRestored,
             )
         }
+    }
 
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
     fun getGameTimers(
