@@ -1,0 +1,178 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.UserRole
+import org.mockito.Mockito.mock
+import java.util.Date
+import java.util.Optional
+
+/**
+ * In-memory stand-ins for the repositories [SponsorService] touches.
+ *
+ * Written out rather than stubbed, for the reason `ResponsibleFakes` gives: the
+ * service reads back what it just wrote — `setBilling` clears one flag and then
+ * reads the members again — and a stub answering the same thing every time
+ * would let a broken write pass. Each delegates the JpaRepository surface it
+ * never touches to a mock.
+ *
+ * Ids are assigned on save through the entity constructors rather than a
+ * `withId` helper, because the hand-written `copy` extensions deliberately do
+ * not take an id: nothing in production may reassign one.
+ */
+class FakeSponsorRepository : SponsorRepository by mock(SponsorRepository::class.java) {
+    private val rows = mutableMapOf<Long, Sponsor>()
+    private var nextId = 1L
+
+    fun all(): List<Sponsor> = rows.values.sortedBy { it.id }
+
+    override fun findBySlug(slug: String): Sponsor? = rows.values.firstOrNull { it.slug == slug }
+
+    override fun existsBySlug(slug: String): Boolean = findBySlug(slug) != null
+
+    override fun findById(id: Long): Optional<Sponsor> = Optional.ofNullable(rows[id])
+
+    override fun <S : Sponsor> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorMemberRepository(
+    /**
+     * Reads re-resolve the brand through here, because a request reads
+     * committed state: `close()` saves a new [Sponsor] instance, and a member
+     * row holding the pre-close one would report a stale status. Leaving that
+     * unmodelled would let "a closed brand drops off the picker" pass for the
+     * wrong reason.
+     */
+    private val sponsors: FakeSponsorRepository? = null,
+) : SponsorMemberRepository by mock(SponsorMemberRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorMember>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorMember> = rows.values.sortedBy { it.id }
+
+    override fun findAllBySponsorId(sponsorId: Long): List<SponsorMember> =
+        rows.values.filter { it.sponsor.id == sponsorId }.sortedBy { it.id }.map(::fresh)
+
+    override fun findBySponsorIdAndUserId(sponsorId: Long, userId: Long): SponsorMember? =
+        rows.values.firstOrNull { it.sponsor.id == sponsorId && it.user.id == userId }?.let(::fresh)
+
+    override fun findBySponsorIdAndIsBillingTrue(sponsorId: Long): SponsorMember? =
+        rows.values.firstOrNull { it.sponsor.id == sponsorId && it.isBilling }?.let(::fresh)
+
+    override fun countBySponsorId(sponsorId: Long): Long =
+        rows.values.count { it.sponsor.id == sponsorId }.toLong()
+
+    override fun findAllByUserId(userId: Long): List<SponsorMember> =
+        rows.values.filter { it.user.id == userId }.sortedBy { it.id }.map(::fresh)
+
+    override fun findAllBySponsorIdAndRole(sponsorId: Long, role: SponsorRole): List<SponsorMember> =
+        rows.values.filter { it.sponsor.id == sponsorId && it.role == role }.sortedBy { it.id }.map(::fresh)
+
+    /** The row as a fresh transaction would load it. */
+    private fun fresh(member: SponsorMember): SponsorMember {
+        val current = sponsors?.findById(member.sponsor.id!!)?.orElse(null) ?: return member
+
+        return SponsorMember(
+            id = member.id,
+            sponsor = current,
+            user = member.user,
+            role = member.role,
+            isBilling = member.isBilling,
+            invitedByUserId = member.invitedByUserId,
+            acceptedAt = member.acceptedAt,
+        )
+    }
+
+    override fun delete(entity: SponsorMember) {
+        rows.remove(entity.id)
+    }
+
+    override fun <S : SponsorMember> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorAuditEventRepository :
+    SponsorAuditEventRepository by mock(SponsorAuditEventRepository::class.java) {
+    private val rows = mutableListOf<SponsorAuditEvent>()
+
+    fun all(): List<SponsorAuditEvent> = rows.toList()
+
+    fun actions(): List<String> = rows.map { it.action }
+
+    override fun <S : SponsorAuditEvent> save(entity: S): S {
+        rows.add(entity)
+
+        return entity
+    }
+}
+
+class FakeUserRepository : UserRepository by mock(UserRepository::class.java) {
+    private val rows = mutableMapOf<Long, User>()
+
+    fun add(user: User): User {
+        rows[user.id!!] = user
+
+        return user
+    }
+
+    override fun findById(id: Long): Optional<User> = Optional.ofNullable(rows[id])
+
+    override fun findByNickname(nickname: String): User? = rows.values.firstOrNull { it.nickname == nickname }
+}
+
+/** A confirmed, ordinary account — the only kind that may own or bill a brand. */
+fun testUser(
+    id: Long,
+    nickname: String = "player$id",
+    emailConfirmedAt: Date? = Date(),
+): User = User(
+    id = id,
+    email = "$nickname@example.com",
+    nickname = nickname,
+    roles = listOf(UserRole.USER),
+    enabled = true,
+    emailConfirmedAt = emailConfirmedAt,
+)
+
+private fun Sponsor.withId(id: Long): Sponsor = Sponsor(
+    id = id,
+    slug = slug,
+    name = name,
+    legalName = legalName,
+    about = about,
+    category = category,
+    status = status,
+    logoUrl = logoUrl,
+    accent = accent,
+    website = website,
+    headquarters = headquarters,
+    perkCode = perkCode,
+    perkDescription = perkDescription,
+    perkValidUntil = perkValidUntil,
+    verifiedAt = verifiedAt,
+    sponsorSince = sponsorSince,
+    closedAt = closedAt,
+)
+
+private fun SponsorMember.withId(id: Long): SponsorMember = SponsorMember(
+    id = id,
+    sponsor = sponsor,
+    user = user,
+    role = role,
+    isBilling = isBilling,
+    invitedByUserId = invitedByUserId,
+    acceptedAt = acceptedAt,
+)

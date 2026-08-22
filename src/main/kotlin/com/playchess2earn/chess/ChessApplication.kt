@@ -27,6 +27,7 @@ import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.storage.S3Properties
 import com.playchess2earn.chess.shared.web.CorsProperties
 import com.playchess2earn.chess.shared.web.StompRelayProperties
+import com.playchess2earn.chess.sponsor.SponsorProperties
 import com.playchess2earn.chess.tournament.TournamentProperties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
 import com.playchess2earn.chess.tribunal.TribunalModeratorProperties
@@ -74,6 +75,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     ReferralProperties::class,
     ReputationGatingProperties::class,
     ResponsibleProperties::class,
+    SponsorProperties::class,
     StaleGameProperties::class,
     S3Properties::class,
     StompRelayProperties::class,

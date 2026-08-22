@@ -141,6 +141,27 @@ puzzle:
     enabled: ${PUZZLE_IMPORT_ENABLED:false}
     source: ${PUZZLE_IMPORT_SOURCE:}
 
+sponsor:
+  # Product-side switch for brand money, ANDed with money.enforce above — the
+  # same shape tournament.paid-enabled uses. With either off a brand can still
+  # be attached to an event (header, badge, sponsor page all work) but no money
+  # moves and the boost is quietly zeroed rather than refused: a stale tab must
+  # not become a 500.
+  enforce: ${SPONSOR_ENFORCE:false}
+  # Service fee on a campaign budget, in basis points. Charged on what the brand
+  # commits, never on the prize boost itself — that is the brand's money on its
+  # way to a player, and TournamentPrizes is explicit it is not house revenue.
+  # Set to 0 and the whole fee path goes inert, so it can ship dark.
+  platform-fee-bps: ${SPONSOR_FEE_BPS:1000}
+  min-event-boost: ${SPONSOR_MIN_EVENT_BOOST:50}
+  max-event-boost: ${SPONSOR_MAX_EVENT_BOOST:25000}
+  max-campaign-budget: ${SPONSOR_MAX_CAMPAIGN_BUDGET:100000}
+  max-members: ${SPONSOR_MAX_MEMBERS:20}
+  # 512 KiB, inside Boot's 1 MB multipart default. No SVG in the content types:
+  # blobs are served public-read from our own origin, and an SVG carrying a
+  # <script> is then stored XSS.
+  logo-max-bytes: ${SPONSOR_LOGO_MAX_BYTES:524288}
+
 tournament:
   # Product-side switch for money tournaments, ANDed with money.enforce above.
   # With either off, a create request asking for a funded or paid-entry event is

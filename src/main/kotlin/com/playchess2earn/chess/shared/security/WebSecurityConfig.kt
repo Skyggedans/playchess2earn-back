@@ -169,6 +169,17 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}"),
                     permitAll,
                 )
+                // The sponsor read side is public: a brand page is a marketing
+                // surface that has to render for a signed-out visitor and be
+                // crawlable, and the tier catalog is what a prospective sponsor
+                // reads before they have an account at all. `packages` is a
+                // literal and MUST precede `{slug}` — same ordering trap as
+                // /tournaments/calendar and /referral/leaderboard above.
+                // Everything under /brands/** is the private side and falls to
+                // the authenticated catch-all, so it needs no entry here.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/packages"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/{slug}"), permitAll)
                 // Above the permitAll rules for /tribunal/**: the dossier is the
                 // detector's full working, and the public case text is kept free
                 // of numbers precisely so this can carry them.
@@ -209,6 +220,18 @@ class WebSecurityConfig(
                 )
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/withdrawals/{id}/reject"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                // Verifying a brand is a human decision — there is no KYB
+                // provider in this stack. /admin/** has no blanket rule in this
+                // file, so these two need their own entries or they would fall
+                // to the plain `authenticated` catch-all.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/sponsors/{slug}/verify"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/sponsors/{slug}/reject"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
                 authorize("/ws/**", permitAll)

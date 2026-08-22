@@ -1,0 +1,14 @@
+package com.playchess2earn.chess.sponsor
+
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.JpaRepository
+
+interface SponsorRepository : JpaRepository<Sponsor, Long> {
+    fun findBySlug(slug: String): Sponsor?
+
+    fun existsBySlug(slug: String): Boolean
+
+    /** The public directory. Ordered by name so the listing is stable between polls. */
+    fun findAllByStatusOrderByNameAsc(status: SponsorStatus, pageable: Pageable): Page<Sponsor>
+}

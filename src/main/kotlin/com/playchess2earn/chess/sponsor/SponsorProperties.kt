@@ -1,0 +1,136 @@
+package com.playchess2earn.chess.sponsor
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+import java.math.BigDecimal
+
+/**
+ * The switches and ceilings around brand money, and the tier catalog.
+ *
+ * [enforce] defaults to **false** and is ANDed with `money.enforce`, the same
+ * shape `tournament.paid-enabled` uses. With either off a brand may still be
+ * attached to an event — the header, the badge and the sponsor page all work —
+ * but no money moves and the boost is quietly zeroed rather than refused. A
+ * stale tab must not become a 500.
+ *
+ * The tiers are served from here rather than hardcoded in the client because
+ * the server has to price a purchase anyway, and one source beats two. Changing
+ * what is on offer is then a config change, not a deploy.
+ */
+@ConfigurationProperties(prefix = "sponsor")
+data class SponsorProperties(
+    val enforce: Boolean = false,
+
+    /**
+     * Service fee on a campaign, in basis points, charged on the budget the
+     * brand commits. Set to 0 and the whole fee path goes inert — no escrow, no
+     * transaction, no campaign-level hold — so the feature can ship dark.
+     *
+     * Never applied to the prize boost itself: that is the brand's money on its
+     * way to a player, and `TournamentPrizes` is explicit that it is not the
+     * house's revenue.
+     */
+    val platformFeeBps: Int = 1000,
+
+    val minEventBoost: BigDecimal = BigDecimal("50"),
+    val maxEventBoost: BigDecimal = BigDecimal("25000"),
+    val maxCampaignBudget: BigDecimal = BigDecimal("100000"),
+
+    val maxMembers: Int = 20,
+
+    /** 512 KiB. Sits inside Boot's 1 MB multipart default, so no config change. */
+    val logoMaxBytes: Long = 524_288,
+
+    /**
+     * No SVG. Blobs land in a public-read bucket served from our own origin, and
+     * an SVG carrying a `<script>` is then stored XSS.
+     */
+    val logoContentTypes: List<String> = listOf("image/png", "image/jpeg", "image/webp"),
+
+    val logoMaxDimension: Int = 2048,
+
+    /** Slugs that would collide with a route or read as official. */
+    val slugReserved: List<String> = listOf(
+        "admin", "api", "brand", "brands", "new", "packages", "playchess2earn",
+        "pc2e", "official", "sponsor", "sponsors", "support", "system",
+    ),
+
+    val packages: List<SponsorPackage> = defaultPackages(),
+) {
+    /** The fee on [budget], rounded the way money is rounded everywhere here. */
+    fun feeOn(budget: BigDecimal): BigDecimal =
+        budget
+            .multiply(BigDecimal(platformFeeBps))
+            .divide(BigDecimal(10_000))
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+
+    private companion object {
+        /**
+         * The three tiers from the design. Only [SponsorPackage.selfServe] ones
+         * carry a working "Start now"; the rest are a conversation, because
+         * what they promise is not built yet and a button that sells it would
+         * be a lie told for money.
+         */
+        fun defaultPackages(): List<SponsorPackage> = listOf(
+            SponsorPackage(
+                id = "event",
+                name = "Event Sponsor",
+                fromUsd = BigDecimal("500"),
+                per = "event",
+                selfServe = true,
+                features = listOf(
+                    "Branded tournament header & lobby badge",
+                    "Pinned row in the sponsored table",
+                    "Prize-fund contribution in escrow",
+                    "Listing on your sponsor page",
+                    "Results recap with brand mention",
+                ),
+            ),
+            SponsorPackage(
+                id = "series",
+                name = "Series Partner",
+                fromUsd = BigDecimal("2500"),
+                per = "month",
+                featured = true,
+                features = listOf(
+                    "Everything in Event Sponsor",
+                    "Named weekly arena",
+                    "Promo-code rewards for participants",
+                    "Branded Puzzle of the Day",
+                    "Analytics dashboard & code tracking",
+                ),
+            ),
+            SponsorPackage(
+                id = "title",
+                name = "Title Partner",
+                fromUsd = null,
+                per = null,
+                features = listOf(
+                    "Everything in Series Partner",
+                    "Board watermark in sponsored games",
+                    "“Presented by” bar on broadcasts",
+                    "Winner profile badges",
+                    "Homepage placement & account manager",
+                ),
+            ),
+        )
+    }
+}
+
+/**
+ * One tier on the packages page.
+ *
+ * [selfServe] is the honest bit. A tier whose features are not built cannot
+ * offer a self-serve purchase, so it renders as "Talk to us" and the client has
+ * one flag to branch on rather than a hardcoded list of which tier is real.
+ */
+data class SponsorPackage(
+    val id: String,
+    val name: String,
+    /** Null means "Custom" — priced in a conversation. */
+    val fromUsd: BigDecimal? = null,
+    /** "event", "month", or null when there is no unit to price by. */
+    val per: String? = null,
+    val featured: Boolean = false,
+    val selfServe: Boolean = false,
+    val features: List<String> = emptyList(),
+)

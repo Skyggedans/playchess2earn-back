@@ -1,0 +1,334 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
+import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * The invariants a brand has to keep, exercised through the service that keeps
+ * them. The partial unique index backs the billing rule at the database level;
+ * these are about the refusals a caller actually sees.
+ */
+class SponsorServiceTest {
+    private lateinit var sponsors: FakeSponsorRepository
+    private lateinit var members: FakeSponsorMemberRepository
+    private lateinit var audit: FakeSponsorAuditEventRepository
+    private lateinit var users: FakeUserRepository
+    private lateinit var service: SponsorService
+
+    private val founder = testUser(1, "m.lindqvist")
+    private val colleague = testUser(2, "j.berg")
+    private val outsider = testUser(3, "a.holm")
+
+    @BeforeEach
+    fun setUp() {
+        sponsors = FakeSponsorRepository()
+        members = FakeSponsorMemberRepository(sponsors)
+        audit = FakeSponsorAuditEventRepository()
+        users = FakeUserRepository()
+
+        listOf(founder, colleague, outsider).forEach(users::add)
+
+        val properties = SponsorProperties()
+
+        service = SponsorService(
+            sponsorRepository = sponsors,
+            sponsorMemberRepository = members,
+            auditRepository = audit,
+            userRepository = users,
+            guard = SponsorGuard(sponsors, members),
+            mapper = SponsorMapper(),
+            properties = properties,
+        )
+    }
+
+    private fun register(name: String = "Nordwing Aviation") =
+        service.register(founder.id!!, SponsorCreateDto(name = name, category = "AVIATION_TRAVEL"))
+
+    @Test
+    fun `registering makes the founder an owner who also holds the budget`() {
+        val brand = register()
+
+        assertThat(brand.slug).isEqualTo("nordwing-aviation")
+        assertThat(brand.status).isEqualTo("DRAFT")
+        assertThat(brand.members).singleElement().satisfies({
+            assertThat(it.nickname).isEqualTo("m.lindqvist")
+            assertThat(it.role).isEqualTo("OWNER")
+            assertThat(it.isBilling).isTrue()
+        })
+    }
+
+    @Test
+    fun `an unconfirmed account cannot register a brand`() {
+        val unconfirmed = users.add(testUser(9, "fresh", emailConfirmedAt = null))
+
+        assertThatThrownBy {
+            service.register(unconfirmed.id!!, SponsorCreateDto(name = "Fresh Co", category = "TECH"))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Confirm your e-mail")
+    }
+
+    @Test
+    fun `a slug collision gets a suffix rather than a 500`() {
+        val first = register()
+        val second = register()
+
+        assertThat(first.slug).isEqualTo("nordwing-aviation")
+        assertThat(second.slug).startsWith("nordwing-aviation-")
+        assertThat(second.slug).isNotEqualTo(first.slug)
+    }
+
+    @Test
+    fun `a name that would collide with a route gets a suffix instead`() {
+        val brand = service.register(founder.id!!, SponsorCreateDto(name = "Sponsors", category = "TECH"))
+
+        assertThat(brand.slug).isNotEqualTo("sponsors")
+        assertThat(brand.slug).startsWith("sponsors-")
+    }
+
+    @Test
+    fun `every mutation writes an audit row naming the actor`() {
+        val brand = register()
+
+        service.update(brand.slug, founder.id!!, SponsorUpdateDto(accent = "#C9D645"))
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "MANAGER"))
+
+        assertThat(audit.actions()).containsExactly(
+            SponsorAuditEvent.REGISTERED,
+            SponsorAuditEvent.UPDATED,
+            SponsorAuditEvent.MEMBER_ADDED,
+        )
+        assertThat(audit.all()).allSatisfy({ assertThat(it.actorUserId).isEqualTo(founder.id) })
+    }
+
+    @Test
+    fun `an accent is stored lowercased so the header colour never depends on typing`() {
+        val brand = register()
+
+        val updated = service.update(brand.slug, founder.id!!, SponsorUpdateDto(accent = "#C9D645"))
+
+        assertThat(updated.accent).isEqualTo("#c9d645")
+    }
+
+    @Test
+    fun `a field the edit form did not carry is left alone rather than cleared`() {
+        val brand = register()
+        service.update(brand.slug, founder.id!!, SponsorUpdateDto(about = "Backing rapid chess."))
+
+        val updated = service.update(brand.slug, founder.id!!, SponsorUpdateDto(accent = "#c9d645"))
+
+        assertThat(updated.about).isEqualTo("Backing rapid chess.")
+    }
+
+    @Test
+    fun `an analyst cannot edit the brand kit`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "ANALYST"))
+
+        assertThatThrownBy {
+            service.update(brand.slug, colleague.id!!, SponsorUpdateDto(accent = "#000000"))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("does not allow this")
+    }
+
+    @Test
+    fun `somebody who is not on the brand cannot see it at all`() {
+        val brand = register()
+
+        assertThatThrownBy { service.brand(brand.slug, outsider.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            // 404, not 403: a private brand must not confirm it exists.
+            .hasMessageContaining("No such brand")
+    }
+
+    @Test
+    fun `the last owner cannot be removed`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "FINANCE"))
+        service.setBilling(brand.slug, founder.id!!, colleague.id!!)
+
+        assertThatThrownBy { service.removeMember(brand.slug, founder.id!!, founder.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("needs an owner")
+    }
+
+    @Test
+    fun `the last owner cannot be demoted either`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "FINANCE"))
+        service.setBilling(brand.slug, founder.id!!, colleague.id!!)
+
+        assertThatThrownBy { service.changeRole(brand.slug, founder.id!!, founder.id!!, "ANALYST") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("needs an owner")
+    }
+
+    @Test
+    fun `promoting a colleague to owner lets the founder leave`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "OWNER"))
+        service.setBilling(brand.slug, founder.id!!, colleague.id!!)
+
+        val after = service.removeMember(brand.slug, founder.id!!, founder.id!!)
+
+        assertThat(after.members).singleElement().satisfies({
+            assertThat(it.nickname).isEqualTo("j.berg")
+            assertThat(it.isBilling).isTrue()
+        })
+    }
+
+    @Test
+    fun `an owner with an unconfirmed e-mail does not count as the one who remains`() {
+        // An owner we cannot reach is the same problem one step later.
+        val unreachable = users.add(testUser(4, "ghost", emailConfirmedAt = null))
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("ghost", "OWNER"))
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "FINANCE"))
+        service.setBilling(brand.slug, founder.id!!, colleague.id!!)
+
+        assertThatThrownBy { service.removeMember(brand.slug, founder.id!!, founder.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("needs an owner")
+        assertThat(unreachable.emailConfirmedAt).isNull()
+    }
+
+    @Test
+    fun `the member holding the budget cannot be removed before billing moves`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "OWNER"))
+
+        assertThatThrownBy { service.removeMember(brand.slug, founder.id!!, founder.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("holds this brand's budget")
+    }
+
+    @Test
+    fun `moving billing leaves exactly one member holding it`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "FINANCE"))
+
+        val after = service.setBilling(brand.slug, founder.id!!, colleague.id!!)
+
+        assertThat(after.members.filter { it.isBilling }).singleElement().satisfies({
+            assertThat(it.nickname).isEqualTo("j.berg")
+        })
+    }
+
+    @Test
+    fun `a manager cannot be made to hold the budget`() {
+        // Billing sits on a balance, and a manager may not commit the brand's money.
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "MANAGER"))
+
+        assertThatThrownBy { service.setBilling(brand.slug, founder.id!!, colleague.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("cannot hold the brand's budget")
+    }
+
+    @Test
+    fun `the billing member cannot be demoted out of being able to pay`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "OWNER"))
+
+        assertThatThrownBy { service.changeRole(brand.slug, founder.id!!, founder.id!!, "MANAGER") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Move billing")
+    }
+
+    @Test
+    fun `a manager cannot add members`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "MANAGER"))
+
+        assertThatThrownBy {
+            service.addMember(brand.slug, colleague.id!!, SponsorMemberAddDto("a.holm", "ANALYST"))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("does not allow this")
+    }
+
+    @Test
+    fun `the same person cannot be added twice`() {
+        val brand = register()
+        service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "MANAGER"))
+
+        assertThatThrownBy {
+            service.addMember(brand.slug, founder.id!!, SponsorMemberAddDto("j.berg", "ANALYST"))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("already on this brand")
+    }
+
+    @Test
+    fun `verifying makes the brand public and lets it spend`() {
+        val brand = register()
+        service.submitForReview(brand.slug, founder.id!!)
+
+        val verified = service.verify(brand.slug, outsider.id!!)
+
+        assertThat(verified.status).isEqualTo("VERIFIED")
+        assertThat(verified.canSpend).isTrue()
+        assertThat(verified.verifiedAt).isNotNull()
+        assertThat(audit.actions()).contains(SponsorAuditEvent.VERIFIED)
+    }
+
+    @Test
+    fun `a blocked category cannot be submitted or verified`() {
+        val brand = service.register(
+            founder.id!!,
+            SponsorCreateDto(name = "Smoke Co", category = "TOBACCO"),
+        )
+
+        assertThatThrownBy { service.submitForReview(brand.slug, founder.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("do not carry")
+        assertThatThrownBy { service.verify(brand.slug, outsider.id!!) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("cannot be verified")
+    }
+
+    @Test
+    fun `a restricted category may still be verified, by a human`() {
+        // RESTRICTED means "not self-serve", not "never" — the call is
+        // jurisdictional and a reviewer makes it.
+        val brand = service.register(founder.id!!, SponsorCreateDto(name = "Betwing", category = "BETTING"))
+
+        val verified = service.verify(brand.slug, outsider.id!!)
+
+        assertThat(verified.status).isEqualTo("VERIFIED")
+        assertThat(verified.categoryPolicy).isEqualTo("RESTRICTED")
+    }
+
+    @Test
+    fun `an unknown category is refused rather than defaulted to OTHER`() {
+        assertThatThrownBy {
+            service.register(founder.id!!, SponsorCreateDto(name = "Zeppelin Co", category = "ZEPPELIN"))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Unknown category")
+    }
+
+    @Test
+    fun `a closed brand drops off its members' brand list`() {
+        val brand = register()
+
+        service.close(brand.slug, founder.id!!)
+
+        assertThat(service.myBrands(founder.id!!)).isEmpty()
+        assertThat(audit.actions()).contains(SponsorAuditEvent.CLOSED)
+    }
+
+    @Test
+    fun `the tier catalog comes from config and only the built tier is self-serve`() {
+        // Series and Title Partner promise features that are not built. A
+        // working "Start now" on either would be selling them.
+        val tiers = service.packages()
+
+        assertThat(tiers.filter { it.selfServe }).singleElement().satisfies({
+            assertThat(it.id).isEqualTo("event")
+        })
+        assertThat(tiers.first { it.id == "title" }.fromUsd).isNull()
+    }
+}
