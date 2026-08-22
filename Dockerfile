@@ -31,6 +31,10 @@ ENV PATH="${PATH}:/opt/gradle/gradle-${GRADLE_VERSION}/bin"
 # Copying sources
 COPY ./.git /app/.git
 COPY ./build.gradle.kts /app/build.gradle.kts
+# Carries kotlin.daemon.jvmargs. Without it the builder's Kotlin daemon
+# takes its default heap and the compile dies with "Not enough memory" —
+# which the local wrapper never hits, so it only ever fails here.
+COPY ./gradle.properties /app/gradle.properties
 COPY ./src /app/src
 COPY ./gradle /app/gradle
 COPY ./scalachess-wrapper/ /app/scalachess-wrapper/
