@@ -139,6 +139,8 @@ data class SponsorPackageDto(
 
 /** A brand the caller acts for, as the `/brands` picker draws it. */
 data class BrandSummaryDto(
+    /** The brand's own team may know its id: a create request names it by id. */
+    @param:JsonProperty("id") val id: Long,
     @param:JsonProperty("slug") val slug: String,
     @param:JsonProperty("name") val name: String,
     @param:JsonProperty("logoUrl") val logoUrl: String?,
@@ -151,6 +153,7 @@ data class BrandSummaryDto(
 
 /** The private brand profile. */
 data class BrandDto(
+    @param:JsonProperty("id") val id: Long,
     @param:JsonProperty("slug") val slug: String,
     @param:JsonProperty("name") val name: String,
     @param:JsonProperty("legalName") val legalName: String?,

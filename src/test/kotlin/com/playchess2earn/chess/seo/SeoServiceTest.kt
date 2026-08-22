@@ -63,8 +63,17 @@ class SeoServiceTest {
         assertThat(service.renderHead("/sponsor/nordwing")).contains("2 tournaments so far")
     }
 
+    @Test
+    fun `a brand with a single event does not get an s on the end of it`() {
+        given(sponsorProvider.sponsorBySlug("nordwing")).willReturn(sponsor(about = null, events = 1))
+
+        assertThat(service.renderHead("/sponsor/nordwing")).contains("1 tournament so far")
+        assertThat(service.renderBody("/sponsor/nordwing")).contains("1 tournament sponsored")
+    }
+
     private fun sponsor(
         about: String? = "Backing competitive rapid chess across Europe.",
+        events: Int = 2,
     ) = SeoSponsor(
         slug = "nordwing",
         name = "NORDWING",
@@ -73,7 +82,7 @@ class SeoServiceTest {
         website = "https://nordwing.example.com",
         industry = "Aviation · travel",
         verified = true,
-        tournamentsSponsored = 2,
+        tournamentsSponsored = events,
         playersReached = 8420,
         events = listOf(
             SeoSponsorEvent("Nordwing Spring Marathon", java.time.Instant.parse("2026-08-03T18:00:00Z")),

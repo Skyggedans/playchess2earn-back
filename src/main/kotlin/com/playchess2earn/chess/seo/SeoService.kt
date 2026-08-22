@@ -164,12 +164,14 @@ class SeoService(
 
         if (about != null) return about
 
-        val events =
-            if (sponsor.tournamentsSponsored == 1) "1 tournament" else "${sponsor.tournamentsSponsored} tournaments"
-
-        return "${sponsor.name} sponsors chess on $SITE_NAME — $events so far, " +
-            "reaching ${sponsor.playersReached} players."
+        return "${sponsor.name} sponsors chess on $SITE_NAME — " +
+            "${plural(sponsor.tournamentsSponsored, "tournament")} so far, " +
+            "reaching ${plural(sponsor.playersReached, "player")}."
     }
+
+    /** "1 tournament", "12 tournaments". Every count here is user-visible copy. */
+    private fun plural(count: Number, noun: String): String =
+        if (count.toLong() == 1L) "1 $noun" else "$count ${noun}s"
 
     /**
      * `Organization`, not `Person` or `Event`. The page is about a company; the
@@ -207,9 +209,9 @@ class SeoService(
             buildList {
                 add(esc(sponsor.industry))
 
-                if (sponsor.tournamentsSponsored > 0) add("${sponsor.tournamentsSponsored} tournaments sponsored")
+                if (sponsor.tournamentsSponsored > 0) add("${plural(sponsor.tournamentsSponsored, "tournament")} sponsored")
 
-                if (sponsor.playersReached > 0) add("${sponsor.playersReached} players reached")
+                if (sponsor.playersReached > 0) add("${plural(sponsor.playersReached, "player")} reached")
 
                 if (sponsor.verified) add("Verified by $SITE_NAME")
             }.joinToString(" · ")

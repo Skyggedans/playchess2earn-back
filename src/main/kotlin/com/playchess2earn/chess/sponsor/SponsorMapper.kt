@@ -84,6 +84,7 @@ class SponsorMapper {
     )
 
     fun toSummaryDto(sponsor: Sponsor, myRole: SponsorRole): BrandSummaryDto = BrandSummaryDto(
+        id = sponsor.id!!,
         slug = sponsor.slug,
         name = sponsor.name,
         logoUrl = sponsor.logoUrl,
@@ -98,6 +99,7 @@ class SponsorMapper {
         myRole: SponsorRole,
         members: List<SponsorMember>,
     ): BrandDto = BrandDto(
+        id = sponsor.id!!,
         slug = sponsor.slug,
         name = sponsor.name,
         legalName = sponsor.legalName,
