@@ -213,6 +213,18 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
     )
     fun sumOutstandingSponsorBoost(sponsorId: Long): java.math.BigDecimal
 
+    /** Every entry into a brand's events — the same person twice counts twice. */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select count(*)
+            from tournament_players p
+            join tournaments t on t.id = p.tournament_id
+            where t.sponsor_id = :sponsorId
+        """,
+    )
+    fun countEntriesBySponsor(sponsorId: Long): Long
+
     /** Winner nicknames for [tournamentIds], for the "won by" line on a brand page. */
     @Query(
         nativeQuery = true,

@@ -399,6 +399,17 @@ class TournamentQueryService(
     fun sponsorOutstandingBoost(sponsorId: Long): java.math.BigDecimal =
         tournamentRepository.sumOutstandingSponsorBoost(sponsorId)
 
+    /**
+     * Every entry into [sponsorId]'s events.
+     *
+     * Distinct from [sponsorPlayersReached]: somebody who played three of the
+     * brand's tournaments is one person reached and three joins, and a brand
+     * reconciling a campaign wants both numbers rather than one of them
+     * silently standing in for the other.
+     */
+    fun sponsorEntries(sponsorId: Long): Long =
+        tournamentRepository.countEntriesBySponsor(sponsorId)
+
     /** Distinct people who have played in [sponsorId]'s events. Exact. */
     fun sponsorPlayersReached(sponsorId: Long): Long =
         tournamentRepository.countPlayersReachedBySponsor(sponsorId)

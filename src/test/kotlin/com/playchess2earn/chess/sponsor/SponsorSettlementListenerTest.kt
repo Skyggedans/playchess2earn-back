@@ -53,6 +53,8 @@ class SponsorSettlementListenerTest {
     ) = TournamentSponsorSettledEvent(
         tournamentId = tournamentId,
         sponsorId = sponsorId,
+        sponsorSlug = "nordwing",
+        sponsorName = "NORDWING",
         funderUserId = 77L,
         boostPromised = BigDecimal(promised),
         boostPaid = BigDecimal(paid),

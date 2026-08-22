@@ -120,4 +120,22 @@ enum class NotificationType {
      * telling somebody theirs had "ended" would be worse than saying nothing.
      */
     RESPONSIBLE_BREAK_ENDED,
+
+    /**
+     * Somebody added you to a brand's team.
+     *
+     * Worth an interruption because it is a capability you did not have a
+     * second ago: depending on the role it may let you commit that brand's
+     * money, and nothing else on the platform would tell you.
+     */
+    SPONSOR_INVITE,
+
+    /**
+     * A tournament your brand funded has settled: this is what became of the
+     * contribution.
+     *
+     * The one moment the brand's money actually moves, and the only way to
+     * learn it without opening the dashboard and comparing figures.
+     */
+    SPONSORSHIP_SETTLED,
 }

@@ -7,6 +7,8 @@ import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
+import org.mockito.Mockito.mock
+import org.springframework.context.ApplicationEventPublisher
 import org.junit.jupiter.api.Test
 
 /**
@@ -44,6 +46,7 @@ class SponsorServiceTest {
             guard = SponsorGuard(sponsors, members),
             mapper = SponsorMapper(),
             properties = properties,
+            eventPublisher = mock(ApplicationEventPublisher::class.java),
         )
     }
 

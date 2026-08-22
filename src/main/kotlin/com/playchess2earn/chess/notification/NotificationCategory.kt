@@ -87,6 +87,12 @@ val NotificationType.category: NotificationCategory?
             // anywhere, is not an acceptable outcome.
             NotificationType.FAIRPLAY_REFUND_PAID -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
+            // Money leaving a member's own balance, so it belongs with the rest
+            // of what moves on it.
+            NotificationType.SPONSORSHIP_SETTLED -> NotificationCategory.DEPOSITS_WITHDRAWALS
+
+            NotificationType.SPONSOR_INVITE -> NotificationCategory.FRIENDS_SOCIAL
+
             // Deliberately unmapped, so `category == null` and these are always
             // delivered. A responsible-gaming notice is not product noise the
             // player can be allowed to mute: `deliverInApp` skips PERSISTING

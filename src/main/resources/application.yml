@@ -161,6 +161,10 @@ sponsor:
   # blobs are served public-read from our own origin, and an SVG carrying a
   # <script> is then stored XSS.
   logo-max-bytes: ${SPONSOR_LOGO_MAX_BYTES:524288}
+  # Salts the visitor hash behind the brand page's counters, so a stored key
+  # cannot be reversed to an IP by anybody without the configuration. Same role
+  # as referral.visitor-key-salt.
+  visitor-key-salt: ${SPONSOR_VISITOR_SALT:pc2e-sponsor-visits}
 
 tournament:
   # Product-side switch for money tournaments, ANDed with money.enforce above.

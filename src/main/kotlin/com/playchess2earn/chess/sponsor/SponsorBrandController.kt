@@ -6,6 +6,7 @@ import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
+import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberRoleDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserService
@@ -82,6 +83,10 @@ class SponsorBrandController(
 
         return sponsorService.brand(slug, authentication.userId())
     }
+
+    @GetMapping("/{slug}/dashboard")
+    fun dashboard(authentication: Authentication, @PathVariable slug: String): SponsorDashboardDto =
+        sponsorQueryService.dashboard(slug, authentication.userId())
 
     @GetMapping("/{slug}/budget")
     fun budget(authentication: Authentication, @PathVariable slug: String): SponsorBudgetDto =

@@ -311,6 +311,10 @@ class TournamentSettlementService(
             TournamentSponsorSettledEvent(
                 tournamentId = tournament.id,
                 sponsorId = sponsorId,
+                // The snapshot on the row, not a lookup: it is what the event
+                // actually ran under, and it is already here.
+                sponsorSlug = tournament.sponsorSlug.orEmpty(),
+                sponsorName = tournament.sponsorName.orEmpty(),
                 funderUserId = funderId,
                 boostPromised = tournament.sponsorAmount.setScale(2, java.math.RoundingMode.HALF_UP),
                 boostPaid = paid.setScale(2, java.math.RoundingMode.HALF_UP),

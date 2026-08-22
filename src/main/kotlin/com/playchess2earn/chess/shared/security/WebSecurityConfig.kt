@@ -181,6 +181,10 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/packages"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/{slug}"), permitAll)
+                // Counters, not identity. Both answer 204 for any slug, so
+                // neither can be used to probe which brands exist.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/sponsors/{slug}/visit"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/sponsors/{slug}/perk/copy"), permitAll)
                 // Above the permitAll rules for /tribunal/**: the dossier is the
                 // detector's full working, and the public case text is kept free
                 // of numbers precisely so this can carry them.

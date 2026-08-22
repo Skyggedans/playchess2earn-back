@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
+import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPersonDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatsDto
@@ -35,7 +36,42 @@ class SponsorQueryService(
     private val tournamentQueryService: TournamentQueryService,
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
+    private val analyticsService: SponsorAnalyticsService,
 ) {
+    /**
+     * The brand's dashboard.
+     *
+     * Every field is a count of a discrete event. The design's impressions cell
+     * and its click-through rate are absent, and [SponsorDashboardDto.reasonNoRate]
+     * says why in the payload — so the absence is explained on the card where a
+     * brand notices it, not in a changelog nobody reads.
+     */
+    fun dashboard(slug: String, userId: Long): SponsorDashboardDto {
+        val access = guard.require(slug, userId, SponsorCapability.VIEW)
+        val sponsorId = access.sponsor.id!!
+        val spent = settlementRepository.totalPaidBySponsor(sponsorId) ?: BigDecimal.ZERO
+        val reached = tournamentQueryService.sponsorPlayersReached(sponsorId)
+
+        return SponsorDashboardDto(
+            pageOpens = analyticsService.pageOpens(sponsorId),
+            perkCopies = analyticsService.perkCopies(sponsorId),
+            playersReached = reached,
+            tournamentJoins = tournamentQueryService.sponsorEntries(sponsorId),
+            tournamentsFunded = tournamentQueryService.sponsorRows(sponsorId).size,
+            spent = spent,
+            // Null rather than zero when there is nothing to divide: a cost per
+            // player of 0.00 reads as "free", not as "no data yet".
+            costPerPlayer = if (reached > 0 && spent > BigDecimal.ZERO) {
+                spent.divide(BigDecimal(reached), 2, java.math.RoundingMode.HALF_UP)
+            } else {
+                null
+            },
+            dailyOpens = analyticsService.dailyOpens(sponsorId),
+            reasonNoRate =
+                "We do not count impressions, so we do not publish a click-through " +
+                    "rate. Everything here is a count of something that happened.",
+        )
+    }
     /**
      * What the brand's money is doing, for its own dashboard.
      *

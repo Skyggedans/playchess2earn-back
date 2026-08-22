@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.shared.event.SponsorMemberInvitedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.BrandDto
 import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
@@ -8,6 +9,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserRepository
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -41,6 +43,7 @@ class SponsorService(
     private val guard: SponsorGuard,
     private val mapper: SponsorMapper,
     private val properties: SponsorProperties,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /** The tier catalog, straight from config. */
     fun packages(): List<SponsorPackageDto> = properties.packages.map(mapper::toPackageDto)
@@ -244,7 +247,9 @@ class SponsorService(
         val invitee = userRepository.findByNickname(dto.nickname.trim())
             ?: throw ApiException(HttpStatus.NOT_FOUND, "No player called ${dto.nickname}")
 
-        if (sponsorMemberRepository.findBySponsorIdAndUserId(sponsorId, invitee.id!!) != null) {
+        val inviteeId = invitee.id!!
+
+        if (sponsorMemberRepository.findBySponsorIdAndUserId(sponsorId, inviteeId) != null) {
             throw ApiException(HttpStatus.CONFLICT, "${invitee.nickname} is already on this brand")
         }
 
@@ -262,6 +267,19 @@ class SponsorService(
         )
 
         audit(sponsorId, userId, SponsorAuditEvent.MEMBER_ADDED, "${invitee.nickname} as ${role.name}")
+
+        // An event, not a call into `notification`: joining a brand's team is a
+        // capability the invitee did not have a second ago, and nothing else on
+        // the platform would tell them.
+        eventPublisher.publishEvent(
+            SponsorMemberInvitedEvent(
+                userId = inviteeId,
+                sponsorSlug = sponsor.slug,
+                sponsorName = sponsor.name,
+                invitedByUserId = userId,
+                role = role.name,
+            ),
+        )
 
         return brandView(sponsor, access.member.role)
     }

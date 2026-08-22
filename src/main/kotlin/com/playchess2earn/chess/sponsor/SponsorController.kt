@@ -3,9 +3,13 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.data.domain.PageRequest
 import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -26,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController
 class SponsorController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
+    private val analyticsService: SponsorAnalyticsService,
 ) {
     @GetMapping
     fun directory(
@@ -39,6 +44,26 @@ class SponsorController(
 
     @GetMapping("/{slug}")
     fun page(@PathVariable slug: String): SponsorPublicDto = sponsorQueryService.publicPage(slug)
+
+    /**
+     * One open of a brand page.
+     *
+     * 204 whatever happens, including for a slug that does not exist: a
+     * distinguishable response would turn this into an oracle for which brands
+     * are negotiating with us.
+     */
+    @PostMapping("/{slug}/visit")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun visit(@PathVariable slug: String, request: HttpServletRequest) {
+        analyticsService.record(slug, SponsorVisitKind.PAGE, request)
+    }
+
+    /** One copy of the brand's promo code. A copy, never a redemption. */
+    @PostMapping("/{slug}/perk/copy")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun perkCopy(@PathVariable slug: String, request: HttpServletRequest) {
+        analyticsService.record(slug, SponsorVisitKind.PERK_COPY, request)
+    }
 
     private companion object {
         const val MAX_PAGE_SIZE = 60

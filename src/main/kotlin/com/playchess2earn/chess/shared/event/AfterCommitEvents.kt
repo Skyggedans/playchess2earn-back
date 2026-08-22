@@ -370,8 +370,33 @@ data class ResponsibleBreakEndedEvent(
 data class TournamentSponsorSettledEvent(
     val tournamentId: String,
     val sponsorId: Long,
+    /**
+     * Carried on the event rather than looked up by the consumers.
+     *
+     * `notification` writes the message and the deep link from these, and
+     * having to resolve a brand for them would mean `notification` importing
+     * `sponsor` — for two strings that were already in hand when the event was
+     * published.
+     */
+    val sponsorSlug: String,
+    val sponsorName: String,
     val funderUserId: Long,
     val boostPromised: BigDecimal,
     val boostPaid: BigDecimal,
     val boostRefunded: BigDecimal,
+)
+
+/**
+ * Somebody was added to a brand's team.
+ *
+ * An event rather than a direct call so `sponsor` never imports
+ * `notification` — the same shape every other module here uses to tell
+ * somebody something.
+ */
+data class SponsorMemberInvitedEvent(
+    val userId: Long,
+    val sponsorSlug: String,
+    val sponsorName: String,
+    val invitedByUserId: Long,
+    val role: String,
 )

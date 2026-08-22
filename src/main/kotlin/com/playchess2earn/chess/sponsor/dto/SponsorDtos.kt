@@ -218,6 +218,34 @@ data class SponsorBudgetDto(
     @param:JsonProperty("minEventBoost") val minEventBoost: BigDecimal,
 )
 
+/**
+ * The brand's dashboard, and every figure on it a count of something that
+ * happened.
+ *
+ * There is no impressions field and no click-through rate. Nothing on the
+ * platform counts a render, so the denominator for a rate does not exist, and a
+ * paid dashboard inventing one is the failure this whole shape exists to avoid.
+ * [reasonNoRate] carries that sentence to the client so the absence is
+ * explained where it is noticed rather than buried in a changelog.
+ */
+data class SponsorDashboardDto(
+    /** Deduplicated per device per day. Inflatable, and gates nothing. */
+    @param:JsonProperty("pageOpens") val pageOpens: Long,
+    /** Copies of the promo code. Never redemptions — those happen at the merchant. */
+    @param:JsonProperty("perkCopies") val perkCopies: Long,
+    /** Distinct people who played one of the brand's events. Exact. */
+    @param:JsonProperty("playersReached") val playersReached: Long,
+    /** Every entry; the same person in three events counts three times. */
+    @param:JsonProperty("tournamentJoins") val tournamentJoins: Long,
+    @param:JsonProperty("tournamentsFunded") val tournamentsFunded: Int,
+    @param:JsonProperty("spent") val spent: BigDecimal,
+    /** Spend divided by distinct entrants. Null until either is non-zero. */
+    @param:JsonProperty("costPerPlayer") val costPerPlayer: BigDecimal?,
+    /** Page opens per day for the last seven days, oldest first, zeroes filled. */
+    @param:JsonProperty("dailyOpens") val dailyOpens: List<Long>,
+    @param:JsonProperty("reasonNoRate") val reasonNoRate: String,
+)
+
 /** Registering a brand. The slug is derived, never chosen — see [SponsorSlugGenerator]. */
 data class SponsorCreateDto(
     @field:NotBlank

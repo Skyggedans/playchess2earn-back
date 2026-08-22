@@ -31,6 +31,8 @@ class SponsorModuleMigrationTest {
         connection.autoCommit = true
 
         connection.createStatement().use { statement ->
+            statement.execute("DROP TABLE IF EXISTS sponsor_visits CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsor_settlements CASCADE")
             statement.execute("DROP TABLE IF EXISTS sponsor_audit_events CASCADE")
             statement.execute("DROP TABLE IF EXISTS sponsor_campaign_events CASCADE")
             statement.execute("DROP TABLE IF EXISTS sponsor_campaigns CASCADE")
@@ -46,10 +48,20 @@ class SponsorModuleMigrationTest {
     private fun createReferencedTables() {
         connection.createStatement().use { statement ->
             statement.execute("CREATE TABLE users (id bigint PRIMARY KEY)")
-            // tournaments.id is a short generated string, not a bigint.
-            statement.execute("CREATE TABLE tournaments (id varchar(16) PRIMARY KEY)")
+            // tournaments.id is a short generated string, not a bigint. Only the
+            // columns V91 reads or writes; the rest is Hibernate's.
+            statement.execute(
+                """
+                CREATE TABLE tournaments (
+                    id             varchar(16) PRIMARY KEY,
+                    organizer_id   bigint NOT NULL,
+                    sponsor_amount numeric(19, 2) NOT NULL DEFAULT 0,
+                    starts_at      timestamp
+                )
+                """.trimIndent(),
+            )
             statement.execute("INSERT INTO users (id) VALUES (1), (2), (3)")
-            statement.execute("INSERT INTO tournaments (id) VALUES ('t1'), ('t2')")
+            statement.execute("INSERT INTO tournaments (id, organizer_id) VALUES ('t1', 1), ('t2', 1)")
         }
     }
 
@@ -60,7 +72,7 @@ class SponsorModuleMigrationTest {
                 .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
                 .locations("classpath:db/migration")
                 .baselineVersion("88")
-                .target("89")
+                .target("93")
                 .load()
 
         flyway.baseline()
@@ -87,6 +99,15 @@ class SponsorModuleMigrationTest {
     ): Result<Unit> = exec(
         "INSERT INTO sponsor_members (sponsor_id, user_id, role, is_billing) " +
             "VALUES ($sponsorId, $userId, '$role', $isBilling)",
+    )
+
+    private fun insertVisit(
+        kind: String = "PAGE",
+        visitorKey: String = "abc123",
+        day: String = "current_date",
+    ): Result<Unit> = exec(
+        "INSERT INTO sponsor_visits (sponsor_id, kind, visitor_key, day) " +
+            "VALUES (1, '$kind', '$visitorKey', $day)",
     )
 
     private fun insertCampaign(
@@ -248,6 +269,50 @@ class SponsorModuleMigrationTest {
                 }
             },
         ).isTrue()
+    }
+
+    @Test
+    fun `a visitor is counted once per brand, kind and day`() {
+        createReferencedTables()
+        migrate()
+        insertSponsor()
+
+        assertThat(insertVisit().isSuccess).isTrue()
+        assertThat(insertVisit().isFailure).isTrue()
+    }
+
+    @Test
+    fun `the same visitor tomorrow is a new row`() {
+        // Dedup is per day, not for ever. A lifetime key would flatten every
+        // bar of the seven-day chart after the first to zero.
+        createReferencedTables()
+        migrate()
+        insertSponsor()
+
+        assertThat(insertVisit(day = "current_date").isSuccess).isTrue()
+        assertThat(insertVisit(day = "current_date + 1").isSuccess).isTrue()
+    }
+
+    @Test
+    fun `a copy of the code is a separate slot from an open`() {
+        createReferencedTables()
+        migrate()
+        insertSponsor()
+
+        assertThat(insertVisit(kind = "PAGE").isSuccess).isTrue()
+        assertThat(insertVisit(kind = "PERK_COPY").isSuccess).isTrue()
+    }
+
+    @Test
+    fun `a kind nobody defined is refused`() {
+        // In particular REDEMPTION: redeeming happens at the merchant and the
+        // platform cannot observe it, so there must be no column that claims to.
+        createReferencedTables()
+        migrate()
+        insertSponsor()
+
+        assertThat(insertVisit(kind = "REDEMPTION").isFailure).isTrue()
+        assertThat(insertVisit(kind = "IMPRESSION").isFailure).isTrue()
     }
 
     @Test

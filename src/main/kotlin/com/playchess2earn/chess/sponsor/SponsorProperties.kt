@@ -37,6 +37,13 @@ data class SponsorProperties(
 
     val maxMembers: Int = 20,
 
+    /**
+     * Salts the visitor hash so a stored key cannot be reversed to an IP by
+     * anybody who does not also have the configuration. Mirrors
+     * `referral.visitor-key-salt`.
+     */
+    val visitorKeySalt: String = "pc2e-sponsor-visits",
+
     /** 512 KiB. Sits inside Boot's 1 MB multipart default, so no config change. */
     val logoMaxBytes: Long = 524_288,
 

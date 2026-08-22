@@ -12,6 +12,8 @@ import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
 import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
+import com.playchess2earn.chess.shared.event.SponsorMemberInvitedEvent
+import com.playchess2earn.chess.shared.event.TournamentSponsorSettledEvent
 import com.playchess2earn.chess.shared.event.*
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
@@ -545,6 +547,56 @@ class NotificationService(
     }
 
     @ApplicationModuleListener
+    fun onSponsorMemberInvited(event: SponsorMemberInvitedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverSponsorInvite(user, event.sponsorSlug, event.sponsorName)
+    }
+
+    @Transactional
+    fun deliverSponsorInvite(
+        user: User,
+        sponsorSlug: String,
+        sponsorName: String,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.SPONSOR_INVITE,
+                toUser = user,
+                targetId = sponsorSlug,
+                message = sponsorName,
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
+    fun onTournamentSponsorSettled(event: TournamentSponsorSettledEvent) {
+        val user = userRepository.findById(event.funderUserId).orElse(null) ?: return
+
+        self.deliverSponsorshipSettled(user, event)
+    }
+
+    @Transactional
+    fun deliverSponsorshipSettled(
+        user: User,
+        event: TournamentSponsorSettledEvent,
+    ) {
+        // Paid and returned, both named. A brand reconciles against the pair,
+        // and a single net figure answers neither question.
+        val paid = event.boostPaid.stripTrailingZeros().toPlainString()
+        val refunded = event.boostRefunded.stripTrailingZeros().toPlainString()
+
+        deliverInApp(
+            Notification(
+                type = NotificationType.SPONSORSHIP_SETTLED,
+                toUser = user,
+                targetId = event.sponsorSlug,
+                message = "${event.sponsorName} paid $$paid to the winners; $$refunded came back",
+            ),
+        )
+    }
+
+    @ApplicationModuleListener
     fun onAutoWithdrawalPaused(event: AutoWithdrawalPausedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
@@ -986,6 +1038,16 @@ class NotificationService(
                 "Your break is over" to "Money play is open again — whenever you want it."
             }
 
+            NotificationType.SPONSOR_INVITE -> {
+                "You are on a brand's team" to
+                    "$from added you to ${notification.message.orEmpty()}."
+            }
+
+            NotificationType.SPONSORSHIP_SETTLED -> {
+                "A sponsored tournament settled" to
+                    "${notification.message.orEmpty()}."
+            }
+
             NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
                 "Auto-withdrawal approved" to "${notification.message.orEmpty()} was approved — it will be sent shortly."
             }
@@ -1112,6 +1174,16 @@ class NotificationService(
             // lands after the clock has run out is worse than none. The in-app
             // notification and the push are the whole delivery.
             NotificationType.TOURNAMENT_GAME_READY -> {
+                null
+            }
+
+            // Deliberately no email for either sponsorship type. Both land on
+            // a dashboard the recipient opens deliberately, and neither is
+            // time-critical the way a board or a payout is — an inbox message
+            // about a figure they will read in context anyway is noise.
+            NotificationType.SPONSOR_INVITE,
+            NotificationType.SPONSORSHIP_SETTLED,
+            -> {
                 null
             }
 

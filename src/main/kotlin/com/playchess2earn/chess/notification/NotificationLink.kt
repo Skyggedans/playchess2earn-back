@@ -27,6 +27,9 @@ private const val PAYMENT_SETTINGS = "/settings/payments"
 /** The Settings section holding the limits, timeouts and self-exclusion. */
 private const val RESPONSIBLE_SETTINGS = "/settings/responsible-play"
 
+/** The brands the viewer acts for, when the notification names none. */
+private const val BRANDS = "/brand"
+
 fun linkFor(notification: Notification): String {
     val game = notification.lobbyGame?.id
     val target = notification.targetId
@@ -80,6 +83,12 @@ fun linkFor(notification: Notification): String {
         // Not the wallet: the instruction stopped, and the only useful thing to
         // do about it is turn it back on, which happens in Settings.
         NotificationType.AUTO_WITHDRAWAL_PAUSED -> PAYMENT_SETTINGS
+
+        // The brand's own dashboard: the invite is about a team you just
+        // joined, and the settlement is a figure only that page reconciles.
+        NotificationType.SPONSOR_INVITE,
+        NotificationType.SPONSORSHIP_SETTLED,
+        -> target?.let { "/brand/$it" } ?: BRANDS
 
         NotificationType.FRIENDSHIP_REQUESTED,
         NotificationType.FRIENDSHIP_ACCEPTED,

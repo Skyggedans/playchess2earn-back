@@ -52,9 +52,14 @@ BEGIN
     ALTER TABLE tournaments DROP CONSTRAINT IF EXISTS ck_tournaments_sponsor_funder;
     ALTER TABLE tournaments ADD CONSTRAINT ck_tournaments_sponsor_funder
         CHECK (sponsor_amount = 0 OR sponsor_funder_user_id IS NOT NULL);
-END $$;
 
--- Backs the brand page's event list. Partial for the same reason
--- idx_tournaments_sponsored is: sponsored events are a small minority.
-CREATE INDEX IF NOT EXISTS idx_tournaments_sponsor
-    ON tournaments (sponsor_id, starts_at) WHERE sponsor_id IS NOT NULL;
+    -- Backs the brand page's event list. Partial for the same reason
+    -- idx_tournaments_sponsored is: sponsored events are a small minority.
+    --
+    -- Inside the guard, not after it: left outside, this one statement made the
+    -- whole migration fail on a schema with no `tournaments` — which is exactly
+    -- what the guard above was added to prevent, and exactly the mistake V87
+    -- makes.
+    CREATE INDEX IF NOT EXISTS idx_tournaments_sponsor
+        ON tournaments (sponsor_id, starts_at) WHERE sponsor_id IS NOT NULL;
+END $$;

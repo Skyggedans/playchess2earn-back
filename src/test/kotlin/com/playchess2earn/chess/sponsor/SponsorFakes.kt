@@ -135,6 +135,53 @@ class FakeSponsorSettlementRepository :
     }
 }
 
+class FakeSponsorVisitRepository :
+    SponsorVisitRepository by mock(SponsorVisitRepository::class.java) {
+    private val rows = mutableListOf<SponsorVisit>()
+
+    fun all(): List<SponsorVisit> = rows.toList()
+
+    override fun countBySponsorIdAndKind(sponsorId: Long, kind: SponsorVisitKind): Long =
+        rows.count { it.sponsorId == sponsorId && it.kind == kind }.toLong()
+
+    override fun dailyCounts(
+        sponsorId: Long,
+        kind: SponsorVisitKind,
+        from: java.time.LocalDate,
+    ): List<SponsorVisitDayRow> =
+        rows
+            .filter { it.sponsorId == sponsorId && it.kind == kind && !it.day.isBefore(from) }
+            .groupBy { it.day }
+            .entries
+            .sortedBy { it.key }
+            .map { (day, visits) -> FakeVisitDayRow(day, visits.size.toLong()) }
+
+    override fun <S : SponsorVisit> save(entity: S): S {
+        // The unique constraint, modelled: the service relies on the insert
+        // failing for a repeat, and a fake that accepts everything would let a
+        // broken dedup pass.
+        val isDuplicate = rows.any {
+            it.sponsorId == entity.sponsorId &&
+                it.kind == entity.kind &&
+                it.visitorKey == entity.visitorKey &&
+                it.day == entity.day
+        }
+
+        if (isDuplicate) throw IllegalStateException("uq_sponsor_visits")
+
+        rows.add(entity)
+
+        return entity
+    }
+}
+
+class FakeVisitDayRow(private val day: java.time.LocalDate, private val total: Long) :
+    SponsorVisitDayRow {
+    override fun getDay(): java.time.LocalDate = day
+
+    override fun getTotal(): Long = total
+}
+
 class FakeUserRepository : UserRepository by mock(UserRepository::class.java) {
     private val rows = mutableMapOf<Long, User>()
 

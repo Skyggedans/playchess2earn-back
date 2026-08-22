@@ -68,7 +68,7 @@ class NotificationTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("78")
-            .target("87")
+            .target("94")
             .load()
             .also { it.baseline() }
             .migrate()

@@ -50,6 +50,9 @@ val NotificationType.priority: NotificationPriority
             NotificationType.AUTO_WITHDRAWAL_FILED,
             NotificationType.AUTO_WITHDRAWAL_APPROVED,
             NotificationType.AUTO_WITHDRAWAL_PAUSED,
+            // A brand's contribution left a real person's balance and part of
+            // it came back. That is money, whoever it was nominally for.
+            NotificationType.SPONSORSHIP_SETTLED,
             -> NotificationPriority.MONEY
 
             // Not MONEY: no money moved. Not ACT_NOW either — nothing is
@@ -69,5 +72,6 @@ val NotificationType.priority: NotificationPriority
             NotificationType.TRIBUNAL_VERDICT,
             NotificationType.TRIBUNAL_CASE_OPENED,
             NotificationType.TRIBUNAL_APPEAL_DECIDED,
+            NotificationType.SPONSOR_INVITE,
             -> NotificationPriority.FYI
         }
