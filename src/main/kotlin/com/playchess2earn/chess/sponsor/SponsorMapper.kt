@@ -8,6 +8,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPerkDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
+import com.playchess2earn.chess.sponsor.dto.SponsorStatsDto
 import org.springframework.stereotype.Component
 
 /**
@@ -38,6 +39,21 @@ class SponsorMapper {
         sponsorSince = sponsor.sponsorSince?.time,
         company = toCompanyDto(sponsor),
         perk = toPerkDto(sponsor),
+        // The brand's own facts are all this mapper knows. Events, headline
+        // numbers and the person behind it are joined on by the query service,
+        // and a brand with none of them still renders — which is exactly what a
+        // freshly verified brand looks like.
+        stats = SponsorStatsDto(
+            addedToPrizePools = java.math.BigDecimal.ZERO,
+            tournamentsSponsored = 0,
+            playersReached = 0,
+            biggestPrizePool = java.math.BigDecimal.ZERO,
+        ),
+        live = emptyList(),
+        upcoming = emptyList(),
+        past = emptyList(),
+        totalTournaments = 0,
+        person = null,
     )
 
     fun toCompanyDto(sponsor: Sponsor): SponsorCompanyDto = SponsorCompanyDto(
@@ -128,6 +144,8 @@ class SponsorMapper {
      * than a hand-kept label map: a new category would otherwise ship with its
      * SCREAMING_CASE name showing until somebody noticed.
      */
+    fun industryLabel(category: SponsorCategory): String = label(category)
+
     private fun label(category: SponsorCategory): String = category.name
         .split('_')
         .mapIndexed { index, word ->

@@ -11,4 +11,6 @@ interface SponsorRepository : JpaRepository<Sponsor, Long> {
 
     /** The public directory. Ordered by name so the listing is stable between polls. */
     fun findAllByStatusOrderByNameAsc(status: SponsorStatus, pageable: Pageable): Page<Sponsor>
+
+    fun countByStatus(status: SponsorStatus): Long
 }

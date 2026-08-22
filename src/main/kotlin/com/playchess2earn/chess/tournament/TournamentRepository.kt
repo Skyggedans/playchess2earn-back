@@ -166,12 +166,78 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      */
     fun findAllByStatusIn(statuses: Collection<TournamentStatus>): List<Tournament>
 
+    /**
+     * A brand's public events, newest first.
+     *
+     * Ordered by start rather than by status so the query service can group
+     * them into live / upcoming / past itself — the boundaries move with the
+     * clock, and a database ordering by status would freeze them.
+     */
+    fun findAllBySponsorIdAndVisibilityOrderByStartsAtDesc(
+        sponsorId: Long,
+        visibility: TournamentVisibility,
+        pageable: Pageable,
+    ): List<Tournament>
+
+    /**
+     * How many distinct people have played in a brand's events.
+     *
+     * This is the honest replacement for the design's "impressions": nothing in
+     * this backend counts a render, and this number is exact, non-inflatable
+     * and already the third figure in the mockup's own stats strip.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select count(distinct p.user_id)
+            from tournament_players p
+            join tournaments t on t.id = p.tournament_id
+            where t.sponsor_id = :sponsorId
+        """,
+    )
+    fun countPlayersReachedBySponsor(sponsorId: Long): Long
+
+    /**
+     * Contribution a brand still has held in escrow: the boosts on its events
+     * that have not settled yet.
+     *
+     * Summed from the tournaments rather than from the ledger because the
+     * tournament row is where the promise lives — the ledger says what moved,
+     * this says what is still committed.
+     */
+    @Query(
+        """
+        select coalesce(sum(t.sponsorAmount), 0) from Tournament t
+        where t.sponsorId = :sponsorId and t.settledAt is null
+        """,
+    )
+    fun sumOutstandingSponsorBoost(sponsorId: Long): java.math.BigDecimal
+
+    /** Winner nicknames for [tournamentIds], for the "won by" line on a brand page. */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select p.tournament_id as tournamentId, u.nickname as nickname
+            from tournament_players p
+            join users u on u.id = p.user_id
+            where p.tournament_id in (:tournamentIds) and p.place = 1
+        """,
+    )
+    fun findWinners(tournamentIds: Collection<String>): List<TournamentWinnerRow>
+
     /** How many tournaments [organizerId] has created since [since] — the per-day create cap. */
     @Query("select count(t) from Tournament t where t.organizer.id = :organizerId and t.createdAt >= :since")
     fun countByOrganizerSince(
         organizerId: Long,
         since: java.util.Date,
     ): Long
+}
+
+/** Who won one tournament. */
+interface TournamentWinnerRow {
+    fun getTournamentId(): String
+
+    fun getNickname(): String
 }
 
 /** One `(day, speed, time control)` bucket of the calendar aggregate. */

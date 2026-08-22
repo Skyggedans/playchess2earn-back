@@ -29,6 +29,60 @@ data class SponsorPublicDto(
     @param:JsonProperty("sponsorSince") val sponsorSince: Long?,
     @param:JsonProperty("company") val company: SponsorCompanyDto,
     @param:JsonProperty("perk") val perk: SponsorPerkDto?,
+    @param:JsonProperty("stats") val stats: SponsorStatsDto,
+    @param:JsonProperty("live") val live: List<SponsorTournamentRowDto>,
+    @param:JsonProperty("upcoming") val upcoming: List<SponsorTournamentRowDto>,
+    @param:JsonProperty("past") val past: List<SponsorTournamentRowDto>,
+    @param:JsonProperty("totalTournaments") val totalTournaments: Int,
+    /** The member who runs the brand's events. Null before anybody is billing. */
+    @param:JsonProperty("person") val person: SponsorPersonDto?,
+)
+
+/**
+ * The four headline numbers, and every one of them exact.
+ *
+ * There is no impressions figure and no click-through rate. Nothing in this
+ * backend counts a render, so the denominator for a CTR does not exist —
+ * [playersReached] is what replaces it: a count of distinct entrants, which is
+ * both measurable and the harder number to argue with.
+ */
+data class SponsorStatsDto(
+    /** Contribution that actually reached a winner, summed over settled events. */
+    @param:JsonProperty("addedToPrizePools") val addedToPrizePools: BigDecimal,
+    @param:JsonProperty("tournamentsSponsored") val tournamentsSponsored: Int,
+    @param:JsonProperty("playersReached") val playersReached: Long,
+    @param:JsonProperty("biggestPrizePool") val biggestPrizePool: BigDecimal,
+)
+
+/** One of the brand's events. */
+data class SponsorTournamentRowDto(
+    @param:JsonProperty("id") val id: String,
+    @param:JsonProperty("name") val name: String,
+    @param:JsonProperty("slug") val slug: String,
+    @param:JsonProperty("speed") val speed: String,
+    @param:JsonProperty("timeBaseMs") val timeBaseMs: Int,
+    @param:JsonProperty("timeIncrementMs") val timeIncrementMs: Int,
+    @param:JsonProperty("startsAt") val startsAt: Long,
+    @param:JsonProperty("status") val status: String,
+    @param:JsonProperty("players") val players: Long,
+    @param:JsonProperty("pool") val pool: BigDecimal,
+    @param:JsonProperty("sponsorBoost") val sponsorBoost: BigDecimal,
+    /** Set only once somebody has actually won it. */
+    @param:JsonProperty("winnerNickname") val winnerNickname: String?,
+)
+
+/**
+ * The person behind the brand.
+ *
+ * The billing member, because they are the one whose balance actually carries
+ * the brand's money — "behind the sponsor" is a truer description of them than
+ * of anybody else on the team. No e-mail: a public page is not a directory of
+ * addresses.
+ */
+data class SponsorPersonDto(
+    @param:JsonProperty("nickname") val nickname: String,
+    @param:JsonProperty("avatarUrl") val avatarUrl: String?,
+    @param:JsonProperty("role") val role: String,
 )
 
 /** The company facts card. */
@@ -134,6 +188,31 @@ data class BrandMemberDto(
     @param:JsonProperty("role") val role: String,
     @param:JsonProperty("isBilling") val isBilling: Boolean,
     @param:JsonProperty("acceptedAt") val acceptedAt: Long?,
+)
+
+/**
+ * What a brand's money is doing.
+ *
+ * There is no standing company pool here, and the naming says so. Escrow sits
+ * on [heldBy]'s own balance — a real, named person whose available balance
+ * genuinely drops — because `MoneyService` knows only users, and a second
+ * custody ledger for brands would stop `totalCustodyUsd()` being the answer to
+ * "how much do we hold". The design draws a company pool; this is the honest
+ * roll-up over it.
+ */
+data class SponsorBudgetDto(
+    /** Committed to events that have not settled yet. */
+    @param:JsonProperty("reserved") val reserved: BigDecimal,
+    /** Reached a winner. */
+    @param:JsonProperty("spent") val spent: BigDecimal,
+    /** Came back — unfilled places and cancelled events. */
+    @param:JsonProperty("refunded") val refunded: BigDecimal,
+    /** The billing member's nickname. Null before anybody holds it. */
+    @param:JsonProperty("heldBy") val heldBy: String?,
+    /** Whether brand money is switched on at all right now. */
+    @param:JsonProperty("moneyEnabled") val moneyEnabled: Boolean,
+    @param:JsonProperty("maxEventBoost") val maxEventBoost: BigDecimal,
+    @param:JsonProperty("minEventBoost") val minEventBoost: BigDecimal,
 )
 
 /** Registering a brand. The slug is derived, never chosen — see [SponsorSlugGenerator]. */

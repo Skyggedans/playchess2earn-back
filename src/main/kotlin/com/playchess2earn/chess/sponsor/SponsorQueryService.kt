@@ -1,25 +1,125 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPersonDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
+import com.playchess2earn.chess.sponsor.dto.SponsorStatsDto
+import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
+import com.playchess2earn.chess.tournament.SponsorTournamentRow
+import com.playchess2earn.chess.tournament.TournamentQueryService
+import com.playchess2earn.chess.tournament.TournamentStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 
 /**
  * Assembles what the public brand page renders.
  *
  * Split from [SponsorService] because the read side and the write side answer
  * to different pressures: this one is unauthenticated, cacheable and fans out
- * across modules, while the other is transactional and guards every call. They
- * would only share a constructor.
+ * across modules, while the other is transactional and guards every call.
  *
- * Today it returns the brand's own facts. The four headline numbers, the
- * live/upcoming/past event list and the person behind the brand join it once
- * the tournament read path exists — a brand with none of them still renders,
- * which is exactly what a freshly verified brand looks like.
+ * Every number here is exact. There is no impressions figure and no
+ * click-through rate on this page or on the brand's dashboard, because nothing
+ * in this backend counts a render and a rate needs that denominator. Selling a
+ * brand a KPI we cannot measure is the one thing a paid surface must not do.
  */
 @Service
+@Transactional(readOnly = true)
 class SponsorQueryService(
     private val guard: SponsorGuard,
     private val mapper: SponsorMapper,
+    private val memberRepository: SponsorMemberRepository,
+    private val settlementRepository: SponsorSettlementRepository,
+    private val tournamentQueryService: TournamentQueryService,
+    private val properties: SponsorProperties,
+    private val moneyProperties: MoneyProperties,
 ) {
-    fun publicPage(slug: String): SponsorPublicDto = mapper.toPublicDto(guard.requirePublic(slug))
+    /**
+     * What the brand's money is doing, for its own dashboard.
+     *
+     * Read from two places on purpose: what is still *committed* comes from the
+     * tournaments (the row is where the promise lives), and what was spent or
+     * came back comes from the settlement receipts (the ledger is where the
+     * movement lives). Netting them into one figure would answer neither
+     * question a brand actually asks.
+     */
+    fun budget(slug: String, userId: Long): SponsorBudgetDto {
+        val access = guard.require(slug, userId, SponsorCapability.VIEW)
+        val sponsorId = access.sponsor.id!!
+
+        return SponsorBudgetDto(
+            reserved = tournamentQueryService.sponsorOutstandingBoost(sponsorId),
+            spent = settlementRepository.totalPaidBySponsor(sponsorId) ?: BigDecimal.ZERO,
+            refunded = settlementRepository.totalRefundedBySponsor(sponsorId) ?: BigDecimal.ZERO,
+            heldBy = memberRepository.findBySponsorIdAndIsBillingTrue(sponsorId)?.user?.nickname,
+            moneyEnabled = properties.enforce && moneyProperties.enforce,
+            maxEventBoost = properties.maxEventBoost,
+            minEventBoost = properties.minEventBoost,
+        )
+    }
+    fun publicPage(slug: String): SponsorPublicDto {
+        val sponsor = guard.requirePublic(slug)
+        val sponsorId = sponsor.id!!
+        val rows = tournamentQueryService.sponsorRows(sponsorId)
+
+        val live = rows.filter { it.status.isLive }
+        // Newest-first suits the past; upcoming reads soonest-first, because it
+        // is a list of things about to happen rather than a history.
+        val upcoming = rows.filter { it.status == TournamentStatus.SCHEDULED }.sortedBy { it.startsAt }
+        val past = rows.filter { it.status.isTerminal }
+
+        return mapper.toPublicDto(sponsor).copy(
+            stats = statsFor(sponsorId, rows),
+            live = live.map(::toRowDto),
+            upcoming = upcoming.map(::toRowDto),
+            past = past.map(::toRowDto),
+            totalTournaments = rows.size,
+            person = personFor(sponsorId),
+        )
+    }
+
+    /**
+     * The four headline numbers.
+     *
+     * [SponsorStatsDto.addedToPrizePools] counts only what actually reached a
+     * winner, from the settlement receipts — not what was promised. A brand
+     * that funded an event nobody entered did not add anything to a prize pool,
+     * and the page should not say it did.
+     */
+    private fun statsFor(
+        sponsorId: Long,
+        rows: List<SponsorTournamentRow>,
+    ): SponsorStatsDto = SponsorStatsDto(
+        addedToPrizePools = settlementRepository.totalPaidBySponsor(sponsorId) ?: BigDecimal.ZERO,
+        tournamentsSponsored = rows.size,
+        playersReached = tournamentQueryService.sponsorPlayersReached(sponsorId),
+        biggestPrizePool = rows.maxOfOrNull { it.pool } ?: BigDecimal.ZERO,
+    )
+
+    /** Null until somebody is billing — a brand mid-registration has nobody yet. */
+    private fun personFor(sponsorId: Long): SponsorPersonDto? =
+        memberRepository.findBySponsorIdAndIsBillingTrue(sponsorId)?.let {
+            SponsorPersonDto(
+                nickname = it.user.nickname,
+                avatarUrl = it.user.avatarUrl,
+                role = it.role.name,
+            )
+        }
+
+    private fun toRowDto(row: SponsorTournamentRow) = SponsorTournamentRowDto(
+        id = row.id,
+        name = row.name,
+        slug = row.slug,
+        speed = row.speed.name,
+        timeBaseMs = row.timeBaseMs,
+        timeIncrementMs = row.timeIncrementMs,
+        startsAt = row.startsAt.toEpochMilli(),
+        status = row.status.name,
+        players = row.entrants,
+        pool = row.pool,
+        sponsorBoost = row.sponsorBoost,
+        winnerNickname = row.winnerNickname,
+    )
 }

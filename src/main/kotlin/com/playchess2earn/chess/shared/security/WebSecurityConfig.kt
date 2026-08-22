@@ -106,6 +106,7 @@ class WebSecurityConfig(
                 authorize("/sitemap-static.xml", permitAll)
                 authorize("/sitemap-profiles.xml", permitAll)
                 authorize("/sitemap-games.xml", permitAll)
+                authorize("/sitemap-sponsors.xml", permitAll)
                 // Public/self reads. NB: keep the string (method-agnostic) form —
                 // the GET-scoped PathPatternRequestMatcher does NOT match the
                 // literal `@me` segment, which 401'd GET /user/@me. The

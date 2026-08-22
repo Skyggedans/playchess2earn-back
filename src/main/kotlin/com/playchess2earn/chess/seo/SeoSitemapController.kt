@@ -29,6 +29,10 @@ class SeoSitemapController(
     fun games(@RequestParam(defaultValue = "0") page: Int): String =
         sitemapService.gamesSitemap(page)
 
+    @GetMapping("/sitemap-sponsors.xml", produces = [MediaType.APPLICATION_XML_VALUE])
+    fun sponsors(@RequestParam(defaultValue = "0") page: Int): String =
+        sitemapService.sponsorsSitemap(page)
+
     @GetMapping("/robots.txt", produces = [MediaType.TEXT_PLAIN_VALUE])
     fun robots(): String = sitemapService.robots()
 }

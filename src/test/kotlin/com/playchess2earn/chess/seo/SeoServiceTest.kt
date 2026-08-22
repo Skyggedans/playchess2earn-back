@@ -10,7 +10,76 @@ import org.mockito.Mockito.mock
 class SeoServiceTest {
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
-    private val service = SeoService(userProvider, gameProvider, "https://playchess2earn.com")
+    private val sponsorProvider = mock(SeoSponsorProvider::class.java)
+    private val service = SeoService(userProvider, gameProvider, sponsorProvider, "https://playchess2earn.com")
+
+    // ---- sponsors --------------------------------------------------------
+
+    @Test
+    fun `a brand page gets its own head and a crawlable body`() {
+        given(sponsorProvider.sponsorBySlug("nordwing")).willReturn(sponsor())
+
+        val head = service.renderHead("/sponsor/nordwing")
+        val body = service.renderBody("/sponsor/nordwing")
+
+        // The em dash is entity-escaped in the head, unlike in the body.
+        assertThat(head).contains("<title>NORDWING &mdash; Chess sponsor")
+        assertThat(head).contains("\"@type\":\"Organization\"")
+        assertThat(head).contains("\"sameAs\":[\"https://nordwing.example.com\"]")
+        assertThat(head).doesNotContain("noindex")
+        assertThat(body).contains("NORDWING — Chess sponsor")
+        assertThat(body).contains("Nordwing Spring Marathon")
+    }
+
+    @Test
+    fun `the sponsors page is not mistaken for a game id`() {
+        // Without `sponsors` in the reserved set this resolved as
+        // SeoRoute.Game("sponsors") and served a "Live chess game" head.
+        val head = service.renderHead("/sponsors")
+
+        assertThat(head).contains("Sponsor a tournament")
+        assertThat(head).doesNotContain("chess game")
+    }
+
+    @Test
+    fun `a brand's private area is never served a brand page`() {
+        val head = service.renderHead("/brand")
+
+        assertThat(head).doesNotContain("Chess sponsor")
+    }
+
+    @Test
+    fun `an unknown brand is noindex rather than a 404`() {
+        given(sponsorProvider.sponsorBySlug("ghost")).willReturn(null)
+
+        assertThat(service.renderHead("/sponsor/ghost")).contains("noindex")
+        assertThat(service.renderBody("/sponsor/ghost")).isEmpty()
+    }
+
+    @Test
+    fun `a brand with no description of its own still gets a real one`() {
+        given(sponsorProvider.sponsorBySlug("nordwing")).willReturn(sponsor(about = null))
+
+        assertThat(service.renderHead("/sponsor/nordwing")).contains("2 tournaments so far")
+    }
+
+    private fun sponsor(
+        about: String? = "Backing competitive rapid chess across Europe.",
+    ) = SeoSponsor(
+        slug = "nordwing",
+        name = "NORDWING",
+        about = about,
+        logoUrl = null,
+        website = "https://nordwing.example.com",
+        industry = "Aviation · travel",
+        verified = true,
+        tournamentsSponsored = 2,
+        playersReached = 8420,
+        events = listOf(
+            SeoSponsorEvent("Nordwing Spring Marathon", java.time.Instant.parse("2026-08-03T18:00:00Z")),
+            SeoSponsorEvent("Nordwing Weekly Arena #12", java.time.Instant.parse("2026-08-10T18:00:00Z")),
+        ),
+    )
 
     private fun profile(
         nickname: String = "magnus",

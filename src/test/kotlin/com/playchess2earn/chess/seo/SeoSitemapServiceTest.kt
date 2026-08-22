@@ -14,7 +14,8 @@ class SeoSitemapServiceTest {
     private val origin = "https://playchess2earn.com"
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
-    private val service = SeoSitemapService(userProvider, gameProvider, origin)
+    private val sponsorProvider = mock(SeoSponsorProvider::class.java)
+    private val service = SeoSitemapService(userProvider, gameProvider, sponsorProvider, origin)
 
     private fun parse(xml: String): Document =
         DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(xml)))
@@ -83,5 +84,32 @@ class SeoSitemapServiceTest {
         assertThat(robots).contains("Disallow: /settings")
         assertThat(robots).contains("Disallow: /@me")
         assertThat(robots).contains("Sitemap: $origin/sitemap.xml")
+    }
+
+    @Test
+    fun `the sponsors sitemap lists every public brand`() {
+        given(sponsorProvider.publicSlugs(0, 50_000)).willReturn(listOf("nordwing", "southwing"))
+
+        val xml = service.sponsorsSitemap(0)
+
+        assertThat(xml).contains("$origin/sponsor/nordwing")
+        assertThat(xml).contains("$origin/sponsor/southwing")
+    }
+
+    @Test
+    fun `the index fans out to the sponsors sitemap once there are brands`() {
+        given(sponsorProvider.countPublic()).willReturn(3L)
+
+        assertThat(service.index()).contains("sitemap-sponsors.xml?page=0")
+    }
+
+    @Test
+    fun `the sponsors landing page is in the static sitemap`() {
+        assertThat(service.staticSitemap()).contains("$origin/sponsors")
+    }
+
+    @Test
+    fun `a brand's private area is disallowed to crawlers`() {
+        assertThat(service.robots()).contains("Disallow: /brand")
     }
 }

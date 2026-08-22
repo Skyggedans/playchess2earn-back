@@ -5,9 +5,12 @@ import com.playchess2earn.chess.sponsor.dto.BrandDto
 import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
+import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberRoleDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserService
+import org.springframework.web.multipart.MultipartFile
+import org.springframework.web.bind.annotation.RequestParam
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
@@ -37,6 +40,8 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/brands")
 class SponsorBrandController(
     private val sponsorService: SponsorService,
+    private val sponsorQueryService: SponsorQueryService,
+    private val sponsorLogoService: SponsorLogoService,
     private val userService: UserService,
 ) {
     @GetMapping
@@ -59,6 +64,28 @@ class SponsorBrandController(
         @PathVariable slug: String,
         @Valid @RequestBody dto: SponsorUpdateDto,
     ): BrandDto = sponsorService.update(slug, authentication.userId(), dto)
+
+    /**
+     * The brand kit's logo.
+     *
+     * `@RequestParam` rather than `@RequestBody`, matching the avatar endpoint —
+     * this is multipart, not JSON. Every guard is in [SponsorLogoService] and
+     * runs before a byte reaches the bucket.
+     */
+    @PostMapping("/{slug}/logo")
+    fun uploadLogo(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @RequestParam file: MultipartFile,
+    ): BrandDto {
+        sponsorLogoService.upload(slug, authentication.userId(), file)
+
+        return sponsorService.brand(slug, authentication.userId())
+    }
+
+    @GetMapping("/{slug}/budget")
+    fun budget(authentication: Authentication, @PathVariable slug: String): SponsorBudgetDto =
+        sponsorQueryService.budget(slug, authentication.userId())
 
     @PostMapping("/{slug}/submit")
     fun submit(authentication: Authentication, @PathVariable slug: String): BrandDto =

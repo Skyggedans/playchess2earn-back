@@ -344,6 +344,65 @@ class TournamentQueryService(
         )
     }
 
+    /**
+     * A brand's public events, for its sponsor page.
+     *
+     * Called directly by `sponsor` rather than through a port: this is the fat
+     * direction, and a port for it would mean re-declaring most of
+     * `TournamentCardDto` over there. The thin direction — one question about a
+     * brand, asked while creating a tournament — is the one with a port.
+     *
+     * Three queries, not N+1: the events, their entrant counts, and their
+     * winners. The pool is computed with [TournamentPrizes.poolFor] rather than
+     * read from `pot`, which is only written at settlement and would report
+     * zero for everything that has not finished yet.
+     */
+    fun sponsorRows(
+        sponsorId: Long,
+        limit: Int = SPONSOR_ROW_LIMIT,
+    ): List<SponsorTournamentRow> {
+        val tournaments =
+            tournamentRepository.findAllBySponsorIdAndVisibilityOrderByStartsAtDesc(
+                sponsorId,
+                TournamentVisibility.PUBLIC,
+                PageRequest.of(0, limit.coerceIn(1, SPONSOR_ROW_LIMIT)),
+            )
+
+        if (tournaments.isEmpty()) return emptyList()
+
+        val ids = tournaments.map { it.id }
+        val entrants = tournamentPlayerRepository.countsByTournamentIds(ids).associate { it.getTournamentId() to it.getTotal() }
+        val winners = tournamentRepository.findWinners(ids).associate { it.getTournamentId() to it.getNickname() }
+
+        return tournaments.map { tournament ->
+            val count = entrants[tournament.id] ?: 0L
+
+            SponsorTournamentRow(
+                id = tournament.id,
+                name = tournament.name,
+                slug = tournament.slug,
+                speed = tournament.speed,
+                timeBaseMs = tournament.timeBaseMs,
+                timeIncrementMs = tournament.timeIncrementMs,
+                startsAt = tournament.startsAt,
+                status = tournament.status,
+                entrants = count,
+                pool = TournamentPrizes.poolFor(tournament, count),
+                sponsorBoost = tournament.sponsorAmount,
+                // Only a finished event has one, and only if somebody placed.
+                winnerNickname = winners[tournament.id],
+            )
+        }
+    }
+
+    /** What [sponsorId] still has held against events that have not settled. */
+    fun sponsorOutstandingBoost(sponsorId: Long): java.math.BigDecimal =
+        tournamentRepository.sumOutstandingSponsorBoost(sponsorId)
+
+    /** Distinct people who have played in [sponsorId]'s events. Exact. */
+    fun sponsorPlayersReached(sponsorId: Long): Long =
+        tournamentRepository.countPlayersReachedBySponsor(sponsorId)
+
     fun resolveSlug(slug: String): Tournament =
         tournamentRepository.findBySlug(slug)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "No tournament with code $slug")
@@ -520,5 +579,11 @@ class TournamentQueryService(
 
         /** How much of the field one broadcast carries; the rest is paged over REST. */
         const val SNAPSHOT_ROWS = 50
+
+        /**
+         * How many events a brand page lists. Well above any real brand's run,
+         * and it bounds a query that is public and uncached.
+         */
+        const val SPONSOR_ROW_LIMIT = 200
     }
 }

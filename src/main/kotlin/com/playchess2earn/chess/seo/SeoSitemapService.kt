@@ -21,12 +21,14 @@ import java.nio.charset.StandardCharsets
 class SeoSitemapService(
     private val userProvider: SeoUserProvider,
     private val gameProvider: SeoGameProvider,
+    private val sponsorProvider: SeoSponsorProvider,
     @Value("\${seo.public-origin:https://playchess2earn.com}")
     private val origin: String,
 ) {
     fun index(): String {
         val profilePages = pageCount(userProvider.countEnabled())
         val gamePages = pageCount(gameProvider.countFinishedRated())
+        val sponsorPages = pageCount(sponsorProvider.countPublic())
 
         return buildString {
             append(XML_DECL)
@@ -41,11 +43,18 @@ class SeoSitemapService(
                 append(sitemapEntry("$origin/sitemap-games.xml?page=$page"))
             }
 
+            for (page in 0 until sponsorPages) {
+                append(sitemapEntry("$origin/sitemap-sponsors.xml?page=$page"))
+            }
+
             append("</sitemapindex>")
         }
     }
 
-    fun staticSitemap(): String = urlset(listOf("$origin/", "$origin/players"))
+    fun staticSitemap(): String = urlset(listOf("$origin/", "$origin/players", "$origin/sponsors"))
+
+    fun sponsorsSitemap(page: Int): String =
+        urlset(sponsorProvider.publicSlugs(page, PAGE_SIZE).map { "$origin/sponsor/${enc(it)}" })
 
     fun profilesSitemap(page: Int): String =
         urlset(userProvider.enabledNicknames(page, PAGE_SIZE).map { "$origin/@${enc(it)}" })
@@ -104,6 +113,9 @@ class SeoSitemapService(
             "/forgot-password",
             "/reset-password",
             "/emailconfirm",
+            // A brand's private area. /sponsor/{slug} is the public half and is
+            // indexed; everything under /brand is the team's own workspace.
+            "/brand",
         )
     }
 }

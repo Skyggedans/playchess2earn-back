@@ -15,4 +15,8 @@ interface SponsorSettlementRepository : JpaRepository<SponsorSettlement, Long> {
     fun totalPaidBySponsor(@Param("sponsorId") sponsorId: Long): BigDecimal?
 
     fun countBySponsorId(sponsorId: Long): Long
+
+    /** What came back to the brand — unfilled places and cancelled events. */
+    @Query("select sum(s.boostRefunded) from SponsorSettlement s where s.sponsorId = :sponsorId")
+    fun totalRefundedBySponsor(@Param("sponsorId") sponsorId: Long): BigDecimal?
 }

@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets
 class SeoService(
     private val userProvider: SeoUserProvider,
     private val gameProvider: SeoGameProvider,
+    private val sponsorProvider: SeoSponsorProvider,
     @Value("\${seo.public-origin:https://playchess2earn.com}")
     private val origin: String,
 ) {
@@ -32,6 +33,8 @@ class SeoService(
             is SeoRoute.Players -> buildHead(playersMeta())
             is SeoRoute.Profile -> profileHead(route.nickname, route.path)
             is SeoRoute.Game -> gameHead(route.id, route.path)
+            is SeoRoute.Sponsors -> buildHead(sponsorsMeta())
+            is SeoRoute.Sponsor -> sponsorHead(route.slug, route.path)
             is SeoRoute.Other -> buildHead(genericMeta(route.path))
         }
 
@@ -41,6 +44,8 @@ class SeoService(
             is SeoRoute.Players -> playersBody()
             is SeoRoute.Profile -> profileBody(route.nickname)
             is SeoRoute.Game -> gameBody(route.id)
+            is SeoRoute.Sponsors -> sponsorsBody()
+            is SeoRoute.Sponsor -> sponsorBody(route.slug)
             is SeoRoute.Other -> ""
         }
 
@@ -52,6 +57,8 @@ class SeoService(
         if (path == "/") return SeoRoute.Home
 
         if (path == "/players") return SeoRoute.Players
+
+        if (path == "/sponsors") return SeoRoute.Sponsors
 
         val segments = path.split('/').filter { it.isNotEmpty() }
 
@@ -69,6 +76,14 @@ class SeoService(
             }
 
             return SeoRoute.Other(path)
+        }
+
+        // Without this, `/sponsors` and `/sponsor/{slug}` fall through to the
+        // catch-all below and a brand page is served the head of a live game.
+        if (segments.size == 2 && first == "sponsor") {
+            val slug = decode(segments[1])
+
+            if (slug.isNotEmpty()) return SeoRoute.Sponsor(slug, path)
         }
 
         if (segments.size == 1 && first !in RESERVED_TOP_LEVEL) {
@@ -104,6 +119,116 @@ class SeoService(
                 ogImage = profile.avatarUrl,
                 jsonLd = profileJsonLd(profile, "$origin$path"),
             ),
+        )
+    }
+
+    private fun sponsorsMeta(): HeadMeta =
+        HeadMeta(
+            title = "Sponsor a tournament — $SITE_NAME",
+            description =
+                "Put your brand on a chess tournament: a branded header, a badge in the lobby " +
+                    "and a page of your own. Prize contributions sit in escrow and unspent budget " +
+                    "comes back.",
+            path = "/sponsors",
+        )
+
+    private fun sponsorHead(
+        slug: String,
+        path: String,
+    ): String {
+        val sponsor =
+            sponsorProvider.sponsorBySlug(slug)
+                ?: return buildHead(
+                    HeadMeta(
+                        title = "Sponsor not found — $SITE_NAME",
+                        description = "This sponsor does not exist on $SITE_NAME.",
+                        path = path,
+                        index = false,
+                    ),
+                )
+
+        return buildHead(
+            HeadMeta(
+                title = "${sponsor.name} — Chess sponsor — $SITE_NAME",
+                description = sponsorDescription(sponsor),
+                path = path,
+                ogType = "profile",
+                ogImage = sponsor.logoUrl,
+                jsonLd = sponsorJsonLd(sponsor, "$origin$path"),
+            ),
+        )
+    }
+
+    private fun sponsorDescription(sponsor: SeoSponsor): String {
+        val about = sponsor.about?.takeIf { it.isNotBlank() }?.trim()
+
+        if (about != null) return about
+
+        val events =
+            if (sponsor.tournamentsSponsored == 1) "1 tournament" else "${sponsor.tournamentsSponsored} tournaments"
+
+        return "${sponsor.name} sponsors chess on $SITE_NAME — $events so far, " +
+            "reaching ${sponsor.playersReached} players."
+    }
+
+    /**
+     * `Organization`, not `Person` or `Event`. The page is about a company; the
+     * events it funded are listed on it but each has its own page.
+     */
+    private fun sponsorJsonLd(
+        sponsor: SeoSponsor,
+        url: String,
+    ): String =
+        buildString {
+            append("""{"@context":"https://schema.org","@type":"Organization"""")
+            append(""","name":${jsonString(sponsor.name)}""")
+            append(""","url":${jsonString(url)}""")
+
+            sponsor.logoUrl?.let { append(""","logo":${jsonString(it)}""") }
+            sponsor.website?.let { append(""","sameAs":[${jsonString(it)}]""") }
+            sponsor.about?.takeIf { it.isNotBlank() }?.let { append(""","description":${jsonString(it.trim())}""") }
+
+            append("""}""")
+        }
+
+    private fun sponsorsBody(): String =
+        seoContent(
+            "<h1>Sponsor a chess tournament</h1>" +
+                "<p>Fund a prize pool and your brand carries the event: a branded header, a badge " +
+                "in the lobby, and a sponsor page of your own. Contributions are held in escrow " +
+                "and whatever the field does not win comes back.</p>" +
+                """<p><a href="/tournaments">Browse tournaments on $SITE_NAME</a></p>""",
+        )
+
+    private fun sponsorBody(slug: String): String {
+        val sponsor = sponsorProvider.sponsorBySlug(slug) ?: return ""
+
+        val facts =
+            buildList {
+                add(esc(sponsor.industry))
+
+                if (sponsor.tournamentsSponsored > 0) add("${sponsor.tournamentsSponsored} tournaments sponsored")
+
+                if (sponsor.playersReached > 0) add("${sponsor.playersReached} players reached")
+
+                if (sponsor.verified) add("Verified by $SITE_NAME")
+            }.joinToString(" · ")
+
+        val about = sponsor.about?.takeIf { it.isNotBlank() }?.let { "<p>${esc(it.trim())}</p>" } ?: ""
+
+        val events =
+            sponsor.events
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("") { "<li>${esc(it.name)}</li>" }
+                ?.let { "<ul>$it</ul>" }
+                ?: ""
+
+        return seoContent(
+            "<h1>${esc(sponsor.name)} — Chess sponsor</h1>" +
+                "<p>$facts.</p>" +
+                about +
+                events +
+                """<p><a href="/sponsors">Sponsor a tournament on $SITE_NAME</a></p>""",
         )
     }
 
@@ -367,6 +492,13 @@ class SeoService(
 
         data object Players : SeoRoute
 
+        data object Sponsors : SeoRoute
+
+        data class Sponsor(
+            val slug: String,
+            val path: String,
+        ) : SeoRoute
+
         data class Profile(
             val nickname: String,
             val path: String,
@@ -411,6 +543,10 @@ class SeoService(
                 "emailconfirm",
                 "settings",
                 "tournament",
+                "sponsor",
+                "sponsors",
+                // The brand's own private area. Never indexed, and never a game id.
+                "brand",
                 "404",
             )
     }
