@@ -43,4 +43,24 @@ enum class BalanceTxType {
      * settled.
      */
     FAIRPLAY_REFUND,
+
+    /**
+     * A brand's prize contribution, debited once the event has settled and only
+     * for the part of it that reached a filled place. Whatever no player won
+     * comes back instead, and it comes back as [GAME_RESERVE_RELEASE] — the
+     * escrow arithmetic in `heldByUser` counts only the two reserve types, so a
+     * bespoke refund value here would be invisible to it and would corrupt the
+     * "no escrow left" guard for every module, not just this one.
+     */
+    SPONSORSHIP_SPEND,
+
+    /**
+     * The platform's service fee on a sponsorship campaign.
+     *
+     * Charged on the budget the brand commits, never on the prize contribution:
+     * that is the brand's money on its way to a player, and `TournamentPrizes`
+     * is explicit that it is not the house's revenue. Debited from the brand and
+     * credited to nobody, the same implicit house cut `settle` already uses.
+     */
+    SPONSORSHIP_FEE,
 }

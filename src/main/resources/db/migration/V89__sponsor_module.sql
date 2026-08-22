@@ -150,25 +150,37 @@ CREATE TABLE IF NOT EXISTS sponsor_campaigns (
 CREATE INDEX IF NOT EXISTS idx_sponsor_campaigns_sponsor
     ON sponsor_campaigns (sponsor_id, id);
 
-CREATE TABLE IF NOT EXISTS sponsor_campaign_events (
-    id              BIGSERIAL      PRIMARY KEY,
-    campaign_id     BIGINT         NOT NULL REFERENCES sponsor_campaigns(id),
-    -- Matches tournaments.id, which is a short generated string, not a bigint.
-    tournament_id   VARCHAR(16)    NOT NULL REFERENCES tournaments(id),
-    boost           NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (boost           >= 0),
-    escrowed_at     TIMESTAMP,
-    paid_amount     NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (paid_amount     >= 0),
-    refunded_amount NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (refunded_amount >= 0),
-    created_at      TIMESTAMP,
-    updated_at      TIMESTAMP,
+-- Guarded on `tournaments` for the reason V86 gives about a bare ALTER: a
+-- foreign key to a table that is not there aborts the whole migration, which
+-- makes every migration downstream of it unrunnable in isolation — including
+-- the ones the migration tests replay from a baseline. In a full run V47 has
+-- long since created it and this branch always fires.
+DO $$
+BEGIN
+    IF to_regclass('public.tournaments') IS NULL THEN
+        RETURN;
+    END IF;
 
-    -- One event belongs to at most one campaign. This is the double-count
-    -- guard: a settlement replayed cannot be booked twice.
-    CONSTRAINT uq_sponsor_campaign_events_tournament UNIQUE (tournament_id),
-    -- What was paid out plus what came back can never exceed what was promised.
-    CONSTRAINT ck_sponsor_campaign_events_settled
-        CHECK (paid_amount + refunded_amount <= boost)
-);
+    CREATE TABLE IF NOT EXISTS sponsor_campaign_events (
+        id              BIGSERIAL      PRIMARY KEY,
+        campaign_id     BIGINT         NOT NULL REFERENCES sponsor_campaigns(id),
+        -- Matches tournaments.id, which is a short generated string, not a bigint.
+        tournament_id   VARCHAR(16)    NOT NULL REFERENCES tournaments(id),
+        boost           NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (boost           >= 0),
+        escrowed_at     TIMESTAMP,
+        paid_amount     NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (paid_amount     >= 0),
+        refunded_amount NUMERIC(19, 2) NOT NULL DEFAULT 0 CHECK (refunded_amount >= 0),
+        created_at      TIMESTAMP,
+        updated_at      TIMESTAMP,
+
+        -- One event belongs to at most one campaign. This is the double-count
+        -- guard: a settlement replayed cannot be booked twice.
+        CONSTRAINT uq_sponsor_campaign_events_tournament UNIQUE (tournament_id),
+        -- What was paid out plus what came back can never exceed what was promised.
+        CONSTRAINT ck_sponsor_campaign_events_settled
+            CHECK (paid_amount + refunded_amount <= boost)
+    );
+END $$;
 
 CREATE TABLE IF NOT EXISTS sponsor_audit_events (
     id            BIGSERIAL    PRIMARY KEY,

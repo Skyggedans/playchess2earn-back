@@ -37,15 +37,21 @@ class BalanceTxTypeCheckMigrationTest {
 
         connection.createStatement().use { statement ->
             statement.execute("DROP TABLE IF EXISTS balance_transactions CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsor_audit_events CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsor_campaign_events CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsor_campaigns CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsor_members CASCADE")
+            statement.execute("DROP TABLE IF EXISTS sponsors CASCADE")
+            statement.execute("DROP TABLE IF EXISTS notifications CASCADE")
             statement.execute("DROP TABLE IF EXISTS users CASCADE")
             statement.execute("DROP TABLE IF EXISTS flyway_schema_history CASCADE")
         }
     }
 
     /**
-     * Stands in for the Hibernate-managed table, with only the columns the
-     * constraint and the inserts below touch — the migration recreates the
-     * constraint wholesale, so nothing else is load-bearing.
+     * Stands in for the Hibernate-managed tables, with only the columns the
+     * constraints and the inserts below touch — the migrations recreate the
+     * constraints wholesale, so nothing else is load-bearing.
      */
     private fun migrate() {
         connection.createStatement().use { statement ->
@@ -65,6 +71,12 @@ class BalanceTxTypeCheckMigrationTest {
                 )
                 """.trimIndent(),
             )
+            // V87 widens `notifications.type` with a BARE ALTER — unguarded,
+            // unlike V86 immediately before it, whose own comment warns that
+            // this makes every migration downstream unrunnable in isolation.
+            // V87 is already applied in production, so its checksum cannot be
+            // touched; the stub is what lets this test reach V90.
+            statement.execute("CREATE TABLE notifications (id bigserial PRIMARY KEY, type varchar(255))")
         }
 
         Flyway
@@ -72,7 +84,7 @@ class BalanceTxTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("84")
-            .target("86")
+            .target("90")
             .load()
             .also { it.baseline() }
             .migrate()
@@ -106,6 +118,24 @@ class BalanceTxTypeCheckMigrationTest {
         listOf(BalanceTxType.FAIRPLAY_CLAWBACK, BalanceTxType.FAIRPLAY_REFUND).forEach { type ->
             assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
         }
+    }
+
+    @Test
+    fun `the two sponsorship movements are the ones V90 is for`() {
+        migrate()
+
+        listOf(BalanceTxType.SPONSORSHIP_SPEND, BalanceTxType.SPONSORSHIP_FEE).forEach { type ->
+            assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
+        }
+    }
+
+    @Test
+    fun `a brand's unspent contribution comes back as an ordinary release`() {
+        // There is deliberately no SPONSORSHIP_REFUND: heldByUser sums only the
+        // two reserve types, so a bespoke release value would be invisible to
+        // the "no escrow left" guard every module settling a pot relies on.
+        assertThat(BalanceTxType.entries.map { it.name }).doesNotContain("SPONSORSHIP_REFUND")
+        assertThat(BalanceTxType.entries).contains(BalanceTxType.GAME_RESERVE_RELEASE)
     }
 
     @Test

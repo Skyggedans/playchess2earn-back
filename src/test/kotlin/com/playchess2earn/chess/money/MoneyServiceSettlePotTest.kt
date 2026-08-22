@@ -163,12 +163,83 @@ class MoneyServiceSettlePotTest {
         assertThat(row.referenceId).isEqualTo("lobby-1")
     }
 
-    private fun stubEscrow(vararg holds: Pair<User, String>) {
+    @Test
+    fun aPerUserTypeOverrideRelabelsOnlyThatUsersRow() {
+        // A pot can hold money from somebody who is not a player: a brand's
+        // prize contribution is entered against its billing member. Booking
+        // that as TOURNAMENT_LOSS would tell a paid dashboard the brand lost a
+        // tournament it never entered.
+        stubEscrow(alice to "10.00", bob to "300.00", reference = MoneyService.REF_TOURNAMENT, id = "t-1")
+        stubBalances(alice, bob)
+
+        service().settlePot(
+            referenceType = MoneyService.REF_TOURNAMENT,
+            referenceId = "t-1",
+            entries = mapOf(1L to BigDecimal("10.00"), 2L to BigDecimal("300.00")),
+            payouts = mapOf(1L to BigDecimal("290.00")),
+            winType = BalanceTxType.TOURNAMENT_WIN,
+            lossType = BalanceTxType.TOURNAMENT_LOSS,
+            types = mapOf(2L to BalanceTxType.SPONSORSHIP_SPEND),
+        )
+
+        val rows = recorded().filter { it.type != BalanceTxType.GAME_RESERVE_RELEASE }
+
+        assertThat(rows.single { it.type == BalanceTxType.TOURNAMENT_WIN }.amount)
+            .isEqualByComparingTo("280.00")
+        assertThat(rows.single { it.type == BalanceTxType.SPONSORSHIP_SPEND }.amount)
+            .isEqualByComparingTo("-300.00")
+        assertThat(rows.none { it.type == BalanceTxType.TOURNAMENT_LOSS }).isTrue()
+    }
+
+    @Test
+    fun anOverrideForSomebodyWhoBreaksEvenWritesNothing() {
+        // The organizer who is also the brand's billing member nets to one row,
+        // and one row cannot carry two types. Nothing is written, so nothing is
+        // mislabelled.
+        stubEscrow(alice to "10.00", reference = MoneyService.REF_TOURNAMENT, id = "t-1")
+        stubBalances(alice)
+
+        service().settlePot(
+            referenceType = MoneyService.REF_TOURNAMENT,
+            referenceId = "t-1",
+            entries = mapOf(1L to BigDecimal("10.00")),
+            payouts = mapOf(1L to BigDecimal("10.00")),
+            winType = BalanceTxType.TOURNAMENT_WIN,
+            lossType = BalanceTxType.TOURNAMENT_LOSS,
+            types = mapOf(1L to BalanceTxType.SPONSORSHIP_SPEND),
+        )
+
+        assertThat(recorded().filter { it.type != BalanceTxType.GAME_RESERVE_RELEASE }).isEmpty()
+    }
+
+    @Test
+    fun settlingWithNoOverridesBehavesExactlyAsBefore() {
+        // Every existing caller passes nothing. The default must be inert.
+        stubEscrow(alice to "10.00", bob to "10.00")
+        stubBalances(alice, bob)
+
+        service().settlePot(
+            referenceType = MoneyService.REF_PUZZLE_SESSION,
+            referenceId = sessionId,
+            entries = mapOf(1L to BigDecimal("10.00"), 2L to BigDecimal("10.00")),
+            payouts = mapOf(1L to BigDecimal("18.00")),
+            winType = BalanceTxType.PUZZLE_WIN,
+            lossType = BalanceTxType.PUZZLE_LOSS,
+        )
+
+        val rows = recorded().filter { it.type != BalanceTxType.GAME_RESERVE_RELEASE }
+
+        assertThat(rows.map { it.type })
+            .containsExactlyInAnyOrder(BalanceTxType.PUZZLE_WIN, BalanceTxType.PUZZLE_LOSS)
+    }
+
+    private fun stubEscrow(
+        vararg holds: Pair<User, String>,
+        reference: String = MoneyService.REF_PUZZLE_SESSION,
+        id: String = sessionId,
+    ) {
         given(
-            balanceTransactionRepository.findAllByReferenceTypeAndReferenceId(
-                MoneyService.REF_PUZZLE_SESSION,
-                sessionId,
-            ),
+            balanceTransactionRepository.findAllByReferenceTypeAndReferenceId(reference, id),
         ).willReturn(
             holds.map { (user, amount) ->
                 BalanceTransaction(
@@ -176,8 +247,8 @@ class MoneyServiceSettlePotTest {
                     type = BalanceTxType.GAME_RESERVE,
                     amount = BigDecimal(amount).negate(),
                     balanceAfter = BigDecimal.ZERO,
-                    referenceType = MoneyService.REF_PUZZLE_SESSION,
-                    referenceId = sessionId,
+                    referenceType = reference,
+                    referenceId = id,
                 )
             },
         )

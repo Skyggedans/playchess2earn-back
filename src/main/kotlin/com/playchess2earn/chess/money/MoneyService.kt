@@ -219,6 +219,13 @@ class MoneyService(
      * Idempotent through the same "no escrow left" guard as [settle], and gated
      * by [MoneyProperties.enforce]. Deliberately NOT built on [credit], which is
      * un-gated by design and would move real money with enforcement off.
+     *
+     * [types] relabels one user's row. A pot can hold money from somebody who is
+     * not a player — a brand's prize contribution is entered against its billing
+     * member, and booking that as [BalanceTxType.TOURNAMENT_LOSS] would tell a
+     * paid dashboard the brand lost a tournament. Consulted before the
+     * [winType]/[lossType] fallback; every existing caller passes nothing and
+     * behaves exactly as before.
      */
     @Transactional
     fun settlePot(
@@ -228,6 +235,7 @@ class MoneyService(
         payouts: Map<Long, BigDecimal>,
         winType: BalanceTxType,
         lossType: BalanceTxType,
+        types: Map<Long, BalanceTxType> = emptyMap(),
     ) {
         if (!moneyProperties.enforce) return
 
@@ -245,8 +253,12 @@ class MoneyService(
             val net = payout.subtract(entry).setScale(2, RoundingMode.HALF_UP)
 
             when (net.signum()) {
-                1 -> applyToAvailable(userId, net, winType, referenceType, referenceId)
-                -1 -> applyToAvailable(userId, net, lossType, referenceType, referenceId)
+                1 -> applyToAvailable(userId, net, types[userId] ?: winType, referenceType, referenceId)
+                -1 -> applyToAvailable(userId, net, types[userId] ?: lossType, referenceType, referenceId)
+                // A user whose entry and payout cancel out writes no row, so an
+                // override for them relabels nothing. That is deliberate: a
+                // brand whose billing member is also the organizer nets to one
+                // row, and one row cannot carry two types.
                 else -> Unit
             }
         }
@@ -492,5 +504,20 @@ class MoneyService(
          * escrow — filing it there would corrupt that arithmetic.
          */
         const val REF_TRIBUNAL_CASE = "TribunalCase"
+
+        /**
+         * A sponsorship campaign, holding its **non-prize** money only — today
+         * the platform's service fee.
+         *
+         * The prize contribution deliberately does NOT ride this reference. It
+         * is escrowed under [REF_TOURNAMENT] against the event it will be paid
+         * out on, so `settlePot` and `cancelReserve` settle the brand's leg
+         * alongside the organizer's with no second settlement path, and "unused
+         * budget comes back" falls out of the existing release. Escrow never
+         * moves between references: a campaign pool that later became prize
+         * money would need a release plus a partial re-reserve, and the window
+         * between them is one in which the money is spendable.
+         */
+        const val REF_SPONSORSHIP = "Sponsorship"
     }
 }

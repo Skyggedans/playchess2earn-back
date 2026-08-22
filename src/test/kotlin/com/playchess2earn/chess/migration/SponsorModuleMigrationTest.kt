@@ -230,6 +230,27 @@ class SponsorModuleMigrationTest {
     }
 
     @Test
+    fun `a missing tournaments table is skipped rather than failing the migration`() {
+        // Replayed from a baseline, as every migration test does, `tournaments`
+        // is not there — and a foreign key to a missing table would abort V89
+        // and make everything downstream of it unrunnable in isolation.
+        connection.createStatement().use { statement ->
+            statement.execute("CREATE TABLE users (id bigint PRIMARY KEY)")
+        }
+
+        migrate()
+
+        assertThat(
+            connection.createStatement().use { statement ->
+                statement.executeQuery("SELECT to_regclass('public.sponsors') IS NOT NULL").use { rows ->
+                    rows.next()
+                    rows.getBoolean(1)
+                }
+            },
+        ).isTrue()
+    }
+
+    @Test
     fun `the public directory index only covers verified brands`() {
         createReferencedTables()
         migrate()
