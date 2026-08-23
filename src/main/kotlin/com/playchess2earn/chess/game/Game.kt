@@ -115,6 +115,16 @@ class Game(
     val rakeAmount: BigDecimal? = null,
     @Column(name = "settled")
     val settled: Boolean? = null,
+    /**
+     * When [settled] was decided.
+     *
+     * Separate from `updatedAt`, which moves whenever anything writes the row
+     * again -- a stale-game sweep, a rematch offer being cleared -- and so
+     * cannot bound "today's winnings" or "the last 24 hours" without letting
+     * older games drift into them.
+     */
+    @Column(name = "settled_at")
+    val settledAt: Date? = null,
 ) : AbstractEntity() {
     @get:Transient
     val moves: List<GameMove>
@@ -157,6 +167,7 @@ fun Game.copy(
     stakeAmount: BigDecimal? = this.stakeAmount,
     rakeAmount: BigDecimal? = this.rakeAmount,
     settled: Boolean? = this.settled,
+    settledAt: Date? = this.settledAt,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Game =
@@ -193,6 +204,7 @@ fun Game.copy(
         stakeAmount = stakeAmount,
         rakeAmount = rakeAmount,
         settled = settled,
+        settledAt = settledAt,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt

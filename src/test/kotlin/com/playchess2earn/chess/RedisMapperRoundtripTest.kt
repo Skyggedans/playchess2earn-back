@@ -4,6 +4,9 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.game.dto.WatchEarnerRowDto
+import com.playchess2earn.chess.game.dto.WatchHighlightsDto
+import com.playchess2earn.chess.game.dto.WatchPoolRowDto
 import com.playchess2earn.chess.lobby.MatchmakingCriteria
 import com.playchess2earn.chess.lobby.MatchmakingPairing
 import com.playchess2earn.chess.lobby.MatchmakingSeek
@@ -151,5 +154,44 @@ class RedisMapperRoundtripTest {
 
         assertThat(json).contains("\"@type\":\"LichessCacheEntry\"")
         assertThat(read).isEqualTo(entry)
+    }
+
+    @Test
+    fun watchHighlightsCarryLogicalTypeNames() {
+        val dto =
+            WatchHighlightsDto(
+                topPools =
+                    listOf(
+                        WatchPoolRowDto(
+                            rank = 1,
+                            gameId = "g1",
+                            whiteNickname = "kingslayer_x",
+                            blackNickname = "angryswan732",
+                            variant = GameVariant.CLASSIC,
+                            pool = BigDecimal("2140.00"),
+                            live = true,
+                        ),
+                    ),
+                topEarners =
+                    listOf(
+                        WatchEarnerRowDto(
+                            rank = 1,
+                            userId = 7,
+                            nickname = "zugzwang_zoe",
+                            avatarUrl = null,
+                            games = 14,
+                            wins = 11,
+                            profit = BigDecimal("412.00"),
+                        ),
+                    ),
+            )
+
+        val (json, read) = roundtrip(dto)
+
+        assertThat(json).contains("\"@type\":\"WatchHighlightsDto\"")
+        assertThat(json).contains("\"@type\":\"WatchPoolRowDto\"")
+        assertThat(json).contains("\"@type\":\"WatchEarnerRowDto\"")
+        assertThat(json).doesNotContain("com.playchess2earn.chess.game.dto.")
+        assertThat(read).isEqualTo(dto)
     }
 }

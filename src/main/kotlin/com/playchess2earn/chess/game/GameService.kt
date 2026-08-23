@@ -1250,6 +1250,9 @@ class GameService(
             stakeAmount = payout.stake,
             rakeAmount = payout.rake,
             settled = payout.settled,
+            // Stamped here rather than left to updatedAt: this is the moment the
+            // money moved, and updatedAt drifts with every later write.
+            settledAt = Date(),
         )
     }
 
