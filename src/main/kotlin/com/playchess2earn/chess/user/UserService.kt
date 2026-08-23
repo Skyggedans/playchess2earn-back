@@ -48,6 +48,19 @@ class UserService(
      * [getCurrentUser] only: [getUser] must never carry it, so a visitor
      * reading a locked player's profile sees an ordinary payload.
      */
+    /**
+     * Puts the caller's own address back on their own DTO.
+     *
+     * [UserDto.email] is deliberately unmapped, because the same DTO is what a
+     * stranger gets for a public profile and what a lobby row nests for both
+     * players. Only the two `/user/@me` paths hand a user their own record, so
+     * only they add it.
+     */
+    private fun withOwnEmail(
+        dto: UserDto,
+        user: User,
+    ): UserDto = dto.copy(email = user.email)
+
     private fun withAccountLock(dto: UserDto): UserDto {
         val userId = dto.id ?: return dto
 
@@ -203,7 +216,7 @@ class UserService(
         }
 
         val user = getAuthenticatedUser(authentication)
-        val userDto = userMapper.mapToDto(user)
+        val userDto = withOwnEmail(userMapper.mapToDto(user), user)
 
         return withResponsibleBreak(
             withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles)))),
@@ -360,7 +373,8 @@ class UserService(
             ).let {
                 userRepository.save(it)
             }.let {
-                userMapper.mapToDto(it)
+                // Their own record, so it carries their own address.
+                withOwnEmail(userMapper.mapToDto(it), it)
             }
     }
 

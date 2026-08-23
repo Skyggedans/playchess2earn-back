@@ -12,8 +12,21 @@ import java.util.Date
 data class UserDto(
     @param:JsonProperty("id")
     val id: Long? = null,
+    /**
+     * The caller's OWN address, on the same terms as [lock], [mute] and
+     * [responsibleBreak]: filled in by the `/user/@me` paths only.
+     *
+     * It used to be non-null and mapped by name, which meant every `UserDto` of
+     * *another* player carried it -- and `LobbyGameDto` nests three of them on
+     * `GET /lobby`, which is `permitAll`. An anonymous request for the open
+     * boards answered with the players' e-mail addresses.
+     *
+     * Nobody reads it off this DTO; e-mail is sent from the `User` entity. So it
+     * is left unset by the mapper and `@JsonInclude(NON_NULL)` omits the key
+     * entirely for everyone the caller is not.
+     */
     @param:JsonProperty("email")
-    val email: String,
+    val email: String? = null,
     @param:JsonProperty("nickname")
     val nickname: String,
     @param:JsonProperty("roles")

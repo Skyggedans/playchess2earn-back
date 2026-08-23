@@ -10,6 +10,15 @@ import org.mapstruct.ReportingPolicy
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 interface UserMapper {
+    /**
+     * The REST projection of a user.
+     *
+     * `email` is ignored here too -- see [UserDto.email]. This mapping feeds
+     * public surfaces (`GET /user/{nickname}`, the nested players on a lobby
+     * row), so the address is added back by the `/user/@me` paths rather than
+     * being mapped by name into every one of them.
+     */
+    @Mapping(target = "email", ignore = true)
     fun mapToDto(user: User): UserDto
 
     /**
