@@ -31,6 +31,7 @@ class SponsorSettlementListenerTest {
             settlementRepository = settlements,
             campaignRepository = mock(SponsorCampaignRepository::class.java),
             campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
+            campaignService = mock(SponsorCampaignService::class.java),
         )
     }
 

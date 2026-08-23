@@ -3,6 +3,9 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.BrandDto
 import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
@@ -42,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController
 class SponsorBrandController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
+    private val sponsorCampaignService: SponsorCampaignService,
     private val sponsorLogoService: SponsorLogoService,
     private val userService: UserService,
 ) {
@@ -99,6 +103,46 @@ class SponsorBrandController(
     @PostMapping("/{slug}/close")
     fun close(authentication: Authentication, @PathVariable slug: String): BrandDto =
         sponsorService.close(slug, authentication.userId())
+
+    @GetMapping("/{slug}/campaigns")
+    fun campaigns(authentication: Authentication, @PathVariable slug: String): List<SponsorCampaignDto> =
+        sponsorCampaignService.list(slug, authentication.userId())
+
+    @PostMapping("/{slug}/campaigns")
+    fun createCampaign(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @Valid @RequestBody dto: SponsorCampaignCreateDto,
+    ): SponsorCampaignDto = sponsorCampaignService.create(slug, authentication.userId(), dto)
+
+    @GetMapping("/{slug}/campaigns/{campaignId}")
+    fun campaign(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+    ): SponsorCampaignDto = sponsorCampaignService.get(slug, authentication.userId(), campaignId)
+
+    @PutMapping("/{slug}/campaigns/{campaignId}")
+    fun updateCampaign(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+        @Valid @RequestBody dto: SponsorCampaignUpdateDto,
+    ): SponsorCampaignDto = sponsorCampaignService.update(slug, authentication.userId(), campaignId, dto)
+
+    @PostMapping("/{slug}/campaigns/{campaignId}/launch")
+    fun launchCampaign(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+    ): SponsorCampaignDto = sponsorCampaignService.launch(slug, authentication.userId(), campaignId)
+
+    @PostMapping("/{slug}/campaigns/{campaignId}/cancel")
+    fun cancelCampaign(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+    ): SponsorCampaignDto = sponsorCampaignService.cancel(slug, authentication.userId(), campaignId)
 
     @PostMapping("/{slug}/members")
     fun addMember(

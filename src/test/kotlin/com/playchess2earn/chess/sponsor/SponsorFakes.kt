@@ -135,6 +135,51 @@ class FakeSponsorSettlementRepository :
     }
 }
 
+class FakeSponsorCampaignRepository :
+    SponsorCampaignRepository by mock(SponsorCampaignRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorCampaign>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorCampaign> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorCampaign> = Optional.ofNullable(rows[id])
+
+    override fun findAllBySponsorIdOrderByIdDesc(sponsorId: Long): List<SponsorCampaign> =
+        rows.values.filter { it.sponsor.id == sponsorId }.sortedByDescending { it.id }
+
+    override fun <S : SponsorCampaign> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorCampaignEventRepository :
+    SponsorCampaignEventRepository by mock(SponsorCampaignEventRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorCampaignEvent>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorCampaignEvent> = rows.values.sortedBy { it.id }
+
+    override fun findAllByCampaignId(campaignId: Long): List<SponsorCampaignEvent> =
+        rows.values.filter { it.campaign.id == campaignId }.sortedBy { it.id }
+
+    override fun findByTournamentId(tournamentId: String): SponsorCampaignEvent? =
+        rows.values.firstOrNull { it.tournamentId == tournamentId }
+
+    override fun <S : SponsorCampaignEvent> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
 class FakeSponsorVisitRepository :
     SponsorVisitRepository by mock(SponsorVisitRepository::class.java) {
     private val rows = mutableListOf<SponsorVisit>()
@@ -238,4 +283,29 @@ private fun SponsorMember.withId(id: Long): SponsorMember = SponsorMember(
     isBilling = isBilling,
     invitedByUserId = invitedByUserId,
     acceptedAt = acceptedAt,
+)
+
+private fun SponsorCampaign.withId(id: Long): SponsorCampaign = SponsorCampaign(
+    id = id,
+    sponsor = sponsor,
+    name = name,
+    status = status,
+    prizeBoostBudget = prizeBoostBudget,
+    feeAmount = feeAmount,
+    committedBoost = committedBoost,
+    spentBoost = spentBoost,
+    refundedBoost = refundedBoost,
+    fundedByUserId = fundedByUserId,
+    fundedAt = fundedAt,
+    settledAt = settledAt,
+)
+
+private fun SponsorCampaignEvent.withId(id: Long): SponsorCampaignEvent = SponsorCampaignEvent(
+    id = id,
+    campaign = campaign,
+    tournamentId = tournamentId,
+    boost = boost,
+    escrowedAt = escrowedAt,
+    paidAmount = paidAmount,
+    refundedAmount = refundedAmount,
 )

@@ -23,9 +23,23 @@ interface SponsorPort {
      *
      * Null covers every reason at once: no such brand, the caller is not a
      * member, their role cannot spend, the brand is not verified, its category
-     * is one we do not carry, or nobody is set to be billed.
+     * is one we do not carry, or nobody is set to be billed. A [campaignId]
+     * that is not this brand's, or not running, refuses the same way — a
+     * request naming a campaign it cannot use is a mistake, not a hint to
+     * proceed without one.
      */
-    fun resolveFunding(sponsorId: Long, actorUserId: Long): SponsorFunding?
+    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFunding?
+
+    /**
+     * Books [tournamentId] against a campaign and raises what it has committed.
+     *
+     * Called inside the transaction that creates the tournament, and false
+     * means refuse the whole request. Synchronous rather than an event on
+     * purpose: the campaign's committed total has to move with the escrow it
+     * accounts for, and an event would leave the database's
+     * "committed <= budget" check guarding a number that had not caught up.
+     */
+    fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean
 }
 
 /**
@@ -47,6 +61,14 @@ data class SponsorFunding(
     val funder: User,
     val maxBoostUsd: BigDecimal,
     val minBoostUsd: BigDecimal,
+    /** The campaign this event is being booked against, when there is one. */
+    val campaignId: Long? = null,
+    /**
+     * What is left of that campaign's budget. Null with no campaign; the event
+     * ceiling is the lower of this and [maxBoostUsd], because a campaign that
+     * has committed all of its budget cannot fund one more event however small.
+     */
+    val remainingCampaignBudget: BigDecimal? = null,
     /**
      * `sponsor.enforce && money.enforce`, computed inside `sponsor` so
      * `tournament` never reads `SponsorProperties` — which would be a real

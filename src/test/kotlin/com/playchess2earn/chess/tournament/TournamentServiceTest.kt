@@ -41,10 +41,24 @@ class TournamentServiceTest {
      */
     private var funding: SponsorFunding? = null
 
+    /** Tournaments this fake booked against a campaign, and for how much. */
+    private val attached = mutableMapOf<String, BigDecimal>()
+
+    /** Set false to make the campaign refuse the event at attach time. */
+    private var campaignTakesEvent = true
+
     private val sponsorPort =
         object : SponsorPort {
-            override fun resolveFunding(sponsorId: Long, actorUserId: Long): SponsorFunding? =
-                funding?.takeIf { it.sponsorId == sponsorId }
+            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFunding? =
+                funding?.takeIf { it.sponsorId == sponsorId && it.campaignId == campaignId }
+
+            override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean {
+                if (!campaignTakesEvent) return false
+
+                attached[tournamentId] = boost
+
+                return true
+            }
         }
 
     private fun service(
@@ -423,6 +437,73 @@ class TournamentServiceTest {
     }
 
     @Test
+    fun aContributionBeyondTheCampaignsRemainingBudgetIsRefused() {
+        // The event ceiling is the tighter of the brand's per-event cap and
+        // what the campaign has left to commit — a campaign that has promised
+        // all of its budget cannot fund one more event, however small.
+        funding = brandFunding(campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("200"))
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("left to commit")
+    }
+
+    @Test
+    fun anEventFundedFromACampaignIsBookedAgainstIt() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(true)
+        funding = brandFunding(campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("5000"))
+
+        service(paidEnabled = true, enforce = true).create(
+            organizer(),
+            createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
+        )
+
+        // The id is generated, so the claim is about the amount booked, once.
+        assertThat(attached.values).singleElement().satisfies({ assertThat(it).isEqualByComparingTo("300.00") })
+    }
+
+    @Test
+    fun aCampaignThatRefusesTheEventRefusesTheWholeCreate() {
+        // The campaign moved between the ceiling check and the write. Leaving
+        // the tournament created would advertise a contribution booked against
+        // a plan that never took it.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(true)
+        funding = brandFunding(campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("5000"))
+        campaignTakesEvent = false
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("can no longer take this event")
+    }
+
+    @Test
+    fun anEventWithNoCampaignIsBookedAgainstNone() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
+            .willReturn(true)
+        funding = brandFunding()
+
+        service(paidEnabled = true, enforce = true).create(
+            organizer(),
+            createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+        )
+
+        assertThat(attached).isEmpty()
+    }
+
+    @Test
     fun theBrandKitOverridesWhateverTheClientSent() {
         given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
         given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
@@ -505,6 +586,8 @@ class TournamentServiceTest {
     private fun brandFunding(
         maxBoost: BigDecimal = BigDecimal("25000"),
         moneyAllowed: Boolean = true,
+        campaignId: Long? = null,
+        remainingCampaignBudget: BigDecimal? = null,
     ) = SponsorFunding(
         sponsorId = BRAND_ID,
         slug = "nordwing",
@@ -515,6 +598,8 @@ class TournamentServiceTest {
         maxBoostUsd = maxBoost,
         minBoostUsd = BigDecimal("50"),
         moneyAllowed = moneyAllowed,
+        campaignId = campaignId,
+        remainingCampaignBudget = remainingCampaignBudget,
     )
 
     private fun createDto(
@@ -532,6 +617,7 @@ class TournamentServiceTest {
         sponsorId: Long? = null,
         sponsorName: String? = null,
         sponsorAmount: BigDecimal = BigDecimal.ZERO,
+        campaignId: Long? = null,
     ) = TournamentCreateDto(
         name = "Friday Night Blitz",
         visibility = visibility,
@@ -548,6 +634,7 @@ class TournamentServiceTest {
         sponsorId = sponsorId,
         sponsorName = sponsorName,
         sponsorAmount = sponsorAmount,
+        campaignId = campaignId,
     )
 
     private fun saved(
@@ -624,5 +711,6 @@ class TournamentServiceTest {
 
         /** The brand's billing member — a different person from the organizer. */
         const val FUNDER_ID = 77L
+        const val CAMPAIGN_ID = 7L
     }
 }

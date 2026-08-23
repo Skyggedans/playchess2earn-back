@@ -28,6 +28,7 @@ class SponsorSettlementListener(
     private val settlementRepository: SponsorSettlementRepository,
     private val campaignRepository: SponsorCampaignRepository,
     private val campaignEventRepository: SponsorCampaignEventRepository,
+    private val campaignService: SponsorCampaignService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -76,6 +77,11 @@ class SponsorSettlementListener(
                     refundedBoost = campaign.refundedBoost.add(event.boostRefunded),
                 ),
             )
+
+            // Nobody decides a campaign is over; the last receipt does. Called
+            // after the receipt is saved, because "settled" is read from the
+            // receipts and this one has to be among them.
+            campaignService.completeIfSettled(campaign.id!!)
         }
 
         // "Sponsor since March 2024" dates from the first event a brand

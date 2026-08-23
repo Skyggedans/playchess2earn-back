@@ -154,6 +154,17 @@ class TournamentService(
             }
 
             moneyService.reserve(funding.funder, MoneyService.REF_TOURNAMENT, tournament.id, sponsorAmount)
+
+            // Books the event against the campaign in the same transaction as
+            // the escrow it accounts for. A refusal here means the campaign
+            // moved under us between the ceiling check and now, and the whole
+            // create rolls back rather than leaving money held against a plan
+            // that never took the event.
+            val campaignId = funding.campaignId
+
+            if (campaignId != null && !sponsorPort.attachToCampaign(campaignId, tournament.id, sponsorAmount)) {
+                throw ApiException(HttpStatus.CONFLICT, "That campaign can no longer take this event")
+            }
         }
 
         // Hand the tournament to the clock that will start it. The stale sweep
@@ -464,7 +475,7 @@ class TournamentService(
     ): SponsorFunding? {
         val sponsorId = dto.sponsorId ?: return null
 
-        return sponsorPort.resolveFunding(sponsorId, organizer.id!!)
+        return sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!)
             ?: throw ApiException(HttpStatus.FORBIDDEN, "You cannot create a tournament for that brand")
     }
 
@@ -506,6 +517,19 @@ class TournamentService(
             throw ApiException(
                 HttpStatus.BAD_REQUEST,
                 "${funding.name} cannot contribute more than ${funding.maxBoostUsd} to one event",
+            )
+        }
+
+        // A campaign's remaining budget is a second ceiling, and the tighter of
+        // the two wins. Checked before anything is escrowed rather than left to
+        // the campaign's own refusal, so a request that cannot fit fails with a
+        // sentence about the budget instead of a create that half happened.
+        val remaining = funding.remainingCampaignBudget
+
+        if (remaining != null && dto.sponsorAmount > remaining) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "That campaign has ${remaining} left to commit",
             )
         }
 

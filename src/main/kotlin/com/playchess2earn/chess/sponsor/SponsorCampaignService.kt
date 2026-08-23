@@ -1,0 +1,388 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.money.BalanceTxType
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
+import java.util.Date
+
+/**
+ * A campaign's life: composed, funded, run, closed.
+ *
+ * ### What a campaign is
+ *
+ * A named run of sponsorship with a prize-boost budget, and the events that
+ * budget paid for. It exists so a brand can say "€20,000 across the spring
+ * arenas" once instead of per event, and reconcile against that sentence
+ * afterwards — which is why the four money columns travel separately rather
+ * than netted into one.
+ *
+ * ### The states, and what escrow does at each
+ *
+ * - **DRAFT** — a name and a budget. Nothing is held; both are editable, and
+ *   the campaign can be deleted by cancelling it.
+ * - **LIVE** — the platform's fee on the budget is escrowed against the billing
+ *   member under [MoneyService.REF_SPONSORSHIP]. Events may be attached while
+ *   budget remains: each one escrows its own boost at create, under the
+ *   tournament's reference, and raises [SponsorCampaign.committedBoost].
+ * - **COMPLETED** — every attached event has settled. The fee is charged on
+ *   what was actually **committed**, not on the budget, and the rest of the
+ *   hold is released.
+ * - **CANCELLED** — withdrawn while nothing is still running. Same settlement
+ *   as COMPLETED, so a campaign that committed nothing pays nothing.
+ *
+ * The entity's own note used to say the event set freezes at LIVE. It does not,
+ * and cannot: tournaments are created one at a time and escrow their boost as
+ * they are created, so a frozen set would mean funding events that do not exist
+ * yet. The invariant that actually keeps the promise honest is
+ * `committed <= budget`, and the database holds it
+ * (`ck_sponsor_campaigns_committed`) rather than trusting this service to.
+ *
+ * ### Why the fee is charged on committed, not budgeted
+ *
+ * A brand that promises 100k and spends 10k did not use 90k of anything. Fees
+ * on unused budget would make the honest thing — budgeting generously and
+ * committing carefully — the expensive one.
+ */
+@Service
+class SponsorCampaignService(
+    private val campaignRepository: SponsorCampaignRepository,
+    private val campaignEventRepository: SponsorCampaignEventRepository,
+    private val memberRepository: SponsorMemberRepository,
+    private val settlementRepository: SponsorSettlementRepository,
+    private val auditRepository: SponsorAuditEventRepository,
+    private val moneyService: MoneyService,
+    private val guard: SponsorGuard,
+    private val properties: SponsorProperties,
+    private val moneyProperties: MoneyProperties,
+) {
+    @Transactional(readOnly = true)
+    fun list(slug: String, userId: Long): List<SponsorCampaignDto> {
+        val access = guard.require(slug, userId, SponsorCapability.VIEW)
+
+        return campaignRepository
+            .findAllBySponsorIdOrderByIdDesc(access.sponsor.id!!)
+            .map { toDto(it) }
+    }
+
+    @Transactional(readOnly = true)
+    fun get(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
+        val access = guard.require(slug, userId, SponsorCapability.VIEW)
+        val campaign = require(access.sponsor.id!!, campaignId)
+
+        return toDto(campaign, campaignEventRepository.findAllByCampaignId(campaignId))
+    }
+
+    /**
+     * Opens a draft. SPEND rather than EDIT_BRAND: a campaign is a spending
+     * plan, and the roles that may not commit money may not write one either.
+     */
+    @Transactional
+    fun create(slug: String, userId: Long, dto: SponsorCampaignCreateDto): SponsorCampaignDto {
+        val access = guard.require(slug, userId, SponsorCapability.SPEND)
+        val budget = normalize(dto.prizeBoostBudget)
+
+        val saved = campaignRepository.save(
+            SponsorCampaign(
+                sponsor = access.sponsor,
+                name = dto.name.trim(),
+                status = SponsorCampaignStatus.DRAFT,
+                prizeBoostBudget = budget,
+                feeAmount = properties.feeOn(budget),
+            ),
+        )
+
+        audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_CREATED, "${saved.name} (${saved.id})")
+
+        return toDto(saved)
+    }
+
+    /** Editing is a DRAFT-only act — see [SponsorCampaignStatus.isEditable]. */
+    @Transactional
+    fun update(slug: String, userId: Long, campaignId: Long, dto: SponsorCampaignUpdateDto): SponsorCampaignDto {
+        val access = guard.require(slug, userId, SponsorCapability.SPEND)
+        val campaign = require(access.sponsor.id!!, campaignId)
+
+        if (!campaign.status.isEditable) {
+            throw ApiException(HttpStatus.CONFLICT, "A ${campaign.status.name.lowercase()} campaign cannot be edited")
+        }
+
+        val budget = normalize(dto.prizeBoostBudget)
+
+        val saved = campaignRepository.save(
+            campaign.copy(
+                name = dto.name.trim(),
+                prizeBoostBudget = budget,
+                feeAmount = properties.feeOn(budget),
+            ),
+        )
+
+        audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_UPDATED, "${saved.name} (${saved.id})")
+
+        return toDto(saved)
+    }
+
+    /**
+     * Funds the campaign and opens it for events.
+     *
+     * The fee is held against whoever is billing **now**, and that person is
+     * written onto the row: billing changes hands, and the balance that was
+     * actually charged must not change with it.
+     */
+    @Transactional
+    fun launch(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
+        val access = guard.require(slug, userId, SponsorCapability.SPEND)
+        val campaign = require(access.sponsor.id!!, campaignId)
+
+        if (campaign.status != SponsorCampaignStatus.DRAFT) {
+            throw ApiException(HttpStatus.CONFLICT, "This campaign has already been launched")
+        }
+
+        if (!access.sponsor.canSpend) {
+            throw ApiException(HttpStatus.CONFLICT, "${access.sponsor.name} cannot fund a campaign yet")
+        }
+
+        if (campaign.prizeBoostBudget <= BigDecimal.ZERO) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A campaign needs a budget before it can be launched")
+        }
+
+        if (campaign.prizeBoostBudget > properties.maxCampaignBudget) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "A campaign budget cannot exceed ${properties.maxCampaignBudget}",
+            )
+        }
+
+        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(access.sponsor.id!!)
+            ?: throw ApiException(HttpStatus.CONFLICT, "Nobody is set to be billed for ${access.sponsor.name}")
+
+        val fee = campaign.feeAmount
+
+        if (isMoneyOn && fee > BigDecimal.ZERO) {
+            if (!moneyService.hasMoneyOnBalance(billing.user, fee)) {
+                throw ApiException(HttpStatus.BAD_REQUEST, "${access.sponsor.name} cannot cover the campaign fee")
+            }
+
+            moneyService.reserve(billing.user, MoneyService.REF_SPONSORSHIP, campaignId.toString(), fee)
+        }
+
+        val saved = campaignRepository.save(
+            campaign.copy(
+                status = SponsorCampaignStatus.LIVE,
+                fundedByUserId = billing.user.id,
+                fundedAt = Date(),
+            ),
+        )
+
+        audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_LAUNCHED, "${saved.name} (${saved.id})")
+
+        return toDto(saved)
+    }
+
+    /**
+     * Withdraws a campaign.
+     *
+     * Refused while any attached event is still running: cancelling would have
+     * to mean either abandoning escrow the events still hold or cancelling
+     * tournaments players have already entered, and neither is this endpoint's
+     * decision to make.
+     */
+    @Transactional
+    fun cancel(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
+        val access = guard.require(slug, userId, SponsorCapability.SPEND)
+        val campaign = require(access.sponsor.id!!, campaignId)
+
+        if (campaign.status.isTerminal) {
+            throw ApiException(HttpStatus.CONFLICT, "This campaign is already closed")
+        }
+
+        val events = campaignEventRepository.findAllByCampaignId(campaignId)
+
+        if (events.any { !isSettled(it) }) {
+            throw ApiException(
+                HttpStatus.CONFLICT,
+                "This campaign still has events running; it can be closed once they settle",
+            )
+        }
+
+        val saved = settle(campaign, SponsorCampaignStatus.CANCELLED)
+
+        audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_CANCELLED, "${saved.name} (${saved.id})")
+
+        return toDto(saved, events)
+    }
+
+    /**
+     * Attaches one tournament to a live campaign, called from `tournament`
+     * through [SponsorPort] inside the transaction that creates it.
+     *
+     * Synchronous, and not an event, for one reason: `committed_boost` has to
+     * move in the same transaction as the escrow it accounts for. An event
+     * would let the two drift, and the database check that keeps a campaign
+     * from committing more than it promised would be guarding a stale number.
+     *
+     * Returns false rather than throwing when the campaign cannot take the
+     * event, so the caller decides what a refusal means — which, on the create
+     * path, is refusing the whole request.
+     */
+    @Transactional
+    fun attachEvent(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean {
+        val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return false
+
+        if (campaign.status != SponsorCampaignStatus.LIVE) return false
+
+        val committed = campaign.committedBoost.add(boost)
+
+        if (committed > campaign.prizeBoostBudget) return false
+
+        campaignEventRepository.save(
+            SponsorCampaignEvent(
+                campaign = campaign,
+                tournamentId = tournamentId,
+                boost = boost,
+                escrowedAt = Date(),
+            ),
+        )
+
+        campaignRepository.save(campaign.copy(committedBoost = committed))
+
+        return true
+    }
+
+    /** What is left of a live campaign's budget, or null when there is no campaign. */
+    @Transactional(readOnly = true)
+    fun remainingBudget(sponsorId: Long, campaignId: Long): BigDecimal? {
+        val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return null
+
+        if (campaign.sponsor.id != sponsorId) return null
+        if (campaign.status != SponsorCampaignStatus.LIVE) return null
+
+        return campaign.prizeBoostBudget.subtract(campaign.committedBoost).max(BigDecimal.ZERO)
+    }
+
+    /**
+     * Closes a campaign whose last event has settled.
+     *
+     * Called from [SponsorSettlementListener] rather than by a person: nobody
+     * decides a campaign is over, the last receipt does. A campaign with no
+     * events at all is left alone — it is still open for its first one.
+     */
+    @Transactional
+    fun completeIfSettled(campaignId: Long) {
+        val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return
+
+        if (campaign.status != SponsorCampaignStatus.LIVE) return
+
+        val events = campaignEventRepository.findAllByCampaignId(campaignId)
+
+        if (events.isEmpty() || events.any { !isSettled(it) }) return
+
+        val saved = settle(campaign, SponsorCampaignStatus.COMPLETED)
+
+        audit(campaign.sponsor.id!!, null, SponsorAuditEvent.CAMPAIGN_COMPLETED, "${saved.name} (${saved.id})")
+    }
+
+    /**
+     * Releases the fee hold and charges the fee actually due.
+     *
+     * One [MoneyService.settlePot] does both: it releases everything held under
+     * the reference first, then books the net. A campaign that committed
+     * nothing therefore gets its whole hold back and no ledger row, which is
+     * the correct outcome for a draft that was launched and then thought better
+     * of.
+     */
+    private fun settle(campaign: SponsorCampaign, status: SponsorCampaignStatus): SponsorCampaign {
+        val funderId = campaign.fundedByUserId
+
+        if (isMoneyOn && funderId != null) {
+            val due = properties.feeOn(campaign.committedBoost)
+
+            moneyService.settlePot(
+                referenceType = MoneyService.REF_SPONSORSHIP,
+                referenceId = campaign.id!!.toString(),
+                entries = if (due > BigDecimal.ZERO) mapOf(funderId to due) else emptyMap(),
+                payouts = emptyMap(),
+                winType = BalanceTxType.SPONSORSHIP_FEE,
+                lossType = BalanceTxType.SPONSORSHIP_FEE,
+            )
+        }
+
+        return campaignRepository.save(campaign.copy(status = status, settledAt = Date()))
+    }
+
+    private val isMoneyOn: Boolean get() = properties.enforce && moneyProperties.enforce
+
+    /**
+     * An event is settled when its receipt exists — not when its amounts look
+     * finished. A boost that nobody won settles with paid and refunded both
+     * zero, which is indistinguishable from an event that has not run yet, and
+     * `SponsorSettlement` is the row that already answers this question for the
+     * listener's idempotency guard.
+     */
+    private fun isSettled(event: SponsorCampaignEvent): Boolean =
+        settlementRepository.existsByTournamentId(event.tournamentId)
+
+    /**
+     * A campaign of another brand is a 404, not a 403. The id space must not
+     * become an oracle for which brands are running what.
+     */
+    private fun require(sponsorId: Long, campaignId: Long): SponsorCampaign {
+        val campaign = campaignRepository.findById(campaignId).orElse(null)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such campaign")
+
+        if (campaign.sponsor.id != sponsorId) {
+            throw ApiException(HttpStatus.NOT_FOUND, "No such campaign")
+        }
+
+        return campaign
+    }
+
+    private fun normalize(amount: BigDecimal): BigDecimal =
+        amount.max(BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_UP)
+
+    private fun toDto(
+        campaign: SponsorCampaign,
+        events: List<SponsorCampaignEvent> = emptyList(),
+    ): SponsorCampaignDto = SponsorCampaignDto(
+        id = campaign.id!!,
+        name = campaign.name,
+        status = campaign.status.name,
+        prizeBoostBudget = campaign.prizeBoostBudget,
+        committedBoost = campaign.committedBoost,
+        spentBoost = campaign.spentBoost,
+        refundedBoost = campaign.refundedBoost,
+        remainingBudget = campaign.prizeBoostBudget.subtract(campaign.committedBoost).max(BigDecimal.ZERO),
+        feeAmount = campaign.feeAmount,
+        editable = campaign.status.isEditable,
+        fundedAt = campaign.fundedAt?.time,
+        settledAt = campaign.settledAt?.time,
+        events = events.map {
+            SponsorCampaignEventDto(
+                tournamentId = it.tournamentId,
+                boost = it.boost,
+                paidAmount = it.paidAmount,
+                refundedAmount = it.refundedAmount,
+                settled = isSettled(it),
+            )
+        },
+    )
+
+    private fun audit(sponsorId: Long, actorUserId: Long?, action: String, detail: String? = null) {
+        auditRepository.save(
+            SponsorAuditEvent(
+                sponsorId = sponsorId,
+                actorUserId = actorUserId,
+                action = action,
+                detail = detail,
+            ),
+        )
+    }
+}

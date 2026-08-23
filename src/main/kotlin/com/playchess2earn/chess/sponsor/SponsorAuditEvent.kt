@@ -57,5 +57,10 @@ class SponsorAuditEvent(
         const val MEMBER_ROLE_CHANGED = "MEMBER_ROLE_CHANGED"
         const val MEMBER_REMOVED = "MEMBER_REMOVED"
         const val BILLING_CHANGED = "BILLING_CHANGED"
+        const val CAMPAIGN_CREATED = "CAMPAIGN_CREATED"
+        const val CAMPAIGN_UPDATED = "CAMPAIGN_UPDATED"
+        const val CAMPAIGN_LAUNCHED = "CAMPAIGN_LAUNCHED"
+        const val CAMPAIGN_CANCELLED = "CAMPAIGN_CANCELLED"
+        const val CAMPAIGN_COMPLETED = "CAMPAIGN_COMPLETED"
     }
 }

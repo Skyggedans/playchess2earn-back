@@ -12,7 +12,13 @@ enum class SponsorCampaignStatus {
     /** Being composed. Events may be attached and detached freely. */
     DRAFT,
 
-    /** Funded and running. The event set is frozen. */
+    /**
+     * Funded and running. Events may be attached while budget remains — they
+     * are created one at a time and escrow their own boost as they are, so a
+     * frozen set would mean funding events that do not exist yet. The rule that
+     * actually keeps the promise honest is `committed <= budget`, and
+     * `ck_sponsor_campaigns_committed` holds it in the database.
+     */
     LIVE,
 
     /** Every attached event has settled. */
@@ -23,4 +29,7 @@ enum class SponsorCampaignStatus {
     ;
 
     val isEditable: Boolean get() = this == DRAFT
+
+    /** Closed for good: no more events, no more money to move. */
+    val isTerminal: Boolean get() = this == COMPLETED || this == CANCELLED
 }

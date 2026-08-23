@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.sponsor.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -325,4 +326,69 @@ data class SponsorMemberRoleDto(
 data class SponsorRejectDto(
     @field:Size(max = 400)
     val reason: String? = null,
+)
+
+/**
+ * A campaign as the brand sees it.
+ *
+ * The four money columns travel separately for the reason [SponsorCampaign]
+ * gives: a brand reconciles against what it promised, what it has committed,
+ * what reached a winner and what came back, and a single net figure answers
+ * none of those.
+ *
+ * [remainingBudget] is derived rather than stored — it is the only figure the
+ * client needs that the database does not have a column for, and computing it
+ * here keeps the "may not commit more than promised" rule in one place.
+ */
+data class SponsorCampaignDto(
+    @param:JsonProperty("id") val id: Long,
+    @param:JsonProperty("name") val name: String,
+    @param:JsonProperty("status") val status: String,
+    @param:JsonProperty("prizeBoostBudget") val prizeBoostBudget: BigDecimal,
+    @param:JsonProperty("committedBoost") val committedBoost: BigDecimal,
+    @param:JsonProperty("spentBoost") val spentBoost: BigDecimal,
+    @param:JsonProperty("refundedBoost") val refundedBoost: BigDecimal,
+    /** Budget minus what is already committed. Never negative. */
+    @param:JsonProperty("remainingBudget") val remainingBudget: BigDecimal,
+    /** The platform's fee on the budget, held while the campaign runs. */
+    @param:JsonProperty("feeAmount") val feeAmount: BigDecimal,
+    /** Whether the brand may still edit the name and the budget. */
+    @param:JsonProperty("editable") val editable: Boolean,
+    @param:JsonProperty("fundedAt") val fundedAt: Long? = null,
+    @param:JsonProperty("settledAt") val settledAt: Long? = null,
+    /** Empty on the list endpoint; filled on the detail one. */
+    @param:JsonProperty("events") val events: List<SponsorCampaignEventDto> = emptyList(),
+)
+
+/** One tournament inside a campaign, and what the boost did there. */
+data class SponsorCampaignEventDto(
+    @param:JsonProperty("tournamentId") val tournamentId: String,
+    @param:JsonProperty("boost") val boost: BigDecimal,
+    @param:JsonProperty("paidAmount") val paidAmount: BigDecimal,
+    @param:JsonProperty("refundedAmount") val refundedAmount: BigDecimal,
+    /** True once the event settled — paid, refunded, or both. */
+    @param:JsonProperty("settled") val settled: Boolean,
+)
+
+/**
+ * Opening a campaign. The budget is a promise, not a payment: nothing is held
+ * until the campaign is launched.
+ */
+data class SponsorCampaignCreateDto(
+    @field:NotBlank
+    @field:Size(min = 2, max = 120)
+    val name: String,
+
+    @field:DecimalMin("0.0")
+    val prizeBoostBudget: BigDecimal = BigDecimal.ZERO,
+)
+
+/** Editing a draft. Both fields are replaced, never merged. */
+data class SponsorCampaignUpdateDto(
+    @field:NotBlank
+    @field:Size(min = 2, max = 120)
+    val name: String,
+
+    @field:DecimalMin("0.0")
+    val prizeBoostBudget: BigDecimal = BigDecimal.ZERO,
 )

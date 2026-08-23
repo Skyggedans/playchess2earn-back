@@ -337,6 +337,16 @@ data class TournamentCreateDto(
      * charge, and a free-text string is not somebody.
      */
     val sponsorId: Long? = null,
+
+    /**
+     * The brand's campaign this event is funded from, when the brand runs one.
+     *
+     * Only meaningful with [sponsorId] set. A campaign that is not that brand's,
+     * or is not running, refuses the whole request rather than being ignored:
+     * silently funding outside a campaign would put money against a plan the
+     * brand believes it is reconciling.
+     */
+    val campaignId: Long? = null,
     val sponsorName: String? = null,
     val sponsorLogoUrl: String? = null,
     @field:Size(max = 16) val sponsorAccent: String? = null,
