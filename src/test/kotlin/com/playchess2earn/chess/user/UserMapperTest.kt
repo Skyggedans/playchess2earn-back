@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.user
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.Date
@@ -70,5 +71,44 @@ class UserMapperTest {
         val dto = mapper.mapToDto(user)
 
         assertThat(dto.onboardingCompletedAt).isEqualTo(completedAt)
+    }
+
+    /**
+     * The realtime projection travels on the public game, lobby and live-games
+     * topics, every one of which a signed-out visitor may subscribe to. It must
+     * therefore leave the address behind -- and it has to leave it behind on
+     * both overloads, because MapStruct matches by name and either one alone
+     * would carry it through.
+     */
+    @Test
+    fun mapToStompDtoDropsTheEmail() {
+        val user =
+            User(
+                email = "private@example.com",
+                nickname = "winged004",
+                roles = emptyList(),
+            )
+
+        assertThat(mapper.mapToStompDto(user).email).isNull()
+        assertThat(mapper.mapToStompDto(mapper.mapToDto(user)).email).isNull()
+    }
+
+    /**
+     * And the absence has to survive serialisation: `NON_NULL` is what turns the
+     * null into a missing key rather than `"e": null`, which would still tell a
+     * watcher the field exists and invite it back.
+     */
+    @Test
+    fun serialisedStompUserCarriesNoEmailKey() {
+        val user =
+            User(
+                email = "private@example.com",
+                nickname = "winged004",
+                roles = emptyList(),
+            )
+
+        val json = ObjectMapper().writeValueAsString(mapper.mapToStompDto(user))
+
+        assertThat(json).doesNotContain("\"e\"").doesNotContain("private@example.com")
     }
 }

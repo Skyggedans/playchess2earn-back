@@ -10,8 +10,18 @@ import com.playchess2earn.chess.user.UserRole
 data class StompUserDto(
     @param:JsonProperty("id")
     val id: Long,
+    /**
+     * Deliberately absent from every broadcast frame.
+     *
+     * This DTO travels on the public game, lobby and live-games topics -- all
+     * `permitAll`, all anonymously subscribable -- so a populated address here
+     * hands both players' e-mail to every guest watching. [UserMapper] ignores
+     * the source field; the property survives only so a frame that legitimately
+     * carries one (none today) has somewhere to put it, and `NON_NULL` keeps the
+     * key out of the JSON entirely.
+     */
     @param:JsonProperty("e")
-    val email: String,
+    val email: String? = null,
     @param:JsonProperty("n")
     val nickname: String,
     @param:JsonProperty("r")
