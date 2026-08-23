@@ -94,6 +94,7 @@ class WebSecurityConfig(
                 authorize("/spectators/game/{gameId}", permitAll)
                 // The Watch hub is watchable signed out, rail included.
                 authorize("/games/highlights", permitAll)
+                authorize("/games/live", permitAll)
                 authorize("/webhooks/livekit", permitAll)
                 authorize("/lobby", permitAll)
                 authorize("/lobby/{id}", permitAll)

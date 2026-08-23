@@ -1,9 +1,12 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.shared.chess.GameVariant
+import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import java.math.BigDecimal
 import java.util.Date
 
 
@@ -49,6 +52,56 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findTopRunning(statuses: List<GameStatus>, pageable: Pageable): List<Game>
+
+    /**
+     * The Watch hub's server-side listing: running money boards, filtered and
+     * paged.
+     *
+     * Separate from [findTopRunning] rather than an extension of it. That one
+     * feeds a broadcast to every anonymous visitor and is deliberately capped at
+     * a handful of boards ranked by `bet + commission`, where commission is a
+     * priority boost the creator paid for. This one is a per-request read, so it
+     * pages instead of capping, and ranks on the stake alone -- the number the
+     * filters are expressed in.
+     *
+     * The joins are spelled out on purpose. Writing `g.lobby.whitePlayer.rating`
+     * inline makes Hibernate emit an INNER JOIN, which silently drops every
+     * board whose player association has not been set -- the same class of bug
+     * as an untyped null reaching a string function.
+     */
+    @Query(
+        value = """
+        select g from Game g
+        left join g.lobby.whitePlayer wp
+        left join g.lobby.blackPlayer bp
+        where g.status in :statuses
+          and g.lobby.bet > 0
+          and (:variant is null or g.lobby.variant = :variant)
+          and (:poolMin is null or g.lobby.bet * 2 >= :poolMin)
+          and (:poolMax is null or g.lobby.bet * 2 <= :poolMax)
+          and (:ratingMin is null or (coalesce(wp.rating, 0) + coalesce(bp.rating, 0)) / 2 >= :ratingMin)
+        order by g.lobby.bet desc, g.updatedAt desc
+        """,
+        countQuery = """
+        select count(g) from Game g
+        left join g.lobby.whitePlayer wp
+        left join g.lobby.blackPlayer bp
+        where g.status in :statuses
+          and g.lobby.bet > 0
+          and (:variant is null or g.lobby.variant = :variant)
+          and (:poolMin is null or g.lobby.bet * 2 >= :poolMin)
+          and (:poolMax is null or g.lobby.bet * 2 <= :poolMax)
+          and (:ratingMin is null or (coalesce(wp.rating, 0) + coalesce(bp.rating, 0)) / 2 >= :ratingMin)
+        """,
+    )
+    fun findLive(
+        statuses: List<GameStatus>,
+        variant: GameVariant?,
+        poolMin: BigDecimal?,
+        poolMax: BigDecimal?,
+        ratingMin: Int?,
+        pageable: Pageable,
+    ): Page<Game>
 
     /**
      * How many boards [findTopRunning] is sampling from.
