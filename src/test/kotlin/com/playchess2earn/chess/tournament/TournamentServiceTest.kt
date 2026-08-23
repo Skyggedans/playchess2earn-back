@@ -29,6 +29,7 @@ import java.time.Instant
 class TournamentServiceTest {
     private val tournamentRepository = mock(TournamentRepository::class.java)
     private val playerRepository = mock(TournamentPlayerRepository::class.java)
+    private val reminderRepository = mock(TournamentReminderRepository::class.java)
     private val entrantResolver = mock(TournamentEntrantResolver::class.java)
     private val moneyService = mock(MoneyService::class.java)
     private val guard = mock(TournamentGuard::class.java)
@@ -52,6 +53,7 @@ class TournamentServiceTest {
     ) = TournamentService(
         tournamentRepository,
         playerRepository,
+        reminderRepository,
         entrantResolver,
         moneyService,
         mock(ResponsibleGuard::class.java),

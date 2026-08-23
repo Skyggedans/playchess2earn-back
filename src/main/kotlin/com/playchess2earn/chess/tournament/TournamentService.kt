@@ -32,6 +32,7 @@ import java.util.Date
 class TournamentService(
     private val tournamentRepository: TournamentRepository,
     private val tournamentPlayerRepository: TournamentPlayerRepository,
+    private val tournamentReminderRepository: TournamentReminderRepository,
     private val tournamentEntrantResolver: TournamentEntrantResolver,
     private val moneyService: MoneyService,
     private val responsibleGuard: ResponsibleGuard,
@@ -159,6 +160,47 @@ class TournamentService(
         // would adopt it eventually, but "eventually" is up to five minutes and
         // an event scheduled for one minute out would miss its own start.
         guard.scheduleLifecycle(tournament.id, tournament.startsAt)
+
+        return tournament
+    }
+
+    /**
+     * Ask to be told when [tournamentId] starts, without entering it.
+     *
+     * Idempotent: the client renders this as a toggle, and a second POST from a
+     * double tap must not race the unique constraint into a 500. A terminal
+     * tournament is refused rather than silently accepted -- there is no start
+     * left to be reminded of.
+     */
+    @Transactional
+    fun remindMe(
+        user: User,
+        tournamentId: String,
+    ): Tournament {
+        val tournament = require(tournamentId)
+
+        if (tournament.status.isTerminal || tournament.status.isLive) {
+            throw ApiException(HttpStatus.CONFLICT, "This tournament has already started")
+        }
+
+        if (tournamentReminderRepository.existsByTournamentIdAndUserId(tournamentId, user.id!!)) {
+            return tournament
+        }
+
+        tournamentReminderRepository.save(TournamentReminder(tournament = tournament, user = user))
+
+        return tournament
+    }
+
+    /** Drop the reminder. Idempotent for the same reason [remindMe] is. */
+    @Transactional
+    fun forgetMe(
+        user: User,
+        tournamentId: String,
+    ): Tournament {
+        val tournament = require(tournamentId)
+
+        tournamentReminderRepository.deleteByTournamentIdAndUserId(tournamentId, user.id!!)
 
         return tournament
     }

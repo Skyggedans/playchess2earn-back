@@ -54,6 +54,7 @@ data class TournamentScheduleFilter(
 class TournamentQueryService(
     private val tournamentRepository: TournamentRepository,
     private val tournamentPlayerRepository: TournamentPlayerRepository,
+    private val tournamentReminderRepository: TournamentReminderRepository,
     private val tournamentPairingRepository: TournamentPairingRepository,
     private val tournamentEntrantResolver: TournamentEntrantResolver,
     private val userRepository: UserRepository,
@@ -155,11 +156,18 @@ class TournamentQueryService(
         val ids = results.content.map { it.id }
         val counts = countsFor(ids)
         val joined = joinedIdsFor(ids, viewerId)
+        val reminded = remindedIdsFor(ids, viewerId)
 
         return TournamentPageDto(
             items =
                 results.content.map {
-                    mapper.toCardDto(it, counts[it.id] ?: 0L, joined.contains(it.id), now)
+                    mapper.toCardDto(
+                        it,
+                        counts[it.id] ?: 0L,
+                        joined.contains(it.id),
+                        reminded.contains(it.id),
+                        now,
+                    )
                 },
             total = results.totalElements,
             page = page,
@@ -580,6 +588,16 @@ class TournamentQueryService(
         if (viewerId == null || ids.isEmpty()) return emptySet()
 
         return tournamentPlayerRepository.joinedTournamentIds(ids, viewerId).toSet()
+    }
+
+    /** One query for the whole page, like [joinedIdsFor] and for the same reason. */
+    private fun remindedIdsFor(
+        ids: List<String>,
+        viewerId: Long?,
+    ): Set<String> {
+        if (viewerId == null || ids.isEmpty()) return emptySet()
+
+        return tournamentReminderRepository.remindedTournamentIds(ids, viewerId).toSet()
     }
 
     /** Resolves a viewer id to the entity the eligibility resolver needs. */

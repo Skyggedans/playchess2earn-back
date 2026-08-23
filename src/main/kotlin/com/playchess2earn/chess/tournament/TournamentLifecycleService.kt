@@ -27,6 +27,7 @@ import java.time.Instant
 class TournamentLifecycleService(
     private val tournamentRepository: TournamentRepository,
     private val playerRepository: TournamentPlayerRepository,
+    private val reminderRepository: TournamentReminderRepository,
     private val pairingRepository: TournamentPairingRepository,
     private val resultService: TournamentResultService,
     private val settlementService: TournamentSettlementService,
@@ -35,7 +36,7 @@ class TournamentLifecycleService(
     private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
-     * Tells everyone entered in [tournament] that it starts shortly.
+     * Tells everyone waiting on [tournament] that it starts shortly.
      *
      * The stamp is written first and in the same transaction as the read that
      * selected the tournament, so a failure anywhere after it costs one missed
@@ -43,29 +44,35 @@ class TournamentLifecycleService(
      * entry fee for, a duplicate nudge every minute until the tick succeeds is
      * the worse of the two.
      *
-     * An entrant list that has emptied out since the tournament was scheduled
+     * An audience that has emptied out since the tournament was scheduled
      * stamps and sends nothing; there is nobody to remind and the row should
      * not be reconsidered every minute until it starts.
+     *
+     * The audience is entrants plus anyone who asked to be reminded without
+     * entering -- a watcher deciding whether to turn up. De-duplicated, because
+     * an entrant may well have set a reminder before buying their seat.
      */
     @Transactional
     fun remindStartingSoon(
         tournament: Tournament,
         now: Instant,
     ) {
-        val entrants =
-            playerRepository
-                .findAllByTournamentId(tournament.id)
-                .mapNotNull { it.user.id }
+        val audience =
+            (
+                playerRepository
+                    .findAllByTournamentId(tournament.id)
+                    .mapNotNull { it.user.id } + reminderRepository.subscriberIds(tournament.id)
+            ).distinct()
 
         tournamentRepository.save(tournament.copy(startingNotifiedAt = now))
 
-        if (entrants.isEmpty()) return
+        if (audience.isEmpty()) return
 
         val minutes = Duration.between(now, tournament.startsAt).toMinutes().coerceAtLeast(0)
 
         eventPublisher.publishEvent(
             TournamentStartingEvent(
-                userIds = entrants,
+                userIds = audience,
                 tournamentId = tournament.id,
                 tournamentName = tournament.name,
                 startsInMinutes = minutes,

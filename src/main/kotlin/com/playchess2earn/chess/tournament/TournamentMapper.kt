@@ -29,6 +29,7 @@ class TournamentMapper {
         tournament: Tournament,
         playerCount: Long,
         joined: Boolean,
+        reminded: Boolean,
         now: Instant,
     ): TournamentCardDto {
         val pool = TournamentPrizes.poolFor(tournament, playerCount)
@@ -63,6 +64,7 @@ class TournamentMapper {
             sponsorAccent = tournament.sponsorAccent,
             sponsorSlug = tournament.sponsorSlug,
             joined = joined,
+            reminded = reminded,
             serverNow = now.toEpochMilli(),
         )
     }

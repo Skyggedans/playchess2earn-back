@@ -56,6 +56,12 @@ data class TournamentCardDto(
     val sponsorSlug: String?,
     /** Whether the viewer is registered. Always false for a guest. */
     val joined: Boolean,
+    /**
+     * Whether the viewer asked to be reminded without entering. Always false
+     * for a guest, and independent of [joined] -- an entrant is reminded either
+     * way, so the two are not alternatives.
+     */
+    val reminded: Boolean = false,
     val serverNow: Long,
 )
 

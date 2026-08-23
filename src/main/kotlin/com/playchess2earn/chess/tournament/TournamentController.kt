@@ -188,6 +188,36 @@ class TournamentController(
         return tournamentQueryService.getTournament(tournamentId, user)
     }
 
+    /**
+     * Be told when this one starts, without entering it.
+     *
+     * A seat is not a prerequisite for a nudge: the Watch hub's quiet-hours
+     * schedule is read by people deciding whether to turn up at all.
+     */
+    @PostMapping("/{tournamentId}/remind")
+    fun remind(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.remindMe(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    @DeleteMapping("/{tournamentId}/remind")
+    fun forget(
+        authentication: Authentication,
+        @PathVariable tournamentId: String,
+    ): TournamentDetailDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        tournamentService.forgetMe(user, tournamentId)
+
+        return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
     @PostMapping("/{tournamentId}/pause")
     fun pause(
         authentication: Authentication,
