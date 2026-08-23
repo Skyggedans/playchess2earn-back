@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.game.dto.WatchPulseDto
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.springframework.data.domain.PageRequest
 import org.springframework.messaging.simp.SimpMessagingTemplate
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional
 class LiveGamesService(
     private val gameMapper: GameMapper,
     private val gameRepository: GameRepository,
+    private val viewerCounts: GameViewerCountService,
     private val socket: SimpMessagingTemplate,
 ) {
     @Transactional(readOnly = true)
@@ -40,11 +42,27 @@ class LiveGamesService(
             // need fen/lastMove — drop it to keep the snapshot compact.
             .map { gameMapper.mapToStompDto(it).copy(moves = null) }
 
-        socket.convertAndSend(TOPIC_GAMES_LIVE, games)
+        // One Redis round trip for the whole snapshot, not one per board.
+        val viewers = viewerCounts.counts(games.map { it.id })
+
+        socket.convertAndSend(TOPIC_GAMES_LIVE, games.map { it.copy(viewers = viewers[it.id] ?: 0) })
+
+        // The masthead's own frame: the snapshot above is capped at thirty, so
+        // it cannot say how many boards are actually live, and carries no total.
+        socket.convertAndSend(
+            TOPIC_GAMES_LIVE_PULSE,
+            WatchPulseDto(
+                boards = gameRepository.countRunning(RUNNING_STATUSES),
+                watching = viewers.values.sum(),
+            ),
+        )
     }
 
     companion object {
         const val TOPIC_GAMES_LIVE = "/topic/games/live"
+
+        /** Under the live-games prefix, so it inherits its anonymous SUBSCRIBE rule. */
+        const val TOPIC_GAMES_LIVE_PULSE = "/topic/games/live/pulse"
 
         private const val TOP_GAMES_LIMIT = 30
 

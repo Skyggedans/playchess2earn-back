@@ -50,6 +50,17 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findTopRunning(statuses: List<GameStatus>, pageable: Pageable): List<Game>
 
+    /**
+     * How many boards [findTopRunning] is sampling from.
+     *
+     * The same predicate on purpose: the hub's masthead reports this number as
+     * "N live boards" beside a grid drawn from that snapshot, and a count with a
+     * different filter would describe a different platform than the one on
+     * screen.
+     */
+    @Query("select count(g) from Game g where g.status in :statuses")
+    fun countRunning(statuses: List<GameStatus>): Long
+
     fun findAllByLobbyCreatorIdAndStatusInOrderByUpdatedAtDesc(
         creatorId: Long, status: List<GameStatus>
     ): List<Game>

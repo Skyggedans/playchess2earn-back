@@ -87,4 +87,14 @@ data class StompGameDto(
      */
     @param:JsonProperty("rkb")
     val settlementRakeBps: Int? = null,
+    /**
+     * People watching this board right now, guests included -- see
+     * [com.playchess2earn.chess.game.GameViewerCountService].
+     *
+     * Only the live-games snapshot fills it in; on every other producer of this
+     * DTO the key is simply absent rather than a zero that would read as "nobody
+     * is here".
+     */
+    @param:JsonProperty("vw")
+    val viewers: Int? = null,
 )

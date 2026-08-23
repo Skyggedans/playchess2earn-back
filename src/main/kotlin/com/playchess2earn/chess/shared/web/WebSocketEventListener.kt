@@ -3,6 +3,7 @@ package com.playchess2earn.chess.shared.web
 import com.playchess2earn.chess.game.GameException
 import com.playchess2earn.chess.game.GamePresenceService
 import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.presence.OnlinePresenceService
@@ -28,6 +29,7 @@ class WebSocketEventListener(
     private val notificationService: NotificationService,
     private val gameService: GameService,
     private val runningGamesService: RunningGamesService,
+    private val gameViewerCountService: GameViewerCountService,
     private val spectatorPresenceService: SpectatorPresenceService,
     private val onlinePresenceService: OnlinePresenceService,
     private val gamePresenceService: GamePresenceService,
@@ -54,6 +56,18 @@ class WebSocketEventListener(
             } catch (e: Exception) {
                 log.info("Unable to publish tournament snapshot: {}", e.message)
             }
+        }
+
+        // Also outside the authenticated block, and for the same reason: watching
+        // is public, so a signed-out visitor is a viewer like any other. The
+        // named spectator list below still only sees accounts -- this is the
+        // headcount, which has no names in it.
+        if (urlParts != null && areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
+            gameViewerCountService.join(
+                gameId = urlParts[urlParts.size - 2],
+                sessionId = sessionId,
+                subscriptionId = stompAccessor.subscriptionId,
+            )
         }
 
         if (event.user != null && urlParts != null) {
@@ -201,6 +215,10 @@ class WebSocketEventListener(
             sessionId = stompAccessor.sessionId,
             subscriptionId = stompAccessor.subscriptionId,
         )
+        gameViewerCountService.leaveSubscription(
+            sessionId = stompAccessor.sessionId,
+            subscriptionId = stompAccessor.subscriptionId,
+        )
     }
 
     @EventListener
@@ -209,6 +227,7 @@ class WebSocketEventListener(
         val sessionId = stompAccessor.sessionId
 
         spectatorPresenceService.leaveSession(sessionId)
+        gameViewerCountService.leaveSession(sessionId)
 
         if (event.user != null) {
             log.info(
