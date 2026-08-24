@@ -30,6 +30,7 @@ class MissionServiceTest {
     private lateinit var campaigns: FakeSponsorCampaignRepository
     private lateinit var missions: FakeSponsorMissionRepository
     private lateinit var claims: FakeSponsorMissionClaimRepository
+    private lateinit var codes: FakeSponsorPromoCodeRepository
     private lateinit var users: FakeUserRepository
     private lateinit var money: MoneyService
     private lateinit var resolver: MissionCandidateResolver
@@ -47,6 +48,7 @@ class MissionServiceTest {
         campaigns = FakeSponsorCampaignRepository()
         missions = FakeSponsorMissionRepository()
         claims = FakeSponsorMissionClaimRepository()
+        codes = FakeSponsorPromoCodeRepository()
         users = FakeUserRepository()
         money = mock(MoneyService::class.java)
         resolver = mock(MissionCandidateResolver::class.java)
@@ -74,9 +76,11 @@ class MissionServiceTest {
         service = MissionService(
             missionRepository = missions,
             claimRepository = claims,
+            promoCodeRepository = codes,
             campaignRepository = campaigns,
             userRepository = users,
             guard = SponsorGuard(sponsors, members),
+            catalog = MissionCatalog(SponsorProperties(enforce = true)),
             resolver = resolver,
             moneyService = money,
             properties = SponsorProperties(enforce = true),

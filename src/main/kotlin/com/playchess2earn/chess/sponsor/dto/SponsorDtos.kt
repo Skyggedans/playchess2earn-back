@@ -469,6 +469,14 @@ data class SponsorMissionTemplateDto(
     @param:JsonProperty("defaultThreshold") val defaultThreshold: Int,
     @param:JsonProperty("thresholdSettable") val thresholdSettable: Boolean,
     @param:JsonProperty("available") val available: Boolean,
+    /**
+     * Whether buying this one means pasting in a pool of the brand's own codes
+     * rather than setting a money budget. The two are different purchases and
+     * the form has to ask for different things.
+     */
+    @param:JsonProperty("paysCode") val paysCode: Boolean = false,
+    /** Whether what the brand writes for it waits for a human before it runs. */
+    @param:JsonProperty("needsReview") val needsReview: Boolean = false,
 )
 
 /** Buying a mission. The template fixes what is measured; this prices it. */
@@ -500,6 +508,15 @@ data class SponsorMissionCreateDto(
     val minAccountAgeDays: Int? = null,
 
     val requiresJoinedEvent: Boolean = false,
+
+    /**
+     * The brand's own codes, for a mission that pays one.
+     *
+     * A pool rather than a generator: a code the platform invents means nothing
+     * at the brand's till. The pool's size is the mission's ceiling — a code
+     * mission is finite without a money budget behind it.
+     */
+    val promoCodes: List<String> = emptyList(),
 )
 
 /** One player's standing on one mission, for their own card. */
@@ -519,4 +536,113 @@ data class MissionClaimDto(
     @param:JsonProperty("fundTotal") val fundTotal: BigDecimal,
     /** True when the mission ran out before this player could collect. */
     @param:JsonProperty("exhausted") val exhausted: Boolean,
+    /** The code this player was handed, once they have collected it. */
+    @param:JsonProperty("rewardCode") val rewardCode: String? = null,
+    /** Whether collecting this one means answering a quiz first. */
+    @param:JsonProperty("needsQuiz") val needsQuiz: Boolean = false,
+    /** Whether collecting this one means agreeing to something first. */
+    @param:JsonProperty("needsConsent") val needsConsent: Boolean = false,
+)
+
+/** A brand's quiz as its own team sees it — answer key included. */
+data class SponsorQuizDto(
+    @param:JsonProperty("missionId") val missionId: Long,
+    @param:JsonProperty("title") val title: String,
+    @param:JsonProperty("status") val status: String,
+    @param:JsonProperty("passScore") val passScore: Int,
+    @param:JsonProperty("editable") val editable: Boolean,
+    @param:JsonProperty("reviewNote") val reviewNote: String? = null,
+    @param:JsonProperty("questions") val questions: List<SponsorQuizQuestionDto> = emptyList(),
+    /** How many codes are left in the pool, and how many were pasted in. */
+    @param:JsonProperty("codesLeft") val codesLeft: Long = 0,
+    @param:JsonProperty("codesTotal") val codesTotal: Long = 0,
+)
+
+data class SponsorQuizQuestionDto(
+    @param:JsonProperty("prompt") val prompt: String,
+    @param:JsonProperty("options") val options: List<String>,
+    /**
+     * Null on everything a player receives. The answer key never leaves the
+     * server, or the mission is one anybody can pass with the network tab open.
+     */
+    @param:JsonProperty("correctIndex") val correctIndex: Int? = null,
+)
+
+/** Writing the quiz. Replaces the questions wholesale, never merges them. */
+data class SponsorQuizSaveDto(
+    @field:NotBlank
+    @field:Size(min = 2, max = 200)
+    val title: String,
+
+    @field:Size(min = 1, max = 10)
+    val questions: List<SponsorQuizQuestionSaveDto> = emptyList(),
+
+    @field:Min(1)
+    val passScore: Int = 1,
+)
+
+data class SponsorQuizQuestionSaveDto(
+    @field:NotBlank
+    @field:Size(min = 2, max = 300)
+    val prompt: String,
+
+    @field:Size(min = 2, max = 6)
+    val options: List<String> = emptyList(),
+
+    @field:Min(0)
+    val correctIndex: Int = 0,
+)
+
+/** A reviewer's refusal, with the sentence the brand will read. */
+data class SponsorQuizRejectDto(
+    @field:Size(max = 400)
+    val note: String? = null,
+)
+
+/** The quiz as a player is served it. */
+data class QuizAttemptDto(
+    @param:JsonProperty("missionId") val missionId: Long,
+    @param:JsonProperty("title") val title: String,
+    @param:JsonProperty("passScore") val passScore: Int,
+    @param:JsonProperty("questions") val questions: List<SponsorQuizQuestionDto>,
+)
+
+/** What a player sent back. Graded here, never on their machine. */
+data class QuizAnswersDto(
+    val answers: List<Int> = emptyList(),
+)
+
+/** How it went, and nothing about which ones were wrong. */
+data class QuizResultDto(
+    @param:JsonProperty("passed") val passed: Boolean,
+    @param:JsonProperty("correct") val correct: Int,
+    @param:JsonProperty("passScore") val passScore: Int,
+)
+
+/**
+ * A consent a player has given, as they see it in their own list.
+ *
+ * [text] is the wording they actually agreed to, not the brand's current one.
+ */
+data class SponsorConsentDto(
+    @param:JsonProperty("id") val id: Long,
+    @param:JsonProperty("sponsorSlug") val sponsorSlug: String? = null,
+    @param:JsonProperty("sponsorName") val sponsorName: String? = null,
+    @param:JsonProperty("purpose") val purpose: String,
+    @param:JsonProperty("shares") val shares: String,
+    @param:JsonProperty("text") val text: String,
+    @param:JsonProperty("textVersion") val textVersion: String,
+    @param:JsonProperty("grantedAt") val grantedAt: Long,
+    @param:JsonProperty("withdrawnAt") val withdrawnAt: Long? = null,
+)
+
+/** The wording a player is being asked to agree to, before they do. */
+data class ConsentOfferDto(
+    @param:JsonProperty("missionId") val missionId: Long,
+    @param:JsonProperty("sponsorName") val sponsorName: String,
+    @param:JsonProperty("purpose") val purpose: String,
+    @param:JsonProperty("shares") val shares: String,
+    @param:JsonProperty("text") val text: String,
+    @param:JsonProperty("textVersion") val textVersion: String,
+    @param:JsonProperty("granted") val granted: Boolean,
 )

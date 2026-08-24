@@ -242,6 +242,25 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/sponsors/{slug}/reject"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Reading a brand's quiz copy before players see it. Same
+                // reasoning as the two above, and the same trap: without these
+                // three lines any signed-in player could approve it.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/sponsors/quizzes/pending"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher
+                        .withDefaults()
+                        .matcher(HttpMethod.POST, "/admin/sponsors/quizzes/{missionId}/approve"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher
+                        .withDefaults()
+                        .matcher(HttpMethod.POST, "/admin/sponsors/quizzes/{missionId}/reject"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)

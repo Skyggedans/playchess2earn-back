@@ -119,6 +119,30 @@ class SpectatorPresenceService(
         affectedGames.forEach { broadcast(it) }
     }
 
+    /**
+     * Everyone signed in and watching any of [gameIds], right now.
+     *
+     * A *sample*, not a duration — presence is what this structure holds, and
+     * there is no honest "stopped watching" moment in it: a node that dies
+     * without a DISCONNECT leaves entries until the TTL. A caller that wants
+     * minutes should ask repeatedly and count the answers, not subtract two
+     * timestamps.
+     *
+     * Players are left out for the same reason [snapshot] leaves them out: they
+     * are at the board, not watching it. One person on three tabs is one id,
+     * because the field key is a subscription and a person is not.
+     */
+    fun watchersOf(gameIds: Collection<String>): Set<Long> {
+        if (gameIds.isEmpty()) return emptySet()
+
+        return gameIds
+            .flatMap { redisTemplate.opsForHash<String, Any>().values(gameKey(it)) }
+            .filterIsInstance<SpectatorPresence>()
+            .filterNot { it.isPlayer }
+            .map { it.userId }
+            .toSet()
+    }
+
     /** The current spectator list for [gameId] — the reliable REST snapshot. */
     fun snapshot(gameId: String): List<StompSpectatorDto> =
         redisTemplate.opsForHash<String, Any>().values(gameKey(gameId))

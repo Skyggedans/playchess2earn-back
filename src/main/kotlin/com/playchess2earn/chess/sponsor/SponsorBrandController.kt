@@ -9,7 +9,10 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
+import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorQuizDto
+import com.playchess2earn.chess.sponsor.dto.SponsorQuizSaveDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
@@ -50,6 +53,9 @@ class SponsorBrandController(
     private val sponsorQueryService: SponsorQueryService,
     private val sponsorCampaignService: SponsorCampaignService,
     private val missionService: MissionService,
+    private val missionCatalog: MissionCatalog,
+    private val quizService: SponsorQuizService,
+    private val consentService: SponsorConsentService,
     private val sponsorLogoService: SponsorLogoService,
     private val userService: UserService,
 ) {
@@ -149,7 +155,7 @@ class SponsorBrandController(
     ): SponsorCampaignDto = sponsorCampaignService.cancel(slug, authentication.userId(), campaignId)
 
     @GetMapping("/mission-templates")
-    fun missionTemplates(): List<SponsorMissionTemplateDto> = MissionCatalog.templates()
+    fun missionTemplates(): List<SponsorMissionTemplateDto> = missionCatalog.templates()
 
     @GetMapping("/{slug}/campaigns/{campaignId}/missions")
     fun missions(
@@ -173,6 +179,38 @@ class SponsorBrandController(
         @PathVariable campaignId: Long,
         @PathVariable missionId: Long,
     ) = missionService.delete(slug, authentication.userId(), campaignId, missionId)
+
+    @GetMapping("/{slug}/missions/{missionId}/quiz")
+    fun quiz(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable missionId: Long,
+    ): SponsorQuizDto = quizService.forBrand(slug, authentication.userId(), missionId)
+
+    @PutMapping("/{slug}/missions/{missionId}/quiz")
+    fun saveQuiz(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable missionId: Long,
+        @Valid @RequestBody dto: SponsorQuizSaveDto,
+    ): SponsorQuizDto = quizService.save(slug, authentication.userId(), missionId, dto)
+
+    @PostMapping("/{slug}/missions/{missionId}/quiz/submit")
+    fun submitQuiz(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable missionId: Long,
+    ): SponsorQuizDto = quizService.submitForReview(slug, authentication.userId(), missionId)
+
+    /**
+     * Who agreed to hear from this brand.
+     *
+     * Withdrawn rows are absent rather than marked: a brand exporting this must
+     * not be able to read somebody's withdrawal as a soft no.
+     */
+    @GetMapping("/{slug}/consents")
+    fun consents(authentication: Authentication, @PathVariable slug: String): List<SponsorConsentDto> =
+        consentService.forBrand(slug, authentication.userId())
 
     @PostMapping("/{slug}/members")
     fun addMember(

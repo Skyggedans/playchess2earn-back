@@ -21,7 +21,17 @@ enum class MissionRewardType {
     BADGE,
     ;
 
-    val isPayable: Boolean get() = this == CASH
+    /** Whether this reward can be handed out at all today. */
+    val isPayable: Boolean get() = this == CASH || this == PROMO_CODE
+
+    /**
+     * Whether it comes out of the campaign's money.
+     *
+     * A promo code does not: its ceiling is how many codes the brand pasted in,
+     * so a code mission is finite without a budget behind it and never touches
+     * escrow.
+     */
+    val consumesBudget: Boolean get() = this == CASH
 }
 
 /**

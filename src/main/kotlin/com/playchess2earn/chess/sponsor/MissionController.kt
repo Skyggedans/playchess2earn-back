@@ -1,13 +1,21 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.sponsor.dto.ConsentOfferDto
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
+import com.playchess2earn.chess.sponsor.dto.QuizAnswersDto
+import com.playchess2earn.chess.sponsor.dto.QuizAttemptDto
+import com.playchess2earn.chess.sponsor.dto.QuizResultDto
+import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
 import com.playchess2earn.chess.user.UserService
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
+import jakarta.servlet.http.HttpServletRequest
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -27,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/missions")
 class MissionController(
     private val missionService: MissionService,
+    private val quizService: SponsorQuizService,
+    private val consentService: SponsorConsentService,
     private val userService: UserService,
 ) {
     @GetMapping
@@ -36,6 +46,53 @@ class MissionController(
     @PostMapping("/claims/{claimId}")
     fun claim(authentication: Authentication, @PathVariable claimId: Long): MissionClaimDto =
         missionService.claim(authentication.userId(), claimId)
+
+    /**
+     * The quiz, without its answer key.
+     *
+     * A 404 covers every reason at once — no such mission, not approved, not
+     * eligible — because telling a farm account which of those it was is
+     * telling it what to fix.
+     */
+    @GetMapping("/{missionId}/quiz")
+    fun quiz(authentication: Authentication, @PathVariable missionId: Long): QuizAttemptDto =
+        quizService.attempt(authentication.userId(), missionId)
+
+    /** Graded here. The answers never travelled the other way. */
+    @PostMapping("/{missionId}/quiz")
+    fun answer(
+        authentication: Authentication,
+        @PathVariable missionId: Long,
+        @RequestBody dto: QuizAnswersDto,
+    ): QuizResultDto = quizService.grade(authentication.userId(), missionId, dto)
+
+    /** What a brand is asking for, in the words the player would agree to. */
+    @GetMapping("/{missionId}/consent")
+    fun consentOffer(authentication: Authentication, @PathVariable missionId: Long): ConsentOfferDto =
+        consentService.offer(authentication.userId(), missionId)
+
+    @PostMapping("/{missionId}/consent")
+    fun grantConsent(
+        authentication: Authentication,
+        @PathVariable missionId: Long,
+        request: HttpServletRequest,
+    ): SponsorConsentDto = consentService.grant(
+        authentication.userId(),
+        missionId,
+        // What surface it came from and which client sent it. Not an IP: this
+        // proves a consent happened, it does not track anybody.
+        evidence = "web:${request.getHeader("User-Agent").orEmpty().take(180)}",
+    )
+
+    /** Everything this player has agreed to, withdrawn or not. */
+    @GetMapping("/consents")
+    fun consents(authentication: Authentication): List<SponsorConsentDto> =
+        consentService.mine(authentication.userId())
+
+    /** One click, recorded, and what was already paid stays paid. */
+    @DeleteMapping("/consents/{consentId}")
+    fun withdraw(authentication: Authentication, @PathVariable consentId: Long): SponsorConsentDto =
+        consentService.withdraw(authentication.userId(), consentId)
 
     private fun Authentication.userId(): Long =
         userService.getAuthenticatedUser(this).id

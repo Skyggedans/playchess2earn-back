@@ -60,6 +60,7 @@ class SponsorCampaignService(
     private val campaignEventRepository: SponsorCampaignEventRepository,
     private val missionRepository: SponsorMissionRepository,
     private val missionService: MissionService,
+    private val quizService: SponsorQuizService,
     private val memberRepository: SponsorMemberRepository,
     private val settlementRepository: SponsorSettlementRepository,
     private val auditRepository: SponsorAuditEventRepository,
@@ -388,6 +389,12 @@ class SponsorCampaignService(
         if (isMoneyOn && held > BigDecimal.ZERO && !moneyService.hasMoneyOnBalance(billing.user, held)) {
             add(SponsorCampaignBlocker.FEE_NOT_COVERED)
         }
+
+        // Sponsor-authored copy has to have been read before money is held
+        // against a mission that shows it.
+        if (quizService.unreviewedIn(campaign.id!!).isNotEmpty()) {
+            add(SponsorCampaignBlocker.QUIZ_NOT_REVIEWED)
+        }
     }
 
     private fun closeBlockers(
@@ -431,6 +438,12 @@ class SponsorCampaignService(
             ApiException(
                 HttpStatus.CONFLICT,
                 "This campaign still has events running; it can be closed once they settle",
+            )
+
+        SponsorCampaignBlocker.QUIZ_NOT_REVIEWED ->
+            ApiException(
+                HttpStatus.CONFLICT,
+                "A mission here carries a quiz nobody has approved yet",
             )
     }
 

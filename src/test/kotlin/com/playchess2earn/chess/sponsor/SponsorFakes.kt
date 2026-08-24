@@ -281,6 +281,146 @@ class FakeSponsorMissionClaimRepository :
     }
 }
 
+class FakeSponsorConsentRepository :
+    SponsorConsentRepository by mock(SponsorConsentRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorConsent>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorConsent> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorConsent> = Optional.ofNullable(rows[id])
+
+    override fun findByUserIdAndSponsorIdAndPurpose(
+        userId: Long,
+        sponsorId: Long,
+        purpose: SponsorConsentPurpose,
+    ): SponsorConsent? = rows.values.firstOrNull {
+        it.userId == userId && it.sponsorId == sponsorId && it.purpose == purpose
+    }
+
+    override fun findAllByUserIdOrderByIdDesc(userId: Long): List<SponsorConsent> =
+        rows.values.filter { it.userId == userId }.sortedByDescending { it.id }
+
+    override fun findAllBySponsorIdAndWithdrawnAtIsNull(sponsorId: Long): List<SponsorConsent> =
+        rows.values.filter { it.sponsorId == sponsorId && it.withdrawnAt == null }.sortedBy { it.id }
+
+    override fun <S : SponsorConsent> save(entity: S): S {
+        // One person agrees to one thing for one brand once. A second row would
+        // turn a history of toggles into a history of consents.
+        val clash = rows.values.firstOrNull {
+            it.id != entity.id &&
+                it.userId == entity.userId &&
+                it.sponsorId == entity.sponsorId &&
+                it.purpose == entity.purpose
+        }
+
+        if (clash != null) {
+            throw org.springframework.dao.DataIntegrityViolationException("uq_sponsor_consents_purpose")
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorQuizRepository :
+    SponsorQuizRepository by mock(SponsorQuizRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorQuiz>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorQuiz> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorQuiz> = Optional.ofNullable(rows[id])
+
+    override fun findByMissionId(missionId: Long): SponsorQuiz? =
+        rows.values.firstOrNull { it.mission.id == missionId }
+
+    override fun findAllByStatus(status: SponsorQuizStatus): List<SponsorQuiz> =
+        rows.values.filter { it.status == status }.sortedBy { it.id }
+
+    override fun <S : SponsorQuiz> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorQuizQuestionRepository :
+    SponsorQuizQuestionRepository by mock(SponsorQuizQuestionRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorQuizQuestion>()
+    private var nextId = 1L
+
+    override fun findAllByQuizIdOrderByPositionAsc(quizId: Long): List<SponsorQuizQuestion> =
+        rows.values.filter { it.quiz.id == quizId }.sortedBy { it.position }
+
+    override fun deleteAllByQuizId(quizId: Long) {
+        rows.values.filter { it.quiz.id == quizId }.forEach { rows.remove(it.id) }
+    }
+
+    override fun <S : SponsorQuizQuestion> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
+class FakeSponsorPromoCodeRepository :
+    SponsorPromoCodeRepository by mock(SponsorPromoCodeRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorPromoCode>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorPromoCode> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorPromoCode> = Optional.ofNullable(rows[id])
+
+    override fun findAllByMissionId(missionId: Long): List<SponsorPromoCode> =
+        rows.values.filter { it.mission.id == missionId }.sortedBy { it.id }
+
+    override fun findByMissionIdAndClaimedByUserId(missionId: Long, userId: Long): SponsorPromoCode? =
+        rows.values.firstOrNull { it.mission.id == missionId && it.claimedByUserId == userId }
+
+    override fun findFirstByMissionIdAndClaimedByUserIdIsNullOrderByIdAsc(missionId: Long): SponsorPromoCode? =
+        rows.values.filter { it.mission.id == missionId && it.claimedByUserId == null }.minByOrNull { it.id!! }
+
+    override fun countByMissionIdAndClaimedByUserIdIsNull(missionId: Long): Long =
+        rows.values.count { it.mission.id == missionId && it.claimedByUserId == null }.toLong()
+
+    override fun countByMissionId(missionId: Long): Long =
+        rows.values.count { it.mission.id == missionId }.toLong()
+
+    override fun <S : SponsorPromoCode> save(entity: S): S {
+        // The unique index, modelled: one player takes at most one code from a
+        // mission, and the service leans on the database to settle the race.
+        val clash = rows.values.firstOrNull {
+            it.id != entity.id &&
+                it.mission.id == entity.mission.id &&
+                entity.claimedByUserId != null &&
+                it.claimedByUserId == entity.claimedByUserId
+        }
+
+        if (clash != null) {
+            throw org.springframework.dao.DataIntegrityViolationException("uq_sponsor_promo_codes_player")
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
 class FakeSponsorVisitRepository :
     SponsorVisitRepository by mock(SponsorVisitRepository::class.java) {
     private val rows = mutableListOf<SponsorVisit>()
@@ -443,4 +583,47 @@ private fun SponsorMissionClaim.withId(id: Long): SponsorMissionClaim = SponsorM
     becameClaimableAt = becameClaimableAt,
     paidAt = paidAt,
     expiredAt = expiredAt,
+)
+
+private fun SponsorPromoCode.withId(id: Long): SponsorPromoCode = SponsorPromoCode(
+    id = id,
+    mission = mission,
+    code = code,
+    claimedByUserId = claimedByUserId,
+    claimedAt = claimedAt,
+)
+
+private fun SponsorQuiz.withId(id: Long): SponsorQuiz = SponsorQuiz(
+    id = id,
+    mission = mission,
+    title = title,
+    status = status,
+    passScore = passScore,
+    reviewNote = reviewNote,
+    reviewedAt = reviewedAt,
+    reviewedByUserId = reviewedByUserId,
+)
+
+private fun SponsorQuizQuestion.withId(id: Long): SponsorQuizQuestion = SponsorQuizQuestion(
+    id = id,
+    quiz = quiz,
+    position = position,
+    prompt = prompt,
+    options = options,
+    correctIndex = correctIndex,
+)
+
+private fun SponsorConsent.withId(id: Long): SponsorConsent = SponsorConsent(
+    id = id,
+    userId = userId,
+    sponsorId = sponsorId,
+    campaignId = campaignId,
+    missionId = missionId,
+    purpose = purpose,
+    shares = shares,
+    text = text,
+    textVersion = textVersion,
+    grantedAt = grantedAt,
+    withdrawnAt = withdrawnAt,
+    evidence = evidence,
 )

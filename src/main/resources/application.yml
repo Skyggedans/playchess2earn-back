@@ -148,6 +148,21 @@ sponsor:
   # moves and the boost is quietly zeroed rather than refused: a stale tab must
   # not become a 500.
   enforce: ${SPONSOR_ENFORCE:false}
+  # Watching pays by sampling: a tick credits everyone present when it fires,
+  # because there is no reliable "stopped watching" moment — a node that dies
+  # without a DISCONNECT leaves viewers on the books until a TTL. The slice
+  # credited must equal the tick or "minutes" stops meaning minutes. The daily
+  # cap is the only thing standing between this and paying for a tab left open.
+  watch-tick-ms: ${SPONSOR_WATCH_TICK_MS:60000}
+  watch-tick-minutes: ${SPONSOR_WATCH_TICK_MINUTES:1}
+  watch-daily-cap-minutes: ${SPONSOR_WATCH_DAILY_CAP:120}
+  # Whether a brand may buy a mission that pays for consent to be marketed to.
+  # OFF, and not because the code is unfinished: whether consent bought with a
+  # reward is freely given under the GDPR is a question for a lawyer, and
+  # turning this on is a decision somebody takes on the record. See
+  # SponsorConsent for what the machinery does and does not settle.
+  consent-missions-enabled: ${SPONSOR_CONSENT_MISSIONS:false}
+  consent-text-version: ${SPONSOR_CONSENT_TEXT_VERSION:2026-08-24}
   # Service fee on a campaign budget, in basis points. Charged on what the brand
   # commits, never on the prize boost itself — that is the brand's money on its
   # way to a player, and TournamentPrizes is explicit it is not house revenue.

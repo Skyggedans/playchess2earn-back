@@ -96,6 +96,7 @@ class SponsorCampaignServiceTest {
         // A campaign with no missions is the shape every test here cares about;
         // the mission service's own behaviour is proved in MissionServiceTest.
         missionService = mock(MissionService::class.java),
+        quizService = mock(SponsorQuizService::class.java),
         memberRepository = members,
         settlementRepository = settlements,
         auditRepository = audit,

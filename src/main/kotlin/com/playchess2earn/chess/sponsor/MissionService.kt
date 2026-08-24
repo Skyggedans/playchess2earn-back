@@ -50,9 +50,11 @@ import java.util.Date
 class MissionService(
     private val missionRepository: SponsorMissionRepository,
     private val claimRepository: SponsorMissionClaimRepository,
+    private val promoCodeRepository: SponsorPromoCodeRepository,
     private val campaignRepository: SponsorCampaignRepository,
     private val userRepository: UserRepository,
     private val guard: SponsorGuard,
+    private val catalog: MissionCatalog,
     private val resolver: MissionCandidateResolver,
     private val moneyService: MoneyService,
     private val properties: SponsorProperties,
@@ -128,7 +130,11 @@ class MissionService(
             throw ApiException(HttpStatus.CONFLICT, "This reward has already been collected")
         }
 
-        if (isMoneyOn && funderId != null) {
+        // A code mission never touches escrow: its ceiling is the pool, and
+        // handing one out is allocation rather than payment.
+        if (mission.rewardType == MissionRewardType.PROMO_CODE) {
+            allocateCode(missionId, userId)
+        } else if (isMoneyOn && funderId != null) {
             val isPaid = moneyService.payFromReserve(
                 holderUserId = funderId,
                 referenceType = MoneyService.REF_SPONSORSHIP,
@@ -206,12 +212,26 @@ class MissionService(
         val template = MissionTemplate.entries.firstOrNull { it.name == dto.template.trim().uppercase() }
             ?: throw ApiException(HttpStatus.BAD_REQUEST, "No such mission template")
 
+        if (!catalog.isAvailable(template)) {
+            throw ApiException(HttpStatus.CONFLICT, "That mission is not on sale here")
+        }
+
         if (template.isEventScoped && dto.tournamentId.isNullOrBlank()) {
             throw ApiException(HttpStatus.BAD_REQUEST, "That mission belongs to one event; name it")
         }
 
-        val budget = normalize(dto.totalBudget)
-        val reward = normalize(dto.rewardAmount)
+        // A code mission's ceiling is its pool, not the campaign's money: it
+        // never touches escrow, so it takes no budget and holds no reward
+        // amount. Keeping the two shapes apart here is what stops a code
+        // mission quietly reserving cash it will never pay.
+        val codes = if (template.paysCode) cleanCodes(dto.promoCodes) else emptyList()
+
+        if (template.paysCode && codes.isEmpty()) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A code mission needs codes to hand out")
+        }
+
+        val budget = if (template.paysCode) BigDecimal.ZERO else normalize(dto.totalBudget)
+        val reward = if (template.paysCode) BigDecimal.ZERO else normalize(dto.rewardAmount)
 
         if (reward > budget) {
             throw ApiException(HttpStatus.BAD_REQUEST, "One reward cannot exceed the mission's whole budget")
@@ -234,7 +254,7 @@ class MissionService(
                 tournamentId = dto.tournamentId?.takeIf { template.isEventScoped },
                 template = template,
                 status = SponsorMissionStatus.DRAFT,
-                rewardType = MissionRewardType.CASH,
+                rewardType = if (template.paysCode) MissionRewardType.PROMO_CODE else MissionRewardType.CASH,
                 rewardAmount = reward,
                 threshold = if (template.isThresholdSettable) dto.threshold else template.defaultThreshold,
                 capPerPlayer = dto.capPerPlayer,
@@ -245,6 +265,8 @@ class MissionService(
                 requiresJoinedEvent = dto.requiresJoinedEvent,
             ),
         )
+
+        codes.forEach { promoCodeRepository.save(SponsorPromoCode(mission = saved, code = it)) }
 
         campaignRepository.save(campaign.copy(committedMissions = committed))
 
@@ -318,6 +340,45 @@ class MissionService(
             }
     }
 
+    /**
+     * Hands this player the next free code, or refuses.
+     *
+     * The pool is finite and the unique index on `(mission, player)` is what
+     * makes "one code per person" true — two clicks half a second apart both
+     * pass the state machine and only one wins here. A player who already holds
+     * one keeps it rather than taking a second: a retry after a lost response
+     * must show the same code, not burn another.
+     */
+    private fun allocateCode(missionId: Long, userId: Long): SponsorPromoCode {
+        promoCodeRepository.findByMissionIdAndClaimedByUserId(missionId, userId)?.let { return it }
+
+        val free = promoCodeRepository.findFirstByMissionIdAndClaimedByUserIdIsNullOrderByIdAsc(missionId)
+            ?: throw ApiException(HttpStatus.CONFLICT, "This mission has run out of codes")
+
+        return runCatching {
+            promoCodeRepository.save(free.copy(claimedByUserId = userId, claimedAt = Date()))
+        }.getOrElse { failure ->
+            if (failure !is DataIntegrityViolationException) throw failure
+
+            // Lost the race to the unique index. Whichever code this player
+            // ended up with is theirs.
+            promoCodeRepository.findByMissionIdAndClaimedByUserId(missionId, userId)
+                ?: throw ApiException(HttpStatus.CONFLICT, "This mission has run out of codes")
+        }
+    }
+
+    /**
+     * The brand's pasted codes, tidied.
+     *
+     * Duplicates are dropped rather than refused: a list pasted out of a
+     * spreadsheet often has them, and the unique index would turn one into a
+     * 500 on an otherwise fine mission.
+     */
+    private fun cleanCodes(raw: List<String>): List<String> = raw
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it.length <= 64 }
+        .distinct()
+
     private fun requireCampaign(sponsorId: Long, campaignId: Long): SponsorCampaign {
         val campaign = campaignRepository.findById(campaignId).orElse(null)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "No such campaign")
@@ -371,6 +432,15 @@ class MissionService(
             fundLeft = mission.available,
             fundTotal = mission.totalBudget,
             exhausted = mission.status == SponsorMissionStatus.EXHAUSTED,
+            // Only ever the code this player holds. A pool is not a thing to
+            // hand somebody a view of.
+            rewardCode = if (mission.rewardType == MissionRewardType.PROMO_CODE) {
+                promoCodeRepository.findByMissionIdAndClaimedByUserId(mission.id!!, claim.userId)?.code
+            } else {
+                null
+            },
+            needsQuiz = mission.template == MissionTemplate.BRAND_QUIZ,
+            needsConsent = mission.template == MissionTemplate.NEWSLETTER_OPT_IN,
         )
     }
 
@@ -402,14 +472,18 @@ class MissionService(
 
         // Reserved at the moment the bar is reached, not at payment: a Claim
         // button that cannot work is worse than a mission that says it is out.
-        if (!mission.canPromise(mission.rewardAmount)) {
+        // A code mission has no money to reserve — what runs out is the pool.
+        if (!hasRoom(mission)) {
             missionRepository.save(mission.copy(status = SponsorMissionStatus.EXHAUSTED))
             save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
 
             return
         }
 
-        missionRepository.save(mission.copy(committed = mission.committed.add(mission.rewardAmount)))
+        if (mission.rewardType.consumesBudget) {
+            missionRepository.save(mission.copy(committed = mission.committed.add(mission.rewardAmount)))
+        }
+
         save(mission, candidate.userId, period, existing, progress, MissionClaimState.CLAIMABLE, now)
     }
 
@@ -461,6 +535,20 @@ class MissionService(
      * A per-day mission keys its claim by the calendar day; anything else uses
      * the sentinel, so one unique constraint expresses both caps.
      */
+    /**
+     * Whether one more player can be promised this reward.
+     *
+     * Two ceilings, one question: cash comes out of a budget, a code comes out
+     * of a pool. Both run out, and both must say so rather than showing a Claim
+     * button that fails.
+     */
+    private fun hasRoom(mission: SponsorMission): Boolean =
+        if (mission.rewardType.consumesBudget) {
+            mission.canPromise(mission.rewardAmount)
+        } else {
+            promoCodeRepository.countByMissionIdAndClaimedByUserIdIsNull(mission.id!!) > 0
+        }
+
     private fun periodFor(mission: SponsorMission, now: Instant): LocalDate =
         if (mission.capPerDay == null) {
             SponsorMissionClaim.ONCE

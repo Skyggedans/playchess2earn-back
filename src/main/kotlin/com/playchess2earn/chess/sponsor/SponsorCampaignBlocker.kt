@@ -34,4 +34,12 @@ enum class SponsorCampaignBlocker {
 
     /** At least one attached event has not settled yet. */
     EVENTS_STILL_RUNNING,
+
+    /**
+     * A mission carries sponsor-authored copy nobody has read.
+     *
+     * Launching would escrow money for a mission that cannot serve, so the
+     * refusal is here rather than later and quieter.
+     */
+    QUIZ_NOT_REVIEWED,
 }

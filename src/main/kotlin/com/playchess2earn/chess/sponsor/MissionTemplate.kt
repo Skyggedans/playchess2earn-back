@@ -120,6 +120,64 @@ enum class MissionTemplate(
         defaultThreshold = 1,
         isThresholdSettable = false,
     ),
+
+    /**
+     * Watched the event's live boards for N minutes.
+     *
+     * Counted by sampling — a tick credits everybody who is present when it
+     * fires — because the platform has no reliable "stopped watching" signal:
+     * a node that dies without a DISCONNECT leaves a viewer on the books until
+     * a TTL expires. Sampling over-credits by at most one tick; measuring
+     * `leave − join` would over-credit by hours.
+     *
+     * Be honest in the copy about what this pays for: having the boards open.
+     * The per-day cap and the eligibility floor are what keep that from being
+     * a wage for leaving a tab in the background.
+     */
+    WATCH_MINUTES(
+        category = MissionCategory.AUDIENCE,
+        integrity = MissionIntegrity.NON_PLAY,
+        verify = MissionVerification.SERVER_EVENT,
+        isEventScoped = true,
+        defaultThreshold = 10,
+        isThresholdSettable = true,
+    ),
+
+    /**
+     * Answered the brand's own questions correctly.
+     *
+     * The only mission whose content a sponsor writes, which is why the quiz
+     * behind it carries a review state and why a campaign will not launch with
+     * one that has not been read. Off-board by construction — it is a form,
+     * not a game — and it pays a promo code from the brand's own pool rather
+     * than cash.
+     */
+    BRAND_QUIZ(
+        category = MissionCategory.BRAND,
+        integrity = MissionIntegrity.OFF_BOARD,
+        verify = MissionVerification.SERVER_EVENT,
+        isEventScoped = false,
+        defaultThreshold = 1,
+        isThresholdSettable = false,
+    ),
+
+    /**
+     * Agreed to hear from the brand.
+     *
+     * The only mission that moves personal data, and the only one paid for an
+     * agreement rather than an action. It is gated by
+     * `SponsorProperties.consentMissionsEnabled`, off by default, because
+     * whether consent paid for is freely given is a question this code cannot
+     * answer — see [SponsorConsent].
+     */
+    NEWSLETTER_OPT_IN(
+        category = MissionCategory.BRAND,
+        integrity = MissionIntegrity.OFF_BOARD,
+        verify = MissionVerification.CONSENT_RECORD,
+        isEventScoped = false,
+        defaultThreshold = 1,
+        isThresholdSettable = false,
+    ),
     ;
 
     /** Where the counter that drives this mission comes from. */
@@ -129,6 +187,9 @@ enum class MissionTemplate(
             SOLVE_PUZZLE -> MissionSignalKind.PUZZLE_SOLVED
             PUZZLE_STREAK -> MissionSignalKind.PUZZLE_STREAK
             BRING_A_FRIEND -> MissionSignalKind.REFERRAL_ACTIVATED
+            WATCH_MINUTES -> MissionSignalKind.SPECTATE_MINUTES
+            BRAND_QUIZ -> MissionSignalKind.QUIZ_PASSED
+            NEWSLETTER_OPT_IN -> MissionSignalKind.CONSENT_GRANTED
         }
 
     /**
@@ -142,10 +203,17 @@ enum class MissionTemplate(
      * Every arm returns an **absolute** value — see [MissionSignal].
      */
     fun progressFrom(signal: MissionSignal): Int = when (this) {
-        // Reaching the end is worth one, whatever the scoreboard says.
-        FINISH_EVENT, SOLVE_PUZZLE -> 1
-        PLAY_GAMES, PUZZLE_STREAK, BRING_A_FRIEND -> signal.value
+        // Reaching the end is worth one, whatever the scoreboard says. So is
+        // passing a quiz or agreeing to something: they happen or they do not.
+        FINISH_EVENT, SOLVE_PUZZLE, BRAND_QUIZ, NEWSLETTER_OPT_IN -> 1
+        PLAY_GAMES, PUZZLE_STREAK, BRING_A_FRIEND, WATCH_MINUTES -> signal.value
     }
+
+    /** Whether this template's content has to be read before it can serve. */
+    val needsReview: Boolean get() = this == BRAND_QUIZ
+
+    /** Whether the reward comes out of a code pool rather than a money budget. */
+    val paysCode: Boolean get() = this == BRAND_QUIZ
 }
 
 /** The five groups the design's catalog is drawn in. */
@@ -175,6 +243,9 @@ enum class MissionSignalKind {
     PUZZLE_SOLVED,
     PUZZLE_STREAK,
     REFERRAL_ACTIVATED,
+    SPECTATE_MINUTES,
+    QUIZ_PASSED,
+    CONSENT_GRANTED,
 }
 
 /**

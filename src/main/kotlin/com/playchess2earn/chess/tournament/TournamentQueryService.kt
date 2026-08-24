@@ -438,6 +438,17 @@ class TournamentQueryService(
     }
 
     /**
+     * The games of [tournamentId] that are still being played.
+     *
+     * Exposed for `sponsor`, whose watch missions need to know which boards
+     * count as this event's — the same root-package direct call `sponsorRows`
+     * uses, rather than a port for one list of ids.
+     */
+    fun liveGameIds(tournamentId: String): List<String> = tournamentPairingRepository
+        .findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+        .map { it.gameId }
+
+    /**
      * Whether this person is in that event's field.
      *
      * Exposed for `sponsor`, whose missions may be limited to entrants — the

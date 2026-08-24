@@ -75,6 +75,7 @@ class MissionTemplateTest {
         assertThat(eventScoped).containsExactly(
             MissionTemplate.FINISH_EVENT,
             MissionTemplate.PLAY_GAMES,
+            MissionTemplate.WATCH_MINUTES,
         )
 
         // A puzzle solved during no tournament at all still counts, so the
@@ -95,11 +96,50 @@ class MissionTemplateTest {
     }
 
     @Test
-    fun `only cash can actually be paid today`() {
-        // The other three exist so the column does not have to change when they
-        // gain machinery. Until then the service refuses them — a reward type
-        // that silently pays nothing is worse than one not offered.
+    fun `cash and codes can be handed out, a raffle and a badge cannot`() {
+        // A raffle needs a draw that is fair and auditable, and a badge needs
+        // TrophyKey to stop being a closed enum. Both stay in the column so it
+        // does not have to change when they gain machinery, and both are
+        // refused meanwhile — a reward type that silently pays nothing is worse
+        // than one not offered.
         assertThat(MissionRewardType.entries.filter { it.isPayable })
+            .containsExactlyInAnyOrder(MissionRewardType.CASH, MissionRewardType.PROMO_CODE)
+    }
+
+    @Test
+    fun `only cash comes out of the campaign's money`() {
+        // A code mission's ceiling is its pool. If it consumed budget too it
+        // would reserve escrow it can never pay, and the campaign would settle
+        // a fee on money nobody spent.
+        assertThat(MissionRewardType.entries.filter { it.consumesBudget })
             .containsExactly(MissionRewardType.CASH)
+    }
+
+    @Test
+    fun `only the quiz carries copy somebody has to read`() {
+        // It is the one template whose content a sponsor writes. Everything
+        // else it buys is a number, and a number needs no reviewer.
+        assertThat(MissionTemplate.entries.filter { it.needsReview })
+            .containsExactly(MissionTemplate.BRAND_QUIZ)
+    }
+
+    @Test
+    fun `watching is non-play, because it is not playing`() {
+        // The Audience category is the one closest to the board without being
+        // on it: a spectator affects no game. If this ever became OFF_BOARD or
+        // anything else, the classification stopped being thought about.
+        assertThat(MissionTemplate.WATCH_MINUTES.integrity).isEqualTo(MissionIntegrity.NON_PLAY)
+        assertThat(MissionTemplate.WATCH_MINUTES.isThresholdSettable).isTrue()
+    }
+
+    @Test
+    fun `the only mission that moves personal data says so in how it verifies`() {
+        // CONSENT_RECORD is not decoration: it is what tells the claim path
+        // that a row in sponsor_consents — not a server event — is the evidence.
+        assertThat(MissionTemplate.NEWSLETTER_OPT_IN.verify)
+            .isEqualTo(MissionVerification.CONSENT_RECORD)
+
+        assertThat(MissionTemplate.entries.filter { it.verify == MissionVerification.CONSENT_RECORD })
+            .containsExactly(MissionTemplate.NEWSLETTER_OPT_IN)
     }
 }

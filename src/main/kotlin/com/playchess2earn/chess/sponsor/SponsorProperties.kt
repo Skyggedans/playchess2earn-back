@@ -51,6 +51,42 @@ data class SponsorProperties(
     val missionMinAccountAgeDays: Int = 7,
 
     /**
+     * How much watching one tick credits, and how much of it counts in a day.
+     *
+     * Sampling: a tick credits everybody present when it fires, so the slice
+     * has to match the tick interval or the numbers lie. The daily cap is what
+     * stops a mission paying for a tab left open overnight — decide it against
+     * the reward, not against the tick.
+     */
+    val watchTickMinutes: Int = 1,
+    val watchDailyCapMinutes: Int = 120,
+
+    /**
+     * How often the sampler fires, in milliseconds.
+     *
+     * Read by `MissionWatchSchedule` through `${'$'}{sponsor.watch-tick-ms}` rather
+     * than from here, because Spring resolves a schedule's interval before any
+     * bean exists. Keep the two in step: the slice credited must equal the
+     * interval or "minutes" stops meaning minutes.
+     */
+    val watchTickMs: Long = 60_000,
+
+    /**
+     * Whether a brand may buy a mission that pays for consent to be marketed
+     * to.
+     *
+     * **Off by default, and deliberately.** Everything else here is a switch
+     * about money; this one is a switch about whether we ask players to sell
+     * their contact details, and whether consent paid for is freely given is a
+     * question for a lawyer rather than for this file. Turning it on is a
+     * decision somebody has to take on the record.
+     */
+    val consentMissionsEnabled: Boolean = false,
+
+    /** The wording players agree to, and the version stamped on the record. */
+    val consentTextVersion: String = "2026-08-24",
+
+    /**
      * Salts the visitor hash so a stored key cannot be reversed to an IP by
      * anybody who does not also have the configuration. Mirrors
      * `referral.visitor-key-salt`.
