@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.money
 
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -57,6 +58,29 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         @Param("userId") userId: Long,
         @Param("types") types: Collection<BalanceTxType>,
     ): BigDecimal
+
+    /**
+     * One cursor page of a user's ledger, newest first — [before] exclusive.
+     *
+     * A cursor rather than an offset because the caller merges this with other
+     * sources: an offset would slide as new rows land at the head. Paged rather
+     * than filtered in memory because a heavy account's ledger is unbounded and
+     * this endpoint is public.
+     */
+    @Query(
+        """
+        select t
+        from BalanceTransaction t
+        where t.user.id = :userId and t.type in :types and t.createdAt < :before
+        order by t.createdAt desc
+        """,
+    )
+    fun findByTypeBefore(
+        @Param("userId") userId: Long,
+        @Param("types") types: Collection<BalanceTxType>,
+        @Param("before") before: Date,
+        pageable: Pageable,
+    ): List<BalanceTransaction>
 
     @Query(
         """

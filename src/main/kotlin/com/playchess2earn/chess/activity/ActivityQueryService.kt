@@ -12,11 +12,13 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.reputation.ReputationQueryService
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.tournament.TournamentRepository
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Date
 
 /**
  * The profile's activity feed, composed from what already happened elsewhere.
@@ -62,7 +64,7 @@ class ActivityQueryService(
         val size = limit.coerceIn(1, MAX_LIMIT)
 
         val events =
-            ledgerEvents(userId, isOwner) + reputationEvents(userId) + gameEvents(userId, isOwner)
+            ledgerEvents(userId, isOwner, cursor, size) + reputationEvents(userId) + gameEvents(userId, isOwner)
 
         return events
             .filter { it.at < cursor }
@@ -80,12 +82,23 @@ class ActivityQueryService(
     private fun ledgerEvents(
         userId: Long,
         isOwner: Boolean,
+        cursor: Long,
+        size: Int,
     ): List<ActivityEventDto> {
         val visible = if (isOwner) LEDGER_KINDS.keys else LEDGER_KINDS.keys.filter { LEDGER_KINDS[it] in PUBLIC_KINDS }
 
         if (visible.isEmpty()) return emptyList()
 
-        val rows = balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(userId).filter { it.type in visible }
+        // Cursor and limit pushed into the query, not applied after the fact: a
+        // heavy account's ledger has no ceiling and this endpoint is public.
+        // `size` rows is enough — the merge can only ever take `size` in total.
+        val rows =
+            balanceTransactionRepository.findByTypeBefore(
+                userId = userId,
+                types = visible,
+                before = Date(cursor),
+                pageable = PageRequest.of(0, size),
+            )
 
         val tournamentNames = tournamentNamesFor(rows)
 
@@ -119,7 +132,13 @@ class ActivityQueryService(
         return tournamentRepository.findAllById(ids).associate { it.id to it.name }
     }
 
-    /** Public in full: `/user/{id}/reputation/events` already is. */
+    /**
+     * Public in full: `/user/{id}/reputation/events` already is.
+     *
+     * Read whole and filtered here, unlike the ledger: reputation events are
+     * written by moderation and abandonment, so they are bounded by orders of
+     * magnitude, and this is the same list the reputation tab already loads.
+     */
     private fun reputationEvents(userId: Long): List<ActivityEventDto> =
         reputationQueryService.getEvents(userId).map { event ->
             ActivityEventDto(
@@ -138,6 +157,11 @@ class ActivityQueryService(
      * bucket's position never moves and the cursor cannot split one across two
      * pages — which a per-game timestamp would do the moment a day straddled a
      * page boundary.
+     *
+     * Read whole, because a day's bucket needs every game in that day and the
+     * profile's Games tab already loads exactly this list. Doing the rollup in
+     * SQL (`group by day, speed`) is the follow-up when a single account's
+     * history makes it worth a bespoke query.
      */
     private fun gameEvents(
         userId: Long,

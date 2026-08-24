@@ -19,9 +19,11 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.springframework.data.domain.Pageable
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -98,7 +100,26 @@ class ActivityQueryServiceTest {
         games: List<GameHistoryDto> = emptyList(),
         tournaments: List<Tournament> = emptyList(),
     ): ActivityQueryService {
-        given(balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(anyLong())).willReturn(ledger)
+        // An honest fake: it applies the type filter and the cursor the real
+        // query applies, so a service that asks for the wrong types (a visitor
+        // seeing a deposit) still fails here rather than being handed the lot.
+        given(
+            balanceTransactionRepository.findByTypeBefore(
+                anyLong(),
+                nn(any()),
+                nn(any(Date::class.java)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willAnswer { invocation ->
+            val types = invocation.getArgument<Collection<BalanceTxType>>(1)
+            val before = invocation.getArgument<Date>(2)
+            val pageable = invocation.getArgument<Pageable>(3)
+
+            ledger
+                .filter { it.type in types && (it.createdAt?.time ?: 0L) < before.time }
+                .sortedByDescending { it.createdAt?.time ?: 0L }
+                .take(pageable.pageSize)
+        }
         given(reputationQueryService.getEvents(anyLong())).willReturn(reputation)
         given(gameService.getUserHistory(anyLong())).willReturn(games)
         given(tournamentRepository.findAllById(anyIterable())).willReturn(tournaments)
@@ -113,6 +134,10 @@ class ActivityQueryServiceTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> anyIterable(): Iterable<T> = org.mockito.ArgumentMatchers.any() ?: emptyList<T>()
+
+    /** Launders a Mockito matcher (platform null) into a non-null type. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
 
     private fun tournament(id: String, name: String) =
         Tournament(
