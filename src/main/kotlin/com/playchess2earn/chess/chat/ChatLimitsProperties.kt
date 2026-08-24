@@ -31,6 +31,14 @@ data class ChatLimitsProperties(
      * `DataIntegrityViolationException` that never reached the sender.
      */
     val maxLength: Int = 500,
+    /**
+     * Messages in one page of a direct thread.
+     *
+     * A ceiling that can be LOWERED but not raised: the query behind it is
+     * `findTop50By…`, and `Top50` is a literal no parameter can move — the same
+     * constraint `ChatRepository`'s `Top200` records.
+     */
+    val directPageSize: Int = 50,
     /** Messages allowed inside [window]. */
     val messagesPerWindow: Int = 5,
     val window: Duration = Duration.ofSeconds(10),

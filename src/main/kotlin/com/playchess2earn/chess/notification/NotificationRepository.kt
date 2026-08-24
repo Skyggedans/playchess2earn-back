@@ -28,6 +28,13 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
 
     fun countByToUserIdAndRead(userId: Long, read: Boolean): Long
 
+    /** Every notification of one type about one thing, for a given reader. */
+    fun findAllByToUserIdAndTypeAndTargetId(
+        toUserId: Long,
+        type: NotificationType,
+        targetId: String,
+    ): List<Notification>
+
     fun findAllByToUserIdAndFromUserIdAndType(
         toUserId: Long,
         fromUserId: Long,

@@ -6,31 +6,41 @@ import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.messaging.handler.annotation.SendTo
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 
 
 @Controller
 class ChatController(
-    private val socket: SimpMessagingTemplate,
     private val chatService: ChatService,
+    private val directMessageService: DirectMessageService,
 ) {
     @MessageMapping("/message/event")
     @SendTo("/topic/event")
     fun messageEvent(@Payload message: EventMessageDto): EventMessageDto = message
 
-    @MessageMapping("/message/chat/private/{username}")
-    fun messagePrivateChat(
+    /**
+     * Post to a direct conversation.
+     *
+     * Membership is checked in the service rather than by a destination rule:
+     * this is an `/app` send, which falls to `simpTypeMatchers(MESSAGE)
+     * .hasAuthority("USER")`, and "is this thread yours" is a database question.
+     * Delivery goes out on `/topic/user/{userId}/conversation/{id}`, which
+     * inherits the existing own-destination rule — so a private thread needs no
+     * new security rule at either end.
+     */
+    @MessageMapping("/conversation/{conversationId}/chat")
+    fun directChat(
         authentication: Authentication,
-        @DestinationVariable("username") username: String,
+        @DestinationVariable("conversationId") conversationId: Long,
         @Payload message: ChatMessageDto
     ) {
-        val message = message.copy(
-            username = authentication.name
+        directMessageService.sendDirectMessage(
+            authentication,
+            conversationId,
+            message.message.orEmpty(),
+            message.replyToId
         )
-
-        socket.convertAndSend(String.format("/topic/message/chat/private/%s", username), message)
     }
 
     @MessageMapping("/game/{gameId}/chat")

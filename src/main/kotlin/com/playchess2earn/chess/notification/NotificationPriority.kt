@@ -73,5 +73,8 @@ val NotificationType.priority: NotificationPriority
             NotificationType.TRIBUNAL_CASE_OPENED,
             NotificationType.TRIBUNAL_APPEAL_DECIDED,
             NotificationType.SPONSOR_INVITE,
+            // Not ACT_NOW: that band is documented as "waiting on the user AND
+            // will expire or time out", and a message expires never.
+            NotificationType.DIRECT_MESSAGE,
             -> NotificationPriority.FYI
         }

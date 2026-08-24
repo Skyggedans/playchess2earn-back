@@ -128,4 +128,15 @@ class NotificationLinkTest {
             assertThat(link).`as`("%s", type).doesNotContain("null")
         }
     }
+
+    @Test
+    fun `a direct message links to the thread, and to the inbox without one`() {
+        assertThat(linkFor(notification(NotificationType.DIRECT_MESSAGE, targetId = "3")))
+            .isEqualTo("/messages/3")
+
+        // The bell should land where the message is rather than on an inbox the
+        // reader still has to search.
+        assertThat(linkFor(notification(NotificationType.DIRECT_MESSAGE)))
+            .isEqualTo("/messages")
+    }
 }

@@ -104,6 +104,18 @@ class NotificationChannelTest {
 
         assertThat(NotificationType.FOLLOWED.priority).isEqualTo(NotificationPriority.FYI)
         assertThat(NotificationType.TRIBUNAL_VERDICT.priority).isEqualTo(NotificationPriority.FYI)
+        // Not ACT_NOW: that band means "waiting on you AND will expire", and a
+        // message expires never.
+        assertThat(NotificationType.DIRECT_MESSAGE.priority).isEqualTo(NotificationPriority.FYI)
+    }
+
+    @Test
+    fun `a direct message rides the social channel rather than a new one`() {
+        // Which is what saves a user_settings column and a settings migration:
+        // somebody who muted social noise muted this too, and that is the right
+        // reading of what they asked for.
+        assertThat(NotificationType.DIRECT_MESSAGE.category)
+            .isEqualTo(NotificationCategory.FRIENDS_SOCIAL)
     }
 
     @Test

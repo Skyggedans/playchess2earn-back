@@ -18,4 +18,12 @@ enum class StompErrorCode {
     CHAT_MESSAGE_TOO_LONG,
     CHAT_RATE_LIMITED,
     CHAT_MUTED,
+
+    /**
+     * The recipient's `messagePolicy` does not admit the sender.
+     *
+     * Refused over the same private error topic every other chat refusal uses,
+     * so the composer's existing banner picks it up with no new plumbing.
+     */
+    CHAT_DM_NOT_ALLOWED,
 }

@@ -68,7 +68,7 @@ class NotificationTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("78")
-            .target("94")
+            .target("103")
             .load()
             .also { it.baseline() }
             .migrate()
@@ -133,6 +133,13 @@ class NotificationTypeCheckMigrationTest {
         migrate()
 
         assertThat(insert(NotificationType.FAIRPLAY_REFUND_PAID.name).isSuccess).isTrue()
+    }
+
+    @Test
+    fun `the direct message is the one V103 is for`() {
+        migrate()
+
+        assertThat(insert(NotificationType.DIRECT_MESSAGE.name).isSuccess).isTrue()
     }
 
     @Test

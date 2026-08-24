@@ -138,4 +138,14 @@ enum class NotificationType {
      * learn it without opening the dashboard and comparing figures.
      */
     SPONSORSHIP_SETTLED,
+
+    /**
+     * Somebody sent you a direct message.
+     *
+     * Heavily debounced: written only when a thread goes from all-read to
+     * has-unread, and DELETED again the moment that thread is read. Without
+     * both, a ten-message burst would be ten bell rows and ten pushes, and an
+     * inbox already showing the conversation would still be shouting about it.
+     */
+    DIRECT_MESSAGE,
 }

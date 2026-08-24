@@ -75,6 +75,31 @@ data class StompSendToUserEvent(
     val payload: Any,
 )
 
+/**
+ * A direct message landed.
+ *
+ * Rides `shared/event` in both directions so `chat` and `notification` never
+ * import each other — the recurring `ModularityTests` failure this package
+ * exists to prevent.
+ *
+ * [isFirstUnread] is the debounce: true only when the thread goes from
+ * all-read to has-unread. Without it a ten-message burst is ten bell rows and
+ * ten pushes.
+ */
+data class DirectMessageSentEvent(
+    val conversationId: Long,
+    val fromUserId: Long,
+    val toUserId: Long,
+    val preview: String,
+    val isFirstUnread: Boolean,
+)
+
+/** A thread was read, so the notification about it has nothing left to say. */
+data class DirectConversationReadEvent(
+    val conversationId: Long,
+    val readerUserId: Long,
+)
+
 data class LobbyGameCreatedEvent(
     val lobbyGameId: String,
 )

@@ -30,6 +30,9 @@ private const val RESPONSIBLE_SETTINGS = "/settings/responsible-play"
 /** The brands the viewer acts for, when the notification names none. */
 private const val BRANDS = "/brand"
 
+/** The inbox, when the thread id did not survive onto the row. */
+private const val MESSAGES = "/messages"
+
 fun linkFor(notification: Notification): String {
     val game = notification.lobbyGame?.id
     val target = notification.targetId
@@ -89,6 +92,10 @@ fun linkFor(notification: Notification): String {
         NotificationType.SPONSOR_INVITE,
         NotificationType.SPONSORSHIP_SETTLED,
         -> target?.let { "/brand/$it" } ?: BRANDS
+
+        // The thread itself, so the bell lands where the message is rather than
+        // on an inbox the reader still has to search.
+        NotificationType.DIRECT_MESSAGE -> target?.let { "/messages/$it" } ?: MESSAGES
 
         NotificationType.FRIENDSHIP_REQUESTED,
         NotificationType.FRIENDSHIP_ACCEPTED,

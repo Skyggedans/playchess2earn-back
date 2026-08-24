@@ -99,4 +99,13 @@ enum class ApiErrorCode {
 
     /** The bond could not be posted because the balance does not cover it. */
     BOND_INSUFFICIENT_FUNDS,
+
+    /**
+     * The recipient does not accept messages from the sender.
+     *
+     * One code for every reason — policy, or messaging yourself — because the
+     * screen says the same thing either way and enumerating them would tell a
+     * stranger which setting somebody has.
+     */
+    DM_NOT_ALLOWED,
 }

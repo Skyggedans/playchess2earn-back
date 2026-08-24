@@ -10,6 +10,8 @@ import com.playchess2earn.chess.notification.push.PushService
 import com.playchess2earn.chess.settings.UserSettings
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.event.DirectConversationReadEvent
+import com.playchess2earn.chess.shared.event.DirectMessageSentEvent
 import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
 import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
 import com.playchess2earn.chess.shared.event.SponsorMemberInvitedEvent
@@ -596,6 +598,60 @@ class NotificationService(
         )
     }
 
+    /**
+     * One bell row per unread RUN, not per message.
+     *
+     * `isFirstUnread` is true only when the thread went from all-read to
+     * has-unread, so a burst of ten lines is one notification. No
+     * `@Transactional` here: `@ApplicationModuleListener` already implies
+     * REQUIRES_NEW, and a second annotation stops the application from starting
+     * — which no test catches.
+     */
+    @ApplicationModuleListener
+    fun onDirectMessageSent(event: DirectMessageSentEvent) {
+        if (!event.isFirstUnread) return
+
+        val fromUser = userRepository.findById(event.fromUserId).orElse(null) ?: return
+        val toUser = userRepository.findById(event.toUserId).orElse(null) ?: return
+
+        self.deliverDirectMessage(fromUser, toUser, event.conversationId, event.preview)
+    }
+
+    /**
+     * Reading the thread takes the notification with it.
+     *
+     * The same move `deleteRequestNotifications` makes for a resolved friend
+     * request: a bell still pointing at a conversation the reader is looking at
+     * is noise, not a record.
+     */
+    @ApplicationModuleListener
+    fun onDirectConversationRead(event: DirectConversationReadEvent) {
+        notificationRepository
+            .findAllByToUserIdAndTypeAndTargetId(
+                event.readerUserId,
+                NotificationType.DIRECT_MESSAGE,
+                event.conversationId.toString(),
+            ).forEach(notificationRepository::delete)
+    }
+
+    @Transactional
+    fun deliverDirectMessage(
+        fromUser: User,
+        toUser: User,
+        conversationId: Long,
+        preview: String,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.DIRECT_MESSAGE,
+                fromUser = fromUser,
+                toUser = toUser,
+                targetId = conversationId.toString(),
+                message = preview,
+            ),
+        )
+    }
+
     @ApplicationModuleListener
     fun onAutoWithdrawalPaused(event: AutoWithdrawalPausedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
@@ -1048,6 +1104,13 @@ class NotificationService(
                     "${notification.message.orEmpty()}."
             }
 
+            // The preview, not the whole message: a push is a lock-screen
+            // banner, and a private conversation should not be readable from
+            // one without unlocking the phone.
+            NotificationType.DIRECT_MESSAGE -> {
+                "$from sent you a message" to notification.message.orEmpty()
+            }
+
             NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
                 "Auto-withdrawal approved" to "${notification.message.orEmpty()} was approved — it will be sent shortly."
             }
@@ -1169,6 +1232,12 @@ class NotificationService(
                     ctaPath = "/",
                 )
             }
+
+            // Deliberately no email either: a message is a conversation, and
+            // mailing somebody a copy of one line of it — with the text in the
+            // subject line of an inbox they may share — is a privacy decision
+            // nobody asked for. The bell and the push are the whole delivery.
+            NotificationType.DIRECT_MESSAGE -> null
 
             // Deliberately no email: a board is open now, and an email that
             // lands after the clock has run out is worse than none. The in-app

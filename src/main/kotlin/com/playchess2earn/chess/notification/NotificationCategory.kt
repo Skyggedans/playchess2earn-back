@@ -93,6 +93,12 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.SPONSOR_INVITE -> NotificationCategory.FRIENDS_SOCIAL
 
+            // An existing category rather than a new one, which is what saves a
+            // `user_settings` column and a settings migration: somebody who has
+            // muted social noise has muted this too, and that is the right
+            // reading of what they asked for.
+            NotificationType.DIRECT_MESSAGE -> NotificationCategory.FRIENDS_SOCIAL
+
             // Deliberately unmapped, so `category == null` and these are always
             // delivered. A responsible-gaming notice is not product noise the
             // player can be allowed to mute: `deliverInApp` skips PERSISTING

@@ -49,6 +49,8 @@ class ChatServiceTest {
 
     private val chatMuteProvider = mock(ChatMuteProvider::class.java)
 
+    // The guard is the real one: its ORDER (mute before rate limit) is what
+    // several tests below are actually about, and a mock would test nothing.
     private fun service(props: ChatLimitsProperties = ChatLimitsProperties()) =
         ChatService(
             chatRepository,
@@ -56,9 +58,8 @@ class ChatServiceTest {
             gameRepository,
             userService,
             eventPublisher,
-            rateLimiter,
             props,
-            chatMuteProvider,
+            ChatPostingGuard(rateLimiter, props, chatMuteProvider),
         )
 
     private fun muted(until: Date? = Date(System.currentTimeMillis() + 86_400_000L)) {

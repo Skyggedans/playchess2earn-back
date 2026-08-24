@@ -24,6 +24,35 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
     ): List<ChatMessage>
 
     /**
+     * One page of a direct thread, newest first and older than [before].
+     *
+     * A cursor rather than an offset, for the reason every merged feed here uses
+     * one: new messages land at the head while a reader is paging back.
+     * `Top50` is a literal that `chat.limits.direct-page-size` can lower but
+     * never raise — the same constraint `Top200` above records.
+     */
+    fun findTop50ByLobbyGameIdAndHiddenFalseAndCreatedAtBeforeOrderByCreatedAtDesc(
+        lobbyGameId: String,
+        before: Date,
+    ): List<ChatMessage>
+
+    /**
+     * Unread messages from the other side of a thread, against a per-side
+     * high-water mark.
+     */
+    fun countByLobbyGameIdAndHiddenFalseAndFromUserIdAndCreatedAtAfter(
+        lobbyGameId: String,
+        fromUserId: Long,
+        after: Date,
+    ): Long
+
+    /** The same count for a side that has never read the thread at all. */
+    fun countByLobbyGameIdAndHiddenFalseAndFromUserId(
+        lobbyGameId: String,
+        fromUserId: Long,
+    ): Long
+
+    /**
      * One batch of messages past the retention window.
      *
      * Batched rather than a single bulk delete: the first sweep on a long-lived
