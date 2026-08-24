@@ -58,6 +58,7 @@ import java.util.Date
 class SponsorCampaignService(
     private val campaignRepository: SponsorCampaignRepository,
     private val campaignEventRepository: SponsorCampaignEventRepository,
+    private val missionRepository: SponsorMissionRepository,
     private val memberRepository: SponsorMemberRepository,
     private val settlementRepository: SponsorSettlementRepository,
     private val auditRepository: SponsorAuditEventRepository,
@@ -111,6 +112,7 @@ class SponsorCampaignService(
     fun create(slug: String, userId: Long, dto: SponsorCampaignCreateDto): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
         val budget = normalize(dto.prizeBoostBudget)
+        val missions = normalize(dto.missionBudget)
 
         val saved = campaignRepository.save(
             SponsorCampaign(
@@ -118,7 +120,8 @@ class SponsorCampaignService(
                 name = dto.name.trim(),
                 status = SponsorCampaignStatus.DRAFT,
                 prizeBoostBudget = budget,
-                feeAmount = properties.feeOn(budget),
+                missionBudget = missions,
+                feeAmount = properties.feeOn(budget.add(missions)),
             ),
         )
 
@@ -138,12 +141,14 @@ class SponsorCampaignService(
         }
 
         val budget = normalize(dto.prizeBoostBudget)
+        val missions = normalize(dto.missionBudget)
 
         val saved = campaignRepository.save(
             campaign.copy(
                 name = dto.name.trim(),
                 prizeBoostBudget = budget,
-                feeAmount = properties.feeOn(budget),
+                missionBudget = missions,
+                feeAmount = properties.feeOn(budget.add(missions)),
             ),
         )
 
@@ -169,10 +174,15 @@ class SponsorCampaignService(
         launchBlockers(access.sponsor, campaign).firstOrNull()?.let { throw refuse(it, access.sponsor) }
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(access.sponsor.id!!)!!
-        val fee = campaign.feeAmount
 
-        if (isMoneyOn && fee > BigDecimal.ZERO) {
-            moneyService.reserve(billing.user, MoneyService.REF_SPONSORSHIP, campaignId.toString(), fee)
+        // One hold covers both: the platform's fee, and the money missions will
+        // pay out of. Missions drain it a claim at a time through
+        // `MoneyService.payFromReserve`, and whatever is left comes back at
+        // close — so there is exactly one escrow to get right, not two.
+        val held = campaign.feeAmount.add(campaign.missionBudget)
+
+        if (isMoneyOn && held > BigDecimal.ZERO) {
+            moneyService.reserve(billing.user, MoneyService.REF_SPONSORSHIP, campaignId.toString(), held)
         }
 
         val saved = campaignRepository.save(
@@ -299,7 +309,14 @@ class SponsorCampaignService(
         val funderId = campaign.fundedByUserId
 
         if (isMoneyOn && funderId != null) {
-            val due = properties.feeOn(campaign.committedBoost)
+            // What the campaign actually used: the boosts it committed to
+            // events, plus what its missions handed to players. Unspent mission
+            // budget is no more chargeable than an uncommitted boost.
+            val missionSpend = missionRepository
+                .findAllByCampaignIdOrderByIdAsc(campaign.id!!)
+                .fold(BigDecimal.ZERO) { total, mission -> total.add(mission.paid) }
+
+            val due = properties.feeOn(campaign.committedBoost.add(missionSpend))
 
             moneyService.settlePot(
                 referenceType = MoneyService.REF_SPONSORSHIP,
@@ -343,8 +360,10 @@ class SponsorCampaignService(
     ): List<SponsorCampaignBlocker> = buildList {
         if (campaign.status != SponsorCampaignStatus.DRAFT) add(SponsorCampaignBlocker.NOT_DRAFT)
         if (!sponsor.canSpend) add(SponsorCampaignBlocker.BRAND_CANNOT_SPEND)
-        if (campaign.prizeBoostBudget <= BigDecimal.ZERO) add(SponsorCampaignBlocker.NO_BUDGET)
-        if (campaign.prizeBoostBudget > properties.maxCampaignBudget) add(SponsorCampaignBlocker.BUDGET_ABOVE_MAX)
+        val promised = campaign.prizeBoostBudget.add(campaign.missionBudget)
+
+        if (promised <= BigDecimal.ZERO) add(SponsorCampaignBlocker.NO_BUDGET)
+        if (promised > properties.maxCampaignBudget) add(SponsorCampaignBlocker.BUDGET_ABOVE_MAX)
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
 
@@ -354,9 +373,9 @@ class SponsorCampaignService(
             return@buildList
         }
 
-        val fee = campaign.feeAmount
+        val held = campaign.feeAmount.add(campaign.missionBudget)
 
-        if (isMoneyOn && fee > BigDecimal.ZERO && !moneyService.hasMoneyOnBalance(billing.user, fee)) {
+        if (isMoneyOn && held > BigDecimal.ZERO && !moneyService.hasMoneyOnBalance(billing.user, held)) {
             add(SponsorCampaignBlocker.FEE_NOT_COVERED)
         }
     }
@@ -436,6 +455,8 @@ class SponsorCampaignService(
         name = campaign.name,
         status = campaign.status.name,
         prizeBoostBudget = campaign.prizeBoostBudget,
+        missionBudget = campaign.missionBudget,
+        committedMissions = campaign.committedMissions,
         committedBoost = campaign.committedBoost,
         spentBoost = campaign.spentBoost,
         refundedBoost = campaign.refundedBoost,

@@ -60,6 +60,14 @@ class SponsorCampaign(
     @Column(name = "fee_amount", nullable = false, precision = 19, scale = 2)
     val feeAmount: BigDecimal = BigDecimal.ZERO,
 
+    /** What the brand set aside for missions, on top of the prize boosts. */
+    @Column(name = "mission_budget", nullable = false, precision = 19, scale = 2)
+    val missionBudget: BigDecimal = BigDecimal.ZERO,
+
+    /** Sum of the budgets actually handed to missions. Never exceeds it. */
+    @Column(name = "committed_missions", nullable = false, precision = 19, scale = 2)
+    val committedMissions: BigDecimal = BigDecimal.ZERO,
+
     /** Sum of the boosts actually escrowed onto events. Never exceeds the budget. */
     @Column(name = "committed_boost", nullable = false, precision = 19, scale = 2)
     val committedBoost: BigDecimal = BigDecimal.ZERO,
@@ -87,6 +95,8 @@ fun SponsorCampaign.copy(
     status: SponsorCampaignStatus = this.status,
     prizeBoostBudget: BigDecimal = this.prizeBoostBudget,
     feeAmount: BigDecimal = this.feeAmount,
+    missionBudget: BigDecimal = this.missionBudget,
+    committedMissions: BigDecimal = this.committedMissions,
     committedBoost: BigDecimal = this.committedBoost,
     spentBoost: BigDecimal = this.spentBoost,
     refundedBoost: BigDecimal = this.refundedBoost,
@@ -100,6 +110,8 @@ fun SponsorCampaign.copy(
     status = status,
     prizeBoostBudget = prizeBoostBudget,
     feeAmount = feeAmount,
+    missionBudget = missionBudget,
+    committedMissions = committedMissions,
     committedBoost = committedBoost,
     spentBoost = spentBoost,
     refundedBoost = refundedBoost,

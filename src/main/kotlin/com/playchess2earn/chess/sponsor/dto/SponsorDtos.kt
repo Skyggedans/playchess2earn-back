@@ -345,6 +345,9 @@ data class SponsorCampaignDto(
     @param:JsonProperty("name") val name: String,
     @param:JsonProperty("status") val status: String,
     @param:JsonProperty("prizeBoostBudget") val prizeBoostBudget: BigDecimal,
+    /** Set aside for missions, on top of the prize boosts. */
+    @param:JsonProperty("missionBudget") val missionBudget: BigDecimal = BigDecimal.ZERO,
+    @param:JsonProperty("committedMissions") val committedMissions: BigDecimal = BigDecimal.ZERO,
     @param:JsonProperty("committedBoost") val committedBoost: BigDecimal,
     @param:JsonProperty("spentBoost") val spentBoost: BigDecimal,
     @param:JsonProperty("refundedBoost") val refundedBoost: BigDecimal,
@@ -400,9 +403,13 @@ data class SponsorCampaignCreateDto(
 
     @field:DecimalMin("0.0")
     val prizeBoostBudget: BigDecimal = BigDecimal.ZERO,
+
+    /** Set aside for missions, on top of the prize boosts. */
+    @field:DecimalMin("0.0")
+    val missionBudget: BigDecimal = BigDecimal.ZERO,
 )
 
-/** Editing a draft. Both fields are replaced, never merged. */
+/** Editing a draft. Every field is replaced, never merged. */
 data class SponsorCampaignUpdateDto(
     @field:NotBlank
     @field:Size(min = 2, max = 120)
@@ -410,4 +417,7 @@ data class SponsorCampaignUpdateDto(
 
     @field:DecimalMin("0.0")
     val prizeBoostBudget: BigDecimal = BigDecimal.ZERO,
+
+    @field:DecimalMin("0.0")
+    val missionBudget: BigDecimal = BigDecimal.ZERO,
 )

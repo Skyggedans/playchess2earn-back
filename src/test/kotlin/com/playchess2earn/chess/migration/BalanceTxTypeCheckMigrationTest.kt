@@ -84,7 +84,7 @@ class BalanceTxTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("84")
-            .target("90")
+            .target("97")
             .load()
             .also { it.baseline() }
             .migrate()

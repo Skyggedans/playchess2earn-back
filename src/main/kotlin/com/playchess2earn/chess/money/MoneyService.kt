@@ -265,6 +265,55 @@ class MoneyService(
     }
 
     /**
+     * Pays one person out of somebody else's escrow, a slice at a time.
+     *
+     * Neither existing release fits a mission. [cancelReserve] gives a holder
+     * their **whole** hold back, and [settlePot] releases everything under a
+     * reference before netting — both are all-or-nothing about one reference,
+     * because every other pot in this system settles once, for everybody, at
+     * the same moment. A sponsor's mission budget does the opposite: it drips
+     * out to individual players over the life of an event, and the hold has to
+     * survive each drip.
+     *
+     * **Refuses rather than clamps.** If the remaining hold is smaller than
+     * [amount] this returns false and moves nothing. That refusal is what turns
+     * an over-committed mission into an honest "exhausted" instead of a payment
+     * from money that is not there — clamping would quietly pay a different
+     * number than the one the player was shown.
+     *
+     * `heldByUser` stays correct across this because the release rides
+     * [BalanceTxType.GAME_RESERVE_RELEASE], the type it counts. See
+     * `V90__balance_tx_sponsorship_types.sql` for why a bespoke release type
+     * would corrupt the "no escrow left" guard for every module at once.
+     *
+     * Net effect on the holder: pending down by [amount], available unchanged,
+     * two rows. On the recipient: available up by [amount], one row.
+     */
+    @Transactional
+    fun payFromReserve(
+        holderUserId: Long,
+        referenceType: String,
+        referenceId: String,
+        toUser: User,
+        amount: BigDecimal,
+        debitType: BalanceTxType,
+        creditType: BalanceTxType,
+    ): Boolean {
+        if (!moneyProperties.enforce) return true
+        if (amount <= BigDecimal.ZERO) return false
+
+        val held = heldByUser(referenceType, referenceId)[holderUserId] ?: BigDecimal.ZERO
+
+        if (held < amount) return false
+
+        releaseReserve(holderUserId, referenceType, referenceId, amount)
+        applyToAvailable(holderUserId, amount.negate(), debitType, referenceType, referenceId)
+        applyToAvailable(toUser.id!!, amount, creditType, referenceType, referenceId)
+
+        return true
+    }
+
+    /**
      * Credits an external inflow (a confirmed crypto deposit) to a user's
      * available balance and records it. Deliberately NOT gated by
      * [MoneyProperties.enforce]: deposits must fund balances so game enforcement

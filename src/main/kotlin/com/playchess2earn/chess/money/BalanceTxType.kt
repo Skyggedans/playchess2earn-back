@@ -63,4 +63,18 @@ enum class BalanceTxType {
      * credited to nobody, the same implicit house cut `settle` already uses.
      */
     SPONSORSHIP_FEE,
+
+    /**
+     * A sponsor mission's reward, on the player's side of the ledger.
+     *
+     * The brand's side of the same movement is [SPONSORSHIP_SPEND], which
+     * already means "a brand's contribution, debited once it reached a player".
+     * The player's row gets its own value because a wallet that reads
+     * "Sponsorship spend" to the person being paid describes the wrong party's
+     * accounting.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V97.
+     */
+    MISSION_REWARD,
 }

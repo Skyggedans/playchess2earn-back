@@ -183,6 +183,40 @@ class FakeSponsorCampaignEventRepository :
     }
 }
 
+class FakeSponsorMissionRepository :
+    SponsorMissionRepository by mock(SponsorMissionRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorMission>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorMission> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorMission> = Optional.ofNullable(rows[id])
+
+    override fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission> =
+        rows.values.filter { it.campaign.id == campaignId }.sortedBy { it.id }
+
+    override fun findAllByTournamentIdAndStatus(
+        tournamentId: String,
+        status: SponsorMissionStatus,
+    ): List<SponsorMission> =
+        rows.values.filter { it.tournamentId == tournamentId && it.status == status }.sortedBy { it.id }
+
+    override fun findAllByTemplateAndStatus(
+        template: MissionTemplate,
+        status: SponsorMissionStatus,
+    ): List<SponsorMission> =
+        rows.values.filter { it.template == template && it.status == status }.sortedBy { it.id }
+
+    override fun <S : SponsorMission> save(entity: S): S {
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
 class FakeSponsorVisitRepository :
     SponsorVisitRepository by mock(SponsorVisitRepository::class.java) {
     private val rows = mutableListOf<SponsorVisit>()
@@ -311,4 +345,25 @@ private fun SponsorCampaignEvent.withId(id: Long): SponsorCampaignEvent = Sponso
     escrowedAt = escrowedAt,
     paidAmount = paidAmount,
     refundedAmount = refundedAmount,
+)
+
+private fun SponsorMission.withId(id: Long): SponsorMission = SponsorMission(
+    id = id,
+    campaign = campaign,
+    tournamentId = tournamentId,
+    template = template,
+    status = status,
+    rewardType = rewardType,
+    rewardAmount = rewardAmount,
+    threshold = threshold,
+    capPerPlayer = capPerPlayer,
+    capPerDay = capPerDay,
+    totalBudget = totalBudget,
+    paid = paid,
+    committed = committed,
+    refunded = refunded,
+    minReputation = minReputation,
+    minAccountAgeDays = minAccountAgeDays,
+    requiresJoinedEvent = requiresJoinedEvent,
+    expiresAt = expiresAt,
 )

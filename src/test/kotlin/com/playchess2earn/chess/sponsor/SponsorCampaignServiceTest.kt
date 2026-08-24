@@ -38,6 +38,7 @@ class SponsorCampaignServiceTest {
     private lateinit var members: FakeSponsorMemberRepository
     private lateinit var campaigns: FakeSponsorCampaignRepository
     private lateinit var campaignEvents: FakeSponsorCampaignEventRepository
+    private lateinit var missions: FakeSponsorMissionRepository
     private lateinit var settlements: FakeSponsorSettlementRepository
     private lateinit var audit: FakeSponsorAuditEventRepository
     private lateinit var money: MoneyService
@@ -55,6 +56,7 @@ class SponsorCampaignServiceTest {
         members = FakeSponsorMemberRepository(sponsors)
         campaigns = FakeSponsorCampaignRepository()
         campaignEvents = FakeSponsorCampaignEventRepository()
+        missions = FakeSponsorMissionRepository()
         settlements = FakeSponsorSettlementRepository()
         audit = FakeSponsorAuditEventRepository()
         // Answers every boolean true so `hasMoneyOnBalance` does not refuse by
@@ -90,6 +92,7 @@ class SponsorCampaignServiceTest {
     private fun build(isMoneyOn: Boolean = true) = SponsorCampaignService(
         campaignRepository = campaigns,
         campaignEventRepository = campaignEvents,
+        missionRepository = missions,
         memberRepository = members,
         settlementRepository = settlements,
         auditRepository = audit,
