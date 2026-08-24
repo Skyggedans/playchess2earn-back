@@ -28,6 +28,7 @@ interface TribunalCaseRepository : JpaRepository<TribunalCase, Long> {
           and c.timedOut = false
           and c.overturnedAt is null
           and c.appealOfCaseId is null
+          and c.accusedNickname is not null
           and c.accusedNickname <> :nickname
           and (c.reporterNickname is null or c.reporterNickname <> :nickname)
         """,

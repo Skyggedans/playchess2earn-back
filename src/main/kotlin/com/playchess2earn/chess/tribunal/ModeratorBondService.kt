@@ -69,10 +69,13 @@ class ModeratorBondService(
 
         try {
             moneyService.reserve(user, MoneyService.REF_MODERATOR_BOND, userId.toString(), props.bondUsd)
-        } catch (_: ApiException) {
-            // `reserve` refuses a balance that does not cover the hold with a
-            // bare 400. Re-raised with a code so the client can offer a deposit
-            // rather than a shrug.
+        } catch (e: ApiException) {
+            // Only the one refusal is translated. `reserve` says "not enough
+            // money" with a bare 400; anything else out of the money layer is a
+            // different problem, and dressing it as an empty wallet would send
+            // the player to make a deposit that fixes nothing.
+            if (e.statusCode != HttpStatus.BAD_REQUEST) throw e
+
             throw CodedApiException(
                 HttpStatus.CONFLICT,
                 ApiErrorCode.BOND_INSUFFICIENT_FUNDS,

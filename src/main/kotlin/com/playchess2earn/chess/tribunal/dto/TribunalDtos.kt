@@ -191,10 +191,20 @@ data class CalibrationAnswerRequest(
     val choice: VoteChoice,
 )
 
-/** POST body for submitting a sitting. */
+/**
+ * POST body for submitting a sitting.
+ *
+ * Bounded because everything past the paper's own length is discarded anyway,
+ * and a body of a hundred thousand answers would be deserialised in full before
+ * that became apparent.
+ */
 data class SubmitCalibrationRequest(
+    @field:Size(max = MAX_CALIBRATION_ANSWERS, message = "Too many answers")
     val answers: List<CalibrationAnswerRequest>,
 )
+
+/** Comfortably above any paper this ships with; a ceiling, not a target. */
+const val MAX_CALIBRATION_ANSWERS = 50
 
 /** How a sitting came out. */
 data class CalibrationResultDto(

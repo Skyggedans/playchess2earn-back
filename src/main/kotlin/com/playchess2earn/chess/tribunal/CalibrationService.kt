@@ -148,12 +148,13 @@ class CalibrationService(
 
         val score = scored.count { it.correct == true }
 
-        val saved =
-            sessionRepository.save(
-                session.copy(submittedAt = now, score = score, passed = score >= session.passMark),
-            )
+        // Conditional, not a blind save: a read of this user's state can settle
+        // the same session as lapsed at the same moment, and last-write-wins
+        // there would either credit a lapsed paper or zero a real one. Zero
+        // rows means the other side got there first, so re-read theirs.
+        sessionRepository.close(sessionId, now, score, score >= session.passMark)
 
-        return resultOf(saved)
+        return resultOf(reload(sessionId))
     }
 
     /**
@@ -204,8 +205,17 @@ class CalibrationService(
 
         if (!session.hasLapsed(Date.from(Instant.now()))) return session
 
-        return sessionRepository.save(session.copy(submittedAt = session.expiresAt, score = 0, passed = false))
+        val sessionId = session.id!!
+
+        sessionRepository.close(sessionId, session.expiresAt, 0, false)
+
+        return reload(sessionId)
     }
+
+    private fun reload(sessionId: Long): CalibrationSession =
+        sessionRepository
+            .findById(sessionId)
+            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No calibration session with id $sessionId") }
 
     private fun retakeAvailableAt(session: CalibrationSession?): Date? {
         val submitted = session?.submittedAt ?: return null
