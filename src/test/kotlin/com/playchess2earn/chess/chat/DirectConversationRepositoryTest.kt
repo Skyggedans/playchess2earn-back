@@ -8,6 +8,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.domain.PageRequest
 import java.util.Date
 
 /**
@@ -61,9 +62,11 @@ class DirectConversationRepositoryTest : PostgresRepositoryTest() {
 
         conversation(alice, bob)
 
-        assertThat(conversationRepository.findAllForUser(alice)).hasSize(1)
-        assertThat(conversationRepository.findAllForUser(bob)).hasSize(1)
-        assertThat(conversationRepository.findAllForUser(alice + bob + 100)).isEmpty()
+        val page = PageRequest.of(0, 50)
+
+        assertThat(conversationRepository.findAllForUser(alice, page)).hasSize(1)
+        assertThat(conversationRepository.findAllForUser(bob, page)).hasSize(1)
+        assertThat(conversationRepository.findAllForUser(alice + bob + 100, page)).isEmpty()
     }
 
     @Test

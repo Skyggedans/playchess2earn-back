@@ -14,6 +14,8 @@ import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
@@ -69,20 +71,21 @@ class DirectMessageService(
         val low = minOf(meId, withUserId)
         val high = maxOf(meId, withUserId)
 
+        // Insert-if-absent rather than check-then-insert. Two people pressing
+        // "Message" at the same instant both find nothing and both insert; the
+        // loser's constraint violation would mark the whole transaction
+        // rollback-only, so the obvious "catch it and re-select" cannot work —
+        // the re-select is inside the poisoned transaction. `ON CONFLICT DO
+        // NOTHING` never raises, so there is nothing to recover from.
+        conversationRepository.insertIfAbsent(
+            low,
+            high,
+            DirectConversation.roomKeyFor(low, high),
+        )
+
         val conversation =
             conversationRepository.findByLowUserIdAndHighUserId(low, high)
-                ?: runCatching {
-                    conversationRepository.saveAndFlush(
-                        DirectConversation(
-                            lowUserId = low,
-                            highUserId = high,
-                            roomKey = DirectConversation.roomKeyFor(low, high),
-                        ),
-                    )
-                }.getOrElse {
-                    conversationRepository.findByLowUserIdAndHighUserId(low, high)
-                        ?: throw it
-                }
+                ?: throw ApiException(HttpStatus.CONFLICT, "Could not open that conversation")
 
         return ConversationDto(
             id = conversation.id!!,
@@ -117,6 +120,11 @@ class DirectMessageService(
 
         val text = postingGuard.check(meId, content, topic)
 
+        // Read BEFORE the insert. Afterwards the message being sent is itself
+        // counted, so the answer would be "already unread" every single time
+        // and the notification would never fire at all.
+        val wasAllRead = unreadFor(conversation, recipientId) == 0L
+
         val saved =
             chatRepository.saveAndFlush(
                 ChatMessage(
@@ -130,10 +138,6 @@ class DirectMessageService(
             )
 
         val sentAt = saved.createdAt ?: Date()
-
-        // True only when the thread goes from all-read to has-unread, which is
-        // what keeps a ten-message burst to one bell row.
-        val isFirstUnread = unreadFor(conversation, recipientId) == 0L
 
         conversationRepository.save(
             conversation.copy(
@@ -159,7 +163,9 @@ class DirectMessageService(
                 fromUserId = meId,
                 toUserId = recipientId,
                 preview = text.take(PREVIEW_LENGTH),
-                isFirstUnread = isFirstUnread,
+                // True only when the thread went from all-read to has-unread,
+                // which is what keeps a ten-message burst to one bell row.
+                isFirstUnread = wasAllRead,
             ),
         )
     }
@@ -188,7 +194,7 @@ class DirectMessageService(
         val me = userService.getAuthenticatedUser(authentication)
         val meId = me.id!!
 
-        return conversationRepository.findAllForUser(meId).map { conversation ->
+        return conversationRepository.findAllForUser(meId, inboxPage()).map { conversation ->
             val otherId = conversation.otherThan(meId)
 
             ConversationSummaryDto(
@@ -207,7 +213,7 @@ class DirectMessageService(
         val meId = me.id!!
 
         return conversationRepository
-            .findAllForUser(meId)
+            .findAllForUser(meId, inboxPage())
             .sumOf { unreadFor(it, meId) }
     }
 
@@ -297,8 +303,21 @@ class DirectMessageService(
         return conversation
     }
 
+    private fun inboxPage(): Pageable = PageRequest.of(0, INBOX_SIZE)
+
     companion object {
         const val PREVIEW_LENGTH = 140
+
+        /**
+         * How many threads the inbox and the badge look at.
+         *
+         * A ceiling rather than paging, because the inbox is ordered by recency
+         * and nobody scrolls to their thousandth-most-recent conversation — but
+         * an account that has been spammed really can have one, and an
+         * unbounded read is both a large response and an unread count per row
+         * behind it. The badge undercounting past this is the honest trade.
+         */
+        const val INBOX_SIZE = 100
 
         /** The destination half of `/topic/user/{userId}/conversation/{id}`. */
         fun destinationFor(conversationId: Long): String = "/conversation/$conversationId"

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.chat.dto
 
 import com.playchess2earn.chess.user.dto.StompUserDto
+import jakarta.validation.constraints.Positive
 
 /** A thread, as the profile's Message button opens it. */
 data class ConversationDto(
@@ -20,6 +21,7 @@ data class ConversationSummaryDto(
 
 /** Body for opening (or finding) the thread with one player. */
 data class OpenConversationRequest(
+    @field:Positive(message = "userId must be a real user id")
     val userId: Long,
 )
 

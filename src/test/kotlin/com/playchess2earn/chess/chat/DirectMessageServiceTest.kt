@@ -205,6 +205,11 @@ class DirectMessageServiceTest {
 
     @Test
     fun `the first unread message announces itself, and the rest of the burst does not`() {
+        // The counts are what the repository would answer BEFORE each send:
+        // nothing outstanding, then one line already waiting. Reading them
+        // after the insert would count the message being sent and make the
+        // answer "already unread" every time — which is exactly the bug this
+        // pins.
         stub(unreadForRecipient = 0L)
 
         service.sendDirectMessage(authentication, 3L, "first")
@@ -221,6 +226,34 @@ class DirectMessageServiceTest {
 
         assertThat(sent).hasSize(2)
         assertThat(sent.map { it.isFirstUnread }).containsExactly(true, false)
+    }
+
+    // The invariant behind the debounce, stated directly: if the count is read
+    // after the insert it counts the message being sent, and "did this thread
+    // just go from read to unread" is answered "no" forever.
+    @Test
+    fun `the unread count is read before the message is written`() {
+        stub()
+
+        service.sendDirectMessage(authentication, 3L, "hello")
+
+        val order = org.mockito.Mockito.inOrder(chatRepository)
+
+        order.verify(chatRepository).countByLobbyGameIdAndHiddenFalseAndFromUserId(anyString(), anyLong())
+        order.verify(chatRepository).saveAndFlush(nn(any(ChatMessage::class.java)))
+    }
+
+    @Test
+    fun `the inbox is bounded, however many threads an account has`() {
+        given(userService.getAuthenticatedUser(authentication)).willReturn(sender)
+        given(conversationRepository.findAllForUser(anyLong(), nn(any()))).willReturn(emptyList())
+
+        service.inbox(authentication)
+
+        val page = ArgumentCaptor.forClass(org.springframework.data.domain.Pageable::class.java)
+
+        verify(conversationRepository).findAllForUser(anyLong(), nn(page.capture()))
+        assertThat(page.value.pageSize).isEqualTo(DirectMessageService.INBOX_SIZE)
     }
 
     @Test
@@ -266,15 +299,19 @@ class DirectMessageServiceTest {
     }
 
     @Test
-    fun `opening a thread twice returns the one that already exists`() {
+    fun `opening a thread is insert-if-absent, and reads back whoever won`() {
         given(userService.getAuthenticatedUser(authentication)).willReturn(sender)
         given(userRepository.findById(9L)).willReturn(Optional.of(recipient))
+        given(conversationRepository.insertIfAbsent(anyLong(), anyLong(), anyString())).willReturn(0)
         given(conversationRepository.findByLowUserIdAndHighUserId(7L, 9L)).willReturn(conversation())
 
         val dto = service.openConversation(authentication, 9L)
 
         assertThat(dto.id).isEqualTo(3L)
+        // Never a plain save: a losing insert would mark the transaction
+        // rollback-only and take the recovery read down with it.
         verify(conversationRepository, never()).saveAndFlush(nn(any(DirectConversation::class.java)))
+        verify(conversationRepository).insertIfAbsent(7L, 9L, "dm:7:9")
     }
 
     @Test
