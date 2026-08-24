@@ -8,6 +8,15 @@ import java.math.BigDecimal
 interface SponsorSettlementRepository : JpaRepository<SponsorSettlement, Long> {
     fun existsByTournamentId(tournamentId: String): Boolean
 
+    /**
+     * Which of [ids] have a receipt, in one query.
+     *
+     * The campaign detail asks this about every event it holds; asking with
+     * [existsByTournamentId] once per event turned a page into an N+1.
+     */
+    @Query("select s.tournamentId from SponsorSettlement s where s.tournamentId in :ids")
+    fun settledTournamentIds(@Param("ids") ids: Collection<String>): List<String>
+
     fun findAllBySponsorIdOrderByPaidAtDesc(sponsorId: Long): List<SponsorSettlement>
 
     /** Total the brand has actually put into prize pools. Null until it has settled one. */

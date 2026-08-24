@@ -4,16 +4,25 @@ import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.tournament.SponsorTournamentRow
+import com.playchess2earn.chess.tournament.TournamentQueryService
+import com.playchess2earn.chess.tournament.TournamentStatus
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mockingDetails
 import org.mockito.invocation.Invocation
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.Date
 
 /**
@@ -32,6 +41,7 @@ class SponsorCampaignServiceTest {
     private lateinit var settlements: FakeSponsorSettlementRepository
     private lateinit var audit: FakeSponsorAuditEventRepository
     private lateinit var money: MoneyService
+    private lateinit var tournaments: TournamentQueryService
     private lateinit var service: SponsorCampaignService
 
     private val owner = testUser(1, "m.lindqvist")
@@ -52,6 +62,8 @@ class SponsorCampaignServiceTest {
         // with matchers instead would leave a half-built matcher stack behind
         // on any test that throws — the reason `TournamentSponsorSettlementTest`
         // reads invocations back rather than matching them.
+        tournaments = mock(TournamentQueryService::class.java)
+
         money = mock(MoneyService::class.java) { invocation ->
             if (invocation.method.returnType == Boolean::class.javaPrimitiveType) true else null
         }
@@ -83,6 +95,11 @@ class SponsorCampaignServiceTest {
         auditRepository = audit,
         moneyService = money,
         guard = SponsorGuard(sponsors, members),
+        mapper = SponsorMapper(),
+        // Unstubbed by default: Mockito answers an empty list, which is exactly
+        // "this campaign's events have no tournaments to show" — the shape every
+        // test here except the enrichment ones cares about.
+        tournamentQueryService = tournaments,
         properties = SponsorProperties(enforce = isMoneyOn, platformFeeBps = 1000),
         moneyProperties = MoneyProperties(enforce = isMoneyOn),
     )
@@ -310,6 +327,116 @@ class SponsorCampaignServiceTest {
      */
     private fun callsTo(name: String): List<Invocation> =
         mockingDetails(money).invocations.filter { it.method.name == name }
+
+    @Test
+    fun `the detail nests each event's tournament so a campaign reads as events`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+        givenRows(row("t1", name = "Nordwing Weekly #12"))
+
+        val event = service.get("nordwing", owner.id!!, id).events.single()
+
+        assertThat(event.tournamentId).isEqualTo("t1")
+        assertThat(event.tournament?.name).isEqualTo("Nordwing Weekly #12")
+        assertThat(event.tournament?.status).isEqualTo("SCHEDULED")
+        assertThat(event.boost).isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `an event whose tournament is gone still shows its money`() {
+        // The row can vanish; what the brand was charged did not.
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+
+        val event = service.get("nordwing", owner.id!!, id).events.single()
+
+        assertThat(event.tournament).isNull()
+        assertThat(event.tournamentId).isEqualTo("t1")
+        assertThat(event.boost).isEqualByComparingTo("500")
+    }
+
+    @Test
+    fun `a launchable draft is blocked by nothing`() {
+        assertThat(service.get("nordwing", owner.id!!, draft().id).launchBlockers).isEmpty()
+    }
+
+    @Test
+    fun `a draft with no budget says so before the button is pressed`() {
+        val campaign = service.get("nordwing", owner.id!!, draft(budget = "0").id)
+
+        assertThat(campaign.launchBlockers).contains(SponsorCampaignBlocker.NO_BUDGET.name)
+    }
+
+    @Test
+    fun `a billing member who cannot cover the fee is named as the blocker`() {
+        given(money.hasMoneyOnBalance(owner, BigDecimal("2000.00"))).willReturn(false)
+
+        val campaign = service.get("nordwing", owner.id!!, draft().id)
+
+        assertThat(campaign.launchBlockers).contains(SponsorCampaignBlocker.FEE_NOT_COVERED.name)
+    }
+
+    @Test
+    fun `the same predicate that reports a blocker is the one that refuses`() {
+        // The whole point of the blocker list: a disabled button and a 409
+        // cannot disagree about whether a launch is possible.
+        val id = draft(budget = "0").id
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers)
+            .contains(SponsorCampaignBlocker.NO_BUDGET.name)
+
+        assertThatThrownBy { service.launch("nordwing", owner.id!!, id) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("needs a budget")
+    }
+
+    @Test
+    fun `close is blocked by the events still running, and names them`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+        service.attachEvent(id, "t2", BigDecimal("500"))
+        settle("t1")
+
+        val campaign = service.get("nordwing", owner.id!!, id)
+
+        assertThat(campaign.closeBlockers).containsExactly(SponsorCampaignBlocker.EVENTS_STILL_RUNNING.name)
+        assertThat(campaign.blockingTournamentIds).containsExactly("t2")
+
+        assertThatThrownBy { service.cancel("nordwing", owner.id!!, id) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("still has events running")
+    }
+
+    /** Rows the tournament module would answer with for this campaign. */
+    private fun givenRows(vararg rows: SponsorTournamentRow) {
+        given(tournaments.rowsByIds(nn(anyCollection()))).willReturn(rows.toList())
+    }
+
+    /** Mockito's `any()` hands back null, which a non-null Kotlin parameter rejects. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
+
+    private fun row(
+        id: String,
+        name: String = "Friday Night Blitz",
+        status: TournamentStatus = TournamentStatus.SCHEDULED,
+    ) = SponsorTournamentRow(
+        id = id,
+        name = name,
+        slug = "fnb9xk2",
+        speed = Speed.BLITZ,
+        timeBaseMs = 180_000,
+        timeIncrementMs = 0,
+        startsAt = Instant.parse("2026-08-24T18:00:00Z"),
+        status = status,
+        entrants = 12,
+        pool = BigDecimal("1500"),
+        sponsorBoost = BigDecimal("500"),
+        winnerNickname = null,
+    )
 
     /** The receipt is what "settled" means — see `SponsorCampaignService`. */
     private fun settle(tournamentId: String) {

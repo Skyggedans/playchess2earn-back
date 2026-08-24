@@ -1,0 +1,37 @@
+package com.playchess2earn.chess.sponsor
+
+/**
+ * Why a campaign cannot be launched or closed right now.
+ *
+ * Never persisted — computed per request from the same predicates that make
+ * [SponsorCampaignService.launch] and [SponsorCampaignService.cancel] throw.
+ * That sameness is the point: a disabled button and a 409 must never disagree
+ * about whether an action is possible, and the only way to guarantee that is
+ * for one set of `if`s to answer both questions.
+ *
+ * **No user-facing copy travels with these.** The client renders the sentence
+ * from its own translations keyed on the name, the way `TournamentEligibility`
+ * already does, so wording and server rules cannot drift apart across a
+ * release.
+ */
+enum class SponsorCampaignBlocker {
+    /** Already launched, or already closed. */
+    NOT_DRAFT,
+
+    /** The brand is not verified, or its category is one we do not carry. */
+    BRAND_CANNOT_SPEND,
+
+    NO_BUDGET,
+    BUDGET_ABOVE_MAX,
+
+    /** Nobody's balance to hold the fee on. */
+    NO_BILLING_MEMBER,
+
+    /** The billing member cannot cover the platform fee. */
+    FEE_NOT_COVERED,
+
+    ALREADY_CLOSED,
+
+    /** At least one attached event has not settled yet. */
+    EVENTS_STILL_RUNNING,
+}

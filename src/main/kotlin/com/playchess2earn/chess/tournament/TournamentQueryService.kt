@@ -360,10 +360,8 @@ class TournamentQueryService(
      * `TournamentCardDto` over there. The thin direction — one question about a
      * brand, asked while creating a tournament — is the one with a port.
      *
-     * Three queries, not N+1: the events, their entrant counts, and their
-     * winners. The pool is computed with [TournamentPrizes.poolFor] rather than
-     * read from `pot`, which is only written at settlement and would report
-     * zero for everything that has not finished yet.
+     * Public events only: this feeds the page the world reads. The campaign
+     * screen wants the brand's private ones too and goes through [rowsByIds].
      */
     fun sponsorRows(
         sponsorId: Long,
@@ -376,6 +374,42 @@ class TournamentQueryService(
                 PageRequest.of(0, limit.coerceIn(1, SPONSOR_ROW_LIMIT)),
             )
 
+        return toRows(tournaments)
+    }
+
+    /**
+     * The same rows, for a known set of events rather than for a brand.
+     *
+     * **Deliberately unfiltered by visibility**, unlike [sponsorRows]. That one
+     * feeds a page the world reads, so it may only answer with public events.
+     * This one answers for a campaign's own event list, and the id set *is* the
+     * authorization: those ids come out of `sponsor_campaign_events`, whose rows
+     * belong to one campaign of one brand, and `SponsorGuard` has already
+     * checked the caller against that brand before this is reached. Filtering
+     * here would hide a private event from the brand that paid for it — which
+     * is exactly the bug in reusing [sponsorRows] for this.
+     *
+     * Bounded like its sibling: a campaign cannot realistically hold more
+     * events than the cap, and an unbounded `IN` is not a thing to hand a
+     * database on a read path.
+     */
+    fun rowsByIds(ids: Collection<String>): List<SponsorTournamentRow> {
+        if (ids.isEmpty()) return emptyList()
+
+        val found = tournamentRepository.findAllById(ids.take(SPONSOR_ROW_LIMIT))
+
+        return toRows(found.sortedByDescending { it.startsAt })
+    }
+
+    /**
+     * Three queries, not N+1: the events are already in hand, and this adds
+     * their entrant counts and their winners.
+     *
+     * The pool is computed with [TournamentPrizes.poolFor] rather than read from
+     * `pot`, which is only written at settlement and would report zero for
+     * everything that has not finished yet.
+     */
+    private fun toRows(tournaments: List<Tournament>): List<SponsorTournamentRow> {
         if (tournaments.isEmpty()) return emptyList()
 
         val ids = tournaments.map { it.id }

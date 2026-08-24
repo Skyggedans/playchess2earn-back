@@ -8,6 +8,8 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
+import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -61,6 +63,8 @@ class SponsorCampaignService(
     private val auditRepository: SponsorAuditEventRepository,
     private val moneyService: MoneyService,
     private val guard: SponsorGuard,
+    private val mapper: SponsorMapper,
+    private val tournamentQueryService: TournamentQueryService,
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
 ) {
@@ -77,8 +81,26 @@ class SponsorCampaignService(
     fun get(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.VIEW)
         val campaign = require(access.sponsor.id!!, campaignId)
+        val events = campaignEventRepository.findAllByCampaignId(campaignId)
+        val settled = settledIds(events)
+        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
 
-        return toDto(campaign, campaignEventRepository.findAllByCampaignId(campaignId))
+        // Asked once for the whole list rather than per event, and unfiltered by
+        // visibility: see `TournamentQueryService.rowsByIds`. The guard above is
+        // what makes that safe.
+        val rows = tournamentQueryService
+            .rowsByIds(events.map { it.tournamentId })
+            .associate { it.id to mapper.toRowDto(it) }
+
+        return toDto(
+            campaign = campaign,
+            events = events,
+            settled = settled,
+            rows = rows,
+            launchBlockers = launchBlockers(access.sponsor, campaign),
+            closeBlockers = closeBlockers(campaign, unsettled),
+            blockingTournamentIds = unsettled.map { it.tournamentId },
+        )
     }
 
     /**
@@ -142,35 +164,14 @@ class SponsorCampaignService(
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
         val campaign = require(access.sponsor.id!!, campaignId)
 
-        if (campaign.status != SponsorCampaignStatus.DRAFT) {
-            throw ApiException(HttpStatus.CONFLICT, "This campaign has already been launched")
-        }
+        // The same predicates the detail endpoint reports, so a disabled button
+        // and this refusal cannot disagree about whether a launch is possible.
+        launchBlockers(access.sponsor, campaign).firstOrNull()?.let { throw refuse(it, access.sponsor) }
 
-        if (!access.sponsor.canSpend) {
-            throw ApiException(HttpStatus.CONFLICT, "${access.sponsor.name} cannot fund a campaign yet")
-        }
-
-        if (campaign.prizeBoostBudget <= BigDecimal.ZERO) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "A campaign needs a budget before it can be launched")
-        }
-
-        if (campaign.prizeBoostBudget > properties.maxCampaignBudget) {
-            throw ApiException(
-                HttpStatus.BAD_REQUEST,
-                "A campaign budget cannot exceed ${properties.maxCampaignBudget}",
-            )
-        }
-
-        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(access.sponsor.id!!)
-            ?: throw ApiException(HttpStatus.CONFLICT, "Nobody is set to be billed for ${access.sponsor.name}")
-
+        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(access.sponsor.id!!)!!
         val fee = campaign.feeAmount
 
         if (isMoneyOn && fee > BigDecimal.ZERO) {
-            if (!moneyService.hasMoneyOnBalance(billing.user, fee)) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "${access.sponsor.name} cannot cover the campaign fee")
-            }
-
             moneyService.reserve(billing.user, MoneyService.REF_SPONSORSHIP, campaignId.toString(), fee)
         }
 
@@ -200,24 +201,17 @@ class SponsorCampaignService(
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
         val campaign = require(access.sponsor.id!!, campaignId)
 
-        if (campaign.status.isTerminal) {
-            throw ApiException(HttpStatus.CONFLICT, "This campaign is already closed")
-        }
-
         val events = campaignEventRepository.findAllByCampaignId(campaignId)
+        val settled = settledIds(events)
+        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
 
-        if (events.any { !isSettled(it) }) {
-            throw ApiException(
-                HttpStatus.CONFLICT,
-                "This campaign still has events running; it can be closed once they settle",
-            )
-        }
+        closeBlockers(campaign, unsettled).firstOrNull()?.let { throw refuse(it, access.sponsor) }
 
         val saved = settle(campaign, SponsorCampaignStatus.CANCELLED)
 
         audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_CANCELLED, "${saved.name} (${saved.id})")
 
-        return toDto(saved, events)
+        return toDto(saved, events, settled)
     }
 
     /**
@@ -283,7 +277,9 @@ class SponsorCampaignService(
 
         val events = campaignEventRepository.findAllByCampaignId(campaignId)
 
-        if (events.isEmpty() || events.any { !isSettled(it) }) return
+        val settled = settledIds(events)
+
+        if (events.isEmpty() || events.any { !settled.contains(it.tournamentId) }) return
 
         val saved = settle(campaign, SponsorCampaignStatus.COMPLETED)
 
@@ -321,14 +317,93 @@ class SponsorCampaignService(
     private val isMoneyOn: Boolean get() = properties.enforce && moneyProperties.enforce
 
     /**
-     * An event is settled when its receipt exists — not when its amounts look
+     * Which of these events have settled — one query, not one per event.
+     *
+     * An event is settled when its receipt exists, not when its amounts look
      * finished. A boost that nobody won settles with paid and refunded both
      * zero, which is indistinguishable from an event that has not run yet, and
      * `SponsorSettlement` is the row that already answers this question for the
      * listener's idempotency guard.
      */
-    private fun isSettled(event: SponsorCampaignEvent): Boolean =
-        settlementRepository.existsByTournamentId(event.tournamentId)
+    private fun settledIds(events: List<SponsorCampaignEvent>): Set<String> {
+        if (events.isEmpty()) return emptySet()
+
+        return settlementRepository.settledTournamentIds(events.map { it.tournamentId }).toSet()
+    }
+
+    /**
+     * Everything standing between this campaign and a launch, in the order the
+     * brand should hear about it — the cheapest and most fundamental first, so
+     * a draft with no budget is told that rather than that its billing member
+     * is broke.
+     */
+    private fun launchBlockers(
+        sponsor: Sponsor,
+        campaign: SponsorCampaign,
+    ): List<SponsorCampaignBlocker> = buildList {
+        if (campaign.status != SponsorCampaignStatus.DRAFT) add(SponsorCampaignBlocker.NOT_DRAFT)
+        if (!sponsor.canSpend) add(SponsorCampaignBlocker.BRAND_CANNOT_SPEND)
+        if (campaign.prizeBoostBudget <= BigDecimal.ZERO) add(SponsorCampaignBlocker.NO_BUDGET)
+        if (campaign.prizeBoostBudget > properties.maxCampaignBudget) add(SponsorCampaignBlocker.BUDGET_ABOVE_MAX)
+
+        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
+
+        if (billing == null) {
+            add(SponsorCampaignBlocker.NO_BILLING_MEMBER)
+
+            return@buildList
+        }
+
+        val fee = campaign.feeAmount
+
+        if (isMoneyOn && fee > BigDecimal.ZERO && !moneyService.hasMoneyOnBalance(billing.user, fee)) {
+            add(SponsorCampaignBlocker.FEE_NOT_COVERED)
+        }
+    }
+
+    private fun closeBlockers(
+        campaign: SponsorCampaign,
+        unsettled: List<SponsorCampaignEvent>,
+    ): List<SponsorCampaignBlocker> = buildList {
+        if (campaign.status.isTerminal) add(SponsorCampaignBlocker.ALREADY_CLOSED)
+        if (unsettled.isNotEmpty()) add(SponsorCampaignBlocker.EVENTS_STILL_RUNNING)
+    }
+
+    /**
+     * The refusal a blocker becomes when somebody asked anyway.
+     *
+     * The status codes are the ones these paths already returned; the wording
+     * is the server's own and stays here rather than travelling on the wire,
+     * because the client renders its blocker sentences from its translations.
+     */
+    private fun refuse(blocker: SponsorCampaignBlocker, sponsor: Sponsor): ApiException = when (blocker) {
+        SponsorCampaignBlocker.NOT_DRAFT ->
+            ApiException(HttpStatus.CONFLICT, "This campaign has already been launched")
+
+        SponsorCampaignBlocker.BRAND_CANNOT_SPEND ->
+            ApiException(HttpStatus.CONFLICT, "${sponsor.name} cannot fund a campaign yet")
+
+        SponsorCampaignBlocker.NO_BUDGET ->
+            ApiException(HttpStatus.BAD_REQUEST, "A campaign needs a budget before it can be launched")
+
+        SponsorCampaignBlocker.BUDGET_ABOVE_MAX ->
+            ApiException(HttpStatus.BAD_REQUEST, "A campaign budget cannot exceed ${properties.maxCampaignBudget}")
+
+        SponsorCampaignBlocker.NO_BILLING_MEMBER ->
+            ApiException(HttpStatus.CONFLICT, "Nobody is set to be billed for ${sponsor.name}")
+
+        SponsorCampaignBlocker.FEE_NOT_COVERED ->
+            ApiException(HttpStatus.BAD_REQUEST, "${sponsor.name} cannot cover the campaign fee")
+
+        SponsorCampaignBlocker.ALREADY_CLOSED ->
+            ApiException(HttpStatus.CONFLICT, "This campaign is already closed")
+
+        SponsorCampaignBlocker.EVENTS_STILL_RUNNING ->
+            ApiException(
+                HttpStatus.CONFLICT,
+                "This campaign still has events running; it can be closed once they settle",
+            )
+    }
 
     /**
      * A campaign of another brand is a 404, not a 403. The id space must not
@@ -351,6 +426,11 @@ class SponsorCampaignService(
     private fun toDto(
         campaign: SponsorCampaign,
         events: List<SponsorCampaignEvent> = emptyList(),
+        settled: Set<String> = emptySet(),
+        rows: Map<String, SponsorTournamentRowDto> = emptyMap(),
+        launchBlockers: List<SponsorCampaignBlocker> = emptyList(),
+        closeBlockers: List<SponsorCampaignBlocker> = emptyList(),
+        blockingTournamentIds: List<String> = emptyList(),
     ): SponsorCampaignDto = SponsorCampaignDto(
         id = campaign.id!!,
         name = campaign.name,
@@ -370,9 +450,13 @@ class SponsorCampaignService(
                 boost = it.boost,
                 paidAmount = it.paidAmount,
                 refundedAmount = it.refundedAmount,
-                settled = isSettled(it),
+                settled = settled.contains(it.tournamentId),
+                tournament = rows[it.tournamentId],
             )
         },
+        launchBlockers = launchBlockers.map { it.name },
+        closeBlockers = closeBlockers.map { it.name },
+        blockingTournamentIds = blockingTournamentIds,
     )
 
     private fun audit(sponsorId: Long, actorUserId: Long?, action: String, detail: String? = null) {

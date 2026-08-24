@@ -9,6 +9,8 @@ import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPerkDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatsDto
+import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
+import com.playchess2earn.chess.tournament.SponsorTournamentRow
 import org.springframework.stereotype.Component
 
 /**
@@ -154,4 +156,27 @@ class SponsorMapper {
             if (index == 0) word.lowercase().replaceFirstChar(Char::uppercase) else word.lowercase()
         }
         .joinToString(" · ")
+
+    /**
+     * One of the brand's events, on the wire.
+     *
+     * Shared by the public brand page and the campaign detail, so the two
+     * cannot describe the same tournament differently. `entrants` becomes
+     * `players`, the enums become their names and the instant becomes epoch
+     * millis — the client owns the timezone.
+     */
+    fun toRowDto(row: SponsorTournamentRow) = SponsorTournamentRowDto(
+        id = row.id,
+        name = row.name,
+        slug = row.slug,
+        speed = row.speed.name,
+        timeBaseMs = row.timeBaseMs,
+        timeIncrementMs = row.timeIncrementMs,
+        startsAt = row.startsAt.toEpochMilli(),
+        status = row.status.name,
+        players = row.entrants,
+        pool = row.pool,
+        sponsorBoost = row.sponsorBoost,
+        winnerNickname = row.winnerNickname,
+    )
 }

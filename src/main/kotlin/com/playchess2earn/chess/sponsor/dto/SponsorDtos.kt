@@ -358,6 +358,19 @@ data class SponsorCampaignDto(
     @param:JsonProperty("settledAt") val settledAt: Long? = null,
     /** Empty on the list endpoint; filled on the detail one. */
     @param:JsonProperty("events") val events: List<SponsorCampaignEventDto> = emptyList(),
+    /**
+     * Why Launch is not available, by [SponsorCampaignBlocker] name. Empty
+     * means it is. Detail endpoint only — the list would have to check a
+     * balance per campaign to answer it.
+     */
+    @param:JsonProperty("launchBlockers") val launchBlockers: List<String> = emptyList(),
+    /** The same, for Close. */
+    @param:JsonProperty("closeBlockers") val closeBlockers: List<String> = emptyList(),
+    /**
+     * The events holding Close up, so the client can name them rather than
+     * saying "some event".
+     */
+    @param:JsonProperty("blockingTournamentIds") val blockingTournamentIds: List<String> = emptyList(),
 )
 
 /** One tournament inside a campaign, and what the boost did there. */
@@ -368,6 +381,12 @@ data class SponsorCampaignEventDto(
     @param:JsonProperty("refundedAmount") val refundedAmount: BigDecimal,
     /** True once the event settled — paid, refunded, or both. */
     @param:JsonProperty("settled") val settled: Boolean,
+    /**
+     * The tournament itself, so a campaign's events read as events rather than
+     * as identifiers. Null when the row is gone — the money columns above are
+     * still true and are still worth showing.
+     */
+    @param:JsonProperty("tournament") val tournament: SponsorTournamentRowDto? = null,
 )
 
 /**

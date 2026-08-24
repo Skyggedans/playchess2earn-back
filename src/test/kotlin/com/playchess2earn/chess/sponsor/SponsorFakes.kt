@@ -128,6 +128,9 @@ class FakeSponsorSettlementRepository :
     override fun existsByTournamentId(tournamentId: String): Boolean =
         rows.any { it.tournamentId == tournamentId }
 
+    override fun settledTournamentIds(ids: Collection<String>): List<String> =
+        rows.map { it.tournamentId }.filter { ids.contains(it) }
+
     override fun <S : SponsorSettlement> save(entity: S): S {
         rows.add(entity)
 

@@ -108,9 +108,9 @@ class SponsorQueryService(
 
         return mapper.toPublicDto(sponsor).copy(
             stats = statsFor(sponsorId, rows),
-            live = live.map(::toRowDto),
-            upcoming = upcoming.map(::toRowDto),
-            past = past.map(::toRowDto),
+            live = live.map(mapper::toRowDto),
+            upcoming = upcoming.map(mapper::toRowDto),
+            past = past.map(mapper::toRowDto),
             totalTournaments = rows.size,
             person = personFor(sponsorId),
         )
@@ -143,19 +143,4 @@ class SponsorQueryService(
                 role = it.role.name,
             )
         }
-
-    private fun toRowDto(row: SponsorTournamentRow) = SponsorTournamentRowDto(
-        id = row.id,
-        name = row.name,
-        slug = row.slug,
-        speed = row.speed.name,
-        timeBaseMs = row.timeBaseMs,
-        timeIncrementMs = row.timeIncrementMs,
-        startsAt = row.startsAt.toEpochMilli(),
-        status = row.status.name,
-        players = row.entrants,
-        pool = row.pool,
-        sponsorBoost = row.sponsorBoost,
-        winnerNickname = row.winnerNickname,
-    )
 }
