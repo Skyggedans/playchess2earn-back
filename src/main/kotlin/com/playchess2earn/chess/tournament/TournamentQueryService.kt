@@ -437,6 +437,16 @@ class TournamentQueryService(
         }
     }
 
+    /**
+     * Whether this person is in that event's field.
+     *
+     * Exposed for `sponsor`, whose missions may be limited to entrants — the
+     * same root-package direct call `sponsorRows` uses, rather than a port for
+     * one boolean.
+     */
+    fun hasEntered(tournamentId: String, userId: Long): Boolean =
+        tournamentPlayerRepository.existsByTournamentIdAndUserId(tournamentId, userId)
+
     /** What [sponsorId] still has held against events that have not settled. */
     fun sponsorOutstandingBoost(sponsorId: Long): java.math.BigDecimal =
         tournamentRepository.sumOutstandingSponsorBoost(sponsorId)

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -420,4 +421,102 @@ data class SponsorCampaignUpdateDto(
 
     @field:DecimalMin("0.0")
     val missionBudget: BigDecimal = BigDecimal.ZERO,
+)
+
+/**
+ * One mission a brand bought, as its own dashboard shows it.
+ *
+ * The claim counts are what board 5's "178/200 claims" bar is drawn from.
+ */
+data class SponsorMissionDto(
+    @param:JsonProperty("id") val id: Long,
+    @param:JsonProperty("template") val template: String,
+    @param:JsonProperty("category") val category: String,
+    @param:JsonProperty("integrity") val integrity: String,
+    @param:JsonProperty("status") val status: String,
+    @param:JsonProperty("tournamentId") val tournamentId: String? = null,
+    @param:JsonProperty("rewardType") val rewardType: String,
+    @param:JsonProperty("rewardAmount") val rewardAmount: BigDecimal,
+    @param:JsonProperty("threshold") val threshold: Int,
+    @param:JsonProperty("capPerPlayer") val capPerPlayer: Int,
+    @param:JsonProperty("capPerDay") val capPerDay: Int? = null,
+    @param:JsonProperty("totalBudget") val totalBudget: BigDecimal,
+    @param:JsonProperty("paid") val paid: BigDecimal,
+    @param:JsonProperty("committed") val committed: BigDecimal,
+    @param:JsonProperty("refunded") val refunded: BigDecimal,
+    @param:JsonProperty("minReputation") val minReputation: Int,
+    @param:JsonProperty("minAccountAgeDays") val minAccountAgeDays: Int,
+    @param:JsonProperty("requiresJoinedEvent") val requiresJoinedEvent: Boolean,
+    /** How many players have reached the bar, and how many have collected. */
+    @param:JsonProperty("claimsReached") val claimsReached: Long,
+    @param:JsonProperty("claimsPaid") val claimsPaid: Long,
+)
+
+/**
+ * What a brand may buy, and whether this deployment can actually measure it.
+ *
+ * [available] is false for a template whose signal nobody publishes yet. It is
+ * on the wire rather than hidden because a brand deciding what to fund should
+ * see the catalog, and must not be able to buy a mission that can never
+ * complete.
+ */
+data class SponsorMissionTemplateDto(
+    @param:JsonProperty("template") val template: String,
+    @param:JsonProperty("category") val category: String,
+    @param:JsonProperty("integrity") val integrity: String,
+    @param:JsonProperty("verify") val verify: String,
+    @param:JsonProperty("eventScoped") val eventScoped: Boolean,
+    @param:JsonProperty("defaultThreshold") val defaultThreshold: Int,
+    @param:JsonProperty("thresholdSettable") val thresholdSettable: Boolean,
+    @param:JsonProperty("available") val available: Boolean,
+)
+
+/** Buying a mission. The template fixes what is measured; this prices it. */
+data class SponsorMissionCreateDto(
+    @field:NotBlank
+    val template: String,
+
+    /** Null for a campaign-wide mission. */
+    val tournamentId: String? = null,
+
+    @field:DecimalMin("0.01")
+    val rewardAmount: BigDecimal = BigDecimal.ZERO,
+
+    @field:DecimalMin("0.01")
+    val totalBudget: BigDecimal = BigDecimal.ZERO,
+
+    @field:Min(1)
+    val threshold: Int = 1,
+
+    @field:Min(1)
+    val capPerPlayer: Int = 1,
+
+    val capPerDay: Int? = null,
+
+    @field:Min(0)
+    val minReputation: Int? = null,
+
+    @field:Min(0)
+    val minAccountAgeDays: Int? = null,
+
+    val requiresJoinedEvent: Boolean = false,
+)
+
+/** One player's standing on one mission, for their own card. */
+data class MissionClaimDto(
+    @param:JsonProperty("claimId") val claimId: Long,
+    @param:JsonProperty("missionId") val missionId: Long,
+    @param:JsonProperty("template") val template: String,
+    @param:JsonProperty("category") val category: String,
+    @param:JsonProperty("tournamentId") val tournamentId: String? = null,
+    @param:JsonProperty("state") val state: String,
+    @param:JsonProperty("progress") val progress: Int,
+    @param:JsonProperty("threshold") val threshold: Int,
+    @param:JsonProperty("rewardType") val rewardType: String,
+    @param:JsonProperty("rewardAmount") val rewardAmount: BigDecimal,
+    /** What is left in the mission's fund, for the card's escrow meter. */
+    @param:JsonProperty("fundLeft") val fundLeft: BigDecimal,
+    @param:JsonProperty("fundTotal") val fundTotal: BigDecimal,
+    /** True when the mission ran out before this player could collect. */
+    @param:JsonProperty("exhausted") val exhausted: Boolean,
 )

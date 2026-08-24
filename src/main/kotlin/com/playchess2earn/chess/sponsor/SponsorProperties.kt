@@ -38,6 +38,19 @@ data class SponsorProperties(
     val maxMembers: Int = 20,
 
     /**
+     * The anti-farm floor a mission gets when the brand does not set one.
+     *
+     * The design asks for reputation ≥ 60 and an account at least a week old.
+     * The platform's default reputation is 80, so 60 is a real filter rather
+     * than a formality — a fresh multi-account does not even see money missions.
+     * Dials rather than constants because a brand may want stricter, and the
+     * values that governed a mission are copied onto its row so a change here
+     * cannot move the goalposts under one that is already running.
+     */
+    val missionMinReputation: Int = 60,
+    val missionMinAccountAgeDays: Int = 7,
+
+    /**
      * Salts the visitor hash so a stored key cannot be reversed to an IP by
      * anybody who does not also have the configuration. Mirrors
      * `referral.visitor-key-salt`.

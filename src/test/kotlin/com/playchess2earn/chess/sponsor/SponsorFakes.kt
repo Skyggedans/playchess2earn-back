@@ -217,6 +217,70 @@ class FakeSponsorMissionRepository :
     }
 }
 
+class FakeSponsorMissionClaimRepository :
+    SponsorMissionClaimRepository by mock(SponsorMissionClaimRepository::class.java) {
+    private val rows = mutableMapOf<Long, SponsorMissionClaim>()
+    private var nextId = 1L
+
+    fun all(): List<SponsorMissionClaim> = rows.values.sortedBy { it.id }
+
+    override fun findById(id: Long): Optional<SponsorMissionClaim> = Optional.ofNullable(rows[id])
+
+    override fun findByMissionIdAndUserIdAndPeriod(
+        missionId: Long,
+        userId: Long,
+        period: java.time.LocalDate,
+    ): SponsorMissionClaim? = rows.values.firstOrNull {
+        it.mission.id == missionId && it.userId == userId && it.period == period
+    }
+
+    override fun findAllByMissionId(missionId: Long): List<SponsorMissionClaim> =
+        rows.values.filter { it.mission.id == missionId }.sortedBy { it.id }
+
+    override fun findAllByUserIdAndStateIn(
+        userId: Long,
+        states: Collection<MissionClaimState>,
+    ): List<SponsorMissionClaim> =
+        rows.values.filter { it.userId == userId && states.contains(it.state) }.sortedBy { it.id }
+
+    override fun countByMissionIdAndState(missionId: Long, state: MissionClaimState): Long =
+        rows.values.count { it.mission.id == missionId && it.state == state }.toLong()
+
+    /** The conditional update, modelled — zero means somebody else got there. */
+    override fun markPaid(id: Long, paidAt: java.util.Date): Int {
+        val row = rows[id] ?: return 0
+
+        if (row.state != MissionClaimState.CLAIMABLE) return 0
+
+        rows[id] = row.copy(state = MissionClaimState.PAID, paidAt = paidAt)
+
+        return 1
+    }
+
+    override fun <S : SponsorMissionClaim> save(entity: S): S {
+        // The unique constraint, modelled: the service relies on the database
+        // to settle a race, so a fake that let a duplicate through would prove
+        // the wrong thing.
+        val clash = rows.values.firstOrNull {
+            it.id != entity.id &&
+                it.mission.id == entity.mission.id &&
+                it.userId == entity.userId &&
+                it.period == entity.period
+        }
+
+        if (clash != null) {
+            throw org.springframework.dao.DataIntegrityViolationException("uq_sponsor_mission_claims_player_period")
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+
+        rows[stored.id!!] = stored
+
+        return stored
+    }
+}
+
 class FakeSponsorVisitRepository :
     SponsorVisitRepository by mock(SponsorVisitRepository::class.java) {
     private val rows = mutableListOf<SponsorVisit>()
@@ -366,4 +430,17 @@ private fun SponsorMission.withId(id: Long): SponsorMission = SponsorMission(
     minAccountAgeDays = minAccountAgeDays,
     requiresJoinedEvent = requiresJoinedEvent,
     expiresAt = expiresAt,
+)
+
+private fun SponsorMissionClaim.withId(id: Long): SponsorMissionClaim = SponsorMissionClaim(
+    id = id,
+    mission = mission,
+    userId = userId,
+    period = period,
+    state = state,
+    progress = progress,
+    amount = amount,
+    becameClaimableAt = becameClaimableAt,
+    paidAt = paidAt,
+    expiredAt = expiredAt,
 )

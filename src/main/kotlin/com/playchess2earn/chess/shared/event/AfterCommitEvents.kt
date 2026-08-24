@@ -367,6 +367,29 @@ data class ResponsibleBreakEndedEvent(
  * [boostPromised] always equals [boostPaid] plus [boostRefunded]. They are kept
  * apart rather than netted because a brand reconciles against all three.
  */
+/**
+ * A tournament reached its end, and who was still standing when it did.
+ *
+ * Distinct from every existing tournament event on purpose. `TournamentPrizeWonEvent`
+ * fires only for the players who took money, and `TournamentSponsorSettledEvent`
+ * only when a brand funded the thing — neither says "these people turned up and
+ * saw it through", which is the only fact about an arena a sponsor may pay for.
+ *
+ * [finishers] deliberately carries no places and no scores. A listener that
+ * wanted to reward the winner could not learn who that was from this event, and
+ * that is the point: see `MissionSignal`.
+ *
+ * "Finished" means registered to the end and having played at least one game.
+ * An arena has no rounds, so there is no completeness to measure — somebody who
+ * withdrew did not finish, and somebody who joined and never got paired did not
+ * either.
+ */
+data class TournamentCompletedEvent(
+    val tournamentId: String,
+    /** Who finished, and how many games each of them played. */
+    val finishers: Map<Long, Int>,
+)
+
 data class TournamentSponsorSettledEvent(
     val tournamentId: String,
     val sponsorId: Long,

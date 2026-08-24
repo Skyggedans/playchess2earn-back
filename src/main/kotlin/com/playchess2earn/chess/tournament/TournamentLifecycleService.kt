@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
 import com.playchess2earn.chess.shared.event.TournamentStartingEvent
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
@@ -189,6 +190,19 @@ class TournamentLifecycleService(
         // never left COMPLETED with escrow nobody owns — the exact gap that
         // stranded money in `game`'s stale-abandon path.
         settlementService.settle(tournamentId)
+
+        // Announced after settlement, so anybody acting on "this is over" sees
+        // a tournament whose money has already moved. Nobody's place or score
+        // travels with it — see the event's own note.
+        eventPublisher.publishEvent(
+            TournamentCompletedEvent(
+                tournamentId = tournamentId,
+                finishers = playerRepository
+                    .findAllByTournamentId(tournamentId)
+                    .filter { it.status != TournamentPlayerStatus.WITHDRAWN && it.gamesPlayed > 0 }
+                    .associate { it.user.id!! to it.gamesPlayed },
+            ),
+        )
 
         guard.clearTick(tournamentId)
         guard.clearLifecycle(tournamentId)

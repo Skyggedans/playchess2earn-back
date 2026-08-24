@@ -7,6 +7,9 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
@@ -46,6 +49,7 @@ class SponsorBrandController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
     private val sponsorCampaignService: SponsorCampaignService,
+    private val missionService: MissionService,
     private val sponsorLogoService: SponsorLogoService,
     private val userService: UserService,
 ) {
@@ -143,6 +147,32 @@ class SponsorBrandController(
         @PathVariable slug: String,
         @PathVariable campaignId: Long,
     ): SponsorCampaignDto = sponsorCampaignService.cancel(slug, authentication.userId(), campaignId)
+
+    @GetMapping("/mission-templates")
+    fun missionTemplates(): List<SponsorMissionTemplateDto> = missionService.catalog()
+
+    @GetMapping("/{slug}/campaigns/{campaignId}/missions")
+    fun missions(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+    ): List<SponsorMissionDto> = missionService.list(slug, authentication.userId(), campaignId)
+
+    @PostMapping("/{slug}/campaigns/{campaignId}/missions")
+    fun createMission(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+        @Valid @RequestBody dto: SponsorMissionCreateDto,
+    ): SponsorMissionDto = missionService.create(slug, authentication.userId(), campaignId, dto)
+
+    @DeleteMapping("/{slug}/campaigns/{campaignId}/missions/{missionId}")
+    fun deleteMission(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+        @PathVariable missionId: Long,
+    ) = missionService.delete(slug, authentication.userId(), campaignId, missionId)
 
     @PostMapping("/{slug}/members")
     fun addMember(

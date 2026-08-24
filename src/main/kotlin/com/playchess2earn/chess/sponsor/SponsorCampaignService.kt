@@ -59,6 +59,7 @@ class SponsorCampaignService(
     private val campaignRepository: SponsorCampaignRepository,
     private val campaignEventRepository: SponsorCampaignEventRepository,
     private val missionRepository: SponsorMissionRepository,
+    private val missionService: MissionService,
     private val memberRepository: SponsorMemberRepository,
     private val settlementRepository: SponsorSettlementRepository,
     private val auditRepository: SponsorAuditEventRepository,
@@ -193,6 +194,10 @@ class SponsorCampaignService(
             ),
         )
 
+        // Missions open only now: one may not start paying before the escrow
+        // behind it exists.
+        missionService.activate(campaignId)
+
         audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_LAUNCHED, "${saved.name} (${saved.id})")
 
         return toDto(saved)
@@ -306,6 +311,11 @@ class SponsorCampaignService(
      * of.
      */
     private fun settle(campaign: SponsorCampaign, status: SponsorCampaignStatus): SponsorCampaign {
+        // Closed before the money is settled: an unclaimed reward must have
+        // lapsed by the time the hold behind it is released, or the card would
+        // offer a Claim button with nothing behind it.
+        missionService.close(campaign.id!!)
+
         val funderId = campaign.fundedByUserId
 
         if (isMoneyOn && funderId != null) {

@@ -130,6 +130,22 @@ enum class MissionTemplate(
             PUZZLE_STREAK -> MissionSignalKind.PUZZLE_STREAK
             BRING_A_FRIEND -> MissionSignalKind.REFERRAL_ACTIVATED
         }
+
+    /**
+     * What this template reads off a signal.
+     *
+     * Two templates share the tournament signal and read it differently:
+     * finishing is a yes-or-no, so the bar is one and the count is irrelevant;
+     * playing N games is the count itself. Folding both into "whatever the
+     * signal carries" would make a finisher's card read "5 / 1".
+     *
+     * Every arm returns an **absolute** value — see [MissionSignal].
+     */
+    fun progressFrom(signal: MissionSignal): Int = when (this) {
+        // Reaching the end is worth one, whatever the scoreboard says.
+        FINISH_EVENT, SOLVE_PUZZLE -> 1
+        PLAY_GAMES, PUZZLE_STREAK, BRING_A_FRIEND -> signal.value
+    }
 }
 
 /** The five groups the design's catalog is drawn in. */
