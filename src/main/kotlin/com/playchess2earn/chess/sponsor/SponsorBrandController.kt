@@ -149,7 +149,7 @@ class SponsorBrandController(
     ): SponsorCampaignDto = sponsorCampaignService.cancel(slug, authentication.userId(), campaignId)
 
     @GetMapping("/mission-templates")
-    fun missionTemplates(): List<SponsorMissionTemplateDto> = missionService.catalog()
+    fun missionTemplates(): List<SponsorMissionTemplateDto> = MissionCatalog.templates()
 
     @GetMapping("/{slug}/campaigns/{campaignId}/missions")
     fun missions(

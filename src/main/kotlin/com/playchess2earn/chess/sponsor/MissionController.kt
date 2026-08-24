@@ -31,11 +31,11 @@ class MissionController(
 ) {
     @GetMapping
     fun mine(authentication: Authentication): List<MissionClaimDto> =
-        missionService.openClaims(authentication.userId()).map(missionService::toClaimDto)
+        missionService.openClaims(authentication.userId())
 
     @PostMapping("/claims/{claimId}")
     fun claim(authentication: Authentication, @PathVariable claimId: Long): MissionClaimDto =
-        missionService.toClaimDto(missionService.claim(authentication.userId(), claimId))
+        missionService.claim(authentication.userId(), claimId)
 
     private fun Authentication.userId(): Long =
         userService.getAuthenticatedUser(this).id

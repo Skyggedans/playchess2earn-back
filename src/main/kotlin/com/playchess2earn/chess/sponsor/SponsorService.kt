@@ -33,8 +33,17 @@ import kotlin.random.Random
  *
  * Verification is a human decision, not a KYB check: there is no identity
  * provider in this stack. [verify] is reachable only by an ADMIN.
+ *
+ * **Read-only at class level, and that is load-bearing.** `open-in-view` is off,
+ * so a method without a transaction hands the mapper detached entities — and
+ * `SponsorMember.user` is a lazy proxy, so `toMemberDto` reading a nickname
+ * throws `LazyInitializationException` and the endpoint 500s. `brand` and
+ * `myBrands` did exactly that, and nothing in the suite could see it: these
+ * tests use in-memory fakes, which have no session to be outside of.
+ * `SponsorTransactionalReadTest` is what watches this now.
  */
 @Service
+@Transactional(readOnly = true)
 class SponsorService(
     private val sponsorRepository: SponsorRepository,
     private val sponsorMemberRepository: SponsorMemberRepository,
@@ -54,7 +63,11 @@ class SponsorService(
             .content
             .map(mapper::toDirectoryEntryDto)
 
-    /** Brands the caller acts for. Empty is the ordinary case, not an error. */
+    /**
+     * Brands the caller acts for. Empty is the ordinary case, not an error.
+     *
+     * Read inside a transaction like everything else here — see the class note.
+     */
     fun myBrands(userId: Long): List<BrandSummaryDto> =
         sponsorMemberRepository
             .findAllByUserId(userId)

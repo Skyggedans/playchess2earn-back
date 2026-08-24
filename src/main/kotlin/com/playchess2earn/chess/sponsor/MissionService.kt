@@ -88,7 +88,7 @@ class MissionService(
      * clean an hour ago is the same as having had no floor at all.
      */
     @Transactional
-    fun claim(userId: Long, claimId: Long): SponsorMissionClaim {
+    fun claim(userId: Long, claimId: Long): MissionClaimDto {
         val claim = claimRepository.findById(claimId).orElse(null)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "No such claim")
 
@@ -159,33 +159,25 @@ class MissionService(
             ),
         )
 
-        return claimRepository.findById(claimId).orElseThrow()
+        return toClaimDto(claimRepository.findById(claimId).orElseThrow())
     }
 
-    /** What this player can see and collect right now. */
+    /**
+     * What this player can see and collect right now.
+     *
+     * Mapped in here, not by the caller: a claim's mission is a lazy proxy, and
+     * a controller mapping a detached one would throw at request time — a 500
+     * on a page every unit test says is fine, because a fake has no session to
+     * be outside of.
+     */
     @Transactional(readOnly = true)
-    fun openClaims(userId: Long): List<SponsorMissionClaim> =
-        claimRepository.findAllByUserIdAndStateIn(
-            userId,
-            listOf(MissionClaimState.ACTIVE, MissionClaimState.CLAIMABLE),
-        )
-
-    /** The catalog, and whether this deployment can measure each entry. */
-    fun catalog(): List<SponsorMissionTemplateDto> = MissionTemplate.entries.map {
-        SponsorMissionTemplateDto(
-            template = it.name,
-            category = it.category.name,
-            integrity = it.integrity.name,
-            verify = it.verify.name,
-            eventScoped = it.isEventScoped,
-            defaultThreshold = it.defaultThreshold,
-            thresholdSettable = it.isThresholdSettable,
-            // Every template in the enum today has a listener behind it. The
-            // flag exists so a template can be added ahead of its signal
-            // without a brand being able to buy a mission that never completes.
-            available = true,
-        )
-    }
+    fun openClaims(userId: Long): List<MissionClaimDto> =
+        claimRepository
+            .findAllByUserIdAndStateIn(
+                userId,
+                listOf(MissionClaimState.ACTIVE, MissionClaimState.CLAIMABLE),
+            )
+            .map(::toClaimDto)
 
     @Transactional(readOnly = true)
     fun list(slug: String, userId: Long, campaignId: Long): List<SponsorMissionDto> {
@@ -338,7 +330,7 @@ class MissionService(
     private fun normalize(amount: BigDecimal): BigDecimal =
         amount.max(BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_UP)
 
-    fun toDto(mission: SponsorMission): SponsorMissionDto = SponsorMissionDto(
+    private fun toDto(mission: SponsorMission): SponsorMissionDto = SponsorMissionDto(
         id = mission.id!!,
         template = mission.template.name,
         category = mission.template.category.name,
@@ -362,7 +354,7 @@ class MissionService(
         claimsPaid = claimRepository.countByMissionIdAndState(mission.id!!, MissionClaimState.PAID),
     )
 
-    fun toClaimDto(claim: SponsorMissionClaim): MissionClaimDto {
+    private fun toClaimDto(claim: SponsorMissionClaim): MissionClaimDto {
         val mission = claim.mission
 
         return MissionClaimDto(
