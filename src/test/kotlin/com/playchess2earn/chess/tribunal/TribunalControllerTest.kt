@@ -5,6 +5,7 @@ import com.playchess2earn.chess.tribunal.dto.AppealRequest
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
+import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
 import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
 import com.playchess2earn.chess.user.User
@@ -16,6 +17,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.springframework.security.core.Authentication
+import java.math.BigDecimal
 
 
 class TribunalControllerTest {
@@ -23,8 +25,19 @@ class TribunalControllerTest {
     private val tribunalService = mock(TribunalService::class.java)
     private val queryService = mock(TribunalQueryService::class.java)
     private val moderatorService = mock(TribunalModeratorService::class.java)
+    private val calibrationService = mock(CalibrationService::class.java)
+    private val moderatorBondService = mock(ModeratorBondService::class.java)
     private val userService = mock(UserService::class.java)
-    private val controller = TribunalController(tribunalService, queryService, moderatorService, userService)
+
+    private val controller =
+        TribunalController(
+            tribunalService,
+            queryService,
+            moderatorService,
+            calibrationService,
+            moderatorBondService,
+            userService,
+        )
 
     private fun user(id: Long, nickname: String) =
         User(id = id, email = "$nickname@example.com", nickname = nickname, roles = listOf(UserRole.USER))
@@ -74,7 +87,38 @@ class TribunalControllerTest {
         val auth = mock(Authentication::class.java)
         given(userService.getAuthenticatedUser(auth)).willReturn(user(9L, "cand"))
         given(queryService.moderatorStatus(9L)).willReturn(
-            TribunalModeratorStatusDto(true, 90, 3, EligibilityDto(95, 90, 600, 500, 12, 6, true)),
+            TribunalModeratorStatusDto(
+                isModerator = true,
+                accuracyPct = 90,
+                reviewedCount = 3,
+                eligibility =
+                    EligibilityDto(
+                        reputationHave = 95,
+                        reputationNeed = 90,
+                        gamesHave = 600,
+                        gamesNeed = 500,
+                        accountAgeMonthsHave = 12,
+                        accountAgeMonthsNeed = 6,
+                        calibrationPassed = true,
+                        calibrationScore = 7,
+                        calibrationPassMark = 6,
+                        calibrationQuestions = 8,
+                        bondHeldUsd = BigDecimal("20.00"),
+                        bondRequiredUsd = BigDecimal("20.00"),
+                        meetsBaseline = true,
+                        meetsAll = true,
+                    ),
+                bond =
+                    ModeratorBondDto(
+                        requiredUsd = BigDecimal("20.00"),
+                        heldUsd = BigDecimal("20.00"),
+                        state = ModeratorBondState.HELD,
+                        postedAt = 1_700_000_000_000,
+                        settledAt = null,
+                        returnAccuracyPct = 70,
+                    ),
+                calibration = null,
+            ),
         )
 
         val dto = controller.becomeModerator(auth)

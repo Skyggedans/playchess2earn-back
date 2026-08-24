@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserGameStats
 import com.playchess2earn.chess.user.UserGameStatsProvider
@@ -27,9 +29,17 @@ class TribunalModeratorServiceTest {
     private val statsProvider = mock(UserGameStatsProvider::class.java)
     private val caseRepository = mock(TribunalCaseRepository::class.java)
     private val voteRepository = mock(TribunalVoteRepository::class.java)
+    private val calibrationSessionRepository = mock(CalibrationSessionRepository::class.java)
+    private val bondRepository = mock(ModeratorBondRepository::class.java)
     private val props = TribunalModeratorProperties() // 90 rep / 500 games / 6 months
     private val service = TribunalModeratorService(
-        userRepository, statsProvider, caseRepository, voteRepository, props,
+        userRepository,
+        statsProvider,
+        caseRepository,
+        voteRepository,
+        calibrationSessionRepository,
+        bondRepository,
+        props,
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -49,16 +59,67 @@ class TribunalModeratorServiceTest {
         createdAt = Date.from(Instant.now().minus(Duration.ofDays(ageMonths * 31L)))
     }
 
-    private fun stub(user: User, games: Int) {
+    /**
+     * [hasPassedCalibration] and [hasPostedBond] default to false, so the tests
+     * below that only vary reputation / games / age keep asking about the three
+     * earned axes — which is what they were written to ask.
+     */
+    private fun stub(
+        user: User,
+        games: Int,
+        hasPassedCalibration: Boolean = false,
+        hasPostedBond: Boolean = false,
+    ) {
         given(userRepository.findById(1L)).willReturn(Optional.of(user))
         given(statsProvider.statsFor(1L)).willReturn(UserGameStats(0, games, 0))
+        given(calibrationSessionRepository.existsByUserIdAndPassedTrue(1L)).willReturn(hasPassedCalibration)
+        given(bondRepository.findByUserId(1L)).willReturn(
+            if (hasPostedBond) {
+                ModeratorBond(
+                    id = 1L,
+                    userId = 1L,
+                    amountUsd = props.bondUsd,
+                    state = ModeratorBondState.HELD,
+                    postedAt = Date(),
+                )
+            } else {
+                null
+            },
+        )
     }
 
     @Test
     fun eligibleWhenEveryRequirementIsMet() {
-        stub(user(90, ageMonths = 7), games = 500)
+        stub(user(90, ageMonths = 7), games = 500, hasPassedCalibration = true, hasPostedBond = true)
 
         assertThat(service.isEligible(1L)).isTrue()
+    }
+
+    @Test
+    fun baselineIsTheThreeEarnedAxesAlone() {
+        // Load-bearing: the client's call to action is what STARTS the
+        // calibration and the bond, and it is enabled on the baseline. Folding
+        // those two into it would deadlock the whole path.
+        stub(user(90, ageMonths = 7), games = 500)
+
+        val snapshot = service.eligibility(1L)
+
+        assertThat(snapshot.meetsBaseline).isTrue()
+        assertThat(snapshot.meetsAll).isFalse()
+    }
+
+    @Test
+    fun notEligibleWithoutTheCalibration() {
+        stub(user(95, ageMonths = 12), games = 600, hasPostedBond = true)
+
+        assertThat(service.isEligible(1L)).isFalse()
+    }
+
+    @Test
+    fun notEligibleWithoutTheBond() {
+        stub(user(95, ageMonths = 12), games = 600, hasPassedCalibration = true)
+
+        assertThat(service.isEligible(1L)).isFalse()
     }
 
     @Test
@@ -84,7 +145,7 @@ class TribunalModeratorServiceTest {
 
     @Test
     fun becomeModeratorGrantsTheRoleWhenEligible() {
-        stub(user(95, ageMonths = 12), games = 600)
+        stub(user(95, ageMonths = 12), games = 600, hasPassedCalibration = true, hasPostedBond = true)
         given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.getArgument(0) }
 
         service.becomeModerator(1L)
@@ -92,6 +153,32 @@ class TribunalModeratorServiceTest {
         val saved = ArgumentCaptor.forClass(User::class.java)
         verify(userRepository).save(nn(saved.capture()))
         assertThat(saved.value.roles).contains(UserRole.MODERATOR)
+    }
+
+    // Three refusals, not one: each is a different sentence to the candidate and
+    // a different next step.
+    @Test
+    fun becomeModeratorNamesTheCalibrationAsTheMissingStep() {
+        stub(user(95, ageMonths = 12), games = 600, hasPostedBond = true)
+
+        assertThatThrownBy { service.becomeModerator(1L) }
+            .isInstanceOfSatisfying(CodedApiException::class.java) {
+                assertThat(it.code).isEqualTo(ApiErrorCode.CALIBRATION_REQUIRED)
+            }
+
+        verify(userRepository, never()).save(nn(any(User::class.java)))
+    }
+
+    @Test
+    fun becomeModeratorNamesTheBondAsTheMissingStep() {
+        stub(user(95, ageMonths = 12), games = 600, hasPassedCalibration = true)
+
+        assertThatThrownBy { service.becomeModerator(1L) }
+            .isInstanceOfSatisfying(CodedApiException::class.java) {
+                assertThat(it.code).isEqualTo(ApiErrorCode.BOND_REQUIRED)
+            }
+
+        verify(userRepository, never()).save(nn(any(User::class.java)))
     }
 
     @Test

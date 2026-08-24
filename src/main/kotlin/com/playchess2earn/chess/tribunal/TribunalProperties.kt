@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 
@@ -70,6 +71,32 @@ data class TribunalModeratorProperties(
     val minReputation: Int = 90,
     val minGames: Int = 500,
     val minAccountAgeMonths: Int = 6,
+    /** Questions in one calibration sitting. */
+    val calibrationQuestions: Int = 8,
+    /** How many of them have to be right. */
+    val calibrationPassMark: Int = 6,
+    /**
+     * How long a sitting stays open.
+     *
+     * Stamped onto the session at start, so changing this never moves the clock
+     * on a test already in flight.
+     */
+    val calibrationWindow: Duration = Duration.ofMinutes(30),
+    /** How long after a failed attempt before another may be started. */
+    val calibrationCooldown: Duration = Duration.ofDays(7),
+    /**
+     * The good-faith bond, in USD.
+     *
+     * 20.00 because that is the figure the client already promises in writing
+     * ("Good-faith bond of \$20 (refundable)"). Both this and
+     * [bondReturnAccuracyPct] ship on the DTO so the copy interpolates them
+     * rather than restating them — config and published sentence drifting apart
+     * is the failure [TribunalProperties.votingWindow] records having already
+     * happened once.
+     */
+    val bondUsd: BigDecimal = BigDecimal("20.00"),
+    /** Retire at or above this accuracy and the bond comes back in full. */
+    val bondReturnAccuracyPct: Int = 70,
 )
 
 /**

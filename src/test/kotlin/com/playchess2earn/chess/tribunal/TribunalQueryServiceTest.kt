@@ -3,9 +3,11 @@ package com.playchess2earn.chess.tribunal
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
+import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
+import java.math.BigDecimal
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -26,6 +28,9 @@ class TribunalQueryServiceTest {
     private val props = TribunalProperties()
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
 
+    private val moderatorBondService = mock(ModeratorBondService::class.java)
+    private val calibrationService = mock(CalibrationService::class.java)
+
     private val service =
         TribunalQueryService(
             caseRepository,
@@ -34,6 +39,8 @@ class TribunalQueryServiceTest {
             userRepository,
             fairPlayQueryService,
             appealPolicy,
+            moderatorBondService,
+            calibrationService,
             props,
         )
 
@@ -211,10 +218,33 @@ class TribunalQueryServiceTest {
             )
         given(userRepository.findById(9L)).willReturn(Optional.of(user))
         given(moderatorService.eligibility(9L)).willReturn(
-            EligibilitySnapshot(95, 90, 4101, 500, 60, 6),
+            EligibilitySnapshot(
+                reputationHave = 95,
+                reputationNeed = 90,
+                gamesHave = 4101,
+                gamesNeed = 500,
+                accountAgeMonthsHave = 60,
+                accountAgeMonthsNeed = 6,
+                calibrationPassed = true,
+                calibrationScore = 7,
+                calibrationPassMark = 6,
+                calibrationQuestions = 8,
+                bondHeldUsd = BigDecimal("20.00"),
+                bondRequiredUsd = BigDecimal("20.00"),
+            ),
         )
         given(moderatorService.accuracyPct("mod")).willReturn(94)
         given(moderatorService.reviewedCount("mod")).willReturn(117)
+        given(moderatorBondService.state(9L)).willReturn(
+            ModeratorBondDto(
+                requiredUsd = BigDecimal("20.00"),
+                heldUsd = BigDecimal("20.00"),
+                state = ModeratorBondState.HELD,
+                postedAt = 1_700_000_000_000,
+                settledAt = null,
+                returnAccuracyPct = 70,
+            ),
+        )
 
         val dto = service.moderatorStatus(9L)
 
@@ -223,6 +253,52 @@ class TribunalQueryServiceTest {
         assertThat(dto.reviewedCount).isEqualTo(117)
         assertThat(dto.eligibility.meetsAll).isTrue()
         assertThat(dto.eligibility.gamesHave).isEqualTo(4101)
+        assertThat(dto.bond.heldUsd).isEqualByComparingTo("20.00")
+    }
+
+    @Test
+    fun `a candidate who has earned the three axes but done neither step is baseline-only`() {
+        val user =
+            User(
+                id = 9L,
+                email = "c@example.com",
+                nickname = "cand",
+                roles = listOf(UserRole.USER),
+                reputation = 95,
+            )
+
+        given(userRepository.findById(9L)).willReturn(Optional.of(user))
+        given(moderatorService.eligibility(9L)).willReturn(
+            EligibilitySnapshot(
+                reputationHave = 95,
+                reputationNeed = 90,
+                gamesHave = 4101,
+                gamesNeed = 500,
+                accountAgeMonthsHave = 60,
+                accountAgeMonthsNeed = 6,
+                calibrationPassMark = 6,
+                calibrationQuestions = 8,
+                bondRequiredUsd = BigDecimal("20.00"),
+            ),
+        )
+        given(moderatorBondService.state(9L)).willReturn(
+            ModeratorBondDto(
+                requiredUsd = BigDecimal("20.00"),
+                heldUsd = BigDecimal.ZERO,
+                state = null,
+                postedAt = null,
+                settledAt = null,
+                returnAccuracyPct = 70,
+            ),
+        )
+
+        val dto = service.moderatorStatus(9L)
+
+        // Both ship: the client enables the button on the baseline and reads
+        // meetsAll to know whether the last two steps are done.
+        assertThat(dto.eligibility.meetsBaseline).isTrue()
+        assertThat(dto.eligibility.meetsAll).isFalse()
+        assertThat(dto.bond.heldUsd).isEqualByComparingTo("0")
     }
 
     // --------------------------------------------------------- appeal state

@@ -78,4 +78,25 @@ enum class ApiErrorCode {
      * other way round.
      */
     REPUTATION_REVERIFY_EMAIL,
+
+    /**
+     * The moderator calibration test cannot be sat right now: there are not
+     * enough resolved, unanimous cases to draw a paper from.
+     *
+     * Transient and nothing is spent, exactly like [APPEAL_NO_REVIEWERS] — the
+     * client says "try again later", never "you cannot moderate".
+     */
+    CALIBRATION_NO_CASES,
+
+    /** A calibration attempt is inside its cooldown. Says when it lifts. */
+    CALIBRATION_COOLDOWN,
+
+    /** Becoming a moderator was refused because the calibration is not passed. */
+    CALIBRATION_REQUIRED,
+
+    /** Becoming a moderator was refused because the bond is not posted. */
+    BOND_REQUIRED,
+
+    /** The bond could not be posted because the balance does not cover it. */
+    BOND_INSUFFICIENT_FUNDS,
 }

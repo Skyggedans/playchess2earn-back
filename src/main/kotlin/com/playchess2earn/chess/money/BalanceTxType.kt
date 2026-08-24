@@ -77,4 +77,20 @@ enum class BalanceTxType {
      * `balance_transactions.type` CHECK — see V97.
      */
     MISSION_REWARD,
+
+    /**
+     * A moderator's good-faith bond, kept when they retired below the published
+     * accuracy floor. Debited from them and credited to nobody — the same
+     * implicit house cut [SPONSORSHIP_FEE] uses.
+     *
+     * There is deliberately no `MODERATOR_BOND_RETURNED`: a returned bond rides
+     * [GAME_RESERVE_RELEASE], because `heldByUser` sums only the two reserve
+     * types and a bespoke release value would be invisible to it — corrupting
+     * the "no escrow left" guard for every module at once. V90 and V97 both
+     * spell this out.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V101.
+     */
+    MODERATOR_BOND_SLASHED,
 }

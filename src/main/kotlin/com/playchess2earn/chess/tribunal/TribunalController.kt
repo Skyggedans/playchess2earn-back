@@ -4,7 +4,12 @@ import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.tribunal.dto.AppealRequest
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
+import com.playchess2earn.chess.tribunal.dto.CalibrationResultDto
+import com.playchess2earn.chess.tribunal.dto.CalibrationSessionDto
+import com.playchess2earn.chess.tribunal.dto.CalibrationStateDto
 import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
+import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
+import com.playchess2earn.chess.tribunal.dto.SubmitCalibrationRequest
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
 import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
@@ -12,6 +17,7 @@ import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -25,6 +31,8 @@ class TribunalController(
     private val tribunalService: TribunalService,
     private val tribunalQueryService: TribunalQueryService,
     private val tribunalModeratorService: TribunalModeratorService,
+    private val calibrationService: CalibrationService,
+    private val moderatorBondService: ModeratorBondService,
     private val userService: UserService,
 ) {
     /** Open cases (public). Per-viewer review flags when the caller is signed in. */
@@ -61,6 +69,65 @@ class TribunalController(
         val user = userService.getAuthenticatedUser(authentication)
 
         return tribunalQueryService.dossier(caseId, user.nickname)
+    }
+
+    /**
+     * Where the caller stands on the calibration test, or 204 when they have
+     * never sat it — the `myAppeal` precedent.
+     *
+     * Deliberately NOT behind `hasAuthority(MODERATOR)`: a candidate sitting
+     * the test is by definition not a moderator yet, and the role on this path
+     * would lock out exactly the people it exists for. The permitAll rules
+     * under `/tribunal` are all literals, so these six fall through to
+     * `anyRequest authenticated`, which is what is wanted.
+     */
+    @GetMapping("/calibration")
+    fun calibrationState(authentication: Authentication): ResponseEntity<CalibrationStateDto> {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return calibrationService.state(user.id!!)?.let { ResponseEntity.ok(it) }
+            ?: ResponseEntity.noContent().build()
+    }
+
+    /** Start a sitting, or resume the one already in flight. */
+    @PostMapping("/calibration")
+    fun startCalibration(authentication: Authentication): CalibrationSessionDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return calibrationService.start(user.id!!, user.nickname)
+    }
+
+    @PostMapping("/calibration/{sessionId}")
+    fun submitCalibration(
+        authentication: Authentication,
+        @PathVariable sessionId: Long,
+        @Valid @RequestBody request: SubmitCalibrationRequest,
+    ): CalibrationResultDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return calibrationService.submit(user.id!!, sessionId, request.answers)
+    }
+
+    @GetMapping("/bond")
+    fun bond(authentication: Authentication): ModeratorBondDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return moderatorBondService.state(user.id!!)
+    }
+
+    @PostMapping("/bond")
+    fun postBond(authentication: Authentication): ModeratorBondDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return moderatorBondService.post(user.id!!)
+    }
+
+    /** Retire: drop the role and settle the bond. */
+    @DeleteMapping("/bond")
+    fun retire(authentication: Authentication): ModeratorBondDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return moderatorBondService.retire(user.id!!)
     }
 
     /** Seal a blind vote (MODERATOR only, enforced in the security config). */

@@ -568,5 +568,17 @@ class MoneyService(
          * between them is one in which the money is spendable.
          */
         const val REF_SPONSORSHIP = "Sponsorship"
+
+        /**
+         * A moderator's good-faith bond, held on their own balance for as long
+         * as they moderate.
+         *
+         * Its own reference type rather than [REF_TRIBUNAL_CASE]: that one
+         * carries fair-play movements, which are settlements and not escrow,
+         * and a bond IS escrow — one holder, one amount, released whole. The
+         * reference id is the user id, so `heldByUser` for this pair has
+         * exactly one entry.
+         */
+        const val REF_MODERATOR_BOND = "ModeratorBond"
     }
 }

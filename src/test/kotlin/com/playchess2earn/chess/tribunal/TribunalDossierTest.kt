@@ -37,6 +37,8 @@ class TribunalDossierTest {
             userRepository,
             fairPlayQueryService,
             appealPolicy,
+            mock(ModeratorBondService::class.java),
+            mock(CalibrationService::class.java),
             props,
         )
 

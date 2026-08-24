@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserGameStatsProvider
 import com.playchess2earn.chess.user.UserRepository
@@ -9,6 +11,7 @@ import com.playchess2earn.chess.user.copy
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -28,6 +31,8 @@ class TribunalModeratorService(
     private val userGameStatsProvider: UserGameStatsProvider,
     private val tribunalCaseRepository: TribunalCaseRepository,
     private val tribunalVoteRepository: TribunalVoteRepository,
+    private val calibrationSessionRepository: CalibrationSessionRepository,
+    private val moderatorBondRepository: ModeratorBondRepository,
     private val props: TribunalModeratorProperties,
 ) {
     fun isModerator(userId: Long): Boolean = UserRole.MODERATOR in load(userId).roles
@@ -36,6 +41,7 @@ class TribunalModeratorService(
 
     fun eligibility(userId: Long): EligibilitySnapshot {
         val user = load(userId)
+        val latest = calibrationSessionRepository.findFirstByUserIdOrderByStartedAtDesc(userId)
 
         return EligibilitySnapshot(
             reputationHave = user.reputation,
@@ -44,21 +50,66 @@ class TribunalModeratorService(
             gamesNeed = props.minGames,
             accountAgeMonthsHave = accountAgeMonths(user),
             accountAgeMonthsNeed = props.minAccountAgeMonths,
+            calibrationPassed = calibrationSessionRepository.existsByUserIdAndPassedTrue(userId),
+            calibrationScore = latest?.score,
+            calibrationPassMark = props.calibrationPassMark,
+            calibrationQuestions = props.calibrationQuestions,
+            bondHeldUsd = bondHeldUsd(userId),
+            bondRequiredUsd = props.bondUsd,
         )
     }
 
+    /**
+     * Grants the role, once all five requirements hold.
+     *
+     * Three refusals rather than one: each is a different sentence to the
+     * candidate and a different next step — wait, sit the test, post the bond.
+     * That is the doctrine `AppealBlockReason` states in writing ("never a
+     * generic no").
+     */
     @Transactional
     fun becomeModerator(userId: Long): User {
         val user = load(userId)
 
         if (UserRole.MODERATOR in user.roles) return user
 
-        if (!eligibility(userId).meetsAll) {
+        val snapshot = eligibility(userId)
+
+        if (!snapshot.meetsBaseline) {
             throw ApiException(HttpStatus.FORBIDDEN, "Not eligible to become a moderator")
+        }
+
+        if (!snapshot.calibrationPassed) {
+            throw CodedApiException(
+                HttpStatus.FORBIDDEN,
+                ApiErrorCode.CALIBRATION_REQUIRED,
+                "Pass the calibration test first",
+            )
+        }
+
+        if (snapshot.bondHeldUsd < snapshot.bondRequiredUsd) {
+            throw CodedApiException(
+                HttpStatus.FORBIDDEN,
+                ApiErrorCode.BOND_REQUIRED,
+                "Post the good-faith bond first",
+            )
         }
 
         return userRepository.save(user.copy(roles = user.roles + UserRole.MODERATOR))
     }
+
+    /**
+     * Read straight off the bond row rather than through `ModeratorBondService`.
+     *
+     * That service depends on this one (retirement asks for the accuracy), so
+     * reaching back the other way would be a cycle between two beans.
+     */
+    private fun bondHeldUsd(userId: Long): BigDecimal =
+        moderatorBondRepository
+            .findByUserId(userId)
+            ?.takeIf { it.state == ModeratorBondState.HELD }
+            ?.amountUsd
+            ?: BigDecimal.ZERO
 
     /** The Tribunal reviewer pool — nicknames holding the MODERATOR role. */
     fun moderatorNicknames(): List<String> = userRepository.findNicknamesByRole(UserRole.MODERATOR)

@@ -28,6 +28,8 @@ class TribunalQueryService(
     private val userRepository: UserRepository,
     private val fairPlayQueryService: FairPlayQueryService,
     private val appealPolicy: TribunalAppealPolicy,
+    private val moderatorBondService: ModeratorBondService,
+    private val calibrationService: CalibrationService,
     private val props: TribunalProperties,
 ) {
     fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
@@ -257,8 +259,17 @@ class TribunalQueryService(
                     gamesNeed = snapshot.gamesNeed,
                     accountAgeMonthsHave = snapshot.accountAgeMonthsHave,
                     accountAgeMonthsNeed = snapshot.accountAgeMonthsNeed,
+                    calibrationPassed = snapshot.calibrationPassed,
+                    calibrationScore = snapshot.calibrationScore,
+                    calibrationPassMark = snapshot.calibrationPassMark,
+                    calibrationQuestions = snapshot.calibrationQuestions,
+                    bondHeldUsd = snapshot.bondHeldUsd,
+                    bondRequiredUsd = snapshot.bondRequiredUsd,
+                    meetsBaseline = snapshot.meetsBaseline,
                     meetsAll = snapshot.meetsAll,
                 ),
+            bond = moderatorBondService.state(userId),
+            calibration = calibrationService.state(userId),
         )
     }
 

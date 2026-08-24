@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal.dto
 
 import com.playchess2earn.chess.tribunal.CaseStatus
+import com.playchess2earn.chess.tribunal.ModeratorBondState
 import com.playchess2earn.chess.tribunal.TribunalCaseType
 import com.playchess2earn.chess.tribunal.Verdict
 import com.playchess2earn.chess.tribunal.VoteChoice
@@ -101,16 +102,108 @@ data class EligibilityDto(
     val gamesNeed: Int,
     val accountAgeMonthsHave: Int,
     val accountAgeMonthsNeed: Int,
+    val calibrationPassed: Boolean,
+    val calibrationScore: Int?,
+    val calibrationPassMark: Int,
+    val calibrationQuestions: Int,
+    val bondHeldUsd: BigDecimal,
+    val bondRequiredUsd: BigDecimal,
+    /**
+     * The three earned axes alone.
+     *
+     * Shipped alongside [meetsAll] because the client's call to action is
+     * enabled on the latter — which now also demands a calibration pass and a
+     * posted bond, neither of which can be started without pressing it.
+     */
+    val meetsBaseline: Boolean,
     val meetsAll: Boolean,
 )
 
-/** The current user's moderator status + eligibility. Fine-pool earnings are
- *  informational only (no money module) and rendered as static copy client-side. */
+/** The current user's moderator status + eligibility. */
 data class TribunalModeratorStatusDto(
     val isModerator: Boolean,
     val accuracyPct: Int?,
     val reviewedCount: Int?,
     val eligibility: EligibilityDto,
+    val bond: ModeratorBondDto,
+    /** Null when the account has never sat the test. */
+    val calibration: CalibrationStateDto?,
+)
+
+/**
+ * The bond, as the moderator screen reads it.
+ *
+ * [requiredUsd] and [returnAccuracyPct] ride along so the published copy can
+ * interpolate them rather than restate them — the two drifting apart is the
+ * failure `TribunalProperties.votingWindow` records having already happened.
+ */
+data class ModeratorBondDto(
+    val requiredUsd: BigDecimal,
+    val heldUsd: BigDecimal,
+    val state: ModeratorBondState?,
+    val postedAt: Long?,
+    val settledAt: Long?,
+    val returnAccuracyPct: Int,
+)
+
+/** Where a candidate stands on the calibration test. Timestamps are epoch ms. */
+data class CalibrationStateDto(
+    val attempt: Int,
+    val questionsAsked: Int,
+    val passMark: Int,
+    val score: Int?,
+    val passed: Boolean,
+    val submittedAt: Long?,
+    /** When another attempt may be started; null when there is nothing to wait for. */
+    val retakeAvailableAt: Long?,
+    /** The sitting still open right now, if any. */
+    val liveSessionId: Long?,
+    val liveExpiresAt: Long?,
+)
+
+/**
+ * One question: the public face of a decided case.
+ *
+ * Deliberately the same four fields the open-case list shows and no more — a
+ * candidate who could read the verdict, the panel or the dossier is not being
+ * tested.
+ */
+data class CalibrationQuestionDto(
+    val position: Int,
+    val caseId: Long,
+    val type: TribunalCaseType,
+    val title: String,
+    val evidence: String?,
+    val stake: BigDecimal?,
+)
+
+/** A sitting, handed out at start and again on resume. */
+data class CalibrationSessionDto(
+    val sessionId: Long,
+    val expiresAt: Long,
+    val passMark: Int,
+    val questions: List<CalibrationQuestionDto>,
+)
+
+/** One answer in the submitted paper. */
+data class CalibrationAnswerRequest(
+    val position: Int,
+    val choice: VoteChoice,
+)
+
+/** POST body for submitting a sitting. */
+data class SubmitCalibrationRequest(
+    val answers: List<CalibrationAnswerRequest>,
+)
+
+/** How a sitting came out. */
+data class CalibrationResultDto(
+    val sessionId: Long,
+    val score: Int,
+    val questionsAsked: Int,
+    val passMark: Int,
+    val passed: Boolean,
+    val retakeAvailableAt: Long?,
 )
 
 /** POST body for sealing a vote. */

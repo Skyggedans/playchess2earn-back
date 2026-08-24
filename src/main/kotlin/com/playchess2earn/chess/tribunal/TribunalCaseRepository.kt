@@ -2,9 +2,38 @@ package com.playchess2earn.chess.tribunal
 
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import java.util.Date
 
 interface TribunalCaseRepository : JpaRepository<TribunalCase, Long> {
+    /**
+     * Resolved cases fit to be asked about in a calibration test.
+     *
+     * Timed-out cases are out for the same reason accuracy scoring excludes
+     * them ([TribunalModeratorService.resolvedVerdicts]): a verdict the clock
+     * reached is not one a panel reached. Overturned cases are out because the
+     * recorded verdict is now the WRONG answer. Appeal rows are out because
+     * they ask a different question. The candidate's own cases are out for the
+     * obvious reason.
+     *
+     * Unanimity is checked in the service, where the votes are: a 4-of-5 case
+     * is one reasonable people disagreed about, and marking a candidate wrong
+     * on it would be the same error the accuracy scoring already refuses.
+     */
+    @Query(
+        """
+        select c from TribunalCase c
+        where c.status = com.playchess2earn.chess.tribunal.CaseStatus.RESOLVED
+          and c.verdict is not null
+          and c.timedOut = false
+          and c.overturnedAt is null
+          and c.appealOfCaseId is null
+          and c.accusedNickname <> :nickname
+          and (c.reporterNickname is null or c.reporterNickname <> :nickname)
+        """,
+    )
+    fun findCalibrationCandidates(@Param("nickname") nickname: String): List<TribunalCase>
+
     fun findAllByStatusOrderByClosesAtAsc(status: CaseStatus): List<TribunalCase>
 
     fun findAllByStatusOrderByResolvedAtDesc(status: CaseStatus): List<TribunalCase>

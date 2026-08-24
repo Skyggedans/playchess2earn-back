@@ -84,7 +84,7 @@ class BalanceTxTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("84")
-            .target("97")
+            .target("101")
             .load()
             .also { it.baseline() }
             .migrate()
@@ -127,6 +127,20 @@ class BalanceTxTypeCheckMigrationTest {
         listOf(BalanceTxType.SPONSORSHIP_SPEND, BalanceTxType.SPONSORSHIP_FEE).forEach { type ->
             assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
         }
+    }
+
+    @Test
+    fun `the slashed moderator bond is the one V101 is for`() {
+        migrate()
+
+        assertThat(insert(BalanceTxType.MODERATOR_BOND_SLASHED.name).isSuccess).isTrue()
+    }
+
+    @Test
+    fun `a returned bond comes back as an ordinary release, like every other`() {
+        // Same reason V90 and V97 give for their absent refund values: a
+        // bespoke release type is invisible to `heldByUser`.
+        assertThat(BalanceTxType.entries.map { it.name }).doesNotContain("MODERATOR_BOND_RETURNED")
     }
 
     @Test
