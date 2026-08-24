@@ -60,18 +60,27 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
     ): BigDecimal
 
     /**
-     * One cursor page of a user's ledger, newest first — [before] exclusive.
+     * One cursor page of a user's ledger, newest first — [before] exclusive, or
+     * the newest page when it is null.
      *
      * A cursor rather than an offset because the caller merges this with other
      * sources: an offset would slide as new rows land at the head. Paged rather
      * than filtered in memory because a heavy account's ledger is unbounded and
      * this endpoint is public.
+     *
+     * The cursor-less first page is [findByTypeNewest], a second query rather
+     * than a null parameter here: an untyped `? is null` leaves Postgres unable
+     * to infer the parameter's type, and a far-future sentinel is worse still —
+     * `Date(Long.MAX_VALUE)` is year 292278994, which Postgres rejects with
+     * "timestamp out of range".
      */
     @Query(
         """
         select t
         from BalanceTransaction t
-        where t.user.id = :userId and t.type in :types and t.createdAt < :before
+        where t.user.id = :userId
+          and t.type in :types
+          and t.createdAt < :before
         order by t.createdAt desc
         """,
     )
@@ -79,6 +88,21 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         @Param("userId") userId: Long,
         @Param("types") types: Collection<BalanceTxType>,
         @Param("before") before: Date,
+        pageable: Pageable,
+    ): List<BalanceTransaction>
+
+    /** The newest page — see [findByTypeBefore] for why this is its own query. */
+    @Query(
+        """
+        select t
+        from BalanceTransaction t
+        where t.user.id = :userId and t.type in :types
+        order by t.createdAt desc
+        """,
+    )
+    fun findByTypeNewest(
+        @Param("userId") userId: Long,
+        @Param("types") types: Collection<BalanceTxType>,
         pageable: Pageable,
     ): List<BalanceTransaction>
 

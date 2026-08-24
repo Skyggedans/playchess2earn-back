@@ -64,7 +64,7 @@ class ActivityQueryService(
         val size = limit.coerceIn(1, MAX_LIMIT)
 
         val events =
-            ledgerEvents(userId, isOwner, cursor, size) + reputationEvents(userId) + gameEvents(userId, isOwner)
+            ledgerEvents(userId, isOwner, before, size) + reputationEvents(userId) + gameEvents(userId, isOwner)
 
         return events
             .filter { it.at < cursor }
@@ -82,7 +82,7 @@ class ActivityQueryService(
     private fun ledgerEvents(
         userId: Long,
         isOwner: Boolean,
-        cursor: Long,
+        before: Long?,
         size: Int,
     ): List<ActivityEventDto> {
         val visible = if (isOwner) LEDGER_KINDS.keys else LEDGER_KINDS.keys.filter { LEDGER_KINDS[it] in PUBLIC_KINDS }
@@ -92,13 +92,17 @@ class ActivityQueryService(
         // Cursor and limit pushed into the query, not applied after the fact: a
         // heavy account's ledger has no ceiling and this endpoint is public.
         // `size` rows is enough — the merge can only ever take `size` in total.
+        val page = PageRequest.of(0, size)
+
+        // Two queries rather than a sentinel cursor: `Date(Long.MAX_VALUE)` is
+        // year 292278994 and Postgres refuses it, so the first page — the only
+        // page most callers ever ask for — would always fail.
         val rows =
-            balanceTransactionRepository.findByTypeBefore(
-                userId = userId,
-                types = visible,
-                before = Date(cursor),
-                pageable = PageRequest.of(0, size),
-            )
+            if (before == null) {
+                balanceTransactionRepository.findByTypeNewest(userId, visible, page)
+            } else {
+                balanceTransactionRepository.findByTypeBefore(userId, visible, Date(before), page)
+            }
 
         val tournamentNames = tournamentNamesFor(rows)
 

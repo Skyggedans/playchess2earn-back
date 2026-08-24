@@ -37,6 +37,18 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
     ): List<ChatMessage>
 
     /**
+     * The newest page of a direct thread — the cursor-less first read.
+     *
+     * A separate method rather than passing a far-future sentinel to the one
+     * above: `Date(Long.MAX_VALUE)` is year 292278994, which Postgres rejects
+     * with "timestamp out of range", so the first page of every thread would
+     * have 500'd.
+     */
+    fun findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(
+        lobbyGameId: String,
+    ): List<ChatMessage>
+
+    /**
      * Unread messages from the other side of a thread, against a per-side
      * high-water mark.
      */

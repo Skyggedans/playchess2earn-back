@@ -120,6 +120,25 @@ class ActivityQueryServiceTest {
                 .sortedByDescending { it.createdAt?.time ?: 0L }
                 .take(pageable.pageSize)
         }
+
+        // The cursor-less first page is a SECOND query, not a null parameter:
+        // Postgres cannot infer the type of a bare `? is null`, and the
+        // far-future sentinel it replaced was out of timestamp range outright.
+        given(
+            balanceTransactionRepository.findByTypeNewest(
+                anyLong(),
+                nn(any()),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willAnswer { invocation ->
+            val types = invocation.getArgument<Collection<BalanceTxType>>(1)
+            val pageable = invocation.getArgument<Pageable>(2)
+
+            ledger
+                .filter { it.type in types }
+                .sortedByDescending { it.createdAt?.time ?: 0L }
+                .take(pageable.pageSize)
+        }
         given(reputationQueryService.getEvents(anyLong())).willReturn(reputation)
         given(gameService.getUserHistory(anyLong())).willReturn(games)
         given(tournamentRepository.findAllById(anyIterable())).willReturn(tournaments)

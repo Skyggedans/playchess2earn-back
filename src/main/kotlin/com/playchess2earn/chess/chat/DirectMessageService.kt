@@ -180,11 +180,18 @@ class DirectMessageService(
         val me = userService.getAuthenticatedUser(authentication)
         val conversation = load(conversationId, me.id!!)
 
-        return chatRepository
-            .findTop50ByLobbyGameIdAndHiddenFalseAndCreatedAtBeforeOrderByCreatedAtDesc(
-                conversation.roomKey,
-                before ?: Date(Long.MAX_VALUE),
-            ).take(limits.directPageSize)
+        val page =
+            if (before == null) {
+                chatRepository.findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(conversation.roomKey)
+            } else {
+                chatRepository.findTop50ByLobbyGameIdAndHiddenFalseAndCreatedAtBeforeOrderByCreatedAtDesc(
+                    conversation.roomKey,
+                    before,
+                )
+            }
+
+        return page
+            .take(limits.directPageSize)
             .asReversed()
             .map { chatMapper.mapToStompDto(it) }
     }

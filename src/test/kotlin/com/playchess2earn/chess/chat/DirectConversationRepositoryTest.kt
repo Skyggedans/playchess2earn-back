@@ -155,6 +155,24 @@ class DirectConversationRepositoryTest : PostgresRepositoryTest() {
         assertThat(page.map { it.content }).containsExactly("first")
     }
 
+    // The bug this pins: a first page built as `Date(Long.MAX_VALUE)` is year
+    // 292278994, which Postgres rejects outright — so every thread's first read
+    // 500'd, and no in-memory test could see it.
+    @Test
+    fun `the newest page needs no cursor at all`() {
+        val alice = user("alice")
+        val bob = user("bob")
+        val room = DirectConversation.roomKeyFor(alice.id!!, bob.id!!)
+
+        chatRepository.saveAndFlush(
+            ChatMessage(type = ChatMessageType.PRIVATE, content = "hello", lobbyGameId = room, fromUser = bob),
+        )
+
+        val page = chatRepository.findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(room)
+
+        assertThat(page.map { it.content }).containsExactly("hello")
+    }
+
     @Test
     fun `the room key is the same whichever side asks for it`() {
         assertThat(DirectConversation.roomKeyFor(9, 4)).isEqualTo(DirectConversation.roomKeyFor(4, 9))
