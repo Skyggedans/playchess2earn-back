@@ -117,4 +117,15 @@ data class UserDto(
      */
     @param:JsonProperty("responsibleBreak")
     val responsibleBreak: ResponsibleBreakDto? = null,
+    /**
+     * Tier badge derived from [rating] (GM/IM/FM/CM), or null below CM — the
+     * same derivation `PlayerDto.title` already ships on the leaderboard.
+     *
+     * Derived, so MapStruct has no source for it and it must be nullable for
+     * exactly the reason [challengePolicy] is; filled in by
+     * [com.playchess2earn.chess.user.UserService]. Do NOT add a `@Mapping` for
+     * it — a mapping with no source is the documented NPE-then-mystery-401.
+     */
+    @param:JsonProperty("title")
+    val title: String? = null,
 )

@@ -111,4 +111,25 @@ class UserMapperTest {
 
         assertThat(json).doesNotContain("\"e\"").doesNotContain("private@example.com")
     }
+
+    /**
+     * The tier badge is DERIVED from the rating, so the mapper has no source for
+     * it and must leave it null — `UserService` fills it in.
+     *
+     * Pinned because the failure mode of "fixing" this with a `@Mapping` is not
+     * a wrong badge: a non-null Kotlin DTO field with no source NPEs inside
+     * MapStruct and surfaces as a mystery 401 on `/user/@me`.
+     */
+    @Test
+    fun mapToDtoLeavesTheDerivedTitleUnset() {
+        val user =
+            User(
+                email = "gm@example.com",
+                nickname = "winged004",
+                roles = emptyList(),
+                rating = 2600,
+            )
+
+        assertThat(mapper.mapToDto(user).title).isNull()
+    }
 }

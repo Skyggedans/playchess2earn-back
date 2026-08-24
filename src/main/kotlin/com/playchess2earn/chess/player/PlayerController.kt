@@ -4,6 +4,7 @@ import com.playchess2earn.chess.player.dto.PlayersResponseDto
 import com.playchess2earn.chess.player.dto.PlayersStatsDto
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.user.UserService
 import org.springframework.data.domain.Pageable
 import org.springframework.security.core.Authentication

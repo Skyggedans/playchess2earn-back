@@ -1,9 +1,15 @@
-package com.playchess2earn.chess.player
+package com.playchess2earn.chess.shared.rating
 
 
 /**
- * A player's tier badge. The system holds no FIDE titles, so the tier is derived
- * from the headline rating — the same value the leaderboard already ranks on.
+ * A player's tier badge.
+ *
+ * In `shared` rather than `player` because `user` needs it too and
+ * `player -> user` already exists — the same reason [ReputationBand] lives
+ * beside it.
+ *
+ * The system holds no FIDE titles, so the tier is derived from the headline
+ * rating — the same value the leaderboard already ranks on.
  * Bands are inclusive of [minRating] up to (but not including) the next tier.
  */
 enum class PlayerTitle(val minRating: Int) {

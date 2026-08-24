@@ -10,6 +10,7 @@ import com.playchess2earn.chess.player.dto.PlayerDto
 import com.playchess2earn.chess.player.dto.PlayersResponseDto
 import com.playchess2earn.chess.player.dto.PlayersStatsDto
 import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable

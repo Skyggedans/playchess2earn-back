@@ -2,6 +2,7 @@ package com.playchess2earn.chess.player
 
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.rating.PlayerTitle
 
 
 /**

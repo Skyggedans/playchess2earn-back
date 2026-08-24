@@ -1,0 +1,83 @@
+package com.playchess2earn.chess.user
+
+import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
+import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import com.playchess2earn.chess.user.dto.UserDto
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.springframework.context.ApplicationEventPublisher
+
+/**
+ * The tier badge on a public profile.
+ *
+ * Derived from the headline rating, the same way `PlayerDto.title` already is
+ * for the leaderboard — two surfaces showing different badges for one player
+ * would be the bug worth catching, so both read `PlayerTitle`.
+ */
+class UserServiceTitleTest {
+    private val userRepository = mock(UserRepository::class.java)
+    private val userMapper = mock(UserMapper::class.java)
+    private val userGameStatsProvider = mock(UserGameStatsProvider::class.java)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
+
+    private val service =
+        UserService(
+            userRepository = userRepository,
+            tokenRepository = mock(TokenRepository::class.java),
+            passwordEncoder = mock(org.springframework.security.crypto.password.PasswordEncoder::class.java),
+            userMapper = userMapper,
+            eventPublisher = mock(ApplicationEventPublisher::class.java),
+            fileService = mock(FileService::class.java),
+            jwtProvider = mock(JwtProvider::class.java),
+            userGameStatsProvider = userGameStatsProvider,
+            userChallengePolicyProvider = mock(UserChallengePolicyProvider::class.java),
+            sessionService = mock(SessionService::class.java),
+            accountLockProvider = mock(AccountLockProvider::class.java),
+            chatMuteProvider = mock(ChatMuteProvider::class.java),
+            responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+        )
+
+    private fun titleFor(rating: Int): String? {
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER), rating = rating)
+
+        given(userRepository.findByNickname("u")).willReturn(user)
+        given(userMapper.mapToDto(nn(any(User::class.java))))
+            .willReturn(
+                UserDto(
+                    id = 1L,
+                    email = "u@example.com",
+                    nickname = "u",
+                    roles = emptyList(),
+                    rating = rating,
+                ),
+            )
+        given(userGameStatsProvider.statsFor(1L)).willReturn(UserGameStats(0L, 0, 0))
+
+        return service.getUser("u").title
+    }
+
+    @Test
+    fun `a grandmaster rating earns the top badge`() {
+        assertThat(titleFor(2600)).isEqualTo("GM")
+    }
+
+    @Test
+    fun `the bands are inclusive of their floor`() {
+        assertThat(titleFor(1900)).isEqualTo("CM")
+        assertThat(titleFor(1899)).isNull()
+    }
+
+    @Test
+    fun `an ordinary rating earns no badge at all, rather than an empty one`() {
+        // Null, not "": the client renders the badge only when there is one, and
+        // an empty string would draw an empty chip.
+        assertThat(titleFor(1500)).isNull()
+    }
+}

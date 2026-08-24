@@ -38,6 +38,26 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         @Param("since") since: Date,
     ): BigDecimal
 
+    /**
+     * Signed sum of [types] over all time — [sumAmountSince]'s twin, without a
+     * sentinel epoch at the call site.
+     *
+     * Which types to pass is the caller's decision on exactly the same terms;
+     * see [sumAmountSince]. Served by `idx_balance_transactions_user` on its
+     * leading column.
+     */
+    @Query(
+        """
+        select coalesce(sum(t.amount), 0)
+        from BalanceTransaction t
+        where t.user.id = :userId and t.type in :types
+        """,
+    )
+    fun sumAmountByType(
+        @Param("userId") userId: Long,
+        @Param("types") types: Collection<BalanceTxType>,
+    ): BigDecimal
+
     @Query(
         """
         select count(t)

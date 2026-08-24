@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
@@ -119,6 +120,15 @@ class UserService(
         )
     }
 
+    /**
+     * Overlays the tier badge the headline rating earns.
+     *
+     * Derived here rather than mapped, because [PlayerTitle] is a function of
+     * `rating` and nothing stores it — the same reason `PlayerService` derives
+     * it for the leaderboard rather than reading a column.
+     */
+    private fun withTitle(dto: UserDto): UserDto = dto.copy(title = PlayerTitle.of(dto.rating)?.name)
+
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
         val userId = dto.id ?: return dto
@@ -197,8 +207,10 @@ class UserService(
                 ?.let { userChallengePolicyProvider.challengePolicyFor(it) }
                 ?: AudiencePolicy.EVERYONE
 
-        return withGameStats(
-            userMapper.mapToDto(user).copy(challengePolicy = challengePolicy),
+        return withTitle(
+            withGameStats(
+                userMapper.mapToDto(user).copy(challengePolicy = challengePolicy),
+            ),
         )
     }
 
@@ -218,8 +230,10 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = withOwnEmail(userMapper.mapToDto(user), user)
 
-        return withResponsibleBreak(
-            withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles)))),
+        return withTitle(
+            withResponsibleBreak(
+                withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles)))),
+            ),
         )
     }
 
