@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.shared.event.PuzzleSolvedEvent
 import com.playchess2earn.chess.user.User
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
@@ -22,6 +24,7 @@ import java.time.LocalDate
 class PuzzleStatsService(
     private val statsRepository: PuzzleStatsRepository,
     private val clock: Clock,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     fun findOrNull(userId: Long): PuzzleStats? = statsRepository.findByUserId(userId)
 
@@ -58,6 +61,16 @@ class PuzzleStatsService(
                 dayStreak = streak,
                 bestStreak = maxOf(row.bestStreak, streak),
                 lastSolvedOn = today,
+            ),
+        )
+
+        // Carries the streak *after* folding this solve in, so a listener never
+        // has to guess whether the number it sees includes what just happened.
+        eventPublisher.publishEvent(
+            PuzzleSolvedEvent(
+                userId = user.id!!,
+                dayStreak = streak,
+                isFirstToday = row.lastSolvedOn != today,
             ),
         )
     }

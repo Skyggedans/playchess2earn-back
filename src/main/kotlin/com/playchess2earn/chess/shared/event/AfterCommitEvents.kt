@@ -384,6 +384,40 @@ data class ResponsibleBreakEndedEvent(
  * withdrew did not finish, and somebody who joined and never got paired did not
  * either.
  */
+/**
+ * A referral became real: the invitee played a staked game.
+ *
+ * Published from inside the ACTIVE guard that already makes activation happen
+ * once per invitee, so this fires exactly once however many rematch rounds
+ * re-run the path that triggers it.
+ *
+ * The platform's own referral bonus is unaffected — a sponsor mission on top of
+ * it pays the referrer twice for the same friend, which is the intent.
+ */
+/**
+ * Somebody solved a puzzle, and where that leaves their streak.
+ *
+ * The first domain event the `puzzle` module has ever published — until now it
+ * only broadcast over STOMP, which nothing server-side can listen to.
+ *
+ * [dayStreak] is the streak **after** folding this solve in, and it is a
+ * calendar-day streak kept platform-wide. It is not "three during this event",
+ * and a mission built on it has to say days.
+ *
+ * [isFirstToday] distinguishes the day's first solve from the fifth, so a
+ * once-a-day mission does not have to guess.
+ */
+data class PuzzleSolvedEvent(
+    val userId: Long,
+    val dayStreak: Int,
+    val isFirstToday: Boolean,
+)
+
+data class ReferralActivatedEvent(
+    val referrerUserId: Long,
+    val inviteeUserId: Long,
+)
+
 data class TournamentCompletedEvent(
     val tournamentId: String,
     /** Who finished, and how many games each of them played. */

@@ -2,7 +2,9 @@ package com.playchess2earn.chess.referral
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.shared.event.ReferralActivatedEvent
 import com.playchess2earn.chess.user.UserRepository
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -21,6 +23,7 @@ class ReferralService(
     private val referralRepository: ReferralRepository,
     private val referralVisitRepository: ReferralVisitRepository,
     private val properties: ReferralProperties,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
      * The user's code, issuing one on first use. Mirrors
@@ -109,6 +112,16 @@ class ReferralService(
                 friendBonusAmount = properties.friendBonus,
                 activatedAt = Date.from(now),
                 availableAt = Date.from(now.plus(properties.clearingWindow)),
+            ),
+        )
+
+        // Inside the guard, so it inherits the idempotency the guard already
+        // gives: one friend, one activation, one event — however many times a
+        // rematch round re-runs the caller.
+        eventPublisher.publishEvent(
+            ReferralActivatedEvent(
+                referrerUserId = referral.referrer.id!!,
+                inviteeUserId = inviteeId,
             ),
         )
     }

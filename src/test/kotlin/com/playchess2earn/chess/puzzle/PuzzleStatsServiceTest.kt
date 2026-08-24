@@ -20,7 +20,9 @@ class PuzzleStatsServiceTest {
     private val today = LocalDate.of(2026, 8, 1)
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
 
-    private val service = PuzzleStatsService(statsRepository, clock)
+    private val eventPublisher = mock(org.springframework.context.ApplicationEventPublisher::class.java)
+
+    private val service = PuzzleStatsService(statsRepository, clock, eventPublisher)
 
     private val user =
         User(

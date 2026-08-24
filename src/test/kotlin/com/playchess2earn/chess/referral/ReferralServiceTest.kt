@@ -33,6 +33,7 @@ class ReferralServiceTest {
         referralRepository,
         referralVisitRepository,
         properties,
+        mock(org.springframework.context.ApplicationEventPublisher::class.java),
     )
 
     // Launders a Mockito captor (platform null) into a non-null type so the
