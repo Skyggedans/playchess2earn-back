@@ -110,24 +110,31 @@ class MissionService(
             throw ApiException(HttpStatus.CONFLICT, "This reward cannot be paid out yet")
         }
 
+        // Read before the update, not after. `markPaid` clears the persistence
+        // context, which detaches everything loaded so far — and `mission` holds
+        // a lazy proxy to its campaign, so touching it afterwards would throw a
+        // LazyInitializationException on the one path that moves money.
+        val missionId = mission.id!!
+        val campaignId = mission.campaign.id!!
+        val funderId = mission.campaign.fundedByUserId
+        val amount = claim.amount
+
+        val player = userRepository.findById(userId).orElse(null)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such claim")
+
         // The conditional update decides the race. Zero rows means another
         // request already paid it, which is a reason to stop rather than retry.
         if (claimRepository.markPaid(claimId, Date()) == 0) {
             throw ApiException(HttpStatus.CONFLICT, "This reward has already been collected")
         }
 
-        val campaign = mission.campaign
-        val funderId = campaign.fundedByUserId
-        val player = userRepository.findById(userId).orElse(null)
-            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such claim")
-
         if (isMoneyOn && funderId != null) {
             val isPaid = moneyService.payFromReserve(
                 holderUserId = funderId,
                 referenceType = MoneyService.REF_SPONSORSHIP,
-                referenceId = campaign.id!!.toString(),
+                referenceId = campaignId.toString(),
                 toUser = player,
-                amount = claim.amount,
+                amount = amount,
                 debitType = BalanceTxType.SPONSORSHIP_SPEND,
                 creditType = BalanceTxType.MISSION_REWARD,
             )
@@ -141,10 +148,14 @@ class MissionService(
             }
         }
 
+        // Re-read for the same reason: the instance in hand is detached, and
+        // its `copy` would touch the campaign proxy on the way out.
+        val fresh = missionRepository.findById(missionId).orElseThrow()
+
         missionRepository.save(
-            mission.copy(
-                paid = mission.paid.add(claim.amount),
-                committed = mission.committed.subtract(claim.amount).max(BigDecimal.ZERO),
+            fresh.copy(
+                paid = fresh.paid.add(amount),
+                committed = fresh.committed.subtract(amount).max(BigDecimal.ZERO),
             ),
         )
 
