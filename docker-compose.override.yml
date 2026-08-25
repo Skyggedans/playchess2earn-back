@@ -32,6 +32,16 @@ services:
       - "8545:8545"
     volumes:
       - ./scripts/local-crypto:/work
+    # Anvil offloads a state snapshot per block to disk once its 500-block
+    # in-memory window is full (~80 KB/block, so ~140 MB/h at --block-time 2)
+    # and the dump directory outlives the container. Sixteen abandoned dumps
+    # had grown to 154 GB and filled the root partition (2026-08-25). We never
+    # start with --state, so nothing ever reads them back — pure garbage. Put
+    # them on a tmpfs so they die with the container. Uncapped on purpose: a
+    # size limit would turn a long-running chain into an ENOSPC crash instead
+    # of a restart, at the cost of RAM growth if you leave one up for days.
+    tmpfs:
+      - /home/foundry/.foundry/anvil/tmp
     working_dir: /work
 
   # One-shot: waits for Anvil, deploys the two mock tokens at the deterministic
