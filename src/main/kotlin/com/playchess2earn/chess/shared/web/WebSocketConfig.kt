@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.shared.maintenance.MaintenanceChannelInterceptor
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.messaging.simp.config.ChannelRegistration
 import org.springframework.messaging.simp.config.MessageBrokerRegistry
 import org.springframework.scheduling.TaskScheduler
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler
@@ -17,6 +19,7 @@ class WebSocketConfig(
     private val corsProps: CorsProperties,
     private val webSocketHandshakeHandler: WebSocketHandshakeHandler,
     private val relayProps: StompRelayProperties,
+    private val maintenanceChannelInterceptor: MaintenanceChannelInterceptor,
 ) : WebSocketMessageBrokerConfigurer {
     private val log = LoggerFactory.getLogger(WebSocketConfig::class.java)
 
@@ -54,6 +57,16 @@ class WebSocketConfig(
             .setAllowedOrigins(*corsProps.subdomains.toTypedArray<String>())
             .setHandshakeHandler(webSocketHandshakeHandler)
             .withSockJS()
+    }
+
+    /**
+     * The maintenance wall, on the realtime side.
+     *
+     * Without it a player already in a game is the last to know the platform is
+     * down — the HTTP interceptor never sees their socket.
+     */
+    override fun configureClientInboundChannel(registration: ChannelRegistration) {
+        registration.interceptors(maintenanceChannelInterceptor)
     }
 
     @Bean
