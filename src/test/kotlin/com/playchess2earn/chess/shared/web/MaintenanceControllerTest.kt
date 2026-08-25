@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.web
 
 import com.playchess2earn.chess.shared.maintenance.MaintenancePolicy
+import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.shared.maintenance.MaintenanceProperties
 import com.playchess2earn.chess.shared.maintenance.PausedGamePort
 import com.playchess2earn.chess.shared.maintenance.PausedGameSnapshot
@@ -26,9 +27,12 @@ class MaintenanceControllerTest {
 
     private val pausedGamePort = mock(PausedGamePort::class.java)
 
+    /** No runtime window: these tests drive the config flag. */
+    private val maintenanceState = mock(MaintenanceStatePort::class.java)
+
     private fun controller(enabled: Boolean = true, backAt: Instant? = null) =
         MaintenanceController(
-            MaintenancePolicy(MaintenanceProperties(enabled = enabled, backAt = backAt)),
+            MaintenancePolicy(MaintenanceProperties(enabled = enabled, backAt = backAt), maintenanceState),
             pausedGamePort,
         )
 

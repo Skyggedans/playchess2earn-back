@@ -15,6 +15,7 @@ import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -89,6 +90,7 @@ class GameService(
     private val eventPublisher: ApplicationEventPublisher,
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
+    private val maintenanceState: MaintenanceStatePort,
     private val fairPlayRefundRepository: FairPlayRefundRepository,
     private val ratingService: RatingService,
     private val redisTemplate: RedisTemplate<String, Any>,
@@ -914,8 +916,16 @@ class GameService(
      * unlike a raw DB status edit, which orphans them (stale cache -> spurious
      * /recording/token 400). Idempotent: an already-terminal game is left as-is.
      * No commission (system-initiated, not a player) and no rating settlement (a
-     * cancelled game has no result). On real money this is where cancelReserve
-     * (refund) would go — never takeCommission.
+     * cancelled game has no result).
+     *
+     * **Both stakes are refunded.** A cancelled game has no result, so nobody won
+     * the pot and there is nothing to settle — leaving the escrow reserved would
+     * hold two players' money against a game that will never finish. This is also
+     * the promise the maintenance wall makes out loud ("if a game can't resume
+     * within 24 hours it is voided: both stakes refunded in full"), so it has to
+     * be true here or that copy is a lie. [MoneyService.cancelReserve] is keyed on
+     * the LOBBY id, not the game id, and is idempotent — a re-run releases nothing
+     * because nothing is held.
      */
     @Transactional
     fun abandonStaleGame(gameId: String): AbandonOutcome {
@@ -928,9 +938,37 @@ class GameService(
         val dto = self.saveGame(game.copy(status = GameStatus.CANCEL))
         publishGameState(dto)
 
-        penalizeAbandoner(game)
+        moneyService.cancelReserve(game.lobby.id)
+
+        if (isPlayerAtFault(game)) penalizeAbandoner(game)
 
         return AbandonOutcome.ABANDONED
+    }
+
+    /**
+     * Whether the silence was a player's and not ours.
+     *
+     * The sweep cannot see WHY a game stopped — only that it has not moved for
+     * 24 hours. If the platform was down for part of that window, the side that
+     * happens to be on move did not walk away; they had nowhere to move to. An
+     * outage would otherwise void every live game on the platform and dock
+     * somebody's reputation for each one.
+     *
+     * Fails towards NOT blaming: if the window table cannot be read, nobody is
+     * penalized. A missed penalty costs a little fairness in one direction; a
+     * wrong one costs it in the other, and only the wrong one is visible to the
+     * player it lands on.
+     */
+    private fun isPlayerAtFault(game: Game): Boolean {
+        val idleSince = game.updatedAt?.toInstant() ?: return false
+
+        return try {
+            !maintenanceState.wasDownBetween(idleSince, Instant.now())
+        } catch (e: Exception) {
+            log.warn("Could not check maintenance history for game {}: {}", game.id, e.message)
+
+            false
+        }
     }
 
     /**

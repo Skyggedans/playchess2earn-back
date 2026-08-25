@@ -50,6 +50,7 @@ class GameServiceForfeitTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val gamePresenceService = mock(GamePresenceService::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java)
     private val fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java)
     private val ratingService = mock(RatingService::class.java)
 
@@ -75,6 +76,7 @@ class GameServiceForfeitTest {
             eventPublisher = mock(ApplicationEventPublisher::class.java),
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
+            maintenanceState = maintenanceState,
             fairPlayRefundRepository = fairPlayRefundRepository,
             ratingService = ratingService,
             redisTemplate = redisTemplate,

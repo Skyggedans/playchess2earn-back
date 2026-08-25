@@ -29,21 +29,21 @@ class MaintenanceController(
 ) {
     @GetMapping("/status")
     fun status(): MaintenanceStatusDto {
-        val window = maintenancePolicy.window(Instant.now())
+        val announcement = maintenancePolicy.announcement(Instant.now())
 
         // Only while the wall is actually up: this endpoint is polled, and a
         // running-games lookup on every poll would be a query per client per
         // interval for an answer nobody is going to draw.
-        val pausedGame = window.enabled
+        val pausedGame = announcement.enabled
             .takeIf { it }
             ?.let { currentUserId() }
             ?.let { pausedGamePort.pausedGameOf(it) }
 
         return MaintenanceStatusDto(
-            enabled = window.enabled,
-            backAt = window.backAt?.toString(),
-            etaMinutes = window.etaMinutes,
-            note = window.note,
+            enabled = announcement.enabled,
+            backAt = announcement.backAt?.toString(),
+            etaMinutes = announcement.etaMinutes,
+            note = announcement.note,
             pausedGame = pausedGame?.let {
                 MaintenancePausedGameDto(
                     gameId = it.gameId,

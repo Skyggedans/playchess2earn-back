@@ -57,12 +57,16 @@ class MaintenanceInterceptor(
         uri == STATUS_PATH ||
             uri == ROOT_PATH ||
             uri == ERROR_PATH ||
-            uri.startsWith(ACTUATOR_PREFIX)
+            uri.startsWith(ACTUATOR_PREFIX) ||
+            // Or the wall could never be lowered from outside the box that is
+            // holding it up.
+            uri.startsWith(ADMIN_PATH)
 
     private companion object {
         const val STATUS_PATH = "/maintenance/status"
         const val ROOT_PATH = "/"
         const val ERROR_PATH = "/error"
         const val ACTUATOR_PREFIX = "/actuator"
+        const val ADMIN_PATH = "/admin/maintenance"
     }
 }

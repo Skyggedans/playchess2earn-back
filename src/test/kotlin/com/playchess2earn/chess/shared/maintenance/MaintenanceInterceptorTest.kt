@@ -18,8 +18,11 @@ class MaintenanceInterceptorTest {
 
     private val response = mock(HttpServletResponse::class.java)
 
+    /** No window open, so the config flag alone decides — as it did before. */
+    private val state = mock(MaintenanceStatePort::class.java)
+
     private fun interceptor(enabled: Boolean = true) =
-        MaintenanceInterceptor(MaintenancePolicy(MaintenanceProperties(enabled = enabled)))
+        MaintenanceInterceptor(MaintenancePolicy(MaintenanceProperties(enabled = enabled), state))
 
     private fun requestTo(uri: String): HttpServletRequest =
         mock(HttpServletRequest::class.java).also { given(it.requestURI).willReturn(uri) }

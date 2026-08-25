@@ -37,6 +37,7 @@ class GameServiceAbandonTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java)
     private val fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java)
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
     private val self = mock(GameService::class.java)
@@ -58,6 +59,7 @@ class GameServiceAbandonTest {
             eventPublisher = eventPublisher,
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
+            maintenanceState = maintenanceState,
             fairPlayRefundRepository = fairPlayRefundRepository,
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
@@ -103,7 +105,11 @@ class GameServiceAbandonTest {
         whitePlayerNickname = white,
         blackPlayerNickname = black,
         halfMoves = halfMoves,
-    )
+    ).also {
+        // @UpdateTimestamp always fills this in production, and the abandon path
+        // reads it to ask how long the game has been silent.
+        it.updatedAt = Date.from(Instant.now().minus(Duration.ofHours(30)))
+    }
 
     @Test
     fun abandonsAnInProgressGameAsCancelWithoutCommission() {
@@ -151,6 +157,74 @@ class GameServiceAbandonTest {
         service.abandonStaleGame("g1")
 
         verify(reputationPort).recordLeftGame("bob", "g1")
+    }
+
+    /**
+     * The escrow used to stay reserved forever: the game was cancelled, nobody
+     * won, and two players' money sat held against a game that would never
+     * finish. It is also the promise the maintenance wall makes out loud.
+     */
+    @Test
+    fun refundsBothStakesWhenVoidingTheGame() {
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(GameStatus.PROGRESS)))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.abandonStaleGame("g1")
+
+        // Keyed on the LOBBY id, which is what the reserve was taken against.
+        verify(moneyService).cancelReserve("g1")
+    }
+
+    @Test
+    fun refundsNothingForAGameThatIsAlreadyOver() {
+        val terminal = mock(Game::class.java)
+        given(terminal.status).willReturn(GameStatus.DRAW)
+        given(gameRepository.findById("g1")).willReturn(Optional.of(terminal))
+
+        service.abandonStaleGame("g1")
+
+        // A finished game already settled; releasing its escrow again would be
+        // refunding a pot that has been paid out.
+        verify(moneyService, never()).cancelReserve(anyString())
+    }
+
+    /**
+     * A 25-hour outage makes every live game look stale, and the side that
+     * happens to be on move did not walk away — they had nowhere to move to.
+     * Docking their reputation would blame players for our own downtime.
+     */
+    @Test
+    fun doesNotBlameAPlayerForAnOutage() {
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+        given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willReturn(true)
+
+        service.abandonStaleGame("g1")
+
+        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+        // The refund is unconditional: the game is void either way.
+        verify(moneyService).cancelReserve("g1")
+    }
+
+    /** A history we cannot read must not become a blame we cannot justify. */
+    @Test
+    fun doesNotBlameAPlayerWhenTheHistoryCannotBeRead() {
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+        given(maintenanceState.wasDownBetween(nn(any()), nn(any())))
+            .willThrow(RuntimeException("window table unreachable"))
+
+        service.abandonStaleGame("g1")
+
+        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
     }
 
     @Test
