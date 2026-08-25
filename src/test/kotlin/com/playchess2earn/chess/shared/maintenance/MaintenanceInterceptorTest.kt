@@ -1,0 +1,58 @@
+package com.playchess2earn.chess.shared.maintenance
+
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.CodedApiException
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.springframework.http.HttpStatus
+
+
+class MaintenanceInterceptorTest {
+
+    private val response = mock(HttpServletResponse::class.java)
+
+    private fun interceptor(enabled: Boolean = true) =
+        MaintenanceInterceptor(MaintenancePolicy(MaintenanceProperties(enabled = enabled)))
+
+    private fun requestTo(uri: String): HttpServletRequest =
+        mock(HttpServletRequest::class.java).also { given(it.requestURI).willReturn(uri) }
+
+    @Test
+    fun `switched off, every request passes`() {
+        assertThat(interceptor(enabled = false).preHandle(requestTo("/lobby"), response, Any()))
+            .isTrue()
+    }
+
+    @Test
+    fun `switched on, an ordinary request is refused with the maintenance code`() {
+        assertThatThrownBy { interceptor().preHandle(requestTo("/lobby"), response, Any()) }
+            .isInstanceOfSatisfying(CodedApiException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+                assertThat(it.code).isEqualTo(ApiErrorCode.MAINTENANCE)
+            }
+    }
+
+    /**
+     * The status endpoint above all: refuse that one and the client can never
+     * learn WHY it is being refused, which is the whole point of the screen.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["/maintenance/status", "/", "/error", "/actuator/health", "/actuator/prometheus"])
+    fun `the paths that must survive an outage still answer`(uri: String) {
+        assertThat(interceptor().preHandle(requestTo(uri), response, Any())).isTrue()
+    }
+
+    /** A path that merely starts with the same letters is not the status endpoint. */
+    @Test
+    fun `a lookalike path is still refused`() {
+        assertThatThrownBy { interceptor().preHandle(requestTo("/maintenance/status/x"), response, Any()) }
+            .isInstanceOf(CodedApiException::class.java)
+    }
+}

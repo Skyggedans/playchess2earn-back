@@ -1,0 +1,68 @@
+package com.playchess2earn.chess.shared.maintenance
+
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.CodedApiException
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Component
+import org.springframework.web.servlet.HandlerInterceptor
+
+
+/**
+ * Refuses every request with 503 while maintenance is on.
+ *
+ * A `HandlerInterceptor` rather than a servlet filter on purpose: this runs
+ * inside the `DispatcherServlet`, so the exception reaches
+ * [com.playchess2earn.chess.shared.web.ControllerAdvice] and comes out in the
+ * same envelope as every other refusal. A filter would have to serialize that
+ * JSON by hand and would drift from it.
+ *
+ * The client branches on [ApiErrorCode.MAINTENANCE] in the body, never on the
+ * bare status: 503 is already spoken for elsewhere
+ * ([ApiErrorCode.APPEAL_NO_REVIEWERS] is a transient domain refusal, not an
+ * outage), and a client that walled itself off on any 503 would break appeals.
+ *
+ * The security chain runs BEFORE this, so an unauthenticated call to a
+ * protected path still answers 401 during maintenance rather than 503. That is
+ * harmless — the wall is driven by `/maintenance/status`, which is public.
+ */
+@Component
+class MaintenanceInterceptor(
+    private val policy: MaintenancePolicy,
+) : HandlerInterceptor {
+    override fun preHandle(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        handler: Any,
+    ): Boolean {
+        if (!policy.isUnderMaintenance()) return true
+
+        if (isExempt(request.requestURI)) return true
+
+        throw CodedApiException(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            ApiErrorCode.MAINTENANCE,
+            "The platform is down for scheduled maintenance",
+        )
+    }
+
+    /**
+     * What stays reachable while the wall is up.
+     *
+     * The status endpoint above all: refuse that one and the client can never
+     * learn WHY it is being refused, which is the whole point of the screen.
+     */
+    private fun isExempt(uri: String): Boolean =
+        uri == STATUS_PATH ||
+            uri == ROOT_PATH ||
+            uri == ERROR_PATH ||
+            uri.startsWith(ACTUATOR_PREFIX)
+
+    private companion object {
+        const val STATUS_PATH = "/maintenance/status"
+        const val ROOT_PATH = "/"
+        const val ERROR_PATH = "/error"
+        const val ACTUATOR_PREFIX = "/actuator"
+    }
+}

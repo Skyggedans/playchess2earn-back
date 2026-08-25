@@ -22,6 +22,7 @@ import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.referral.ReferralProperties
 import com.playchess2earn.chess.responsible.ResponsibleProperties
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
+import com.playchess2earn.chess.shared.maintenance.MaintenanceProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.storage.S3Properties
@@ -66,6 +67,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     JwtProperties::class,
     LiveKitProperties::class,
     MailProperties::class,
+    MaintenanceProperties::class,
     MatchmakingProperties::class,
     MoneyProperties::class,
     PuzzleProperties::class,

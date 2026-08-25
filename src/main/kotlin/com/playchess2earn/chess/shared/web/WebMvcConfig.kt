@@ -1,13 +1,26 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.shared.maintenance.MaintenanceInterceptor
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.converter.HttpMessageConverter
 import org.springframework.http.converter.xml.MappingJackson2XmlHttpMessageConverter
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
 
 @Configuration
-class WebMvcConfig : WebMvcConfigurer {
+class WebMvcConfig(
+    private val maintenanceInterceptor: MaintenanceInterceptor,
+) : WebMvcConfigurer {
+
+    /**
+     * The maintenance wall. Registered for everything: the interceptor keeps its
+     * own exemption list, so the paths that must survive an outage are decided
+     * in one place rather than split between here and there.
+     */
+    override fun addInterceptors(registry: InterceptorRegistry) {
+        registry.addInterceptor(maintenanceInterceptor)
+    }
 
     /**
      * `jackson-dataformat-xml` is pulled in transitively by google-cloud-storage

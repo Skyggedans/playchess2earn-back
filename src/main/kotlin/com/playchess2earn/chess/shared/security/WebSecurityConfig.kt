@@ -75,6 +75,10 @@ class WebSecurityConfig(
                 // authentication.
                 authorize("/auth/wallet/nonce", permitAll)
                 authorize("/auth/wallet/verify", permitAll)
+                // The maintenance wall answers guests too, and it is the ONE
+                // endpoint that must survive an outage: refuse it and the client
+                // can never learn why everything else is refusing it.
+                authorize("/maintenance/status", permitAll)
                 // The jurisdiction wall is the first thing a blocked visitor sees,
                 // before any account exists.
                 authorize("/geo/status", permitAll)

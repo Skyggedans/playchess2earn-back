@@ -267,6 +267,18 @@ crypto:
   auto-withdrawal:
     enabled: ${CRYPTO_AUTO_WITHDRAWAL_ENABLED:true}
 
+maintenance:
+  # Off by default, like every other wall here: a deployment that has not decided
+  # to go down must not start refusing people because a default said so.
+  #
+  # Bound at startup, so turning this on TAKES A RESTART. Deliberate — the answer
+  # to "are we down?" has to be unambiguous precisely when everything else is.
+  enabled: ${MAINTENANCE_ENABLED:false}
+  # ISO-8601 instant, e.g. 2026-08-25T06:30:00Z. Drives the "about N minutes"
+  # line; unset means the wall shows no estimate rather than inventing one.
+  back-at: ${MAINTENANCE_BACK_AT:}
+  note: ${MAINTENANCE_NOTE:}
+
 geo:
   # Off by default. Turning the wall on is a legal decision, and a deployment
   # that has not made it must not start refusing people because a default said so.

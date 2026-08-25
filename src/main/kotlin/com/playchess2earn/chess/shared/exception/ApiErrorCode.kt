@@ -108,4 +108,14 @@ enum class ApiErrorCode {
      * stranger which setting somebody has.
      */
     DM_NOT_ALLOWED,
+
+    /**
+     * The whole platform is down for scheduled work.
+     *
+     * Carried on a 503, and the client must branch on THIS rather than on the
+     * status: [APPEAL_NO_REVIEWERS] is also a 503 and means something entirely
+     * different, so a client that walled itself off on any 503 would break
+     * appeals.
+     */
+    MAINTENANCE,
 }

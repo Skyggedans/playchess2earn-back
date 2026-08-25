@@ -213,6 +213,12 @@ services:
       - CRYPTO_SWEEP_INTERVAL_MS
       - CRYPTO_WITHDRAWAL_CHECK_RATE_MS
       - CRYPTO_RECONCILIATION_CHECK_RATE_MS
+      # Maintenance wall. Same rule as the jurisdiction wall below: absent from
+      # this block, the variable cannot reach the app however the host .env sets
+      # it, and the platform silently stays "up" while it is being worked on.
+      - MAINTENANCE_ENABLED
+      - MAINTENANCE_BACK_AT
+      - MAINTENANCE_NOTE
       # Jurisdiction wall. Listed here or the container never sees them, and the
       # wall silently stays off however the host env is set.
       - GEO_ENABLED
