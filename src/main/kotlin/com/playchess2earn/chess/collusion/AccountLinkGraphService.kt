@@ -331,7 +331,7 @@ class AccountLinkGraphService(
         return live
     }
 
-    private fun persistCluster(
+    internal fun persistCluster(
         members: List<Long>,
         topWeight: Double?,
     ): Boolean {
@@ -359,6 +359,14 @@ class AccountLinkGraphService(
         val clusterId = clusterRepository.save(cluster).id!!
 
         memberRepository.deleteAllByClusterId(clusterId)
+        // Flush BEFORE re-inserting. Both statements live in one transaction, and
+        // Hibernate orders a flush by operation type — every insert first, then
+        // every delete. Without this the new rows go in while the old ones are
+        // still there and collide on uq_account_link_cluster_members, which for a
+        // cluster whose membership has not changed is every single run. The
+        // rebuild is wrapped in runCatching by its scheduler, so the whole
+        // account-link graph had been failing to a one-line warning.
+        memberRepository.flush()
         members.forEach { memberRepository.save(AccountLinkClusterMember(clusterId = clusterId, userId = it)) }
 
         return status == AccountLinkClusterStatus.ACTIVE
