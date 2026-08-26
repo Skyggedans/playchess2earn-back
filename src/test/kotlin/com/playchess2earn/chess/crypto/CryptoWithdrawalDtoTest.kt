@@ -23,6 +23,7 @@ class CryptoWithdrawalDtoTest {
         holdReason: String? = null,
         autoApproveAfter: Date? = null,
         submittedAt: Date? = null,
+        failureReason: String? = null,
     ) = CryptoWithdrawal(
         id = 42L,
         user = user,
@@ -38,6 +39,7 @@ class CryptoWithdrawalDtoTest {
         holdReason = holdReason,
         autoApproveAfter = autoApproveAfter,
         submittedAt = submittedAt,
+        failureReason = failureReason,
     )
 
     @Test
@@ -74,6 +76,17 @@ class CryptoWithdrawalDtoTest {
 
         assertThat(dto.underReview).isFalse()
         assertThat(dto.heldUntil).isEqualTo(1_700_000_000_000)
+    }
+
+    @Test
+    fun `a payout the chain refused says what the chain said`() {
+        // The status screen was saying "no reason was recorded" over a row that
+        // recorded one: a failure writes failureReason, never rejectionReason.
+        val dto =
+            withdrawal(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted").toDto()
+
+        assertThat(dto.failureReason).isEqualTo("On-chain transaction reverted")
+        assertThat(dto.rejectionReason).isNull()
     }
 
     @Test

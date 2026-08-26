@@ -44,6 +44,12 @@ data class CryptoWithdrawalDto(
     val status: CryptoWithdrawalStatus,
     val txHash: String?,
     val rejectionReason: String?,
+    /**
+     * Why a broadcast attempt did not land — an on-chain revert, a stuck nonce.
+     * Distinct from [rejectionReason], which is a person refusing the request;
+     * a failure is the chain refusing it, and the two are never both set.
+     */
+    val failureReason: String?,
     val createdAt: Long?,
     /** When the transaction was broadcast — the timeline's "sent" moment. */
     val submittedAt: Long?,
@@ -67,6 +73,7 @@ fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
         status = status,
         txHash = txHash,
         rejectionReason = rejectionReason,
+        failureReason = failureReason,
         createdAt = createdAt?.time,
         submittedAt = submittedAt?.time,
         underReview = holdReason != null && autoApproveAfter == null,
