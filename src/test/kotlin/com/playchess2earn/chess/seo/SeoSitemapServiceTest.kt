@@ -109,6 +109,11 @@ class SeoSitemapServiceTest {
     }
 
     @Test
+    fun `the promo landing is in the static sitemap`() {
+        assertThat(service.staticSitemap()).contains("$origin/welcome")
+    }
+
+    @Test
     fun `a brand's private area is disallowed to crawlers`() {
         assertThat(service.robots()).contains("Disallow: /brand")
     }

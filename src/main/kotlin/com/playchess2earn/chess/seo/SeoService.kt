@@ -31,6 +31,7 @@ class SeoService(
     fun renderHead(originalUri: String): String =
         when (val route = routeOf(originalUri)) {
             is SeoRoute.Home -> buildHead(homeMeta())
+            is SeoRoute.Welcome -> buildHead(welcomeMeta())
             is SeoRoute.Players -> buildHead(playersMeta())
             is SeoRoute.Profile -> profileHead(route.nickname, route.path)
             is SeoRoute.Game -> gameHead(route.id, route.path)
@@ -42,6 +43,7 @@ class SeoService(
     fun renderBody(originalUri: String): String =
         when (val route = routeOf(originalUri)) {
             is SeoRoute.Home -> homeBody()
+            is SeoRoute.Welcome -> welcomeBody()
             is SeoRoute.Players -> playersBody()
             is SeoRoute.Profile -> profileBody(route.nickname)
             is SeoRoute.Game -> gameBody(route.id)
@@ -56,6 +58,12 @@ class SeoService(
         val path = originalUri.substringBefore('?').ifEmpty { "/" }
 
         if (path == "/") return SeoRoute.Home
+
+        // The public promo landing, and the one page a signed-out visitor is
+        // redirected to from "/". Without this it falls through to the
+        // catch-all below and is served `noindex` — the marketing page nobody
+        // could find.
+        if (path == "/welcome") return SeoRoute.Welcome
 
         if (path == "/players") return SeoRoute.Players
 
@@ -298,6 +306,21 @@ class SeoService(
             jsonLd = homeJsonLd(),
         )
 
+    /**
+     * Mirrors `resolveSeoMeta`'s `/welcome` branch in the Flutter repo
+     * (`lib/src/core/seo/seo_meta_resolver.dart`) — the crawler and the
+     * client-side navigation must not disagree about the same page.
+     */
+    private fun welcomeMeta() =
+        HeadMeta(
+            title = "$SITE_NAME — Chess played for real stakes",
+            description =
+                "Get matched by rating, play head-to-head for a stake you choose, and the " +
+                    "winner takes the pot — settled in USDT or USDC. No house edge, " +
+                    "fair-play monitored.",
+            path = "/welcome",
+        )
+
     private fun playersMeta() =
         HeadMeta(
             title = "Players & Leaderboard — $SITE_NAME",
@@ -384,6 +407,25 @@ class SeoService(
             "<h1>$SITE_NAME — play live chess for stakes</h1>" +
                 "<p>$SITE_NAME is a play-to-earn chess platform with live video matches, " +
                 "Glicko-2 ratings and a global leaderboard.</p>" +
+                """<p><a href="/players">Players leaderboard</a></p>""",
+        )
+
+    private fun welcomeBody() =
+        seoContent(
+            "<h1>Chess played for real stakes</h1>" +
+                "<p>Deposit in USDT or USDC, get matched at your rating, and play " +
+                "head-to-head for a stake you choose. Both stakes lock in escrow and the " +
+                "winner takes the pot, minus a flat platform fee — the platform never " +
+                "plays against you.</p>" +
+                "<h2>Fair play and anti-cheat</h2>" +
+                "<p>Every staked game is screened for engine-level move matching and " +
+                "unnatural move-time patterns. Flagged games are held before settlement " +
+                "while the stake stays in escrow, a confirmed violation returns the wager " +
+                "to the honest player, and every decision can be appealed.</p>" +
+                "<h2>Ways to play</h2>" +
+                "<p>Classic, Crazyhouse and Chess960 at bullet, blitz and rapid time " +
+                "controls, plus tournaments, wager puzzles, over-the-board games and live " +
+                "spectating.</p>" +
                 """<p><a href="/players">Players leaderboard</a></p>""",
         )
 
@@ -529,6 +571,8 @@ class SeoService(
 
     private sealed interface SeoRoute {
         data object Home : SeoRoute
+
+        data object Welcome : SeoRoute
 
         data object Players : SeoRoute
 

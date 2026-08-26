@@ -51,7 +51,20 @@ class SeoSitemapService(
         }
     }
 
-    fun staticSitemap(): String = urlset(listOf("$origin/", "$origin/players", "$origin/sponsors"))
+    /**
+     * The literal pages worth crawling. `/welcome` is the promo landing a
+     * signed-out visitor is redirected to from `/`, so it is the entry point
+     * search sees — listing it is the point of having a static sitemap at all.
+     */
+    fun staticSitemap(): String =
+        urlset(
+            listOf(
+                "$origin/",
+                "$origin/welcome",
+                "$origin/players",
+                "$origin/sponsors",
+            ),
+        )
 
     fun sponsorsSitemap(page: Int): String =
         urlset(sponsorProvider.publicSlugs(page, PAGE_SIZE).map { "$origin/sponsor/${enc(it)}" })

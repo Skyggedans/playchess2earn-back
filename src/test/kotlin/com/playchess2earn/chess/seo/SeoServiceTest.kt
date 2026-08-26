@@ -12,7 +12,8 @@ class SeoServiceTest {
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
     private val sponsorProvider = mock(SeoSponsorProvider::class.java)
-    private val service = SeoService(userProvider, gameProvider, sponsorProvider, "https://playchess2earn.com")
+    private val origin = "https://playchess2earn.com"
+    private val service = SeoService(userProvider, gameProvider, sponsorProvider, origin)
 
     // ---- sponsors --------------------------------------------------------
 
@@ -197,6 +198,27 @@ class SeoServiceTest {
 
         assertThat(head).contains("Leaderboard")
         assertThat(head).doesNotContain("noindex")
+    }
+
+    @Test
+    fun `the promo landing is indexable and carries its own title`() {
+        val head = service.renderHead("/welcome")
+
+        // It used to fall through to the generic catch-all, which is noindex —
+        // so the one page built to be found was the one page hidden.
+        assertThat(head).doesNotContain("noindex")
+        assertThat(head).contains("Chess played for real stakes")
+        assertThat(head).contains("""<link rel="canonical" href="$origin/welcome">""")
+        assertThat(head).contains("""<meta property="og:url" content="$origin/welcome">""")
+    }
+
+    @Test
+    fun `the promo landing has a crawlable body`() {
+        val body = service.renderBody("/welcome")
+
+        assertThat(body).contains("<h1>Chess played for real stakes</h1>")
+        assertThat(body).contains("escrow")
+        assertThat(body).contains("""<a href="/players">""")
     }
 
     @Test
