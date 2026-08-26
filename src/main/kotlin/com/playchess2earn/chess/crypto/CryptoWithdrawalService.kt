@@ -223,6 +223,20 @@ class CryptoWithdrawalService(
     fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByStatus(status)
 
     /**
+     * How much of this user's held balance is on its way out, and across how
+     * many requests.
+     *
+     * A pending balance is two different things wearing one number — a stake
+     * escrowed in a live game and a withdrawal already filed — and the wallet
+     * says so. This is the withdrawal half; the rest of pending is escrow.
+     */
+    fun pendingHold(user: User): CryptoPendingHold =
+        CryptoPendingHold(
+            usd = cryptoWithdrawalRepository.sumTotalChargeByUserAndStatusIn(user.id!!, CryptoWithdrawalStatus.PENDING_STATUSES),
+            count = cryptoWithdrawalRepository.countByUserIdAndStatusIn(user.id!!, CryptoWithdrawalStatus.PENDING_STATUSES).toInt(),
+        )
+
+    /**
      * What a withdrawal would cost this user right now, for the form to draw.
      *
      * Every refusal it reports is a refusal [create] enforces, because both read
@@ -335,3 +349,9 @@ class CryptoWithdrawalService(
             )
     }
 }
+
+/** What [CryptoWithdrawalService.pendingHold] answers: held USD and how many requests hold it. */
+data class CryptoPendingHold(
+    val usd: BigDecimal,
+    val count: Int,
+)

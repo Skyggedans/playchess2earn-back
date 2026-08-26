@@ -2,6 +2,7 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoPayoutAddressDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
@@ -254,6 +255,94 @@ class CryptoWalletControllerTest {
             CryptoPayoutAddressDto(CryptoNetwork.ETH, CryptoToken.USDT, "0xenabled"),
         )
     }
+
+    @Test
+    fun `balance tells the two halves of pending apart`() {
+        // One column holds both: the stake escrowed in a live game and the
+        // withdrawal already filed. The popover names them separately, so what
+        // the withdrawals claim is theirs and the rest is escrow.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val moneyService = mock(MoneyService::class.java)
+        given(moneyService.findBalance(user)).willReturn(
+            UserBalance(user = user, availableAmount = BigDecimal("42.50"), pendingAmount = BigDecimal("54.00")),
+        )
+        given(moneyService.openEscrowCount(user)).willReturn(1)
+
+        val withdrawalService = mock(CryptoWithdrawalService::class.java)
+        given(withdrawalService.pendingHold(user)).willReturn(CryptoPendingHold(BigDecimal("49.00"), 1))
+
+        val balance = balanceController(userService, moneyService, withdrawalService).balance(mock(Authentication::class.java))
+
+        assertThat(balance.availableUsd).isEqualByComparingTo("42.50")
+        assertThat(balance.pendingUsd).isEqualByComparingTo("54.00")
+        assertThat(balance.escrowUsd).isEqualByComparingTo("5.00")
+        assertThat(balance.escrowStakeCount).isEqualTo(1)
+        assertThat(balance.pendingWithdrawalUsd).isEqualByComparingTo("49.00")
+        assertThat(balance.pendingWithdrawalCount).isEqualTo(1)
+        // The three buckets are the balance row, never more than it.
+        assertThat(balance.escrowUsd.add(balance.pendingWithdrawalUsd)).isEqualByComparingTo(balance.pendingUsd)
+    }
+
+    @Test
+    fun `escrow never reads as negative money`() {
+        // A hold larger than pending means the two sources disagree — rounding,
+        // or a row mid-flight. "Nothing staked" is the only honest answer;
+        // minus five dollars staked is not.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val moneyService = mock(MoneyService::class.java)
+        given(moneyService.findBalance(user)).willReturn(
+            UserBalance(user = user, availableAmount = BigDecimal("1.00"), pendingAmount = BigDecimal("10.00")),
+        )
+
+        val withdrawalService = mock(CryptoWithdrawalService::class.java)
+        given(withdrawalService.pendingHold(user)).willReturn(CryptoPendingHold(BigDecimal("15.00"), 2))
+
+        assertThat(
+            balanceController(userService, moneyService, withdrawalService).balance(mock(Authentication::class.java)).escrowUsd,
+        ).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a user who has never had a balance still gets three empty buckets`() {
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        val withdrawalService = mock(CryptoWithdrawalService::class.java)
+        given(withdrawalService.pendingHold(user)).willReturn(CryptoPendingHold(BigDecimal.ZERO, 0))
+
+        val balance =
+            balanceController(userService, mock(MoneyService::class.java), withdrawalService)
+                .balance(mock(Authentication::class.java))
+
+        assertThat(balance.availableUsd).isEqualByComparingTo("0")
+        assertThat(balance.escrowUsd).isEqualByComparingTo("0")
+        assertThat(balance.pendingWithdrawalUsd).isEqualByComparingTo("0")
+        assertThat(balance.currency).isEqualTo("USD")
+    }
+
+    private fun balanceController(
+        userService: UserService,
+        moneyService: MoneyService,
+        withdrawalService: CryptoWithdrawalService,
+    ) = CryptoWalletController(
+        mock(CryptoAddressService::class.java),
+        withdrawalService,
+        mock(CryptoDepositIntentService::class.java),
+        mock(CryptoDepositRepository::class.java),
+        CryptoProperties(),
+        moneyService,
+        userService,
+        mock(CryptoAutoWithdrawalService::class.java),
+        mock(GeoGuard::class.java),
+        mock(ResponsiblePlayPort::class.java),
+    )
 
     private fun <T> nn(value: T?): T = value as T
 }

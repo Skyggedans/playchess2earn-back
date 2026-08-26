@@ -106,6 +106,32 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         pageable: Pageable,
     ): List<BalanceTransaction>
 
+    /**
+     * The references this user still has money escrowed against — one row per
+     * (referenceType, referenceId) whose reserves outweigh its releases.
+     *
+     * Reserves are written negative and releases positive, so a still-held
+     * reference sums below zero and a settled one sums to exactly zero. Pass
+     * only the two escrow types: any settlement row in [types] would drag a
+     * closed reference back under zero and count a finished game as live.
+     *
+     * The balance row stays the authority on the amount; this only answers how
+     * many stakes that amount is spread across.
+     */
+    @Query(
+        """
+        select t.referenceId
+        from BalanceTransaction t
+        where t.user.id = :userId and t.type in :types and t.referenceId is not null
+        group by t.referenceType, t.referenceId
+        having sum(t.amount) < 0
+        """,
+    )
+    fun findOpenEscrowReferences(
+        @Param("userId") userId: Long,
+        @Param("types") types: Collection<BalanceTxType>,
+    ): List<String>
+
     @Query(
         """
         select count(t)

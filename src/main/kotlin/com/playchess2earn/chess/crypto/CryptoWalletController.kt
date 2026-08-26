@@ -51,15 +51,29 @@ class CryptoWalletController(
     private val geoGuard: GeoGuard,
     private val responsiblePlayPort: ResponsiblePlayPort,
 ) {
-    /** The caller's off-chain USD balance (available + held). */
+    /**
+     * The caller's off-chain USD balance, split into what they can spend, what
+     * is staked in live games and what is already filed for withdrawal.
+     *
+     * The held total is one column on the balance row, so the two halves are
+     * told apart by asking the withdrawals for their side and calling the rest
+     * escrow. Floored at zero: a rounding difference must read as "nothing
+     * staked", never as negative money.
+     */
     @GetMapping("/balance")
     fun balance(authentication: Authentication): CryptoBalanceDto {
         val user = userService.getAuthenticatedUser(authentication)
         val balance = moneyService.findBalance(user)
+        val pending = balance?.pendingAmount ?: BigDecimal.ZERO
+        val hold = cryptoWithdrawalService.pendingHold(user)
 
         return CryptoBalanceDto(
             availableUsd = balance?.availableAmount ?: BigDecimal.ZERO,
-            pendingUsd = balance?.pendingAmount ?: BigDecimal.ZERO,
+            pendingUsd = pending,
+            escrowUsd = pending.subtract(hold.usd).max(BigDecimal.ZERO),
+            escrowStakeCount = moneyService.openEscrowCount(user),
+            pendingWithdrawalUsd = hold.usd,
+            pendingWithdrawalCount = hold.count,
             currency = balance?.currency ?: "USD",
         )
     }

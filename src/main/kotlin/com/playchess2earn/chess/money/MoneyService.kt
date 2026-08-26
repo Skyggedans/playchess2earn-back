@@ -43,6 +43,16 @@ class MoneyService(
     fun recentTransactions(user: User): List<BalanceTransaction> =
         balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 
+    /**
+     * How many stakes this user's escrow is spread across — a live game, a
+     * tournament entry, an open puzzle session all count as one each.
+     *
+     * The wallet shows the escrowed amount from the balance row and this number
+     * beside it ("staked in 2 games"), so the count is derived from the ledger
+     * while the money is not: two sources for one figure is how they drift.
+     */
+    fun openEscrowCount(user: User): Int = balanceTransactionRepository.findOpenEscrowReferences(user.id!!, ESCROW_TYPES).size
+
     fun hasMoneyOnBalance(
         user: User,
         amount: BigDecimal,
@@ -580,5 +590,12 @@ class MoneyService(
          * exactly one entry.
          */
         const val REF_MODERATOR_BOND = "ModeratorBond"
+
+        /**
+         * The two types that move escrow and nothing else — the pair
+         * `heldByUser` already replays, named once so
+         * [openEscrowCount] cannot be handed a settlement type by accident.
+         */
+        private val ESCROW_TYPES = listOf(BalanceTxType.GAME_RESERVE, BalanceTxType.GAME_RESERVE_RELEASE)
     }
 }

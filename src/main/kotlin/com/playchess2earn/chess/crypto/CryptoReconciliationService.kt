@@ -27,16 +27,10 @@ class CryptoReconciliationService(
 
     fun unsweptDepositsUsd(): BigDecimal = cryptoDepositRepository.sumAmountUsdByStatusIn(UNSWEPT_STATUSES)
 
-    fun pendingWithdrawalsUsd(): BigDecimal = cryptoWithdrawalRepository.sumTotalChargeByStatusIn(PENDING_WITHDRAWAL_STATUSES)
+    fun pendingWithdrawalsUsd(): BigDecimal =
+        cryptoWithdrawalRepository.sumTotalChargeByStatusIn(CryptoWithdrawalStatus.PENDING_STATUSES)
 
     companion object {
         private val UNSWEPT_STATUSES = listOf(CryptoDepositStatus.CREDITED, CryptoDepositStatus.SWEEPING)
-
-        private val PENDING_WITHDRAWAL_STATUSES =
-            listOf(
-                CryptoWithdrawalStatus.REQUESTED,
-                CryptoWithdrawalStatus.APPROVED,
-                CryptoWithdrawalStatus.PROCESSING,
-            )
     }
 }

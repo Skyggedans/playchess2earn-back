@@ -17,4 +17,18 @@ enum class CryptoWithdrawalStatus {
     COMPLETED,
     REJECTED,
     FAILED,
+    ;
+
+    companion object {
+        /**
+         * The states whose funds are still held in
+         * [UserBalance.pendingAmount][com.playchess2earn.chess.money.UserBalance.pendingAmount]:
+         * filed, not yet gone and not yet given back.
+         *
+         * One list rather than one per caller — reconciliation sums it across
+         * every user and the balance endpoint sums it for one, and those two
+         * answers disagreeing is exactly the bug nobody would notice.
+         */
+        val PENDING_STATUSES = listOf(REQUESTED, APPROVED, PROCESSING)
+    }
 }

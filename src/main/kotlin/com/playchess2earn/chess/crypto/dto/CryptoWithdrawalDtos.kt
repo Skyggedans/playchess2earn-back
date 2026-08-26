@@ -21,6 +21,16 @@ data class CryptoWithdrawalRejectDto(
     val reason: String,
 )
 
+/**
+ * One withdrawal as its owner sees it — enough to draw the status timeline
+ * without a second call.
+ *
+ * [underReview] and [heldUntil] say that a request is waiting on something and
+ * which kind of wait it is; the hold's *reason* is deliberately absent. A hold
+ * can be a fair-play review, and the fair-play engine's output is never public
+ * — the honest thing to show the user is that a person is looking, not what
+ * they were asked to look at.
+ */
 data class CryptoWithdrawalDto(
     val id: Long,
     val network: CryptoNetwork,
@@ -35,6 +45,12 @@ data class CryptoWithdrawalDto(
     val txHash: String?,
     val rejectionReason: String?,
     val createdAt: Long?,
+    /** When the transaction was broadcast — the timeline's "sent" moment. */
+    val submittedAt: Long?,
+    /** Held for a human to look at, with no clock on it. */
+    val underReview: Boolean,
+    /** When a timed hold stops applying, for the holds that do have a clock. */
+    val heldUntil: Long?,
 )
 
 fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
@@ -52,6 +68,9 @@ fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
         txHash = txHash,
         rejectionReason = rejectionReason,
         createdAt = createdAt?.time,
+        submittedAt = submittedAt?.time,
+        underReview = holdReason != null && autoApproveAfter == null,
+        heldUntil = autoApproveAfter?.time,
     )
 
 /**

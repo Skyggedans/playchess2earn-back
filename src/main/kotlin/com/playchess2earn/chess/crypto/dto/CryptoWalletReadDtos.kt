@@ -8,10 +8,22 @@ import com.playchess2earn.chess.money.BalanceTransaction
 import com.playchess2earn.chess.money.BalanceTxType
 import java.math.BigDecimal
 
-/** The user's off-chain USD balance for the Balance tab hero. */
+/**
+ * The user's off-chain USD balance, in the three buckets the wallet popover
+ * draws: spendable, staked in live games, and filed for withdrawal.
+ *
+ * [pendingUsd] is kept as the sum of the last two — it is what the balance row
+ * holds and what older clients read. [escrowUsd] is derived by subtraction
+ * rather than replayed from the ledger, so the three always add up to the
+ * balance row exactly; the ledger only supplies [escrowStakeCount].
+ */
 data class CryptoBalanceDto(
     val availableUsd: BigDecimal,
     val pendingUsd: BigDecimal,
+    val escrowUsd: BigDecimal,
+    val escrowStakeCount: Int,
+    val pendingWithdrawalUsd: BigDecimal,
+    val pendingWithdrawalCount: Int,
     val currency: String,
 )
 

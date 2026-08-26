@@ -50,4 +50,26 @@ interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
     fun sumTotalChargeByStatusIn(
         @Param("statuses") statuses: Collection<CryptoWithdrawalStatus>,
     ): BigDecimal
+
+    /**
+     * The same total for one user — the withdrawal half of their pending
+     * balance, which is what tells the wallet popover how much of the held
+     * money is on its way out rather than staked in a game.
+     */
+    @Query(
+        """
+        select coalesce(sum(w.totalChargeUsd), 0)
+        from CryptoWithdrawal w
+        where w.user.id = :userId and w.status in :statuses
+        """,
+    )
+    fun sumTotalChargeByUserAndStatusIn(
+        @Param("userId") userId: Long,
+        @Param("statuses") statuses: Collection<CryptoWithdrawalStatus>,
+    ): BigDecimal
+
+    fun countByUserIdAndStatusIn(
+        userId: Long,
+        statuses: Collection<CryptoWithdrawalStatus>,
+    ): Long
 }
