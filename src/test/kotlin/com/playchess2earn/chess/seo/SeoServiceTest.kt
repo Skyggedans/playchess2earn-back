@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import java.math.BigDecimal
 
 class SeoServiceTest {
     private val userProvider = mock(SeoUserProvider::class.java)
@@ -109,7 +110,24 @@ class SeoServiceTest {
         sans: String? = "e4 e5",
         finished: Boolean = true,
         rated: Boolean = true,
-    ) = SeoGameSummary(id, white, black, result, variant, speed, sans, finished, rated, null)
+        waiting: Boolean = false,
+        stake: BigDecimal = BigDecimal.TEN,
+    ) = SeoGameSummary(id, white, black, result, variant, speed, sans, finished, rated, waiting, stake, null)
+
+    private fun openTable(
+        white: String? = "white",
+        black: String? = null,
+        stake: BigDecimal = BigDecimal.TEN,
+    ) = game(
+        white = white,
+        black = black,
+        result = "*",
+        sans = null,
+        finished = false,
+        rated = false,
+        waiting = true,
+        stake = stake,
+    )
 
     @Test
     fun `profile head carries title, canonical, og and profile json-ld`() {
@@ -253,5 +271,84 @@ class SeoServiceTest {
 
         assertThat(body).contains("href=\"/@Garry%20Kasparov\"")
         assertThat(body).contains(">Garry Kasparov</a>")
+    }
+
+    // ---- open tables -----------------------------------------------------
+
+    @Test
+    fun `an open table is described, not reported missing`() {
+        // The waiting room hands this link out by design, so every paste of it
+        // into a chat used to preview as "this game does not exist".
+        given(gameProvider.summaryById("g1")).willReturn(openTable())
+
+        val head = service.renderHead("/g1")
+
+        assertThat(head).contains("white is waiting for an opponent")
+        assertThat(head).contains("10 USDT")
+        assertThat(head).doesNotContain("Game not found")
+    }
+
+    @Test
+    fun `an open table stays out of the index`() {
+        given(gameProvider.summaryById("g1")).willReturn(openTable())
+
+        assertThat(service.renderHead("/g1")).contains("noindex")
+    }
+
+    @Test
+    fun `an open table taken from the black seat still names its host`() {
+        given(gameProvider.summaryById("g1")).willReturn(openTable(white = null, black = "black"))
+
+        assertThat(service.renderHead("/g1")).contains("black is waiting for an opponent")
+    }
+
+    @Test
+    fun `a free open table says so rather than inventing a stake`() {
+        given(gameProvider.summaryById("g1")).willReturn(openTable(stake = BigDecimal.ZERO))
+
+        assertThat(service.renderHead("/g1")).contains("no stake")
+    }
+
+    @Test
+    fun `an open table's body invites rather than reporting a result`() {
+        given(gameProvider.summaryById("g1")).willReturn(openTable())
+
+        val body = service.renderBody("/g1")
+
+        assertThat(body).contains("white is waiting for an opponent")
+        assertThat(body).doesNotContain("Result:")
+        assertThat(body).contains("/@white")
+    }
+
+    @Test
+    fun `a game id is still resolved as a game`() {
+        given(gameProvider.summaryById("g1")).willReturn(game())
+
+        assertThat(service.renderHead("/g1")).contains("white vs black")
+    }
+
+    @Test
+    fun `public single-segment routes are not mistaken for game ids`() {
+        // `/:id` is a catch-all, so anything missing from RESERVED_TOP_LEVEL
+        // served a "Game not found" head plus noindex -- the landing page among
+        // them.
+        listOf(
+            "/welcome",
+            "/watch",
+            "/play",
+            "/puzzles",
+            "/tournaments",
+            "/referrals",
+            "/notifications",
+            "/messages",
+            "/onboarding",
+            "/appeal",
+            "/eligible-jurisdictions",
+        ).forEach { path ->
+            val head = service.renderHead(path)
+
+            assertThat(head).describedAs(path).doesNotContain("Game not found")
+            assertThat(head).describedAs(path).doesNotContain("chess game")
+        }
     }
 }

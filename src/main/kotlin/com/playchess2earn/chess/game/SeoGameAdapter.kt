@@ -18,9 +18,11 @@ import java.math.BigDecimal
 @Component
 class SeoGameAdapter(
     private val gameRepository: GameRepository,
+    private val gameTableService: GameTableService,
 ) : SeoGameProvider {
     override fun summaryById(id: String): SeoGameSummary? {
-        val game = gameRepository.findById(id).orElse(null) ?: return null
+        val game = gameRepository.findById(id).orElse(null)
+            ?: return openTableSummary(id)
 
         val lobby = game.lobby
         // Mirrors GameService.settleRating: a tournament game is rated on its
@@ -39,7 +41,37 @@ class SeoGameAdapter(
             sans = game.sans,
             finished = game.status in GameStatus.FINISHED,
             rated = rated,
+            waiting = false,
+            stake = lobby.bet,
             createdAt = game.createdAt?.toInstant(),
+        )
+    }
+
+    /**
+     * A table still waiting for an opponent. It has no `games` row, so without
+     * this every invite link pasted into a chat renders "this game does not
+     * exist" — for the one link the waiting room exists to hand out.
+     *
+     * Never [rated]: one seat is empty, so the head keeps it out of the index.
+     * That does not suppress the card; the title and description still render,
+     * which is the whole point.
+     */
+    private fun openTableSummary(id: String): SeoGameSummary? {
+        val lobby = gameTableService.openTableOf(id) ?: return null
+
+        return SeoGameSummary(
+            id = lobby.id,
+            whiteNickname = lobby.whitePlayer?.nickname,
+            blackNickname = lobby.blackPlayer?.nickname,
+            resultText = "*",
+            variant = lobby.variant,
+            speed = SpeedClassifier.classify(lobby.timeLimit, lobby.time, lobby.timeIncrement),
+            sans = null,
+            finished = false,
+            rated = false,
+            waiting = true,
+            stake = lobby.bet,
+            createdAt = lobby.createdAt?.toInstant(),
         )
     }
 

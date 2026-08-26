@@ -2,6 +2,7 @@ package com.playchess2earn.chess.seo
 
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import java.math.BigDecimal
 import java.time.Instant
 
 
@@ -24,6 +25,14 @@ data class SeoGameSummary(
     val finished: Boolean,
     /** Staked, two-player game — the only games we let search engines index. */
     val rated: Boolean,
+    /**
+     * The table is still open — one seat empty, no moves yet. Shared links point
+     * at open tables more often than at anything else, so the shell has to be
+     * able to describe one rather than call it missing.
+     */
+    val waiting: Boolean,
+    /** What each side is putting up, for the invite copy. */
+    val stake: BigDecimal,
     val createdAt: Instant?,
 )
 

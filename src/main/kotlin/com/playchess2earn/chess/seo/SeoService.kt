@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.web.util.HtmlUtils
 import org.springframework.web.util.UriUtils
+import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 
 /**
@@ -253,6 +254,25 @@ class SeoService(
         val black = game.blackNickname ?: "Black"
         val label = "${variantLabel(game.variant)} ${speedLabel(game.speed)}"
 
+        // An open table is the link people actually share — the waiting room
+        // hands it out by design — so it gets described rather than called
+        // missing. Still `noindex`: nothing has happened at it yet.
+        if (game.waiting) {
+            val host = game.whiteNickname ?: game.blackNickname ?: "A player"
+
+            return buildHead(
+                HeadMeta(
+                    title = "$host is waiting for an opponent — $label chess — $SITE_NAME",
+                    description =
+                        "Open table on $SITE_NAME: $label chess for ${stakeLabel(game.stake)}. " +
+                            "Take the seat and play $host live, on camera.",
+                    path = path,
+                    ogType = "article",
+                    index = false,
+                ),
+            )
+        }
+
         return buildHead(
             HeadMeta(
                 title = "$white vs $black — $label chess game — $SITE_NAME",
@@ -328,6 +348,16 @@ class SeoService(
         val black = game.blackNickname
         val label = "${variantLabel(game.variant)} ${speedLabel(game.speed)}"
         val heading = "${esc(white ?: "White")} vs ${esc(black ?: "Black")} — $label chess game"
+
+        if (game.waiting) {
+            val host = white ?: black
+
+            return seoContent(
+                "<h1>${esc(host ?: "A player")} is waiting for an opponent — $label chess</h1>" +
+                    "<p>Open table on $SITE_NAME · ${esc(stakeLabel(game.stake))}.</p>" +
+                    playerLink(host),
+            )
+        }
 
         // Moves only after the game is over. This fragment is served in the initial
         // HTML document for any /:id, so on a game in progress it would hand the
@@ -441,6 +471,14 @@ class SeoService(
 
     private fun seoContent(inner: String): String = """<div id="seo-content" style="$SR_ONLY">$inner</div>"""
 
+    /** The stake as a human reads it. USDT carries no symbol, so it is named. */
+    private fun stakeLabel(stake: BigDecimal): String =
+        if (stake <= BigDecimal.ZERO) {
+            "no stake"
+        } else {
+            "${stake.stripTrailingZeros().toPlainString()} USDT"
+        }
+
     private fun variantLabel(variant: GameVariant): String = variant.name.lowercase().replace('_', ' ')
 
     private fun speedLabel(speed: Speed): String = speed.name.lowercase()
@@ -534,6 +572,15 @@ class SeoService(
                 "clip:rect(0 0 0 0);clip-path:inset(50%);border:0;padding:0;margin:-1px"
 
         /** Single-segment paths that are app screens, so `/settings` is never a game. */
+        /**
+         * Every literal single-segment route the app declares, because `/:id` is
+         * a catch-all: anything missing here resolves as a game id and serves
+         * "Game not found" plus `noindex` — which is what `/welcome`, `/watch`
+         * and the rest were doing.
+         *
+         * Source of truth: `lib/src/app/router/routes.dart` in the Flutter repo.
+         * Adding a literal single-segment route there means adding it here.
+         */
         val RESERVED_TOP_LEVEL =
             setOf(
                 "players",
@@ -550,6 +597,18 @@ class SeoService(
                 // The brand's own private area. Never indexed, and never a game id.
                 "brand",
                 "404",
+                "welcome",
+                "watch",
+                "play",
+                "puzzles",
+                "tournaments",
+                "referrals",
+                "notifications",
+                "messages",
+                "onboarding",
+                "appeal",
+                "eligible-jurisdictions",
+                "wallet",
             )
     }
 }

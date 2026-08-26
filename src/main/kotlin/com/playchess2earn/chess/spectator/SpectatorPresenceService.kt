@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.spectator
 
-import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameTableService
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.dto.StompSpectatorDto
@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
  */
 @Service
 class SpectatorPresenceService(
-    private val gameRepository: GameRepository,
+    private val gameTableService: GameTableService,
     private val eventPublisher: ApplicationEventPublisher,
     private val redisTemplate: RedisTemplate<String, Any>,
 ) {
@@ -44,10 +44,17 @@ class SpectatorPresenceService(
         if (sessionId == null || subscriptionId == null) return
 
         val userId = principal.id ?: return
-        val game = gameRepository.findById(gameId).orElse(null) ?: return
 
-        val isPlayer = principal.user.nickname == game.whitePlayerNickname ||
-            principal.user.nickname == game.blackPlayerNickname
+        // Resolves an open table as well as a started game: a table waiting for
+        // an opponent has no `games` row, so loading `games` here used to drop
+        // every viewer of the waiting room on the floor.
+        val seats = gameTableService.seatsOf(gameId) ?: return
+
+        // Still has to be right, not merely present: `snapshot` and `watchersOf`
+        // both filter players out, so a seated player mistaken for a spectator
+        // would count himself among the people watching him.
+        val isPlayer = principal.user.nickname == seats.whiteNickname ||
+            principal.user.nickname == seats.blackNickname
 
         val field = field(sessionId, subscriptionId)
         val gameKey = gameKey(gameId)

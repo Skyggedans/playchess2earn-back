@@ -18,7 +18,8 @@ import java.util.Optional
 
 class SeoGameAdapterTest {
     private val gameRepository = mock(GameRepository::class.java)
-    private val adapter = SeoGameAdapter(gameRepository)
+    private val gameTableService = mock(GameTableService::class.java)
+    private val adapter = SeoGameAdapter(gameRepository, gameTableService)
 
     private fun user(nick: String) = User(email = "$nick@x", nickname = nick, roles = listOf(UserRole.USER))
 
@@ -93,7 +94,54 @@ class SeoGameAdapterTest {
     @Test
     fun `a missing game returns null`() {
         given(gameRepository.findById("nope")).willReturn(Optional.empty())
+        given(gameTableService.openTableOf("nope")).willReturn(null)
 
         assertThat(adapter.summaryById("nope")).isNull()
+    }
+
+    @Test
+    fun `an open table is described instead of reported missing`() {
+        given(gameRepository.findById("g1")).willReturn(Optional.empty())
+        given(gameTableService.openTableOf("g1"))
+            .willReturn(lobby(BigDecimal.TEN, user("white"), null))
+
+        val summary = adapter.summaryById("g1")!!
+
+        assertThat(summary.waiting).isTrue()
+        assertThat(summary.whiteNickname).isEqualTo("white")
+        assertThat(summary.blackNickname).isNull()
+        assertThat(summary.resultText).isEqualTo("*")
+        assertThat(summary.finished).isFalse()
+        assertThat(summary.stake).isEqualByComparingTo(BigDecimal.TEN)
+        assertThat(summary.speed).isEqualTo(Speed.BLITZ)
+    }
+
+    @Test
+    fun `an open table is never rated, so it never reaches the index`() {
+        given(gameRepository.findById("g1")).willReturn(Optional.empty())
+        given(gameTableService.openTableOf("g1"))
+            .willReturn(lobby(BigDecimal.TEN, user("white"), null))
+
+        assertThat(adapter.summaryById("g1")!!.rated).isFalse()
+    }
+
+    @Test
+    fun `a creator who took black is described from the black seat`() {
+        given(gameRepository.findById("g1")).willReturn(Optional.empty())
+        given(gameTableService.openTableOf("g1"))
+            .willReturn(lobby(BigDecimal.TEN, null, user("black")))
+
+        val summary = adapter.summaryById("g1")!!
+
+        assertThat(summary.whiteNickname).isNull()
+        assertThat(summary.blackNickname).isEqualTo("black")
+    }
+
+    @Test
+    fun `a started game is not reported as waiting`() {
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(BigDecimal.TEN, GameStatus.PROGRESS, null)))
+
+        assertThat(adapter.summaryById("g1")!!.waiting).isFalse()
     }
 }
