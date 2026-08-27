@@ -15,8 +15,10 @@ import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
 import com.playchess2earn.chess.shared.util.FileUtil
+import com.playchess2earn.chess.shared.util.ImageSniffer
 import com.playchess2earn.chess.user.dto.*
 import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
@@ -27,7 +29,9 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
+import java.io.ByteArrayInputStream
 import java.util.*
+import javax.imageio.ImageIO
 
 @Service
 class UserService(
@@ -45,6 +49,8 @@ class UserService(
     private val chatMuteProvider: ChatMuteProvider,
     private val responsiblePlayPort: ResponsiblePlayPort,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * Overlays the caller's OWN standing account lock. Called from
      * [getCurrentUser] only: [getUser] must never carry it, so a visitor
@@ -551,7 +557,10 @@ class UserService(
         file: MultipartFile,
     ): UserAvatarDto {
         val user = getAuthenticatedUser(authentication)
-        val oldFileName = user.avatarUrl?.let { FileUtil.fileNameFromUrl(it) }
+
+        validateAvatar(file)
+
+        val oldFileName = user.avatarUrl
 
         val fileUrl =
             fileService
@@ -566,14 +575,14 @@ class UserService(
             ),
         )
 
-        oldFileName?.let { fileService.deleteFile(it) }
+        deleteQuietly(oldFileName)
 
         return UserAvatarDto(fileUrl)
     }
 
     fun deleteAvatar(authentication: Authentication) {
         val user = getAuthenticatedUser(authentication)
-        val fileName = user.avatarUrl?.let { FileUtil.fileNameFromUrl(it) }
+        val previousUrl = user.avatarUrl
 
         userRepository.save(
             user.copy(
@@ -581,7 +590,77 @@ class UserService(
             ),
         )
 
-        fileName?.let { fileService.deleteFile(it) }
+        deleteQuietly(previousUrl)
+    }
+
+    /**
+     * What may become somebody's avatar.
+     *
+     * There was nothing here at all: the bytes went straight to
+     * [FileService.uploadFile], which writes them to a public-read bucket under
+     * a random name and hands back a stable URL. The only ceiling was Spring's
+     * `max-file-size`, so any account could park a 6 MB SVG carrying a script —
+     * or anything else — on a host we own and link to it forever. No client
+     * could reach the endpoint, which is not the same as it being unreachable.
+     *
+     * Lifted from [SponsorLogoService.validate], minus its 1:4–4:1 rule: an
+     * avatar is drawn square-cropped, and the dimension cap already bounds the
+     * pixel count, so a ratio check would refuse pictures that render fine.
+     */
+    private fun validateAvatar(file: MultipartFile) {
+        if (file.isEmpty) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "The file is empty")
+        }
+
+        if (file.size > AVATAR_MAX_BYTES) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "An avatar must be under ${AVATAR_MAX_BYTES / 1024} KB",
+            )
+        }
+
+        val contentType =
+            file.contentType
+                ?.lowercase()
+                ?.substringBefore(';')
+                ?.trim()
+
+        if (contentType == null || contentType !in AVATAR_CONTENT_TYPES) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "An avatar must be a PNG, JPEG or WebP image")
+        }
+
+        val bytes = file.bytes
+
+        // The declared type is the caller's claim; the first bytes are the
+        // file's own account of itself, and only the second one is evidence.
+        if (!ImageSniffer.looksLike(contentType, bytes)) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
+        }
+
+        val image =
+            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+                ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+
+        if (image.width > AVATAR_MAX_DIMENSION || image.height > AVATAR_MAX_DIMENSION) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "An avatar must be at most ${AVATAR_MAX_DIMENSION}x$AVATAR_MAX_DIMENSION",
+            )
+        }
+    }
+
+    /**
+     * Drop the blob the avatar used to point at.
+     *
+     * Quietly, because the picture has already been replaced by the time this
+     * runs: a bucket that has lost the old object on its own would otherwise
+     * turn a successful upload into a 500 on the tidy-up.
+     */
+    private fun deleteQuietly(previousUrl: String?) {
+        val name = previousUrl?.let(FileUtil::fileNameFromUrl) ?: return
+
+        runCatching { fileService.deleteFile(name) }
+            .onFailure { log.warn("Could not remove the previous avatar blob {}", name, it) }
     }
 
     fun getAuthenticatedUser(authentication: Authentication): User {
@@ -646,5 +725,17 @@ class UserService(
         val refreshToken = jwtProvider.createRefreshToken(sessionId)
 
         return TokenDto(accessToken, refreshToken)
+    }
+
+    private companion object {
+        /**
+         * An avatar is drawn at 34–64 logical pixels. Two megabytes is already
+         * far more than that needs; the point of the cap is that the bucket is
+         * public-read, so anything accepted here is a file we host for free.
+         */
+        const val AVATAR_MAX_BYTES = 2L * 1024 * 1024
+        const val AVATAR_MAX_DIMENSION = 2048
+
+        val AVATAR_CONTENT_TYPES = setOf("image/png", "image/jpeg", "image/webp")
     }
 }
