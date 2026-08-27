@@ -3,7 +3,6 @@ package com.playchess2earn.chess.kyc
 import com.playchess2earn.chess.kyc.dto.KycAdminDto
 import com.playchess2earn.chess.kyc.dto.KycDocumentUrlDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
-import com.playchess2earn.chess.kyc.dto.toAdminDto
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
@@ -36,7 +35,7 @@ class KycAdminController(
     @GetMapping
     fun list(
         @RequestParam(required = false) status: KycVerificationStatus?,
-    ): List<KycAdminDto> = kycService.queue(status ?: KycVerificationStatus.PENDING).map { it.toAdminDto() }
+    ): List<KycAdminDto> = kycService.queue(status ?: KycVerificationStatus.PENDING)
 
     @GetMapping("/{id}/documents/{kind}")
     fun document(
@@ -51,7 +50,7 @@ class KycAdminController(
     ): KycAdminDto {
         val adminId = userService.getAuthenticatedUser(authentication).id!!
 
-        return kycService.approve(id, adminId).toAdminDto()
+        return kycService.approve(id, adminId)
     }
 
     /**
@@ -73,6 +72,6 @@ class KycAdminController(
     ): KycAdminDto {
         val adminId = userService.getAuthenticatedUser(authentication).id!!
 
-        return kycService.reject(id, adminId, dto).toAdminDto()
+        return kycService.reject(id, adminId, dto)
     }
 }

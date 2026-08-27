@@ -1,9 +1,11 @@
 package com.playchess2earn.chess.kyc
 
 import com.playchess2earn.chess.file.PrivateFileService
+import com.playchess2earn.chess.kyc.dto.KycAdminDto
 import com.playchess2earn.chess.kyc.dto.KycDocumentUrlDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
 import com.playchess2earn.chess.kyc.dto.KycStandingDto
+import com.playchess2earn.chess.kyc.dto.toAdminDto
 import com.playchess2earn.chess.kyc.dto.toDto
 import com.playchess2earn.chess.shared.event.KycDecidedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -121,9 +123,17 @@ class KycService(
         return toStanding(submitted)
     }
 
+    /**
+     * The review queue, already mapped.
+     *
+     * Mapped here rather than in the controller, and that is not tidiness: the
+     * DTO reads the submitter's nickname and e-mail across a lazy association,
+     * and a controller doing it works on a detached proxy with no session —
+     * which is a LazyInitializationException on every request, not an edge case.
+     */
     @Transactional(readOnly = true)
-    fun queue(status: KycVerificationStatus): List<KycVerification> =
-        kycVerificationRepository.findAllByStatusOrderBySubmittedAtAsc(status)
+    fun queue(status: KycVerificationStatus): List<KycAdminDto> =
+        kycVerificationRepository.findAllByStatusOrderBySubmittedAtAsc(status).map { it.toAdminDto() }
 
     /**
      * A link an admin can open, once, for a short while.
@@ -152,7 +162,7 @@ class KycService(
     }
 
     @Transactional
-    fun approve(verificationId: Long, adminId: Long): KycVerification {
+    fun approve(verificationId: Long, adminId: Long): KycAdminDto {
         val verification = pending(verificationId)
 
         verification.documents.forEach {
@@ -173,11 +183,12 @@ class KycService(
 
         eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = true))
 
-        return approved
+        // Mapped inside the transaction — see [queue].
+        return approved.toAdminDto()
     }
 
     @Transactional
-    fun reject(verificationId: Long, adminId: Long, dto: KycRejectDto): KycVerification {
+    fun reject(verificationId: Long, adminId: Long, dto: KycRejectDto): KycAdminDto {
         if (dto.isEmpty) {
             throw ApiException(HttpStatus.BAD_REQUEST, "A rejection must name at least one document")
         }
@@ -214,7 +225,7 @@ class KycService(
 
         eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = false))
 
-        return rejected
+        return rejected.toAdminDto()
     }
 
     private fun pending(verificationId: Long): KycVerification {
