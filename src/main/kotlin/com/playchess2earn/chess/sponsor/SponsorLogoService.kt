@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.util.ImageSniffer
 import com.playchess2earn.chess.shared.util.FileUtil
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -88,7 +89,7 @@ class SponsorLogoService(
 
         val bytes = file.bytes
 
-        if (!looksLike(contentType, bytes)) {
+        if (!ImageSniffer.looksLike(contentType, bytes)) {
             throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
         }
 
@@ -111,23 +112,6 @@ class SponsorLogoService(
         }
     }
 
-    /** The first bytes really are what [contentType] says they are. */
-    private fun looksLike(contentType: String, bytes: ByteArray): Boolean {
-        if (bytes.size < HEADER_BYTES) return false
-
-        fun at(index: Int): Int = bytes[index].toInt() and 0xFF
-
-        return when (contentType) {
-            "image/png" -> at(0) == 0x89 && at(1) == 0x50 && at(2) == 0x4E && at(3) == 0x47
-            "image/jpeg" -> at(0) == 0xFF && at(1) == 0xD8 && at(2) == 0xFF
-            "image/webp" ->
-                String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                    String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP"
-
-            else -> false
-        }
-    }
-
     /**
      * Removes the blob the brand just replaced.
      *
@@ -145,8 +129,6 @@ class SponsorLogoService(
     }
 
     private companion object {
-        /** Enough for the longest signature we check (WebP's RIFF....WEBP). */
-        const val HEADER_BYTES = 12
         const val MIN_RATIO = 0.25
         const val MAX_RATIO = 4.0
     }

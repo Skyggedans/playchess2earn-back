@@ -36,6 +36,7 @@ import com.playchess2earn.chess.tribunal.TribunalProperties
 import com.playchess2earn.chess.trophy.TrophyProperties
 import com.playchess2earn.chess.walletauth.WalletAuthProperties
 import com.playchess2earn.chess.shared.geo.GeoProperties
+import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.reputation.ReputationGatingProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -65,6 +66,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     GeminiProperties::class,
     GeoProperties::class,
     JwtProperties::class,
+    KycProperties::class,
     LiveKitProperties::class,
     MailProperties::class,
     MaintenanceProperties::class,

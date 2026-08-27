@@ -482,3 +482,18 @@ data class SponsorMemberInvitedEvent(
     val invitedByUserId: Long,
     val role: String,
 )
+
+/**
+ * A person read somebody's identity documents and decided.
+ *
+ * An event rather than a direct call so `kyc` never imports `notification`, the
+ * shape every other module here uses to tell somebody something.
+ *
+ * It carries the outcome and nothing else. The reviewer's reason stays behind
+ * the login: it is free text one person wrote about another's identity papers,
+ * and an inbox is not where that belongs.
+ */
+data class KycDecidedEvent(
+    val userId: Long,
+    val isApproved: Boolean,
+)

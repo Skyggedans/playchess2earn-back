@@ -1,0 +1,354 @@
+package com.playchess2earn.chess.kyc
+
+import com.playchess2earn.chess.file.PrivateFileService
+import com.playchess2earn.chess.kyc.dto.KycDocumentUrlDto
+import com.playchess2earn.chess.kyc.dto.KycRejectDto
+import com.playchess2earn.chess.kyc.dto.KycStandingDto
+import com.playchess2earn.chess.kyc.dto.toDto
+import com.playchess2earn.chess.shared.event.KycDecidedEvent
+import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStatus
+import com.playchess2earn.chess.shared.util.ImageSniffer
+import com.playchess2earn.chess.user.User
+import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.multipart.MultipartFile
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Date
+import java.util.UUID
+import javax.imageio.ImageIO
+
+/**
+ * Collecting two photographs, sending them to a person, and recording what that
+ * person decided.
+ *
+ * There is no identity provider behind this. A human reads the documents and
+ * says yes or no, which is why the review window is copy rather than a deadline
+ * and why the rejection reason is free text: it is one person writing to
+ * another about why a photograph could not be read.
+ */
+@Service
+class KycService(
+    private val kycVerificationRepository: KycVerificationRepository,
+    private val kycDocumentRepository: KycDocumentRepository,
+    private val privateFileService: PrivateFileService,
+    private val properties: KycProperties,
+    private val eventPublisher: ApplicationEventPublisher,
+) {
+    @Transactional(readOnly = true)
+    fun standing(user: User): KycStandingDto = toStanding(latest(user.id!!))
+
+    /**
+     * Accepts one photograph, replacing whatever was there of the same kind.
+     *
+     * A re-upload replaces rather than piles up: a reviewer must never have to
+     * work out which of three passport photographs is the current one.
+     */
+    @Transactional
+    fun upload(user: User, kind: KycDocumentKind, file: MultipartFile): KycStandingDto {
+        val userId = user.id!!
+
+        kycVerificationRepository.findFirstByUserIdAndStatus(userId, KycVerificationStatus.APPROVED)?.let {
+            throw ApiException(HttpStatus.CONFLICT, "Your identity is already verified")
+        }
+
+        val open = kycVerificationRepository.findFirstByUserIdAndStatusIn(
+            userId,
+            KycVerificationStatus.OPEN_STATUSES,
+        )
+
+        if (open?.status == KycVerificationStatus.PENDING) {
+            throw ApiException(HttpStatus.CONFLICT, "Your documents are being reviewed")
+        }
+
+        val stored = validateAndStore(file)
+
+        val verification = open ?: kycVerificationRepository.save(KycVerification(user = user))
+        val verificationId = verification.id!!
+        val previous = kycDocumentRepository.findFirstByVerificationIdAndKind(verificationId, kind)
+
+        previous?.let {
+            kycDocumentRepository.delete(it)
+            kycDocumentRepository.flush()
+            deleteQuietly(it.objectKey)
+        }
+
+        kycDocumentRepository.save(
+            KycDocument(
+                verification = verification,
+                kind = kind,
+                objectKey = privateFileService.upload(
+                    key = "kyc/$verificationId/${kind.name.lowercase()}/${UUID.randomUUID()}",
+                    bytes = stored.bytes,
+                    contentType = stored.contentType,
+                ),
+                contentType = stored.contentType,
+                sizeBytes = stored.bytes.size.toLong(),
+            ),
+        )
+
+        return toStanding(kycVerificationRepository.findById(verificationId).orElse(null))
+    }
+
+    @Transactional
+    fun submit(user: User): KycStandingDto {
+        val verification =
+            kycVerificationRepository.findFirstByUserIdAndStatusIn(
+                user.id!!,
+                KycVerificationStatus.OPEN_STATUSES,
+            ) ?: throw ApiException(HttpStatus.BAD_REQUEST, "Upload your documents first")
+
+        if (verification.status == KycVerificationStatus.PENDING) {
+            throw ApiException(HttpStatus.CONFLICT, "Your documents are being reviewed")
+        }
+
+        val kinds = kycDocumentRepository.findAllByVerificationId(verification.id!!).map { it.kind }.toSet()
+
+        if (!kinds.containsAll(KycDocumentKind.entries)) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Both a document photo and a selfie are needed")
+        }
+
+        val submitted =
+            kycVerificationRepository.save(
+                verification.copy(status = KycVerificationStatus.PENDING, submittedAt = Date()),
+            )
+
+        return toStanding(submitted)
+    }
+
+    @Transactional(readOnly = true)
+    fun queue(status: KycVerificationStatus): List<KycVerification> =
+        kycVerificationRepository.findAllByStatusOrderBySubmittedAtAsc(status)
+
+    /**
+     * A link an admin can open, once, for a short while.
+     *
+     * One document per request rather than a URL on every row of the queue: a
+     * link to somebody's passport is a credential, and minting eight of them
+     * because a list was drawn is not the same act as looking at one.
+     */
+    @Transactional(readOnly = true)
+    fun documentUrl(verificationId: Long, kind: KycDocumentKind): KycDocumentUrlDto {
+        val document =
+            kycDocumentRepository.findFirstByVerificationIdAndKind(verificationId, kind)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "No such document")
+
+        val key =
+            document.objectKey
+                ?: throw ApiException(HttpStatus.GONE, "That document has been deleted under the retention policy")
+
+        val ttl = properties.signedUrlTtl
+
+        return KycDocumentUrlDto(
+            url = privateFileService.signedUrl(key, ttl),
+            expiresAt = System.currentTimeMillis() + ttl.toMillis(),
+            contentType = document.contentType,
+        )
+    }
+
+    @Transactional
+    fun approve(verificationId: Long, adminId: Long): KycVerification {
+        val verification = pending(verificationId)
+
+        verification.documents.forEach {
+            kycDocumentRepository.save(
+                it.copy(status = KycDocumentStatus.ACCEPTED, rejectionReason = null),
+            )
+        }
+
+        val approved =
+            kycVerificationRepository.save(
+                verification.copy(
+                    status = KycVerificationStatus.APPROVED,
+                    decidedAt = Date(),
+                    reviewedBy = adminId,
+                    decisionNote = null,
+                ),
+            )
+
+        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = true))
+
+        return approved
+    }
+
+    @Transactional
+    fun reject(verificationId: Long, adminId: Long, dto: KycRejectDto): KycVerification {
+        if (dto.isEmpty) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A rejection must name at least one document")
+        }
+
+        val verification = pending(verificationId)
+
+        val reasons =
+            mapOf(
+                KycDocumentKind.ID_DOCUMENT to dto.idDocumentReason?.takeIf { it.isNotBlank() },
+                KycDocumentKind.SELFIE to dto.selfieReason?.takeIf { it.isNotBlank() },
+            )
+
+        verification.documents.forEach { document ->
+            val reason = reasons[document.kind]
+
+            kycDocumentRepository.save(
+                if (reason == null) {
+                    document.copy(status = KycDocumentStatus.ACCEPTED, rejectionReason = null)
+                } else {
+                    document.copy(status = KycDocumentStatus.REJECTED, rejectionReason = reason)
+                },
+            )
+        }
+
+        val rejected =
+            kycVerificationRepository.save(
+                verification.copy(
+                    status = KycVerificationStatus.REJECTED,
+                    decidedAt = Date(),
+                    reviewedBy = adminId,
+                    decisionNote = dto.note?.takeIf { it.isNotBlank() },
+                ),
+            )
+
+        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = false))
+
+        return rejected
+    }
+
+    private fun pending(verificationId: Long): KycVerification {
+        val verification =
+            kycVerificationRepository
+                .findById(verificationId)
+                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No such submission") }
+
+        if (verification.status != KycVerificationStatus.PENDING) {
+            throw ApiException(HttpStatus.CONFLICT, "That submission is not waiting for a decision")
+        }
+
+        return verification
+    }
+
+    private fun latest(userId: Long): KycVerification? =
+        kycVerificationRepository.findFirstByUserIdAndStatus(userId, KycVerificationStatus.APPROVED)
+            ?: kycVerificationRepository.findFirstByUserIdOrderByIdDesc(userId)
+
+    private fun toStanding(verification: KycVerification?): KycStandingDto {
+        val documents = verification?.let { kycDocumentRepository.findAllByVerificationId(it.id!!) }.orEmpty()
+
+        val status =
+            when (verification?.status) {
+                null -> KycStatus.NOT_STARTED
+                KycVerificationStatus.DRAFT -> KycStatus.DRAFT
+                KycVerificationStatus.PENDING -> KycStatus.IN_REVIEW
+                KycVerificationStatus.APPROVED -> KycStatus.APPROVED
+                KycVerificationStatus.REJECTED -> KycStatus.REJECTED
+            }
+
+        return KycStandingDto(
+            status = status,
+            verified = status == KycStatus.APPROVED,
+            submittedAt = verification?.submittedAt?.time,
+            decidedAt = verification?.decidedAt?.time,
+            reviewEtaHours = properties.reviewEtaHours,
+            canSubmit =
+                status == KycStatus.DRAFT &&
+                    documents.map { it.kind }.toSet().containsAll(KycDocumentKind.entries),
+            documents = documents.sortedBy { it.kind }.map { it.toDto() },
+            decisionNote = verification?.decisionNote,
+            maxDocumentBytes = properties.documentMaxBytes,
+            acceptedContentTypes = ACCEPTED_CONTENT_TYPES,
+        )
+    }
+
+    /**
+     * Every check a file passes before a byte of it reaches the bucket, in the
+     * order that makes the cheap refusals cheap.
+     *
+     * The declared type is a claim, so the bytes are sniffed; the sniff can be
+     * faked, so the image is decoded; a decoded image can still be a one-pixel
+     * thumbnail or a decompression bomb, so it is measured. What comes out is
+     * re-encoded, which throws away EXIF — including the GPS coordinates a phone
+     * attaches to a photograph and we never asked anybody for.
+     */
+    private fun validateAndStore(file: MultipartFile): StoredImage {
+        if (file.isEmpty) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "The file is empty")
+        }
+
+        if (file.size > properties.documentMaxBytes) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "A document must be under ${properties.documentMaxBytes / 1024 / 1024} MB",
+            )
+        }
+
+        val contentType = file.contentType?.lowercase()?.substringBefore(';')?.trim()
+
+        // No PDF (it can carry JavaScript), no SVG (it can carry a script that
+        // runs in a reviewer's browser), no HEIC (ImageIO cannot decode it, so
+        // accepting it would mean dropping the two guards below for every file).
+        if (contentType == null || contentType !in ACCEPTED_CONTENT_TYPES) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A document must be a JPEG, PNG or WebP photo")
+        }
+
+        val bytes = file.bytes
+
+        if (!ImageSniffer.looksLike(contentType, bytes)) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
+        }
+
+        val image =
+            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+                ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+
+        val min = properties.documentMinDimension
+        val max = properties.documentMaxDimension
+
+        if (image.width < min || image.height < min) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "That photo is too small to read — it must be at least ${min}px on each side",
+            )
+        }
+
+        if (image.width > max || image.height > max) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That photo must be at most ${max}x$max")
+        }
+
+        if (!properties.reEncodeDocuments) return StoredImage(bytes, contentType)
+
+        val out = ByteArrayOutputStream()
+
+        // Onto an opaque canvas first: a PNG with transparency writes as black
+        // pixels through the JPEG encoder, and a passport photo is not the place
+        // to discover that.
+        val flattened =
+            java.awt.image.BufferedImage(image.width, image.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+
+        flattened.createGraphics().apply {
+            drawImage(image, 0, 0, java.awt.Color.WHITE, null)
+            dispose()
+        }
+
+        ImageIO.write(flattened, "jpg", out)
+
+        return StoredImage(out.toByteArray(), "image/jpeg")
+    }
+
+    private fun deleteQuietly(key: String?) {
+        if (key == null) return
+
+        runCatching { privateFileService.delete(key) }
+            .onFailure { log.warn("Could not remove a superseded KYC document", it) }
+    }
+
+    private data class StoredImage(val bytes: ByteArray, val contentType: String)
+
+    private companion object {
+        private val log = LoggerFactory.getLogger(KycService::class.java)
+
+        val ACCEPTED_CONTENT_TYPES = listOf("image/jpeg", "image/png", "image/webp")
+    }
+}

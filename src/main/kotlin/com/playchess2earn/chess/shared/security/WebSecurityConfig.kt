@@ -228,6 +228,15 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/collusion/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Identity documents are the most sensitive data this platform
+                // holds. A wildcard rather than one line per method, and
+                // deliberately unlike /admin/withdrawals below: an endpoint
+                // added here later must be closed by default rather than open
+                // until somebody remembers this file.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/kyc/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/withdrawals"),
                     hasAuthority(UserRole.ADMIN.name),

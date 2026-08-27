@@ -1,6 +1,14 @@
 spring:
   config:
     import: optional:file:./.env[.properties]
+  servlet:
+    multipart:
+      # An identity document does not fit in Boot's 1 MB default. This also
+      # raises the ceiling for the avatar and brand-logo endpoints, both of
+      # which enforce their own smaller cap in service code AFTER Spring has
+      # accepted the part — so the cost is temp disk per request, not a bypass.
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:6MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:8MB}
   cache:
     type: redis
   data:
@@ -90,6 +98,35 @@ spring:
 gcp:
   bucket:
     name: ${GCP_BUCKET_NAME:playchess2earn}
+  # A SEPARATE bucket, private. Never the one above: objects there are written
+  # with an allUsers:READER ACL, which for an identity document is a published
+  # passport. Provision it with uniform bucket-level access ON and public access
+  # prevention ENFORCED, so the ACL mistake is impossible rather than avoided,
+  # and with object versioning OFF, or a purge does not purge.
+  #
+  # Left blank by default: without it the app boots and reads normally, and only
+  # a document upload answers 503.
+  private-bucket:
+    name: ${GCP_KYC_BUCKET_NAME:}
+
+kyc:
+  allowance:
+    # OFF: built, not blocking. Turning this on walls every account that has
+    # ALREADY withdrawn more than lifetime-usd, including before this shipped.
+    enforce: ${KYC_ALLOWANCE_ENFORCE:false}
+    lifetime-usd: ${KYC_ALLOWANCE_LIFETIME_USD:500.00}
+  review-eta-hours: ${KYC_REVIEW_ETA_HOURS:2}
+  document-max-bytes: ${KYC_DOCUMENT_MAX_BYTES:4194304}
+  document-min-dimension: ${KYC_DOCUMENT_MIN_DIMENSION:400}
+  document-max-dimension: ${KYC_DOCUMENT_MAX_DIMENSION:6000}
+  re-encode-documents: ${KYC_REENCODE_DOCUMENTS:true}
+  signed-url-ttl: ${KYC_SIGNED_URL_TTL:PT5M}
+  # Privacy-maximising defaults. A deployment under an actual AML obligation
+  # retains identification records for its statutory period and sets these
+  # accordingly — a decision somebody takes on the record, not one a default
+  # should make on their behalf.
+  approved-document-retention: ${KYC_APPROVED_RETENTION:P30D}
+  rejected-document-retention: ${KYC_REJECTED_RETENTION:P7D}
 
 jwt:
   secret-key: ${JWT_SECRET_KEY}
