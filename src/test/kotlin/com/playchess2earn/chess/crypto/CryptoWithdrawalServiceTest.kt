@@ -90,6 +90,31 @@ class CryptoWithdrawalServiceTest {
     }
 
     @Test
+    fun `the refusals that predate codes still carry none`() {
+        // A code is a promise that a client branches on it. Handing one to
+        // every refusal at once would make that promise on behalf of screens
+        // that only ever printed the sentence.
+        val svc = service(dailyLimit = "100")
+
+        assertThat(svc.quote(user, CryptoNetwork.ETH, BigDecimal("2")).rejectionCode).isNull()
+        assertThat(svc.quote(user, CryptoNetwork.ETH, BigDecimal("2")).rejectionReason)
+            .isEqualTo("Minimum withdrawal is 5.00")
+        assertThat(svc.quote(user, CryptoNetwork.ETH, BigDecimal("500")).rejectionCode).isNull()
+        assertThat(svc.quote(user, CryptoNetwork.ETH, BigDecimal("500")).rejectionReason)
+            .isEqualTo("Daily withdrawal limit exceeded")
+    }
+
+    @Test
+    fun `a refusal the quote reports is a refusal the submission throws`() {
+        val svc = service(dailyLimit = "100")
+
+        assertThat(svc.quote(user, CryptoNetwork.ETH, BigDecimal("500")).valid).isFalse()
+        assertThatThrownBy { svc.create(user, request("500")) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Daily withdrawal limit exceeded")
+    }
+
+    @Test
     fun `only a machine-filed request is stamped as one`() {
         // The stamp decides whether a later rejection pauses a standing
         // instruction. A manual withdrawal that carried it would switch off an

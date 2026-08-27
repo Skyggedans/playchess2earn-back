@@ -3,7 +3,9 @@ package com.playchess2earn.chess.crypto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -50,7 +52,7 @@ class CryptoWithdrawalService(
         // Disabled withdrawals are the state of the service, not of the request.
         if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
 
-        refusalReason(user, dto.network, dto.amount)?.let { throw ApiException(HttpStatus.BAD_REQUEST, it) }
+        refusalReason(user, dto.network, dto.amount)?.let { throw it.toException() }
 
         val amountUsd = dto.amount
 
@@ -268,7 +270,8 @@ class CryptoWithdrawalService(
             amountUsd = amountUsd,
             netAmountUsd = amountUsd?.subtract(config.feeUsd),
             valid = refusal == null,
-            rejectionReason = refusal,
+            rejectionReason = refusal?.message,
+            rejectionCode = refusal?.code?.name,
         )
     }
 
@@ -276,23 +279,40 @@ class CryptoWithdrawalService(
      * Why this request would be refused, or null. [create] throws it and the
      * quote reports it, so the form can never offer something the server will
      * turn down. Funds are not checked here — see [quote].
+     *
+     * [Refusal.code] is set only where a client has to BRANCH on the reason
+     * rather than print it. The refusals that predate machine-readable codes
+     * keep none: adding one would be a promise that something reads it.
      */
     private fun refusalReason(
         user: User,
         network: CryptoNetwork,
         amountUsd: BigDecimal,
-    ): String? {
+    ): Refusal? {
         val config = cryptoProperties.withdrawal
         val minimum = minAmountUsd(config)
 
         return when {
-            !config.enabled -> WITHDRAWALS_DISABLED
-            !cryptoProperties.network(network).enabled -> "Network $network is not enabled"
-            amountUsd <= BigDecimal.ZERO -> "Amount must be positive"
-            amountUsd < minimum -> "Minimum withdrawal is $minimum"
-            usedTodayUsd(user).add(amountUsd) > config.dailyLimitUsd -> DAILY_LIMIT_EXCEEDED
+            !config.enabled -> Refusal(message = WITHDRAWALS_DISABLED)
+            !cryptoProperties.network(network).enabled -> Refusal(message = "Network $network is not enabled")
+            amountUsd <= BigDecimal.ZERO -> Refusal(message = "Amount must be positive")
+            amountUsd < minimum -> Refusal(message = "Minimum withdrawal is $minimum")
+            usedTodayUsd(user).add(amountUsd) > config.dailyLimitUsd -> Refusal(message = DAILY_LIMIT_EXCEEDED)
             else -> null
         }
+    }
+
+    /**
+     * A refusal on its way out: the sentence a person reads, and — where a
+     * client has to act differently rather than merely say something different
+     * — the code it acts on.
+     */
+    private data class Refusal(
+        val message: String,
+        val code: ApiErrorCode? = null,
+    ) {
+        fun toException(status: HttpStatus = HttpStatus.BAD_REQUEST) =
+            code?.let { CodedApiException(status, it, message) } ?: ApiException(status, message)
     }
 
     /**

@@ -107,4 +107,11 @@ data class CryptoWithdrawalQuoteDto(
     val netAmountUsd: BigDecimal?,
     val valid: Boolean,
     val rejectionReason: String?,
+    /**
+     * The machine-readable reason, where there is one. A client that has to act
+     * differently — send somebody to verify their identity rather than just
+     * print a sentence — branches on THIS; [rejectionReason] is copy and is
+     * free to be reworded. Absent for the refusals that carry no code.
+     */
+    val rejectionCode: String? = null,
 )
