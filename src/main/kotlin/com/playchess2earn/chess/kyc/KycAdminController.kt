@@ -7,6 +7,7 @@ import com.playchess2earn.chess.kyc.dto.toAdminDto
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/admin/kyc")
 class KycAdminController(
     private val kycService: KycService,
+    private val kycRetentionService: KycRetentionService,
     private val userService: UserService,
 ) {
     @GetMapping
@@ -51,6 +53,17 @@ class KycAdminController(
 
         return kycService.approve(id, adminId).toAdminDto()
     }
+
+    /**
+     * Destroys every document this account ever uploaded, now.
+     *
+     * So an erasure request can be honoured without waiting for the retention
+     * window, and without waiting for the account to be closed. The decisions
+     * survive — that record is the reason any of this was collected.
+     */
+    @DeleteMapping("/users/{userId}/documents")
+    fun erase(@PathVariable userId: Long): Map<String, Int> =
+        mapOf("purged" to kycRetentionService.eraseFor(userId))
 
     @PostMapping("/{id}/reject")
     fun reject(

@@ -497,3 +497,15 @@ data class KycDecidedEvent(
     val userId: Long,
     val isApproved: Boolean,
 )
+
+/**
+ * Somebody closed their account.
+ *
+ * Published so the modules holding data about them can let it go without `user`
+ * having to know which ones those are. What each listener keeps and what it
+ * destroys is its own decision — `kyc` destroys the photographs and keeps the
+ * record that a decision was made.
+ */
+data class AccountClosedEvent(
+    val userId: Long,
+)

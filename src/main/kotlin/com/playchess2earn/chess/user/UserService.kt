@@ -3,6 +3,7 @@ package com.playchess2earn.chess.user
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.event.AccountClosedEvent
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -401,6 +402,11 @@ class UserService(
                 enabled = false,
             ),
         )
+
+        // A soft delete here, and a real one wherever somebody is holding
+        // something that should not outlive the account. `user` does not need
+        // to know who that is.
+        eventPublisher.publishEvent(AccountClosedEvent(authenticatedUser.id!!))
 
         SecurityContextHolder.getContext().authentication.isAuthenticated = false
     }
