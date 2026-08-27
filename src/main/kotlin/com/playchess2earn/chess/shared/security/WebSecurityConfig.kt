@@ -88,6 +88,12 @@ class WebSecurityConfig(
                 authorize("/geo/status", permitAll)
                 authorize("/geo/jurisdictions", permitAll)
                 authorize("/geo/notify", permitAll)
+                // Before the pattern below, which would otherwise swallow it:
+                // `{gameId}` is one segment and so is `pgn`, and these matchers
+                // ignore the method. The service refuses an anonymous caller
+                // anyway, but a rule that only holds because of what a service
+                // does elsewhere is not a rule anybody can read here.
+                authorize("/game/pgn", authenticated)
                 authorize("/game/{gameId}", permitAll)
                 authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/narrative", permitAll)

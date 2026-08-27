@@ -31,6 +31,18 @@ class GameRound(
     val game: Game,
     @Column
     var fen: String? = null,
+    /**
+     * The position this round began from, captured when the round row is
+     * created and never touched again — unlike [fen], which the first move
+     * overwrites.
+     *
+     * Null for every round played before the column existed, and for any round
+     * whose row was first written after a move had already been made. A
+     * CHESS_960 round without it cannot be replayed from its moves, because the
+     * shuffled back rank is not recoverable from them.
+     */
+    @Column(name = "start_fen")
+    var startFen: String? = null,
     @Column
     var sans: String? = null,
     @Column
@@ -77,6 +89,8 @@ data class GameRoundId(
 
 interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
     fun findAllByGameIdOrderByNumberAsc(gameId: String): List<GameRound>
+
+    fun findAllByGameIdInOrderByGameIdAscNumberAsc(gameIds: Collection<String>): List<GameRound>
 
     fun findByGameIdAndNumber(
         gameId: String,

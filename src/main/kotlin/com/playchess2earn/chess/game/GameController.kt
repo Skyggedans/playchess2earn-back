@@ -1,10 +1,15 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.game.dto.GamePgnRequest
 import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.game.dto.GameRoundDto
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
+import com.playchess2earn.chess.user.UserService
+import jakarta.validation.Valid
+import org.springframework.http.HttpHeaders
+import org.springframework.http.ResponseEntity
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
@@ -12,18 +17,47 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @RestController
 @RequestMapping("/game")
 class GameController(
     private val gameService: GameService,
+    private val userService: UserService,
 ) {
     @GetMapping("/history/{userId}")
     fun getUserHistory(
         @PathVariable userId: Long,
     ): List<GameHistoryDto> = gameService.getUserHistory(userId)
+
+    /**
+     * The caller's own games, as a PGN file.
+     *
+     * POST for a read, deliberately: the key set is a list of ids too long for
+     * a URL, and the endpoint is authenticated, so a bare `<a download>` — which
+     * carries no token — was never an option anyway. A GET would also sit
+     * behind `@GetMapping("/{gameId}")` in this same controller.
+     */
+    @PostMapping("/pgn", produces = ["application/x-chess-pgn"])
+    fun exportPgn(
+        authentication: Authentication,
+        @Valid @RequestBody request: GamePgnRequest,
+    ): ResponseEntity<String> {
+        val user = userService.getAuthenticatedUser(authentication)
+        val pgn = gameService.exportPgn(user.id!!, request.gameIds)
+        val stamp = SimpleDateFormat("yyyyMMdd").format(Date())
+
+        return ResponseEntity
+            .ok()
+            .header(
+                HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"playchess2earn-${'$'}{user.nickname}-${'$'}stamp.pgn\"",
+            ).body(pgn)
+    }
 
     @GetMapping("/{gameId}")
     fun getGame(

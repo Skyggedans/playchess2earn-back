@@ -132,6 +132,23 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findUserHistory(userId: Long, statuses: List<GameStatus>): List<Game>
 
+    /**
+     * The requested games the caller actually played in.
+     *
+     * The filter is in the query rather than after it: the ids arrive from a
+     * client-side view of the caller's own history, and one that has gone stale
+     * — or been edited — must come back with fewer games, never with somebody
+     * else's.
+     */
+    @Query(
+        """
+        select g from Game g
+        where g.id in :ids
+          and (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
+        """
+    )
+    fun findOwnedByIds(ids: Collection<String>, userId: Long): List<Game>
+
     /** Total engaged play time (ms) across the user's games in one of [statuses]. */
     @Query(
         """

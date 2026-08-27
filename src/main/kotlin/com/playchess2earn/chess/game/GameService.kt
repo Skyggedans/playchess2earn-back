@@ -398,6 +398,39 @@ class GameService(
         return mapRound(game, round)
     }
 
+    /**
+     * The caller's own games, as one PGN.
+     *
+     * Two queries for the whole export: `game_rounds.sans` is already a stored
+     * space-joined SAN string, so nothing is replayed. Ids that are unknown, or
+     * that belong to somebody else, are silently skipped rather than refused —
+     * the list comes from a client-side view that can be stale, and answering
+     * "that game exists but is not yours" is an oracle nobody needs.
+     */
+    fun exportPgn(
+        userId: Long,
+        gameIds: List<String>,
+    ): String {
+        val games = gameRepository.findOwnedByIds(gameIds, userId)
+
+        if (games.isEmpty()) return ""
+
+        val byId = games.associateBy { it.id }
+        val rounds = gameRoundRepository.findAllByGameIdInOrderByGameIdAscNumberAsc(byId.keys)
+
+        // Back into the order the caller asked for: they sorted the table, and
+        // a file that comes back in database order has thrown that away.
+        val requested = gameIds.withIndex().associate { (index, id) -> id to index }
+
+        return PgnWriter.writeAll(
+            rounds
+                .mapNotNull { round -> byId[round.gameId]?.let { it to round } }
+                .sortedWith(
+                    compareBy({ requested[it.second.gameId] ?: Int.MAX_VALUE }, { it.second.number }),
+                ),
+        )
+    }
+
     /** Finished games for [userId], expressed relative to that user. */
     fun getUserHistory(userId: Long): List<GameHistoryDto> {
         val games = gameRepository.findUserHistory(userId, GameStatus.FINISHED)
@@ -1655,6 +1688,11 @@ class GameService(
                     game = game,
                     number = game.currentRoundNumber,
                     status = game.status,
+                    // Only while it is still the start. A round row first
+                    // written after a move has been played cannot recover the
+                    // position it began from, and guessing the standard array
+                    // would be wrong for exactly the variant that needs this.
+                    startFen = game.fen.takeIf { game.halfMoves == 0 },
                 )
 
         round.fen = game.fen
