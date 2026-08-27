@@ -140,7 +140,9 @@ class GamePgnExportTest {
     @Test
     fun `the file comes back in the order the caller asked for`() {
         // They sorted the table before pressing the button; a file in database
-        // order has thrown that away.
+        // order has thrown that away. The stub deliberately answers in a
+        // different order from the one asked for — that is what makes this a
+        // test of the service's re-sort rather than of the query's ORDER BY.
         given(gameRepository.findOwnedByIds(nn(any()), anyLong()))
             .willReturn(listOf(game("a"), game("b"), game("c")))
         given(gameRoundRepository.findAllByGameIdInOrderByGameIdAscNumberAsc(nn(any())))
@@ -207,6 +209,14 @@ class GamePgnExportTest {
         assertThat(disposition.removePrefix("attachment; filename=\"").removeSuffix("\""))
             .doesNotContain("\"", "\r", "\n")
         assertThat(disposition).startsWith("attachment; filename=\"playchess2earn-ev_il_")
+    }
+
+    @Test
+    fun `a nickname with nothing usable in it still names a file`() {
+        val headers = exportHeaders(nickname = "!!!")
+
+        assertThat(headers.getFirst(HttpHeaders.CONTENT_DISPOSITION))
+            .startsWith("attachment; filename=\"playchess2earn-games-")
     }
 
     private fun exportHeaders(nickname: String): HttpHeaders {

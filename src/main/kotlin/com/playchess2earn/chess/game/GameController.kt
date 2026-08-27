@@ -70,8 +70,8 @@ class GameController(
             nickname
                 .orEmpty()
                 .replace(Regex("[^A-Za-z0-9_-]"), "_")
-                .trim('_')
                 .take(40)
+                .trim('_')
                 .ifEmpty { "games" }
 
         return "playchess2earn-$safe-$stamp.pgn"
