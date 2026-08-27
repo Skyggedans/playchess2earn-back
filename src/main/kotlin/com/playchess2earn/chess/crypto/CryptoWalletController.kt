@@ -10,17 +10,20 @@ import com.playchess2earn.chess.crypto.dto.CryptoDepositLimitDto
 import com.playchess2earn.chess.crypto.dto.CryptoDepositIntentRequestDto
 import com.playchess2earn.chess.crypto.dto.CryptoNetworkDto
 import com.playchess2earn.chess.crypto.dto.CryptoTransactionDto
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalCodeDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.crypto.dto.toWalletDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import com.playchess2earn.chess.shared.responsible.ResponsibleDepositHeadroom
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import jakarta.validation.Valid
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -42,6 +45,7 @@ import java.math.BigDecimal
 class CryptoWalletController(
     private val cryptoAddressService: CryptoAddressService,
     private val cryptoWithdrawalService: CryptoWithdrawalService,
+    private val cryptoWithdrawalConfirmationService: CryptoWithdrawalConfirmationService,
     private val cryptoDepositIntentService: CryptoDepositIntentService,
     private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoProperties: CryptoProperties,
@@ -223,6 +227,36 @@ class CryptoWalletController(
         val user = userService.getAuthenticatedUser(authentication)
 
         return cryptoDepositIntentService.cancel(user, id)
+    }
+
+    /**
+     * E-mails a code for one exact withdrawal.
+     *
+     * The quote is asked first so nobody is sent a code for a withdrawal the
+     * server is going to refuse anyway. That pre-check cannot drift from
+     * enforcement because it IS [CryptoWithdrawalService.quote], the same
+     * function the form draws itself from — and it is a courtesy, not the gate:
+     * the gate is still `create`.
+     *
+     * No GeoGuard, like the withdrawal itself: money out is never geo-gated.
+     */
+    @PostMapping("/withdrawal-code")
+    fun requestWithdrawalCode(
+        authentication: Authentication,
+        @Valid @RequestBody dto: CryptoWithdrawalRequestDto,
+    ): CryptoWithdrawalCodeDto {
+        val user = userService.getAuthenticatedUser(authentication)
+        val quote = cryptoWithdrawalService.quote(user, dto.network, dto.amount)
+
+        if (!quote.withdrawalsEnabled) {
+            throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, quote.rejectionReason ?: "Withdrawals are disabled")
+        }
+
+        if (!quote.valid) {
+            throw ApiException(HttpStatus.BAD_REQUEST, quote.rejectionReason ?: "That withdrawal cannot go through")
+        }
+
+        return cryptoWithdrawalConfirmationService.issue(user, dto)
     }
 
     /** Requests a withdrawal to an external address; funds are held immediately. */

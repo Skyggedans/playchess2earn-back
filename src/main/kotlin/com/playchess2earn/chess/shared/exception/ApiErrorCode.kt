@@ -109,6 +109,29 @@ enum class ApiErrorCode {
      */
     DM_NOT_ALLOWED,
 
+    /** A withdrawal arrived without the code that authorises it. */
+    WITHDRAWAL_CODE_REQUIRED,
+
+    /**
+     * The code does not open this withdrawal.
+     *
+     * Wrong, unknown, already spent, or issued for a different destination — one
+     * code for all four. Telling a caller "right code, wrong address" is an
+     * oracle, and the remedy is the same either way.
+     */
+    WITHDRAWAL_CODE_INVALID,
+
+    /**
+     * The code was right once and is not any more.
+     *
+     * Apart from [WITHDRAWAL_CODE_INVALID] because the ways out differ: an
+     * expired code has a one-click remedy and a bogus one does not.
+     */
+    WITHDRAWAL_CODE_EXPIRED,
+
+    /** Another code was asked for too soon, or too many times this hour. */
+    WITHDRAWAL_CODE_THROTTLED,
+
     /**
      * More has been withdrawn without a verified identity than is allowed.
      *

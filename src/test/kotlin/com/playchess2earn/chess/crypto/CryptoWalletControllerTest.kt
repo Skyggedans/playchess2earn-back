@@ -35,7 +35,9 @@ class CryptoWalletControllerTest {
                 mock(AutoWithdrawalPauseService::class.java),
                 notStarted(),
                 KycProperties(),
+                mock(CryptoWithdrawalConfirmationService::class.java),
             ),
+            mock(CryptoWithdrawalConfirmationService::class.java),
             mock(CryptoDepositIntentService::class.java),
             mock(CryptoDepositRepository::class.java),
             properties,
@@ -159,6 +161,7 @@ class CryptoWalletControllerTest {
             CryptoWalletController(
                 addressService,
                 mock(CryptoWithdrawalService::class.java),
+                mock(CryptoWithdrawalConfirmationService::class.java),
                 mock(CryptoDepositIntentService::class.java),
                 mock(CryptoDepositRepository::class.java),
                 properties,
@@ -200,6 +203,7 @@ class CryptoWalletControllerTest {
             CryptoWalletController(
                 mock(CryptoAddressService::class.java),
                 mock(CryptoWithdrawalService::class.java),
+                mock(CryptoWithdrawalConfirmationService::class.java),
                 mock(CryptoDepositIntentService::class.java),
                 mock(CryptoDepositRepository::class.java),
                 properties,
@@ -247,6 +251,7 @@ class CryptoWalletControllerTest {
             CryptoWalletController(
                 mock(CryptoAddressService::class.java),
                 mock(CryptoWithdrawalService::class.java),
+                mock(CryptoWithdrawalConfirmationService::class.java),
                 mock(CryptoDepositIntentService::class.java),
                 mock(CryptoDepositRepository::class.java),
                 properties,
@@ -340,6 +345,7 @@ class CryptoWalletControllerTest {
     ) = CryptoWalletController(
         mock(CryptoAddressService::class.java),
         withdrawalService,
+        mock(CryptoWithdrawalConfirmationService::class.java),
         mock(CryptoDepositIntentService::class.java),
         mock(CryptoDepositRepository::class.java),
         CryptoProperties(),

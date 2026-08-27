@@ -37,6 +37,7 @@ class CryptoWithdrawalService(
     private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
     private val kycStandingPort: KycStandingPort,
     private val kycProperties: KycProperties,
+    private val confirmationService: CryptoWithdrawalConfirmationService,
 ) {
     /**
      * [origin] says who filed this. It stamps the resulting row — a later
@@ -57,6 +58,13 @@ class CryptoWithdrawalService(
         if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
 
         refusalReason(user, dto.network, dto.amount, origin)?.let { throw it.toException() }
+
+        // After the cheap refusals, so that being under the minimum or over a
+        // limit never costs somebody their code — and only for a request a
+        // person filed, because no scheduler reads an inbox.
+        if (cryptoProperties.withdrawal.confirmation.enabled && origin.isHuman) {
+            confirmationService.verifyAndConsume(user, dto, dto.confirmationCode)
+        }
 
         val amountUsd = dto.amount
 

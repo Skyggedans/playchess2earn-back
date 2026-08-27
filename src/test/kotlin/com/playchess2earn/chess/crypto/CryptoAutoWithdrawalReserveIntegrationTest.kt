@@ -64,6 +64,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
             AutoWithdrawalPauseService(autoWithdrawals, mock(ApplicationEventPublisher::class.java)),
             notStarted(),
             KycProperties(),
+            mock(CryptoWithdrawalConfirmationService::class.java),
         )
 
     private fun autoWithdrawalService(payoutHoldPort: PayoutHoldPort) =

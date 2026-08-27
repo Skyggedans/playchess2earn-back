@@ -99,6 +99,34 @@ data class CryptoProperties(
          * so no configuration can produce a zero or negative broadcast.
          */
         val minAmountUsd: BigDecimal = BigDecimal("5.00"),
+        val confirmation: Confirmation = Confirmation(),
+    )
+
+    /**
+     * Confirming a withdrawal with a code sent to the address of record.
+     *
+     * Independent of KYC — it applies to verified and unverified accounts alike,
+     * and neither feature's switch touches the other. Off by default, like
+     * everything here that can refuse a request: the deploy that lands the
+     * endpoint must not simultaneously start 400-ing every client in the field.
+     *
+     * Every field defaulted; relaxed binding silently breaks on a nested class
+     * with a parameter that has none.
+     */
+    data class Confirmation(
+        val enabled: Boolean = false,
+        val ttl: Duration = Duration.ofMinutes(10),
+        val codeLength: Int = 6,
+        val maxAttempts: Int = 5,
+        val resendCooldown: Duration = Duration.ofSeconds(60),
+        /**
+         * Codes per account per hour.
+         *
+         * With [maxAttempts], this is the lockout: five codes times five guesses
+         * is twenty-five attempts an hour against a space of a million, so no
+         * separate lockout table and no second dial to keep consistent.
+         */
+        val maxPerHour: Int = 5,
     )
 
     /**

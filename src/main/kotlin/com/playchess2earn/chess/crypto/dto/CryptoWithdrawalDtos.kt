@@ -15,6 +15,14 @@ data class CryptoWithdrawalRequestDto(
     @field:NotBlank
     val toAddress: String,
     val amount: BigDecimal,
+    /**
+     * The six digits from the confirmation e-mail.
+     *
+     * Nullable with a default so a client that predates the feature still
+     * deserialises. Whether a null is acceptable is
+     * `crypto.withdrawal.confirmation.enabled`'s decision, not Jackson's.
+     */
+    val confirmationCode: String? = null,
 )
 
 data class CryptoWithdrawalRejectDto(
@@ -143,3 +151,20 @@ data class CryptoWithdrawalQuoteDto(
     /** What is still withdrawable without verifying — the "withdraw $80 anyway" figure. */
     val unverifiedRemainingUsd: BigDecimal? = null,
 )
+
+/**
+ * A code is on its way, and what the client may do about it.
+ *
+ * Carries no digits and no address of record: [sentTo] is masked so a screen can
+ * say where to look without restating the address to anybody reading over a
+ * shoulder. [toString] is overridden for the same reason.
+ */
+data class CryptoWithdrawalCodeDto(
+    val sentTo: String,
+    val expiresAt: Long,
+    val resendAvailableAt: Long,
+    val codeLength: Int,
+    val attemptsAllowed: Int,
+) {
+    override fun toString() = "CryptoWithdrawalCodeDto(expiresAt=$expiresAt)"
+}

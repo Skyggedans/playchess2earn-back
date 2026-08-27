@@ -71,6 +71,7 @@ class CryptoWithdrawalAllowanceTest {
             KycProperties(
                 allowance = KycProperties.Allowance(enforce = isEnforced, lifetimeUsd = BigDecimal(lifetimeUsd)),
             ),
+            mock(CryptoWithdrawalConfirmationService::class.java),
         )
     }
 

@@ -3,7 +3,9 @@ package com.playchess2earn.chess.crypto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.kyc.KycStanding
 import com.playchess2earn.chess.shared.kyc.KycStandingPort
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
@@ -33,6 +36,7 @@ class CryptoWithdrawalServiceTest {
     private val payoutHoldPort = mock(PayoutHoldPort::class.java)
     private val autoWithdrawalPauseService = mock(AutoWithdrawalPauseService::class.java)
     private val kycStandingPort = mock(KycStandingPort::class.java)
+    private val confirmationService = mock(CryptoWithdrawalConfirmationService::class.java)
 
     /** Off by default, as it ships: these tests are about every OTHER rule. */
     private var kycProperties = KycProperties()
@@ -68,6 +72,32 @@ class CryptoWithdrawalServiceTest {
         filedByAutoWithdrawal = filedByAutoWithdrawal,
     )
 
+    /** The same service with the confirmation code switched on. */
+    private fun confirmingService(): CryptoWithdrawalService {
+        val properties =
+            CryptoProperties(
+                networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)),
+                withdrawal =
+                    CryptoProperties.Withdrawal(
+                        dailyLimitUsd = BigDecimal("1000"),
+                        feeUsd = BigDecimal("1.00"),
+                        minAmountUsd = BigDecimal("5.00"),
+                        confirmation = CryptoProperties.Confirmation(enabled = true),
+                    ),
+            )
+
+        return CryptoWithdrawalService(
+            properties,
+            cryptoWithdrawalRepository,
+            moneyService,
+            payoutHoldPort,
+            autoWithdrawalPauseService,
+            kycStandingPort,
+            kycProperties,
+            confirmationService,
+        )
+    }
+
     @BeforeEach
     fun stubKycStanding() {
         // The port answers non-null by contract; a mock that returns null is
@@ -75,6 +105,10 @@ class CryptoWithdrawalServiceTest {
         // in the builders, because there are two of them.
         given(kycStandingPort.standingFor(anyLong())).willReturn(KycStanding(KycStatus.NOT_STARTED))
         given(cryptoWithdrawalRepository.sumAmountUsd(anyLong(), nn(any()))).willReturn(BigDecimal.ZERO)
+        given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
+            .willReturn(BigDecimal.ZERO)
+        given(cryptoWithdrawalRepository.save(nn(any(CryptoWithdrawal::class.java))))
+            .willAnswer { inv -> inv.getArgument<CryptoWithdrawal>(0) }
     }
 
     private fun service(
@@ -108,6 +142,7 @@ class CryptoWithdrawalServiceTest {
             autoWithdrawalPauseService,
             kycStandingPort,
             kycProperties,
+            confirmationService,
         )
     }
 
@@ -139,6 +174,61 @@ class CryptoWithdrawalServiceTest {
         assertThatThrownBy { svc.create(user, request("500")) }
             .isInstanceOf(ApiException::class.java)
             .hasMessageContaining("Daily withdrawal limit exceeded")
+    }
+
+    @Test
+    fun `a withdrawal is not confirmed at all while the feature is off`() {
+        // The contract every client in the field depends on: the deploy that
+        // lands the endpoint must not start refusing them.
+        service().create(user, request("50"))
+
+        verify(confirmationService, never())
+            .verifyAndConsume(nn(any()), nn(any()), org.mockito.ArgumentMatchers.any())
+    }
+
+    @Test
+    fun `a person's withdrawal is confirmed once the feature is on`() {
+        confirmingService().create(user, request("50").copy(confirmationCode = "123456"))
+
+        verify(confirmationService).verifyAndConsume(nn(any()), nn(any()), nn(eq("123456")))
+    }
+
+    @Test
+    fun `a machine-filed withdrawal never waits for a code`() {
+        // Nobody is at the keyboard to read an inbox. Without this the standing
+        // instruction and the self-exclusion payout both stop dead.
+        confirmingService().create(user, request("50"), CryptoWithdrawalOrigin.AUTO_INSTRUCTION)
+        confirmingService().create(user, request("50"), CryptoWithdrawalOrigin.SELF_EXCLUSION)
+
+        verify(confirmationService, never())
+            .verifyAndConsume(nn(any()), nn(any()), org.mockito.ArgumentMatchers.any())
+    }
+
+    @Test
+    fun `a refusal the quote already reports does not cost a code`() {
+        // The check runs after the cheap refusals, so being under the minimum
+        // never spends the six digits somebody just read out of an e-mail.
+        assertThatThrownBy { confirmingService().create(user, request("2")) }
+            .isInstanceOf(ApiException::class.java)
+
+        verify(confirmationService, never())
+            .verifyAndConsume(nn(any()), nn(any()), org.mockito.ArgumentMatchers.any())
+    }
+
+    @Test
+    fun `a wrong code stops the money before it moves`() {
+        willThrow(
+            CodedApiException(
+                HttpStatus.BAD_REQUEST,
+                ApiErrorCode.WITHDRAWAL_CODE_INVALID,
+                "That code is not right",
+            ),
+        ).given(confirmationService).verifyAndConsume(nn(any()), nn(any()), org.mockito.ArgumentMatchers.any())
+
+        assertThatThrownBy { confirmingService().create(user, request("50").copy(confirmationCode = "000000")) }
+            .isInstanceOf(CodedApiException::class.java)
+
+        verify(moneyService, never()).reserveForWithdrawal(nn(any()), nn(any()))
     }
 
     @Test
@@ -489,6 +579,7 @@ class CryptoWithdrawalServiceTest {
             autoWithdrawalPauseService,
             kycStandingPort,
             kycProperties,
+            confirmationService,
         )
     }
 
