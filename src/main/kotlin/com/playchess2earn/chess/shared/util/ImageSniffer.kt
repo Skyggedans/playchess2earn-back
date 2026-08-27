@@ -1,5 +1,8 @@
 package com.playchess2earn.chess.shared.util
 
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
+
 /**
  * Whether an upload's first bytes really are the image type it declares.
  *
@@ -27,6 +30,41 @@ object ImageSniffer {
                     String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP"
 
             else -> false
+        }
+    }
+
+    /**
+     * How big the image says it is, read from its header alone.
+     *
+     * The point is what this does NOT do. `ImageIO.read` decodes the whole
+     * bitmap before anything can look at its dimensions, and a solid-colour
+     * 100000x100000 PNG compresses to a few kilobytes — it walks through a size
+     * cap and then asks the JVM for forty gigabytes. Reading `getWidth`/
+     * `getHeight` off the reader parses the header and stops, so a caller can
+     * refuse the thing before allocating anything at all.
+     *
+     * Null when no reader on this JVM recognises the bytes — which includes
+     * every WebP, since the JDK ships no WebP reader.
+     */
+    fun dimensions(bytes: ByteArray): Pair<Int, Int>? {
+        val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) ?: return null
+
+        return stream.use {
+            val readers = ImageIO.getImageReaders(it)
+
+            if (!readers.hasNext()) return@use null
+
+            val reader = readers.next()
+
+            try {
+                reader.input = it
+
+                reader.getWidth(0) to reader.getHeight(0)
+            } catch (_: Exception) {
+                null
+            } finally {
+                reader.dispose()
+            }
         }
     }
 }

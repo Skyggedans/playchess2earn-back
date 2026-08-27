@@ -100,7 +100,12 @@ data class SponsorProperties(
      * No SVG. Blobs land in a public-read bucket served from our own origin, and
      * an SVG carrying a `<script>` is then stored XSS.
      */
-    val logoContentTypes: List<String> = listOf("image/png", "image/jpeg", "image/webp"),
+    /**
+     * No WebP: the JVM ships no reader for it, so a valid WebP logo was sniffed
+     * as genuine and then refused as unreadable — the format was advertised and
+     * never once accepted.
+     */
+    val logoContentTypes: List<String> = listOf("image/png", "image/jpeg"),
 
     val logoMaxDimension: Int = 2048,
 

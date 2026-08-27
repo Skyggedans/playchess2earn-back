@@ -109,7 +109,7 @@ class SponsorLogoServiceTest {
 
         assertThatThrownBy { upload(file(svg.toByteArray(), contentType = "image/svg+xml", name = "logo.svg")) }
             .isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("PNG, JPEG or WebP")
+            .hasMessageContaining("PNG or JPEG")
     }
 
     @Test

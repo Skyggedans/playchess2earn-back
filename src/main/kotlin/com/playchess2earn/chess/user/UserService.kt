@@ -560,7 +560,7 @@ class UserService(
 
         validateAvatar(file)
 
-        val oldFileName = user.avatarUrl
+        val previousUrl = user.avatarUrl
 
         val fileUrl =
             fileService
@@ -575,7 +575,7 @@ class UserService(
             ),
         )
 
-        deleteQuietly(oldFileName)
+        deleteQuietly(previousUrl)
 
         return UserAvatarDto(fileUrl)
     }
@@ -626,7 +626,7 @@ class UserService(
                 ?.trim()
 
         if (contentType == null || contentType !in AVATAR_CONTENT_TYPES) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "An avatar must be a PNG, JPEG or WebP image")
+            throw ApiException(HttpStatus.BAD_REQUEST, "An avatar must be a PNG or JPEG image")
         }
 
         val bytes = file.bytes
@@ -637,16 +637,25 @@ class UserService(
             throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
         }
 
-        val image =
-            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+        // Dimensions from the header, BEFORE any decode: a solid-colour
+        // 100000x100000 PNG is a few kilobytes, so it clears the size cap and
+        // then asks the JVM for tens of gigabytes on the way to being measured.
+        val (width, height) =
+            ImageSniffer.dimensions(bytes)
                 ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
 
-        if (image.width > AVATAR_MAX_DIMENSION || image.height > AVATAR_MAX_DIMENSION) {
+        if (width > AVATAR_MAX_DIMENSION || height > AVATAR_MAX_DIMENSION) {
             throw ApiException(
                 HttpStatus.BAD_REQUEST,
                 "An avatar must be at most ${AVATAR_MAX_DIMENSION}x$AVATAR_MAX_DIMENSION",
             )
         }
+
+        // Only now, with the allocation bounded by the cap above, is decoding
+        // the whole bitmap safe — and it is what proves the pixels are intact
+        // rather than merely that the header parses.
+        runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+            ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
     }
 
     /**
@@ -736,6 +745,14 @@ class UserService(
         const val AVATAR_MAX_BYTES = 2L * 1024 * 1024
         const val AVATAR_MAX_DIMENSION = 2048
 
-        val AVATAR_CONTENT_TYPES = setOf("image/png", "image/jpeg", "image/webp")
+        /**
+         * No WebP: this JVM ships no reader for it, so [ImageSniffer.dimensions]
+         * and `ImageIO.read` both refuse a perfectly good WebP and the caller is
+         * told their picture is unreadable. Accepting a format we cannot verify
+         * is the shape of the bug this whole guard exists to close; adding a
+         * third-party codec to parse untrusted uploads is its own decision, and
+         * not one to make inside a hardening change.
+         */
+        val AVATAR_CONTENT_TYPES = setOf("image/png", "image/jpeg")
     }
 }

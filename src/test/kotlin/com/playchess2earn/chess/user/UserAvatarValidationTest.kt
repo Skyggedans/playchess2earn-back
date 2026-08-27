@@ -20,6 +20,7 @@ import org.springframework.security.core.Authentication
 import org.springframework.web.multipart.MultipartFile
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
 import javax.imageio.ImageIO
 
 /**
@@ -83,6 +84,39 @@ class UserAvatarValidationTest {
         ImageIO.write(image, "png", out)
 
         return out.toByteArray()
+    }
+
+    /** A PNG header claiming a size nothing could hold, over no pixel data at all. */
+    private fun pngClaiming(
+        width: Int,
+        height: Int,
+    ): ByteArray {
+        val ihdr =
+            ByteArrayOutputStream().apply {
+                write("IHDR".toByteArray(Charsets.US_ASCII))
+
+                for (value in listOf(width, height)) {
+                    write(value ushr 24)
+                    write(value ushr 16 and 0xFF)
+                    write(value ushr 8 and 0xFF)
+                    write(value and 0xFF)
+                }
+
+                write(8)
+                write(6)
+                write(0)
+                write(0)
+                write(0)
+            }.toByteArray()
+
+        val crc = CRC32().apply { update(ihdr) }.value
+
+        return ByteArrayOutputStream().apply {
+            write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+            write(byteArrayOf(0, 0, 0, 13))
+            write(ihdr)
+            write(byteArrayOf((crc ushr 24).toByte(), (crc ushr 16).toByte(), (crc ushr 8).toByte(), crc.toByte()))
+        }.toByteArray()
     }
 
     private fun upload(file: MultipartFile) = service.uploadAvatar(authenticate(), file)
@@ -150,6 +184,67 @@ class UserAvatarValidationTest {
             .hasMessageContaining("2048")
 
         verify(fileService, never()).uploadFile(nn(any(MultipartFile::class.java)))
+    }
+
+    @Test
+    fun `a header claiming an impossible size never reaches a decode`() {
+        // A solid-colour 100000x100000 PNG is a few kilobytes: it walks past the
+        // size cap, and measuring it by decoding it asks the JVM for tens of
+        // gigabytes. The dimensions come off the header instead.
+        val bomb = pngClaiming(100_000, 100_000)
+
+        assertThat(bomb.size).isLessThan(1024)
+
+        assertThatThrownBy { upload(MockMultipartFile("file", "me.png", "image/png", bomb)) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("2048")
+
+        verify(fileService, never()).uploadFile(nn(any(MultipartFile::class.java)))
+    }
+
+    @Test
+    fun `a webp is refused for what it is, not as an unreadable file`() {
+        // This JVM has no WebP reader, so a genuine WebP used to pass the
+        // signature check and then be called unreadable. It is now turned away
+        // at the type check, which is the true reason.
+        val webp =
+            ByteArrayOutputStream().apply {
+                write("RIFF".toByteArray(Charsets.US_ASCII))
+                write(byteArrayOf(0x1A, 0, 0, 0))
+                write("WEBPVP8L".toByteArray(Charsets.US_ASCII))
+                write(ByteArray(14))
+            }.toByteArray()
+
+        assertThatThrownBy { upload(MockMultipartFile("file", "me.webp", "image/webp", webp)) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("PNG or JPEG")
+    }
+
+    @Test
+    fun `a jpeg is accepted too`() {
+        given(fileService.uploadFile(nn(any(MultipartFile::class.java)))).willReturn("blob-1")
+        given(fileService.getFileUrl("blob-1")).willReturn("https://example.test/bucket/blob-1")
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.getArgument<User>(0) }
+
+        val out = ByteArrayOutputStream()
+
+        ImageIO.write(BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB), "jpg", out)
+
+        val result = upload(MockMultipartFile("file", "me.jpg", "image/jpeg", out.toByteArray()))
+
+        assertThat(result.avatarUrl).isEqualTo("https://example.test/bucket/blob-1")
+    }
+
+    @Test
+    fun `removing an avatar survives a blob the bucket has already lost`() {
+        val removing = user.copy(avatarUrl = "https://example.test/bucket/blob-0")
+
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.getArgument<User>(0) }
+        given(fileService.deleteFile("blob-0")).willAnswer { throw IllegalStateException("gone") }
+
+        service.deleteAvatar(authenticate(removing))
+
+        verify(userRepository).save(nn(any(User::class.java)))
     }
 
     @Test

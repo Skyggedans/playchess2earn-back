@@ -84,7 +84,7 @@ class SponsorLogoService(
         val contentType = file.contentType?.lowercase()?.substringBefore(';')?.trim()
 
         if (contentType == null || contentType !in properties.logoContentTypes) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "A logo must be a PNG, JPEG or WebP image")
+            throw ApiException(HttpStatus.BAD_REQUEST, "A logo must be a PNG or JPEG image")
         }
 
         val bytes = file.bytes
@@ -93,19 +93,25 @@ class SponsorLogoService(
             throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
         }
 
-        val image =
-            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+        // From the header, before any decode — see ImageSniffer.dimensions for
+        // why measuring a bitmap by decoding it is how a few kilobytes turn into
+        // an out-of-memory.
+        val (width, height) =
+            ImageSniffer.dimensions(bytes)
                 ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
 
         val max = properties.logoMaxDimension
 
-        if (image.width > max || image.height > max) {
+        if (width > max || height > max) {
             throw ApiException(HttpStatus.BAD_REQUEST, "A logo must be at most ${max}x$max")
         }
 
+        runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+            ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+
         // A wordmark can be wide and an icon can be square, but nothing sane is
         // a hairline — and a 1x20000 image is a rendering hazard, not a logo.
-        val ratio = image.width.toDouble() / image.height.toDouble()
+        val ratio = width.toDouble() / height.toDouble()
 
         if (ratio < MIN_RATIO || ratio > MAX_RATIO) {
             throw ApiException(HttpStatus.BAD_REQUEST, "A logo must be between 1:4 and 4:1")
