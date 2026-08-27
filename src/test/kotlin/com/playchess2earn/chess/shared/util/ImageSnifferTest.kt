@@ -103,6 +103,16 @@ class ImageSnifferTest {
     }
 
     @Test
+    fun `a truncated header measures to nothing rather than throwing`() {
+        // A real PNG signature over a header that stops halfway: the reader
+        // throws rather than returning null, and unguarded that is a 500 where
+        // the caller wants to answer 400.
+        val truncated = png().copyOfRange(0, 20)
+
+        assertThat(ImageSniffer.dimensions(truncated)).isNull()
+    }
+
+    @Test
     fun `a file that lies about its type does not pass the signature check`() {
         assertThat(ImageSniffer.looksLike("image/png", "<html><body>hello</body></html>".toByteArray())).isFalse()
         assertThat(ImageSniffer.looksLike("image/png", png())).isTrue()

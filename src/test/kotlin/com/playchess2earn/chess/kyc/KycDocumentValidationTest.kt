@@ -107,14 +107,14 @@ class KycDocumentValidationTest {
     fun `a PDF is refused — it can carry a script`() {
         assertThatThrownBy { upload(image(), contentType = "application/pdf") }
             .isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("JPEG, PNG or WebP")
+            .hasMessageContaining("JPEG or PNG")
     }
 
     @Test
     fun `an SVG is refused — it can carry a script that runs in a reviewer's browser`() {
         assertThatThrownBy { upload("<svg/>".toByteArray(), contentType = "image/svg+xml") }
             .isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("JPEG, PNG or WebP")
+            .hasMessageContaining("JPEG or PNG")
     }
 
     @Test
@@ -124,7 +124,7 @@ class KycDocumentValidationTest {
         // upload. The client converts; the server says so plainly.
         assertThatThrownBy { upload(image(), contentType = "image/heic") }
             .isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("JPEG, PNG or WebP")
+            .hasMessageContaining("JPEG or PNG")
     }
 
     @Test

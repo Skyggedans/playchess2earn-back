@@ -300,8 +300,14 @@ class KycService(
         // No PDF (it can carry JavaScript), no SVG (it can carry a script that
         // runs in a reviewer's browser), no HEIC (ImageIO cannot decode it, so
         // accepting it would mean dropping the two guards below for every file).
+        //
+        // WebP was on this list for the same reason it was on the avatar's and
+        // the logo's, and with the same result: ImageIO has no WebP reader
+        // either, so a genuine WebP document passed the signature check and was
+        // then refused as unreadable. On this endpoint that meant telling
+        // somebody their identity papers were corrupt.
         if (contentType == null || contentType !in ACCEPTED_CONTENT_TYPES) {
-            throw ApiException(HttpStatus.BAD_REQUEST, "A document must be a JPEG, PNG or WebP photo")
+            throw ApiException(HttpStatus.BAD_REQUEST, "A document must be a JPEG or PNG photo")
         }
 
         val bytes = file.bytes
@@ -310,23 +316,33 @@ class KycService(
             throw ApiException(HttpStatus.BAD_REQUEST, "That file is not the image type it claims to be")
         }
 
-        val image =
-            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+        // Measured from the header, before the decode below: a solid-colour
+        // 100000x100000 PNG is under a kilobyte, so it clears the size cap and
+        // then asks the JVM for tens of gigabytes on its way to being measured.
+        val (width, height) =
+            ImageSniffer.dimensions(bytes)
                 ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
 
         val min = properties.documentMinDimension
         val max = properties.documentMaxDimension
 
-        if (image.width < min || image.height < min) {
+        if (width < min || height < min) {
             throw ApiException(
                 HttpStatus.BAD_REQUEST,
                 "That photo is too small to read — it must be at least ${min}px on each side",
             )
         }
 
-        if (image.width > max || image.height > max) {
+        if (width > max || height > max) {
             throw ApiException(HttpStatus.BAD_REQUEST, "That photo must be at most ${max}x$max")
         }
+
+        // Only now, with the allocation bounded by the cap above, is decoding
+        // the whole bitmap safe. The document is flattened to JPEG below, so
+        // this one is needed for the work and not only as a check.
+        val image =
+            runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+                ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
 
         if (!properties.reEncodeDocuments) return StoredImage(bytes, contentType)
 
@@ -360,6 +376,6 @@ class KycService(
     private companion object {
         private val log = LoggerFactory.getLogger(KycService::class.java)
 
-        val ACCEPTED_CONTENT_TYPES = listOf("image/jpeg", "image/png", "image/webp")
+        val ACCEPTED_CONTENT_TYPES = listOf("image/jpeg", "image/png")
     }
 }
