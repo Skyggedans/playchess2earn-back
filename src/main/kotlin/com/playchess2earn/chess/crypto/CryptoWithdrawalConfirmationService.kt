@@ -113,18 +113,25 @@ class CryptoWithdrawalConfirmationService(
     /**
      * Spends the code, or refuses.
      *
-     * REQUIRES_NEW, and this is the whole reason this method lives on its own
-     * bean. Inside the caller's transaction a wrong code throws, the rollback
-     * takes the attempt counter with it, and the attempt limit silently never
-     * works at all — which turns six digits into something worth brute-forcing.
-     * Its own transaction commits the increment and the consumption whatever the
-     * caller then does.
+     * REQUIRES_NEW **and** noRollbackFor, and it needs both.
+     *
+     * REQUIRES_NEW alone is not enough, and this was a live bug: the increment
+     * is written and then this method throws, so without noRollbackFor the new
+     * transaction rolls back on the way out and takes the counter with it. The
+     * attempt limit then silently never works at all, which is the difference
+     * between five guesses at a six-digit code and a million. A unit test over a
+     * mocked repository cannot see this — it sees `save` called — so the proof
+     * is `CryptoWithdrawalConfirmationIntegrationTest`, against a real
+     * transaction manager.
      *
      * The consequence, stated rather than hidden: a code is spent even if the
      * withdrawal afterwards fails on funds. It is called after the refusals the
      * quote already reports, so the ordinary failures never burn one.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(
+        propagation = Propagation.REQUIRES_NEW,
+        noRollbackFor = [CodedApiException::class],
+    )
     fun verifyAndConsume(user: User, dto: CryptoWithdrawalRequestDto, code: String?) {
         val config = cryptoProperties.withdrawal.confirmation
 

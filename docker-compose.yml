@@ -232,6 +232,27 @@ services:
       - WALLET_AUTH_CHAIN_ID
       - WALLET_AUTH_EMAIL_DOMAIN
       - WALLET_AUTH_NONCE_RATE_LIMIT
+      # Identity verification. GCP_KYC_BUCKET_NAME names a SEPARATE, private
+      # bucket -- never GCP_BUCKET_NAME above, whose objects are written
+      # world-readable. Unset, the app still boots and only a document upload
+      # answers 503.
+      - GCP_KYC_BUCKET_NAME
+      - KYC_ALLOWANCE_ENFORCE
+      - KYC_ALLOWANCE_LIFETIME_USD
+      - KYC_REVIEW_ETA_HOURS
+      - KYC_DOCUMENT_MAX_BYTES
+      - KYC_SIGNED_URL_TTL
+      - KYC_APPROVED_RETENTION
+      - KYC_REJECTED_RETENTION
+      # An identity document does not fit in Boot's 1 MB multipart default.
+      - MULTIPART_MAX_FILE_SIZE
+      - MULTIPART_MAX_REQUEST_SIZE
+      # Confirming a withdrawal with an e-mailed code. Independent of KYC.
+      - CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED
+      - CRYPTO_WITHDRAWAL_CONFIRMATION_TTL
+      - CRYPTO_WITHDRAWAL_CONFIRMATION_MAX_ATTEMPTS
+      - CRYPTO_WITHDRAWAL_CONFIRMATION_RESEND_COOLDOWN
+      - CRYPTO_WITHDRAWAL_CONFIRMATION_MAX_PER_HOUR
     depends_on:
       postgres:
         condition: service_healthy
