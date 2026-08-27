@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -100,14 +99,14 @@ class CryptoSelfExclusionPayoutTest {
     fun `self-exclusion files a withdrawal to the address the player was last paid out to`() {
         paidOutBefore()
         balance("10.00")
-        given(withdrawalService.create(nn(any()), nn(any()), anyBoolean()))
+        given(withdrawalService.create(nn(any()), nn(any()), nn(any())))
             .willReturn(withdrawal(id = 99L))
 
         payout.onSelfExclusionStarted(event)
 
         val request = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
 
-        verify(withdrawalService).create(nn(any()), nn(request.capture()), anyBoolean())
+        verify(withdrawalService).create(nn(any()), nn(request.capture()), nn(any()))
 
         assertThat(request.value.toAddress).isEqualTo("TPaidBefore")
         assertThat(request.value.amount).isEqualByComparingTo("10.00")
@@ -122,7 +121,7 @@ class CryptoSelfExclusionPayoutTest {
 
         payout.onSelfExclusionStarted(event)
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
         assertThat(settled().state).isEqualTo("NO_DESTINATION")
     }
 
@@ -133,7 +132,7 @@ class CryptoSelfExclusionPayoutTest {
 
         payout.onSelfExclusionStarted(event)
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
         assertThat(settled().state).isEqualTo("BELOW_MINIMUM")
         assertThat(settled().amountUsd).isEqualByComparingTo("2.00")
     }
@@ -145,7 +144,7 @@ class CryptoSelfExclusionPayoutTest {
 
         payout.onSelfExclusionStarted(event)
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
         assertThat(settled().state).isEqualTo("NOTHING_TO_PAY")
     }
 
@@ -155,14 +154,14 @@ class CryptoSelfExclusionPayoutTest {
         balance("900.00")
         given(withdrawalService.quote(nn(any()), nn(any()), nn(any())))
             .willReturn(quote(dailyRemaining = "100"))
-        given(withdrawalService.create(nn(any()), nn(any()), anyBoolean()))
+        given(withdrawalService.create(nn(any()), nn(any()), nn(any())))
             .willReturn(withdrawal(id = 99L))
 
         payout.onSelfExclusionStarted(event)
 
         val request = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
 
-        verify(withdrawalService).create(nn(any()), nn(request.capture()), anyBoolean())
+        verify(withdrawalService).create(nn(any()), nn(request.capture()), nn(any()))
 
         assertThat(request.value.amount).isEqualByComparingTo("100")
     }
@@ -173,7 +172,7 @@ class CryptoSelfExclusionPayoutTest {
         balance("900.00")
         given(withdrawalService.quote(nn(any()), nn(any()), nn(any())))
             .willReturn(quote(dailyRemaining = "100"))
-        given(withdrawalService.create(nn(any()), nn(any()), anyBoolean()))
+        given(withdrawalService.create(nn(any()), nn(any()), nn(any())))
             .willReturn(withdrawal(id = 99L))
 
         payout.onSelfExclusionStarted(event)
@@ -192,7 +191,7 @@ class CryptoSelfExclusionPayoutTest {
     fun `a refused filing still leaves the standing instruction, so the money is not stranded`() {
         paidOutBefore()
         balance("10.00")
-        given(withdrawalService.create(nn(any()), nn(any()), anyBoolean()))
+        given(withdrawalService.create(nn(any()), nn(any()), nn(any())))
             .willThrow(IllegalStateException("payout on hold"))
 
         payout.onSelfExclusionStarted(event)

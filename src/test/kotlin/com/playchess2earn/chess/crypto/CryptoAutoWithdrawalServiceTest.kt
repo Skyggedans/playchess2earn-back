@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.ArgumentMatchers.isNull
 import org.mockito.BDDMockito.given
@@ -349,13 +348,13 @@ class CryptoAutoWithdrawalServiceTest {
     fun `the excess over the threshold is what gets filed`() {
         balance("180")
         allowance("1000")
-        given(withdrawalService.create(nn(eq(user)), nn(any()), eq(true))).willReturn(completed("0xa"))
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))).willReturn(completed("0xa"))
 
         service.runFor(instruction(threshold = "50"))
 
         val captor = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
 
-        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()), eq(true))
+        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))
         assertThat(captor.value.network).isEqualTo(CryptoNetwork.ETH)
         assertThat(captor.value.token).isEqualTo(CryptoToken.USDT)
         assertThat(captor.value.toAddress).isEqualTo("0xa")
@@ -371,7 +370,7 @@ class CryptoAutoWithdrawalServiceTest {
 
         assertThat(service.runFor(instruction(threshold = "50"))).isNull()
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
 
     @Test
@@ -381,7 +380,7 @@ class CryptoAutoWithdrawalServiceTest {
 
         assertThat(service.runFor(instruction(threshold = "50"))).isNull()
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
 
     @Test
@@ -392,13 +391,13 @@ class CryptoAutoWithdrawalServiceTest {
         // takes to catch up.
         balance("5000")
         allowance("200")
-        given(withdrawalService.create(nn(eq(user)), nn(any()), eq(true))).willReturn(completed("0xa"))
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))).willReturn(completed("0xa"))
 
         service.runFor(instruction(threshold = "100"))
 
         val captor = ArgumentCaptor.forClass(CryptoWithdrawalRequestDto::class.java)
 
-        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()), eq(true))
+        verify(withdrawalService).create(nn(eq(user)), nn(captor.capture()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))
         assertThat(captor.value.amount).isEqualByComparingTo(BigDecimal("200"))
 
         // Pinned separately from the amount above: publishing the raw excess
@@ -419,7 +418,7 @@ class CryptoAutoWithdrawalServiceTest {
 
         assertThat(service.runFor(instruction(threshold = "100"))).isNull()
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
 
     @Test
@@ -431,7 +430,7 @@ class CryptoAutoWithdrawalServiceTest {
 
         assertThat(service.runFor(instruction(enabled = false))).isNull()
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
 
     @Test
@@ -440,7 +439,7 @@ class CryptoAutoWithdrawalServiceTest {
 
         assertThat(service.runFor(instruction())).isNull()
 
-        verify(withdrawalService, never()).create(nn(any()), nn(any()), anyBoolean())
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
 
     @Test
@@ -448,7 +447,7 @@ class CryptoAutoWithdrawalServiceTest {
         // A payout the owner never hears about is the failure this prevents.
         balance("180")
         allowance("1000")
-        given(withdrawalService.create(nn(eq(user)), nn(any()), eq(true))).willReturn(completed("0xa"))
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))).willReturn(completed("0xa"))
 
         service.runFor(instruction(threshold = "50"))
 
@@ -474,7 +473,7 @@ class CryptoAutoWithdrawalServiceTest {
         // needs to be told which of the two states their filing is in.
         balance("180")
         allowance("1000")
-        given(withdrawalService.create(nn(eq(user)), nn(any()), eq(true)))
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION))))
             .willReturn(completed("0xa").copy(status = CryptoWithdrawalStatus.APPROVED))
 
         service.runFor(instruction(threshold = "50"))
@@ -488,7 +487,7 @@ class CryptoAutoWithdrawalServiceTest {
     fun `a filing still awaiting review says so`() {
         balance("180")
         allowance("1000")
-        given(withdrawalService.create(nn(eq(user)), nn(any()), eq(true)))
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION))))
             .willReturn(completed("0xa").copy(status = CryptoWithdrawalStatus.REQUESTED))
 
         service.runFor(instruction(threshold = "50"))

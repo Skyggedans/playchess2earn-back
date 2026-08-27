@@ -90,6 +90,36 @@ class CryptoWithdrawalServiceTest {
     }
 
     @Test
+    fun `only a machine-filed request is stamped as one`() {
+        // The stamp decides whether a later rejection pauses a standing
+        // instruction. A manual withdrawal that carried it would switch off an
+        // auto-withdrawal its owner never used.
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        service().create(user, request("50"), CryptoWithdrawalOrigin.USER)
+        service().create(user, request("50"), CryptoWithdrawalOrigin.AUTO_INSTRUCTION)
+        service().create(user, request("50"), CryptoWithdrawalOrigin.SELF_EXCLUSION)
+
+        verify(cryptoWithdrawalRepository, org.mockito.Mockito.times(3)).save(nn(captor.capture()))
+
+        assertThat(captor.allValues.map { it.filedByAutoWithdrawal })
+            .containsExactly(false, true, true)
+    }
+
+    @Test
+    fun `a withdrawal defaults to having been filed by a person`() {
+        // The wallet controller is the only caller that omits the origin, and
+        // it is the only one with somebody at the keyboard.
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        service().create(user, request("50"))
+
+        verify(cryptoWithdrawalRepository).save(nn(captor.capture()))
+
+        assertThat(captor.value.filedByAutoWithdrawal).isFalse()
+    }
+
+    @Test
     fun `a payout under fair-play review does not approve itself`() {
         // The detector wakes on a schedule; without this, winnings can be cashed
         // out in the hours between a suspicious game and a case being opened.

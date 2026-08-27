@@ -33,16 +33,17 @@ class CryptoWithdrawalService(
     private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
 ) {
     /**
-     * [filedByAutoWithdrawal] is true only when [CryptoAutoWithdrawalService]
-     * is the caller — it stamps the resulting row so a later [reject] knows
-     * whether to pause the standing instruction that filed it. A manual
-     * submission through the wallet controller leaves it false.
+     * [origin] says who filed this. It stamps the resulting row — a later
+     * [reject] uses it to decide whether to pause the standing instruction that
+     * filed the request — and it is what any rule that only applies to a person
+     * at a keyboard is allowed to branch on. It defaults to [CryptoWithdrawalOrigin.USER]
+     * because the wallet controller is the only caller that can be a person.
      */
     @Transactional
     fun create(
         user: User,
         dto: CryptoWithdrawalRequestDto,
-        filedByAutoWithdrawal: Boolean = false,
+        origin: CryptoWithdrawalOrigin = CryptoWithdrawalOrigin.USER,
     ): CryptoWithdrawal {
         val config = cryptoProperties.withdrawal
 
@@ -87,7 +88,7 @@ class CryptoWithdrawalService(
                 // Only a hold that carries a term gets a clock. Everything else
                 // waits for a human, which is what a null here means.
                 autoApproveAfter = hold?.delay?.let { Date(System.currentTimeMillis() + it.toMillis()) },
-                filedByAutoWithdrawal = filedByAutoWithdrawal,
+                filedByAutoWithdrawal = origin != CryptoWithdrawalOrigin.USER,
             ),
         )
     }

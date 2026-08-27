@@ -83,7 +83,7 @@ class CryptoSelfExclusionPayout(
                     toAddress = destination.address,
                     amount = amount,
                 ),
-                filedByAutoWithdrawal = true,
+                CryptoWithdrawalOrigin.SELF_EXCLUSION,
             )
         }.onFailure {
             // A refusal here is a fair-play hold or a disabled network, not a

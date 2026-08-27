@@ -158,7 +158,7 @@ class CryptoAutoWithdrawalService(
                     toAddress = instruction.toAddress,
                     amount = amount,
                 ),
-                filedByAutoWithdrawal = true,
+                CryptoWithdrawalOrigin.AUTO_INSTRUCTION,
             )
 
         eventPublisher.publishEvent(
