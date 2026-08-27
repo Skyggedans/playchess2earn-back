@@ -49,14 +49,32 @@ class GameController(
     ): ResponseEntity<String> {
         val user = userService.getAuthenticatedUser(authentication)
         val pgn = gameService.exportPgn(user.id!!, request.gameIds)
-        val stamp = SimpleDateFormat("yyyyMMdd").format(Date())
 
         return ResponseEntity
             .ok()
-            .header(
-                HttpHeaders.CONTENT_DISPOSITION,
-                "attachment; filename=\"playchess2earn-${'$'}{user.nickname}-${'$'}stamp.pgn\"",
-            ).body(pgn)
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"${attachmentName(user.nickname)}\"")
+            .body(pgn)
+    }
+
+    /**
+     * The download's filename, built from characters a header can carry.
+     *
+     * A nickname reaches this from the users table, and `Content-Disposition`
+     * is a header: a quote closes the parameter early and a newline splits the
+     * response. Anything outside the safe set becomes an underscore, and a
+     * nickname made entirely of such characters still yields a name.
+     */
+    private fun attachmentName(nickname: String?): String {
+        val stamp = SimpleDateFormat("yyyyMMdd").format(Date())
+        val safe =
+            nickname
+                .orEmpty()
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .trim('_')
+                .take(40)
+                .ifEmpty { "games" }
+
+        return "playchess2earn-$safe-$stamp.pgn"
     }
 
     @GetMapping("/{gameId}")
