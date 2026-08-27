@@ -4,10 +4,15 @@ import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStanding
+import com.playchess2earn.chess.shared.kyc.KycStandingPort
+import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
@@ -27,6 +32,10 @@ class CryptoWithdrawalServiceTest {
     private val moneyService = mock(MoneyService::class.java)
     private val payoutHoldPort = mock(PayoutHoldPort::class.java)
     private val autoWithdrawalPauseService = mock(AutoWithdrawalPauseService::class.java)
+    private val kycStandingPort = mock(KycStandingPort::class.java)
+
+    /** Off by default, as it ships: these tests are about every OTHER rule. */
+    private var kycProperties = KycProperties()
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -59,6 +68,15 @@ class CryptoWithdrawalServiceTest {
         filedByAutoWithdrawal = filedByAutoWithdrawal,
     )
 
+    @BeforeEach
+    fun stubKycStanding() {
+        // The port answers non-null by contract; a mock that returns null is
+        // describing a state the real adapter cannot produce. Here rather than
+        // in the builders, because there are two of them.
+        given(kycStandingPort.standingFor(anyLong())).willReturn(KycStanding(KycStatus.NOT_STARTED))
+        given(cryptoWithdrawalRepository.sumAmountUsd(anyLong(), nn(any()))).willReturn(BigDecimal.ZERO)
+    }
+
     private fun service(
         autoApprove: String = "0",
         dailyLimit: String = "1000",
@@ -66,6 +84,7 @@ class CryptoWithdrawalServiceTest {
     ): CryptoWithdrawalService {
         given(cryptoWithdrawalRepository.save(nn(any(CryptoWithdrawal::class.java))))
             .willAnswer { inv -> inv.getArgument<CryptoWithdrawal>(0) }
+
         given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
             .willReturn(BigDecimal.ZERO)
 
@@ -81,7 +100,15 @@ class CryptoWithdrawalServiceTest {
                         minAmountUsd = BigDecimal(minAmount),
                     ),
             )
-        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort, autoWithdrawalPauseService)
+        return CryptoWithdrawalService(
+            properties,
+            cryptoWithdrawalRepository,
+            moneyService,
+            payoutHoldPort,
+            autoWithdrawalPauseService,
+            kycStandingPort,
+            kycProperties,
+        )
     }
 
     /** Puts a fair-play review in the way of this user's payouts. */
@@ -454,7 +481,15 @@ class CryptoWithdrawalServiceTest {
                 withdrawal = CryptoProperties.Withdrawal(enabled = false),
             )
 
-        return CryptoWithdrawalService(properties, cryptoWithdrawalRepository, moneyService, payoutHoldPort, autoWithdrawalPauseService)
+        return CryptoWithdrawalService(
+            properties,
+            cryptoWithdrawalRepository,
+            moneyService,
+            payoutHoldPort,
+            autoWithdrawalPauseService,
+            kycStandingPort,
+            kycProperties,
+        )
     }
 
     @Test

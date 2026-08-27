@@ -4,6 +4,10 @@ import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.money.BalanceTransactionRepository
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStandingPort
+import com.playchess2earn.chess.shared.kyc.KycStanding
+import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.money.UserBalanceRepository
 import com.playchess2earn.chess.user.User
@@ -58,6 +62,8 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
             moneyService(),
             payoutHoldPort,
             AutoWithdrawalPauseService(autoWithdrawals, mock(ApplicationEventPublisher::class.java)),
+            notStarted(),
+            KycProperties(),
         )
 
     private fun autoWithdrawalService(payoutHoldPort: PayoutHoldPort) =
@@ -148,4 +154,11 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
         assertThat(balance().availableAmount).isEqualByComparingTo("50.00")
         assertThat(balance().pendingAmount).isEqualByComparingTo("150.00")
     }
+
+    /** A port that answers, as the real adapter does — never null. */
+    private fun notStarted(): KycStandingPort =
+        object : KycStandingPort {
+            override fun standingFor(userId: Long) = KycStanding(KycStatus.NOT_STARTED)
+        }
+
 }

@@ -2,6 +2,10 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoPayoutAddressDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStandingPort
+import com.playchess2earn.chess.shared.kyc.KycStanding
+import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -29,6 +33,8 @@ class CryptoWalletControllerTest {
                 mock(MoneyService::class.java),
                 mock(PayoutHoldPort::class.java),
                 mock(AutoWithdrawalPauseService::class.java),
+                notStarted(),
+                KycProperties(),
             ),
             mock(CryptoDepositIntentService::class.java),
             mock(CryptoDepositRepository::class.java),
@@ -345,4 +351,11 @@ class CryptoWalletControllerTest {
     )
 
     private fun <T> nn(value: T?): T = value as T
+
+    /** A port that answers, as the real adapter does — never null. */
+    private fun notStarted(): KycStandingPort =
+        object : KycStandingPort {
+            override fun standingFor(userId: Long) = KycStanding(KycStatus.NOT_STARTED)
+        }
+
 }

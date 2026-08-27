@@ -45,6 +45,29 @@ interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
         @Param("since") since: Date,
     ): BigDecimal
 
+    /**
+     * Everything this user has ever had leave, or is having leave now.
+     *
+     * The same shape as [sumAmountUsdSince] without the window, because the
+     * no-verification allowance is a lifetime figure rather than a daily one.
+     * Replayed rather than counted: a denormalised total would have to be
+     * incremented on file, decremented on rejection and on an on-chain failure,
+     * and re-derived after any manual repair — three write paths that can each
+     * be wrong, against one query over the rows that are the truth.
+     */
+    @Query(
+        """
+        select coalesce(sum(w.amountUsd), 0)
+        from CryptoWithdrawal w
+        where w.user.id = :userId
+          and w.status in :statuses
+        """,
+    )
+    fun sumAmountUsd(
+        @Param("userId") userId: Long,
+        @Param("statuses") statuses: Collection<CryptoWithdrawalStatus>,
+    ): BigDecimal
+
     /** Total USD currently held for in-flight withdrawals (for reconciliation). */
     @Query("select coalesce(sum(w.totalChargeUsd), 0) from CryptoWithdrawal w where w.status in :statuses")
     fun sumTotalChargeByStatusIn(

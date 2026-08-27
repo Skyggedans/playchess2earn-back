@@ -6,6 +6,8 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStandingPort
 import com.playchess2earn.chess.user.User
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -33,6 +35,8 @@ class CryptoWithdrawalService(
     private val moneyService: MoneyService,
     private val payoutHoldPort: PayoutHoldPort,
     private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
+    private val kycStandingPort: KycStandingPort,
+    private val kycProperties: KycProperties,
 ) {
     /**
      * [origin] says who filed this. It stamps the resulting row — a later
@@ -52,7 +56,7 @@ class CryptoWithdrawalService(
         // Disabled withdrawals are the state of the service, not of the request.
         if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
 
-        refusalReason(user, dto.network, dto.amount)?.let { throw it.toException() }
+        refusalReason(user, dto.network, dto.amount, origin)?.let { throw it.toException() }
 
         val amountUsd = dto.amount
 
@@ -257,6 +261,8 @@ class CryptoWithdrawalService(
         val available = moneyService.findBalance(user)?.availableAmount ?: BigDecimal.ZERO
         val remaining = config.dailyLimitUsd.subtract(usedTodayUsd(user)).max(BigDecimal.ZERO)
         val refusal = amountUsd?.let { refusalReason(user, network, it) }
+        val standing = kycStandingPort.standingFor(user.id!!)
+        val allowanceRemaining = unverifiedRemainingUsd(user, CryptoWithdrawalOrigin.USER)
 
         return CryptoWithdrawalQuoteDto(
             network = network,
@@ -266,12 +272,20 @@ class CryptoWithdrawalService(
             dailyLimitUsd = config.dailyLimitUsd,
             dailyRemainingUsd = remaining,
             availableUsd = available,
-            maxAmountUsd = available.min(remaining),
+            // Clamped by the allowance too: a "max" control that fills in an
+            // amount the server then refuses is worse than no control at all.
+            maxAmountUsd = listOfNotNull(available, remaining, allowanceRemaining).min(),
             amountUsd = amountUsd,
             netAmountUsd = amountUsd?.subtract(config.feeUsd),
             valid = refusal == null,
             rejectionReason = refusal?.message,
             rejectionCode = refusal?.code?.name,
+            verified = standing.isVerified,
+            verificationStatus = standing.status,
+            verificationRequired = refusal?.code == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED,
+            unverifiedAllowanceUsd = allowanceRemaining?.let { kycProperties.allowance.lifetimeUsd },
+            unverifiedUsedUsd = allowanceRemaining?.let { lifetimeWithdrawnUsd(user) },
+            unverifiedRemainingUsd = allowanceRemaining,
         )
     }
 
@@ -288,9 +302,11 @@ class CryptoWithdrawalService(
         user: User,
         network: CryptoNetwork,
         amountUsd: BigDecimal,
+        origin: CryptoWithdrawalOrigin = CryptoWithdrawalOrigin.USER,
     ): Refusal? {
         val config = cryptoProperties.withdrawal
         val minimum = minAmountUsd(config)
+        val allowanceRemaining = unverifiedRemainingUsd(user, origin)
 
         return when {
             !config.enabled -> Refusal(message = WITHDRAWALS_DISABLED)
@@ -298,9 +314,58 @@ class CryptoWithdrawalService(
             amountUsd <= BigDecimal.ZERO -> Refusal(message = "Amount must be positive")
             amountUsd < minimum -> Refusal(message = "Minimum withdrawal is $minimum")
             usedTodayUsd(user).add(amountUsd) > config.dailyLimitUsd -> Refusal(message = DAILY_LIMIT_EXCEEDED)
+            allowanceRemaining != null && amountUsd > allowanceRemaining ->
+                Refusal(
+                    message =
+                        "Verify your identity to withdraw more than " +
+                            "$${kycProperties.allowance.lifetimeUsd} in total",
+                    code = ApiErrorCode.KYC_ALLOWANCE_EXCEEDED,
+                )
+
             else -> null
         }
     }
+
+    /**
+     * How much more may leave without a verified identity behind it, or null
+     * when the allowance does not apply to this request at all.
+     *
+     * Null in three cases, and each is a decision rather than an omission:
+     * enforcement is off; the account is verified, so the cap is gone for good;
+     * or this is a self-exclusion payout. That last one is the important one —
+     * routing it through the cap would pay an unverified player $500 of their
+     * $2,000 and trap the rest, against the written promise that a break returns
+     * the money rather than holding it. The destination there is never
+     * free-form: it is an address the account has already been paid out to, so
+     * the allowance was spent proving it. Self-excluding to escape the cap costs
+     * the account its ability to play.
+     */
+    private fun unverifiedRemainingUsd(user: User, origin: CryptoWithdrawalOrigin): BigDecimal? {
+        if (!kycProperties.allowance.enforce) return null
+
+        if (origin == CryptoWithdrawalOrigin.SELF_EXCLUSION) return null
+
+        if (kycStandingPort.standingFor(user.id!!).isVerified) return null
+
+        return kycProperties.allowance.lifetimeUsd.subtract(lifetimeWithdrawnUsd(user)).max(BigDecimal.ZERO)
+    }
+
+    /**
+     * Everything this account has ever taken out, gross.
+     *
+     * Gross for the reason [usedTodayUsd] is: two caps computed on different
+     * bases is a bug nobody notices. Rejected and failed withdrawals gave the
+     * money back, so they never left without verification and do not count.
+     *
+     * Read only while an account is unverified. That is only correct because
+     * approval cannot be revoked — `uq_kyc_verifications_approved` makes it
+     * permanent. If it ever becomes revocable this is wrong, and an account that
+     * withdrew $10,000 while verified would be walled forever; it would then
+     * need a `filed_while_unverified` column on `crypto_withdrawals` so the sum
+     * can exclude what left with a verified identity behind it.
+     */
+    fun lifetimeWithdrawnUsd(user: User): BigDecimal =
+        cryptoWithdrawalRepository.sumAmountUsd(user.id!!, DAILY_LIMIT_STATUSES)
 
     /**
      * A refusal on its way out: the sentence a person reads, and — where a

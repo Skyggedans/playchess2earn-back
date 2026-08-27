@@ -5,6 +5,7 @@ import com.playchess2earn.chess.crypto.CryptoToken
 import com.playchess2earn.chess.crypto.CryptoWithdrawal
 import com.playchess2earn.chess.crypto.CryptoWithdrawalFeeMode
 import com.playchess2earn.chess.crypto.CryptoWithdrawalStatus
+import com.playchess2earn.chess.shared.kyc.KycStatus
 import jakarta.validation.constraints.NotBlank
 import java.math.BigDecimal
 
@@ -114,4 +115,31 @@ data class CryptoWithdrawalQuoteDto(
      * free to be reworded. Absent for the refusals that carry no code.
      */
     val rejectionCode: String? = null,
+    /** Whether a person has read this account's documents and accepted them. */
+    val verified: Boolean = false,
+    /**
+     * Where the account stands in that process, so a panel can say "we're
+     * looking" rather than offering to verify somebody who already submitted.
+     */
+    val verificationStatus: KycStatus = KycStatus.NOT_STARTED,
+    /**
+     * True only when THIS amount is refused because of the allowance.
+     *
+     * The one signal that turns the button into "verify your identity". Never
+     * true for any other refusal, so a panel cannot send somebody off to fix the
+     * wrong thing.
+     */
+    val verificationRequired: Boolean = false,
+    /**
+     * The lifetime cap, what has gone against it, and what is left.
+     *
+     * All three are null — and so, under NON_NULL, absent from the JSON
+     * entirely — when the allowance is not enforced. Their absence IS the "not
+     * enforced" signal; a client that sees no allowance draws no allowance line,
+     * and no separate feature flag has to travel with them.
+     */
+    val unverifiedAllowanceUsd: BigDecimal? = null,
+    val unverifiedUsedUsd: BigDecimal? = null,
+    /** What is still withdrawable without verifying — the "withdraw $80 anyway" figure. */
+    val unverifiedRemainingUsd: BigDecimal? = null,
 )

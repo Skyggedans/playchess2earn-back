@@ -144,7 +144,15 @@ class CryptoAutoWithdrawalService(
         // The daily cap is a rate limit, not a prohibition: filing the whole excess
         // when it exceeds today's allowance is refused every tick forever, so the
         // instruction silently never works. Clamped, the excess drains over days.
-        val allowance = cryptoWithdrawalService.quote(instruction.user, instruction.network, null).dailyRemainingUsd
+        val quote = cryptoWithdrawalService.quote(instruction.user, instruction.network, null)
+
+        // Both ceilings, for one reason: an amount either of them would refuse
+        // is refused on every tick forever, and the instruction silently never
+        // works. The lifetime allowance differs from the daily one in that it
+        // does not come back tomorrow — once it is spent the instruction really
+        // does stop until the account verifies, which is correct, but it must
+        // stop rather than retry.
+        val allowance = listOfNotNull(quote.dailyRemainingUsd, quote.unverifiedRemainingUsd).min()
         val amount = excess.min(allowance)
 
         if (amount < minThresholdUsd()) return null

@@ -110,6 +110,15 @@ enum class ApiErrorCode {
     DM_NOT_ALLOWED,
 
     /**
+     * More has been withdrawn without a verified identity than is allowed.
+     *
+     * The one refusal whose remedy is a different screen rather than a different
+     * number, which is why it carries a code at all: the client turns its
+     * button into "verify your identity" on THIS, never on the message.
+     */
+    KYC_ALLOWANCE_EXCEEDED,
+
+    /**
      * The whole platform is down for scheduled work.
      *
      * Carried on a 503, and the client must branch on THIS rather than on the
