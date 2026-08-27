@@ -76,5 +76,10 @@ val NotificationType.priority: NotificationPriority
             // Not ACT_NOW: that band is documented as "waiting on the user AND
             // will expire or time out", and a message expires never.
             NotificationType.DIRECT_MESSAGE,
+            // Not MONEY: nothing moved. Not ACT_NOW either — a rejection needs
+            // action but does not expire, and that band is scoped to things
+            // that time out.
+            NotificationType.KYC_APPROVED,
+            NotificationType.KYC_REJECTED,
             -> NotificationPriority.FYI
         }

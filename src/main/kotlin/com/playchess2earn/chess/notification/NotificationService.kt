@@ -470,6 +470,29 @@ class NotificationService(
         return if (scaled.signum() < 0) "-$${scaled.abs()}" else "+$$scaled"
     }
 
+    /**
+     * A person decided on somebody's identity documents.
+     *
+     * No second `@Transactional` here: `@ApplicationModuleListener` already
+     * means REQUIRES_NEW, and adding one stops the application from starting.
+     */
+    @ApplicationModuleListener
+    fun onKycDecided(event: KycDecidedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverKycDecision(user, event.isApproved)
+    }
+
+    @Transactional
+    fun deliverKycDecision(user: User, isApproved: Boolean) {
+        deliverInApp(
+            Notification(
+                type = if (isApproved) NotificationType.KYC_APPROVED else NotificationType.KYC_REJECTED,
+                toUser = user,
+            ),
+        )
+    }
+
     @ApplicationModuleListener
     fun onAutoWithdrawalFiled(event: AutoWithdrawalFiledEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
@@ -1078,6 +1101,17 @@ class NotificationService(
                 "Your game is ready" to "The arena paired you — get to the board."
             }
 
+            NotificationType.KYC_APPROVED -> {
+                "You're verified" to "The withdrawal cap on unverified accounts no longer applies."
+            }
+
+            // No reason here, and none in the e-mail: it is free text a person
+            // wrote about somebody's identity papers, and a lock screen is the
+            // least private surface there is.
+            NotificationType.KYC_REJECTED -> {
+                "Your documents need another look" to "Open verification to see which one, and why."
+            }
+
             NotificationType.TOURNAMENT_PRIZE_WON -> {
                 "You won a prize" to "${notification.message.orEmpty()} — it is on your balance."
             }
@@ -1238,6 +1272,35 @@ class NotificationService(
             // subject line of an inbox they may share — is a privacy decision
             // nobody asked for. The bell and the push are the whole delivery.
             NotificationType.DIRECT_MESSAGE -> null
+
+            NotificationType.KYC_APPROVED -> {
+                NotificationEmail(
+                    subject = "Your identity has been verified",
+                    title = "You're verified",
+                    body =
+                        "A member of our team checked your documents and verified your account. " +
+                            "The withdrawal cap that applies to unverified accounts no longer applies to yours.",
+                    ctaLabel = "View verification",
+                    ctaPath = "/settings/verification",
+                )
+            }
+
+            // The reason is deliberately absent, exactly as it is for
+            // DIRECT_MESSAGE above and for the same reason: a sentence about
+            // why somebody's passport photograph could not be read does not
+            // belong in an inbox they might show to another person. The e-mail
+            // says a decision exists and where to read it.
+            NotificationType.KYC_REJECTED -> {
+                NotificationEmail(
+                    subject = "Your verification needs another document",
+                    title = "One of your documents didn't pass",
+                    body =
+                        "We looked at what you sent and need one of the photos taken again. " +
+                            "Open verification to see which one and why, and to upload a new one.",
+                    ctaLabel = "Open verification",
+                    ctaPath = "/settings/verification",
+                )
+            }
 
             // Deliberately no email: a board is open now, and an email that
             // lands after the clock has run out is worse than none. The in-app

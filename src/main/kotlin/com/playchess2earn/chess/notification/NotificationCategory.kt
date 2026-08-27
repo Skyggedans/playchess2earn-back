@@ -99,6 +99,15 @@ val NotificationType.category: NotificationCategory?
             // reading of what they asked for.
             NotificationType.DIRECT_MESSAGE -> NotificationCategory.FRIENDS_SOCIAL
 
+            // Mapped rather than left null, and to this row specifically:
+            // `deliverInApp` only sends e-mail inside the `category != null`
+            // branch, so a null here would silently take away the channel a
+            // rejected submission most needs. Money in and out is the right
+            // home — a verification decision is the gate on money out.
+            NotificationType.KYC_APPROVED,
+            NotificationType.KYC_REJECTED,
+            -> NotificationCategory.DEPOSITS_WITHDRAWALS
+
             // Deliberately unmapped, so `category == null` and these are always
             // delivered. A responsible-gaming notice is not product noise the
             // player can be allowed to mute: `deliverInApp` skips PERSISTING

@@ -33,6 +33,9 @@ private const val BRANDS = "/brand"
 /** The inbox, when the thread id did not survive onto the row. */
 private const val MESSAGES = "/messages"
 
+/** Where identity verification is done, and where a decision is read. */
+private const val VERIFICATION_SETTINGS = "/settings/verification"
+
 fun linkFor(notification: Notification): String {
     val game = notification.lobbyGame?.id
     val target = notification.targetId
@@ -96,6 +99,12 @@ fun linkFor(notification: Notification): String {
         // The thread itself, so the bell lands where the message is rather than
         // on an inbox the reader still has to search.
         NotificationType.DIRECT_MESSAGE -> target?.let { "/messages/$it" } ?: MESSAGES
+
+        // Approved lands on the badge; rejected lands on the re-upload form.
+        // One screen, so one link.
+        NotificationType.KYC_APPROVED,
+        NotificationType.KYC_REJECTED,
+        -> VERIFICATION_SETTINGS
 
         NotificationType.FRIENDSHIP_REQUESTED,
         NotificationType.FRIENDSHIP_ACCEPTED,

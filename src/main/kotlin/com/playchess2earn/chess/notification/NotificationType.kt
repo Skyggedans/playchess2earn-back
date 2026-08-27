@@ -148,4 +148,25 @@ enum class NotificationType {
      * inbox already showing the conversation would still be shouting about it.
      */
     DIRECT_MESSAGE,
+
+    /**
+     * A person read your identity documents and verified the account.
+     *
+     * The no-verification cap stops applying; nothing else about the account
+     * changes. Worth an interruption because it is the end of a wait somebody
+     * was told would take about two hours.
+     */
+    KYC_APPROVED,
+
+    /**
+     * A document did not pass and needs taking again.
+     *
+     * The REASON is deliberately not in this notification, nor in the e-mail it
+     * triggers. It is free text one person wrote about another's identity
+     * papers, and an inbox is a place things get shown to other people — the
+     * same call [NotificationService.emailContentFor] already makes for
+     * [DIRECT_MESSAGE]. The copy says a decision was made and links to where it
+     * can be read behind a login.
+     */
+    KYC_REJECTED,
 }

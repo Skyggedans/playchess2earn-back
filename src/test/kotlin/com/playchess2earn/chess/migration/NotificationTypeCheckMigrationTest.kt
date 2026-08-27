@@ -68,7 +68,7 @@ class NotificationTypeCheckMigrationTest {
             .dataSource(postgres.jdbcUrl, postgres.username, postgres.password)
             .locations("classpath:db/migration")
             .baselineVersion("78")
-            .target("103")
+            .target("107")
             .load()
             .also { it.baseline() }
             .migrate()
@@ -92,6 +92,16 @@ class NotificationTypeCheckMigrationTest {
         assertThat(rejected)
             .`as`("types the widened CHECK still rejects — their notifications would never persist")
             .isEmpty()
+    }
+
+    @Test
+    fun `the two verification decisions are the ones V107 is for`() {
+        migrate()
+
+        listOf(
+            NotificationType.KYC_APPROVED,
+            NotificationType.KYC_REJECTED,
+        ).forEach { assertThat(insert(it.name).isSuccess).isTrue() }
     }
 
     @Test
