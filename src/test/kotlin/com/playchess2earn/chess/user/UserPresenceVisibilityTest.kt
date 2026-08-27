@@ -16,6 +16,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
+import com.fasterxml.jackson.databind.ObjectMapper
 import java.time.Instant
 
 /**
@@ -150,7 +151,48 @@ class UserPresenceVisibilityTest {
         val presenceDto = service.getUser("susanin", viewerId).presence
 
         assertThat(presenceDto?.online).isFalse()
-        assertThat(presenceDto?.lastSeenAt).isEqualTo(at)
+        assertThat(presenceDto?.lastSeenAt).isEqualTo(at.toEpochMilli())
+    }
+
+    @Test
+    fun `a stamp survives being written to JSON`() {
+        // The one thing every other test here cannot see. This application
+        // registers no JSR-310 module, so an `Instant` on a DTO serialises to a
+        // 500 the moment the field is non-null — and it is null for everybody
+        // who is online, which is everybody a green suite would notice. The
+        // whole endpoint died the first time somebody offline was looked at.
+        val at = Instant.parse("2026-08-27T18:30:00Z")
+
+        arrange(AudiencePolicy.EVERYONE, isOnline = false, lastSeen = at)
+
+        // Deliberately a bare mapper, mirroring production, which registers no
+        // JSR-310 module — do not swap in a configured one here. The assertion
+        // survives that anyway: it demands a bare integer, and an `Instant`
+        // does not serialise to one under any module.
+        val json = ObjectMapper().writeValueAsString(service.getUser("susanin", viewerId))
+
+        assertThat(json).contains("\"lastSeenAt\":${at.toEpochMilli()}")
+    }
+
+    @Test
+    fun `an account with no stamp serialises as a null, not an exception`() {
+        // The `?.toEpochMilli()` path. Dropping the `?` compiles nowhere, but
+        // reaching for the stamp before the null check would NPE here and
+        // nowhere else.
+        arrange(AudiencePolicy.EVERYONE, isOnline = false, lastSeen = null)
+
+        val json = ObjectMapper().writeValueAsString(service.getUser("susanin", viewerId))
+
+        assertThat(json).contains("\"lastSeenAt\":null")
+    }
+
+    @Test
+    fun `a payload with no stamp serialises too`() {
+        arrange(AudiencePolicy.EVERYONE, isOnline = true)
+
+        val json = ObjectMapper().writeValueAsString(service.getUser("susanin", viewerId))
+
+        assertThat(json).contains("\"online\":true")
     }
 
     @Test

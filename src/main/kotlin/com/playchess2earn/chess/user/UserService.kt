@@ -193,7 +193,8 @@ class UserService(
                     // Not read while they are connected: the stamp is when
                     // their newest session opened, and "last seen 20 minutes
                     // ago" under a green dot reads as a contradiction.
-                    lastSeenAt = if (isOnline) null else onlinePresenceService.lastSeenAt(userId),
+                    lastSeenAt =
+                        if (isOnline) null else onlinePresenceService.lastSeenAt(userId)?.toEpochMilli(),
                 ),
         )
     }
