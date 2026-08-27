@@ -1,14 +1,17 @@
 package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.session.SessionService
-import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.user.dto.UserChangePasswordDto
 import com.playchess2earn.chess.user.dto.UserCreateDto
+import java.util.Date
+import java.util.Optional
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -22,8 +25,6 @@ import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
-import java.util.Date
-import java.util.Optional
 
 
 class UserServiceTest {
@@ -47,6 +48,9 @@ class UserServiceTest {
         accountLockProvider = mock(AccountLockProvider::class.java),
         chatMuteProvider = mock(ChatMuteProvider::class.java),
         responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+        onlinePresenceService = mock(OnlinePresenceService::class.java),
+        userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
+        userFriendshipProvider = mock(UserFriendshipProvider::class.java),
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.

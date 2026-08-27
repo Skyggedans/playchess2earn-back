@@ -1,11 +1,16 @@
 package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.util.zip.CRC32
+import javax.imageio.ImageIO
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -18,10 +23,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.core.Authentication
 import org.springframework.web.multipart.MultipartFile
-import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
-import java.util.zip.CRC32
-import javax.imageio.ImageIO
 
 /**
  * What an avatar has to survive before it reaches the bucket.
@@ -55,6 +56,9 @@ class UserAvatarValidationTest {
             accountLockProvider = mock(AccountLockProvider::class.java),
             chatMuteProvider = mock(ChatMuteProvider::class.java),
             responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+            onlinePresenceService = mock(OnlinePresenceService::class.java),
+            userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
+            userFriendshipProvider = mock(UserFriendshipProvider::class.java),
         )
 
     private val user =

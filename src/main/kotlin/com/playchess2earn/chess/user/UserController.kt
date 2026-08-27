@@ -17,8 +17,13 @@ import org.springframework.web.multipart.MultipartFile
 class UserController(
     private val userService: UserService
 ) {
+    // Public, so `authentication` is null for a signed-out visitor. It decides
+    // one thing only: whether this profile's presence is visible to the caller.
     @GetMapping("/{nickname}")
-    fun getUser(@PathVariable nickname: String): UserDto = userService.getUser(nickname)
+    fun getUser(
+        @PathVariable nickname: String,
+        authentication: Authentication?,
+    ): UserDto = userService.getUser(nickname, userService.viewerIdOf(authentication))
 
     // `/@me` is permitAll (so the `/user/{nickname}` matcher can't shadow it),
     // but it needs a real caller: Spring resolves `authentication` to null for an

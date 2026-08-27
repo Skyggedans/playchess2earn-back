@@ -1,17 +1,20 @@
 package com.playchess2earn.chess.user
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
+import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
-import com.playchess2earn.chess.file.FileService
-import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import java.math.BigDecimal
+import java.util.Date
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyLong
@@ -22,8 +25,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.crypto.password.PasswordEncoder
-import java.math.BigDecimal
-import java.util.Date
 
 /**
  * Whose address a payload is allowed to carry.
@@ -131,6 +132,9 @@ class UserEmailPrivacyTest {
                 accountLockProvider = mock(AccountLockProvider::class.java),
                 chatMuteProvider = mock(ChatMuteProvider::class.java),
                 responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+                onlinePresenceService = mock(OnlinePresenceService::class.java),
+                userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
+                userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             )
 
         val authentication =

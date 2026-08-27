@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.event.AccountClosedEvent
 import com.playchess2earn.chess.shared.event.SendEmailEvent
@@ -10,6 +11,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.rating.PlayerTitle
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
@@ -17,7 +19,11 @@ import com.playchess2earn.chess.shared.security.oauth2.OAuth2UserInfo
 import com.playchess2earn.chess.shared.util.FileUtil
 import com.playchess2earn.chess.shared.util.ImageSniffer
 import com.playchess2earn.chess.user.dto.*
+import com.playchess2earn.chess.user.dto.UserPresenceDto
 import jakarta.servlet.http.HttpServletRequest
+import java.io.ByteArrayInputStream
+import java.util.*
+import javax.imageio.ImageIO
 import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
@@ -29,9 +35,6 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
-import java.io.ByteArrayInputStream
-import java.util.*
-import javax.imageio.ImageIO
 
 @Service
 class UserService(
@@ -48,6 +51,9 @@ class UserService(
     private val accountLockProvider: AccountLockProvider,
     private val chatMuteProvider: ChatMuteProvider,
     private val responsiblePlayPort: ResponsiblePlayPort,
+    private val onlinePresenceService: OnlinePresenceService,
+    private val userOnlineVisibilityProvider: UserOnlineVisibilityProvider,
+    private val userFriendshipProvider: UserFriendshipProvider,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -136,6 +142,62 @@ class UserService(
      */
     private fun withTitle(dto: UserDto): UserDto = dto.copy(title = PlayerTitle.of(dto.rating)?.name)
 
+    /**
+     * Overlays the band the reputation score falls into.
+     *
+     * Derived from the same `shared` enum every other consumer gates on, so the
+     * profile chip cannot disagree with the Reputation tab — which reads the
+     * band off `ReputationDto`, where the server has always sent it.
+     */
+    private fun withReputationBand(dto: UserDto): UserDto = dto.copy(reputationBand = ReputationBand.of(dto.reputation))
+
+    /**
+     * Overlays whether this account is at the board, when [viewerId] is allowed
+     * to know.
+     *
+     * Null presence and offline presence are deliberately different answers:
+     * null is "this is not yours to see", and the profile draws nothing at all
+     * for it rather than asserting somebody is away. The default for an account
+     * that has never opened its privacy settings is FRIENDS, the same default
+     * the leaderboard and the friends list already apply.
+     *
+     * The same setting governs the live flag and the last-seen stamp. They are
+     * arguably different disclosures — one says "right now", the other draws a
+     * timeline of somebody's evenings — but inventing a second setting is a
+     * product decision, and folding the stronger one under the stricter of the
+     * two switches we have is the answer that cannot leak.
+     */
+    private fun withPresence(
+        dto: UserDto,
+        viewerId: Long?,
+    ): UserDto {
+        val userId = dto.id ?: return dto
+        val isSelf = userId == viewerId
+
+        val allowed =
+            userOnlineVisibilityProvider
+                .onlineVisibilityFor(userId)
+                .allows(
+                    isSelf = isSelf,
+                    isFriend = viewerId != null && userFriendshipProvider.areFriends(userId, viewerId),
+                )
+
+        if (!allowed) return dto
+
+        val isOnline = onlinePresenceService.isOnline(userId)
+
+        return dto.copy(
+            presence =
+                UserPresenceDto(
+                    online = isOnline,
+                    // Not read while they are connected: the stamp is when
+                    // their newest session opened, and "last seen 20 minutes
+                    // ago" under a green dot reads as a contradiction.
+                    lastSeenAt = if (isOnline) null else onlinePresenceService.lastSeenAt(userId),
+                ),
+        )
+    }
+
     /** Overlays profile game aggregates (time played, completion counts) onto a persisted user's DTO. */
     private fun withGameStats(dto: UserDto): UserDto {
         val userId = dto.id ?: return dto
@@ -204,7 +266,15 @@ class UserService(
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found"),
         )
 
-    fun getUser(nickname: String): UserDto {
+    /**
+     * A player's public profile. [viewerId] is the signed-in caller, if any, and
+     * decides only whether presence is on the payload — everything else here is
+     * public.
+     */
+    fun getUser(
+        nickname: String,
+        viewerId: Long? = null,
+    ): UserDto {
         val user =
             userRepository.findByNickname(nickname)
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
@@ -214,11 +284,9 @@ class UserService(
                 ?.let { userChallengePolicyProvider.challengePolicyFor(it) }
                 ?: AudiencePolicy.EVERYONE
 
-        return withTitle(
-            withGameStats(
-                userMapper.mapToDto(user).copy(challengePolicy = challengePolicy),
-            ),
-        )
+        val dto = userMapper.mapToDto(user).copy(challengePolicy = challengePolicy)
+
+        return withPresence(withReputationBand(withTitle(withGameStats(dto))), viewerId)
     }
 
     fun getCurrentUser(authentication: Authentication): UserDto {
@@ -237,9 +305,15 @@ class UserService(
         val user = getAuthenticatedUser(authentication)
         val userDto = withOwnEmail(userMapper.mapToDto(user), user)
 
-        return withTitle(
-            withResponsibleBreak(
-                withChatMute(withAccountLock(withGameStats(userDto.copy(roles = user.roles)))),
+        // Stated rather than looked up. Whoever is reading this is demonstrably
+        // here, and asking Redis would answer "offline" on a cold start whose
+        // STOMP socket has not connected yet — and then the profile would tell
+        // the person reading it when they were last seen.
+        val own = userDto.copy(roles = user.roles, presence = UserPresenceDto(online = true))
+
+        return withReputationBand(
+            withTitle(
+                withResponsibleBreak(withChatMute(withAccountLock(withGameStats(own)))),
             ),
         )
     }
@@ -671,6 +745,17 @@ class UserService(
         runCatching { fileService.deleteFile(name) }
             .onFailure { log.warn("Could not remove the previous avatar blob {}", name, it) }
     }
+
+    /**
+     * The signed-in caller's id, or null when there is not one.
+     *
+     * Never throws: its callers are endpoints that answer a signed-out visitor
+     * perfectly well and only want to know whether somebody is there. An
+     * anonymous request resolves `authentication` to null, and a token whose
+     * principal is a bare e-mail string belongs to no row.
+     */
+    fun viewerIdOf(authentication: Authentication?): Long? =
+        (authentication?.principal as? UserPrincipal)?.id
 
     fun getAuthenticatedUser(authentication: Authentication): User {
         if (!authentication.isAuthenticated) {

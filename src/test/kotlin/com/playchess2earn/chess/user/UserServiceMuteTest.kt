@@ -1,19 +1,22 @@
 package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.session.SessionService
-import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.user.dto.UserDto
+import java.util.Date
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.crypto.password.PasswordEncoder
-import java.util.Date
 
 /**
  * The chat mute rides on `GET /user/@me` only, on exactly the terms the account
@@ -30,6 +33,8 @@ class UserServiceMuteTest {
     private val userGameStatsProvider = mock(UserGameStatsProvider::class.java)
     private val userChallengePolicyProvider = mock(UserChallengePolicyProvider::class.java)
 
+    private val onlineVisibility = mock(UserOnlineVisibilityProvider::class.java)
+
     private val service =
         UserService(
             userRepository = userRepository,
@@ -45,6 +50,9 @@ class UserServiceMuteTest {
             accountLockProvider = mock(AccountLockProvider::class.java),
             chatMuteProvider = chatMuteProvider,
             responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+            onlinePresenceService = mock(OnlinePresenceService::class.java),
+            userOnlineVisibilityProvider = onlineVisibility,
+            userFriendshipProvider = mock(UserFriendshipProvider::class.java),
         )
 
     @Suppress("UNCHECKED_CAST")
@@ -73,6 +81,14 @@ class UserServiceMuteTest {
 
     private fun givenStats() {
         given(userGameStatsProvider.statsFor(7L)).willReturn(UserGameStats.EMPTY)
+    }
+
+    @BeforeEach
+    fun stubOnlineVisibility() {
+        // Unstubbed, a Mockito mock answers null where Kotlin promises an enum,
+        // and the presence overlay NPEs. FRIENDS is the real default, and keeps
+        // presence off these payloads — none of these tests is about it.
+        given(onlineVisibility.onlineVisibilityFor(anyLong())).willReturn(AudiencePolicy.FRIENDS)
     }
 
     @Test

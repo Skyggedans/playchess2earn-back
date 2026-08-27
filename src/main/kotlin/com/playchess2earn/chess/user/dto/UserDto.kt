@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.reputation.ReputationBand
 import com.playchess2earn.chess.user.UserRole
 import java.util.Date
 
@@ -128,4 +129,29 @@ data class UserDto(
      */
     @param:JsonProperty("title")
     val title: String? = null,
+    /**
+     * Whether this account is connected, and when it last was — or null when
+     * the viewer may not see that, which is not the same as being offline.
+     *
+     * Derived like [challengePolicy] and [title], so the same rule applies: no
+     * `@Mapping` for it, nullable, filled in by
+     * [com.playchess2earn.chess.user.UserService].
+     */
+    @param:JsonProperty("presence")
+    val presence: UserPresenceDto? = null,
+    /**
+     * The consequence band [reputation] falls into, derived here rather than by
+     * every reader.
+     *
+     * The client used to derive it from the score with its own copy of the
+     * thresholds, because this payload never carried one — so the profile chip
+     * and the Reputation tab (which reads the server's band off
+     * `ReputationDto`) could disagree the day the ladder moved. `ReputationBand`
+     * lives in `shared`, so saying it here costs `user` no dependency at all.
+     *
+     * Derived like [challengePolicy], [title] and [presence]: no `@Mapping`,
+     * nullable, filled in by [com.playchess2earn.chess.user.UserService].
+     */
+    @param:JsonProperty("reputationBand")
+    val reputationBand: ReputationBand? = null,
 )
