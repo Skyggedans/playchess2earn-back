@@ -35,6 +35,18 @@ class TournamentVisitRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the same device counts once on each tournament it opens`() {
+        // The key is per tournament, not per person: a sponsor's panel asks
+        // about this event, and somebody who reads two of them today has
+        // opened two pages.
+        visits.recordVisit("arena-1", "device-a", today)
+        visits.recordVisit("arena-2", "device-a", today)
+
+        assertThat(visits.countByTournamentIdAndDay("arena-1", today)).isEqualTo(1)
+        assertThat(visits.countByTournamentIdAndDay("arena-2", today)).isEqualTo(1)
+    }
+
+    @Test
     fun `two devices are two visitors, and tomorrow is a new day`() {
         visits.recordVisit("arena-1", "device-a", today)
         visits.recordVisit("arena-1", "device-b", today)
