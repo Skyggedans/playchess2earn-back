@@ -212,6 +212,64 @@ class TournamentPlayerRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the stats grid medians are medians, and rank is a share of the field`() {
+        // Three finishes, deliberately skewed: one huge score would drag a mean
+        // and must not drag the median. The rank is a percentage of the field —
+        // 1st of 100 is 1%, 50th of 100 is 50% — so events of very different
+        // size compare.
+        val small =
+            tournaments.saveAndFlush(
+                tournament("small", "small-slug", TournamentStatus.COMPLETED, Speed.BLITZ),
+            )
+        val big =
+            tournaments.saveAndFlush(
+                tournament("big", "big-slug", TournamentStatus.COMPLETED, Speed.BLITZ),
+            )
+        val huge =
+            tournaments.saveAndFlush(
+                tournament("huge", "huge-slug", TournamentStatus.COMPLETED, Speed.BLITZ),
+            )
+        val player = users.save(user("median"))
+
+        // 1st of 2 (50%), 1st of 4 (25%), 60 points but 4th of 4 (100%).
+        seat(small, player, points = 4, place = 1)
+        seat(small, users.save(user("small-rival")), points = 1, place = 2)
+
+        seat(big, player, points = 10, place = 1)
+        repeat(3) { seat(big, users.save(user("big-rival-" + it)), points = 1, place = it + 2) }
+
+        seat(huge, player, points = 60, place = 4)
+        repeat(3) { seat(huge, users.save(user("huge-rival-" + it)), points = 1, place = it + 1) }
+        entityManager.clear()
+
+        val medians = players.findMyMedians(player.id!!).associateBy { it.getSpeed() }
+        val blitz = medians[Speed.BLITZ.name]
+
+        // Points 4, 10, 60 — the median is 10, not the 24.7 a mean would give.
+        assertThat(blitz?.getPointsMedian()).isEqualTo(10.0)
+        // Shares 50%, 25%, 100% — median 50.
+        assertThat(blitz?.getRankPctMedian()).isEqualTo(50.0)
+
+        val overall = players.findMyOverallMedians(player.id!!)
+
+        assertThat(overall?.getPointsMedian()).isEqualTo(10.0)
+        assertThat(overall?.getRankPctMedian()).isEqualTo(50.0)
+    }
+
+    @Test
+    fun `a player with no settled placement has no medians to report`() {
+        // Entered, never finished anywhere: there is nothing to take a median
+        // of, and zero would read as "you always come last".
+        val player = users.save(user("unplaced"))
+
+        players.saveAndFlush(TournamentPlayer(tournament = tournament, user = player, points = 3))
+        entityManager.clear()
+
+        assertThat(players.findMyMedians(player.id!!)).isEmpty()
+        assertThat(players.findMyOverallMedians(player.id!!)?.getPointsMedian()).isNull()
+    }
+
+    @Test
     fun `one player cannot hold two seats in the same tournament`() {
         // The seat is what an entry fee buys. Two rows would be two escrows and
         // two shots at the prize ladder.
@@ -255,6 +313,18 @@ class TournamentPlayerRepositoryTest : PostgresRepositoryTest() {
         )
 
         entityManager.clear()
+    }
+
+    /** One settled seat, for the aggregate tests. */
+    private fun seat(
+        event: Tournament,
+        who: User,
+        points: Int,
+        place: Int,
+    ) {
+        players.saveAndFlush(
+            TournamentPlayer(tournament = event, user = who, points = points, place = place),
+        )
     }
 
     private fun userId(nickname: String): Long = users.findByNickname(nickname)!!.id!!

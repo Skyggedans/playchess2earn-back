@@ -349,16 +349,26 @@ class TournamentQueryService(
 
     /** One player's own record, per speed and in total. */
     fun getRecord(viewer: User): TournamentRecordDto {
+        val userId = viewer.id!!
+        // Keyed by the enum's own name: the native median query cannot project a
+        // Kotlin enum, so it comes back as the stored string.
+        val medians = tournamentPlayerRepository.findMyMedians(userId).associateBy { it.getSpeed() }
+        val overall = tournamentPlayerRepository.findMyOverallMedians(userId)
+
         val bySpeed =
             tournamentPlayerRepository
-                .findMyRecord(viewer.id!!)
+                .findMyRecord(userId)
                 .map {
+                    val median = medians[it.getSpeed().name]
+
                     TournamentSpeedRecordDto(
                         speed = it.getSpeed(),
                         tournaments = it.getTournaments(),
                         points = it.getPoints(),
                         wins = it.getWins(),
                         earned = it.getPrize() ?: BigDecimal.ZERO,
+                        pointsAvg = median?.getPointsMedian(),
+                        rankAvgPct = median?.getRankPctMedian(),
                     )
                 }.sortedByDescending { it.tournaments }
 
@@ -368,6 +378,8 @@ class TournamentQueryService(
             points = bySpeed.sumOf { it.points },
             wins = bySpeed.sumOf { it.wins },
             earned = bySpeed.fold(BigDecimal.ZERO) { sum, it -> sum.add(it.earned) },
+            pointsAvg = overall?.getPointsMedian(),
+            rankAvgPct = overall?.getRankPctMedian(),
             bySpeed = bySpeed,
         )
     }

@@ -153,6 +153,82 @@ interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
         """,
     )
     fun findMyRecord(userId: Long): List<TournamentSpeedRecordRow>
+
+    /**
+     * The medians behind the stats grid, per speed.
+     *
+     * Medians, not means, because the design says so and it is right: one
+     * 400-player arena you scraped into would drag a mean rank average around
+     * for the rest of the season.
+     *
+     * `rank_pct` is the placement as a percentage of the field — 3rd of 100 is
+     * 3%, 10th of 1000 is 1% — so a result is comparable across events of
+     * wildly different size. Lower is better.
+     *
+     * Native because `percentile_cont` has no JPQL spelling. Only rows with a
+     * settled place count: a tournament you entered and never played has no
+     * placement to average.
+     */
+    @Query(
+        value = """
+        select t.speed as speed,
+               percentile_cont(0.5) within group (order by tp.points) as pointsMedian,
+               percentile_cont(0.5) within group (
+                 order by tp.place * 100.0 / nullif(f.total, 0)
+               ) as rankPctMedian
+        from tournament_players tp
+        join tournaments t on t.id = tp.tournament_id
+        join (
+          select tournament_id, count(*) as total
+          from tournament_players
+          group by tournament_id
+        ) f on f.tournament_id = tp.tournament_id
+        where tp.user_id = :userId
+          and t.status = 'COMPLETED'
+          and tp.place is not null
+        group by t.speed
+        """,
+        nativeQuery = true,
+    )
+    fun findMyMedians(userId: Long): List<TournamentMedianRow>
+
+    /** The same two medians across every speed at once — the grid's Total column. */
+    @Query(
+        value = """
+        select percentile_cont(0.5) within group (order by tp.points) as pointsMedian,
+               percentile_cont(0.5) within group (
+                 order by tp.place * 100.0 / nullif(f.total, 0)
+               ) as rankPctMedian
+        from tournament_players tp
+        join tournaments t on t.id = tp.tournament_id
+        join (
+          select tournament_id, count(*) as total
+          from tournament_players
+          group by tournament_id
+        ) f on f.tournament_id = tp.tournament_id
+        where tp.user_id = :userId
+          and t.status = 'COMPLETED'
+          and tp.place is not null
+        """,
+        nativeQuery = true,
+    )
+    fun findMyOverallMedians(userId: Long): TournamentMedianTotalRow?
+}
+
+/** One speed's medians, projected out of the native percentile query. */
+interface TournamentMedianRow {
+    fun getSpeed(): String
+
+    fun getPointsMedian(): Double?
+
+    fun getRankPctMedian(): Double?
+}
+
+/** The same, across every speed. */
+interface TournamentMedianTotalRow {
+    fun getPointsMedian(): Double?
+
+    fun getRankPctMedian(): Double?
 }
 
 /** One `(speed)` bucket of a player's own tournament record. */

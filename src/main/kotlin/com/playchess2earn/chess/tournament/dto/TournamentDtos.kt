@@ -309,6 +309,17 @@ data class TournamentSpeedRecordDto(
     val points: Long,
     val wins: Long,
     val earned: BigDecimal,
+    /**
+     * Median points per event, and median placement as a percentage of the
+     * field — 3rd of 100 is 3%, 10th of 1000 is 1%, so results compare across
+     * events of very different size. Lower is better on the rank one.
+     *
+     * Medians rather than means: one 400-player arena you scraped into would
+     * drag a mean around for the rest of the season. Null until the player has
+     * a settled placement anywhere.
+     */
+    val pointsAvg: Double?,
+    val rankAvgPct: Double?,
 )
 
 /** A player's tournament record, per speed and in total. */
@@ -318,6 +329,9 @@ data class TournamentRecordDto(
     val points: Long,
     val wins: Long,
     val earned: BigDecimal,
+    /** The same two medians as [TournamentSpeedRecordDto], across every speed. */
+    val pointsAvg: Double?,
+    val rankAvgPct: Double?,
     val bySpeed: List<TournamentSpeedRecordDto>,
 )
 
