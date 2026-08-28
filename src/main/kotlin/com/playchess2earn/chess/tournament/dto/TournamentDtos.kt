@@ -199,6 +199,12 @@ data class TournamentDetailDto(
     /** Present only for the organizer, so they can share the private link. */
     val inviteToken: String?,
     val me: TournamentMeDto?,
+    /**
+     * How many people have the arena chat open. Carried on the first read as
+     * well as on the live frame, so the header has a number before the socket
+     * has said anything.
+     */
+    val chatOnline: Int,
     val serverNow: Long,
 )
 

@@ -265,6 +265,7 @@ class TournamentQueryService(
             me = me,
             myRank = me?.let { rankOf(tournamentId, it) },
             pointsToPrizeZone = standing?.pointsToZone,
+            chatOnline = viewerCountService.count(GameViewerCountService.tournamentRoom(tournamentId)),
             prizeChance =
                 me?.let {
                     TournamentPrizeChance.estimate(

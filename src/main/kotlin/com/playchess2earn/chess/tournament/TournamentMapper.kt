@@ -81,6 +81,7 @@ class TournamentMapper {
         myRank: Int?,
         pointsToPrizeZone: Int?,
         prizeChance: Int?,
+        chatOnline: Int,
         winnersByPlace: Map<Int, TournamentWinner>,
         viewerIsOrganizer: Boolean,
         now: Instant,
@@ -128,6 +129,7 @@ class TournamentMapper {
             sponsorSlug = tournament.sponsorSlug,
             inviteToken = tournament.inviteToken.takeIf { viewerIsOrganizer },
             me = me?.let { toMeDto(it, myRank, pointsToPrizeZone, prizeChance) },
+            chatOnline = chatOnline,
             serverNow = now.toEpochMilli(),
         )
     }
