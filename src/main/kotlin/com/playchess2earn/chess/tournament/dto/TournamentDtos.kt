@@ -387,9 +387,13 @@ data class TournamentConfigDto(
 data class TournamentReachDto(
     /** Distinct visitors to this tournament's page today. */
     val pageViewsToday: Long,
-    /** The most people ever watching its boards at once. */
+    /**
+     * The most boards ever open at once across its games. One person watching
+     * three boards counts three times — this is attention on the arena, not a
+     * headcount of humans, and the mockup's "viewers" reads the same way.
+     */
     val peakViewers: Int,
-    /** Watching its boards right now. */
+    /** Boards open on it right now, counted the same way as [peakViewers]. */
     val viewersNow: Int,
     /** With the arena chat open right now. */
     val chatOnline: Int,

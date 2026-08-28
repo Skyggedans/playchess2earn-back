@@ -141,15 +141,20 @@ class TournamentController(
         @PathVariable tournamentId: String,
         request: HttpServletRequest,
     ): TournamentDetailDto {
+        val detail =
+            tournamentQueryService.getTournament(
+                tournamentId,
+                tournamentQueryService.viewerOrNull(viewerId(authentication)),
+            )
+
         // Counted where the page is actually read, so the client needs no extra
-        // call and cannot forget to make it. Best-effort: the service swallows
-        // its own failures, because a page must not 500 over a counter.
+        // call and cannot forget to make it — but only once the tournament has
+        // resolved, or a crawler walking random ids would inflate the figure a
+        // sponsor reads. Best-effort: the service swallows its own failures,
+        // because a page must not 500 over a counter.
         visitService.record(tournamentId, request)
 
-        return tournamentQueryService.getTournament(
-            tournamentId,
-            tournamentQueryService.viewerOrNull(viewerId(authentication)),
-        )
+        return detail
     }
 
     @GetMapping("/{tournamentId}/standings")

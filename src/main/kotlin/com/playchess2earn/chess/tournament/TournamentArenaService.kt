@@ -199,9 +199,9 @@ class TournamentArenaService(
     }
 
     /**
-     * Raises the tournament's high-water mark if more people are watching now
-     * than ever before. A max-write, so duplicate ticks across nodes are
-     * harmless.
+     * Raises the tournament's high-water mark if more boards are open now than
+     * ever before. The comparison lives in the update statement, so two nodes
+     * ticking at once cannot let the smaller count land last.
      */
     private fun recordPeakViewers(
         tournament: Tournament,
@@ -213,7 +213,7 @@ class TournamentArenaService(
         val watching = viewerCountService.counts(rooms).values.sum()
 
         if (watching > tournament.peakViewers) {
-            tournamentRepository.save(tournament.copy(peakViewers = watching))
+            tournamentRepository.raisePeakViewers(tournament.id, watching)
         }
     }
 

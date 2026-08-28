@@ -422,20 +422,16 @@ class TournamentQueryService(
                 .findBaselines(userIds, GameVariant.CLASSIC, speed, since)
                 .associate { it.getUserId() to it.getRating() }
 
-        return userIds
-            .mapNotNull { userId ->
-                val rating =
-                    userRatingRepository
-                        .findByUserIdAndVariantAndSpeed(userId, GameVariant.CLASSIC, speed)
-                        ?.rating
-                        ?: return@mapNotNull null
-
+        return userRatingRepository
+            .findAllByUserIdInAndVariantAndSpeed(userIds, GameVariant.CLASSIC, speed)
+            .associate { row ->
+                val userId = row.user.id!!
                 // No baseline means no rated game in the window — nothing has
                 // moved, so there is no delta to draw rather than a zero.
-                val delta = baselines[userId]?.let { (rating - it).roundToInt() }
+                val delta = baselines[userId]?.let { (row.rating - it).roundToInt() }
 
-                userId to LiveRating(rating.roundToInt(), delta?.takeIf { it != 0 })
-            }.toMap()
+                userId to LiveRating(row.rating.roundToInt(), delta?.takeIf { it != 0 })
+            }
     }
 
     /** One player's own record, per speed and in total. */

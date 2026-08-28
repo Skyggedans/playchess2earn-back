@@ -150,6 +150,18 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      * reports how many rows it touched. Zero means another node got there first,
      * which is the signal to skip rather than to retry.
      */
+    /**
+     * Raises the high-water mark, never lowers it. Written as one statement
+     * because two nodes tick at once: a read-then-write would let the smaller
+     * of two concurrent counts land last and erase the larger.
+     */
+    @Modifying
+    @Query(
+        "update Tournament t set t.peakViewers = :watching " +
+            "where t.id = :id and t.peakViewers < :watching",
+    )
+    fun raisePeakViewers(id: String, watching: Int): Int
+
     @Modifying
     @Query("update Tournament t set t.status = :next where t.id = :id and t.status = :expected")
     fun transition(
