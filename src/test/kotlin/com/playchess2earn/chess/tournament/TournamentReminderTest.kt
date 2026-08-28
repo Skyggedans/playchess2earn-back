@@ -67,6 +67,7 @@ class TournamentReminderTest {
             mock(TournamentGuard::class.java),
             TournamentProperties(),
             eventPublisher,
+            mock(TournamentQueryService::class.java),
         )
 
     // ------------------------------------------------------------ subscribing

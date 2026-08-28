@@ -2,6 +2,7 @@ package com.playchess2earn.chess.follow
 
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
+import com.playchess2earn.chess.user.User
 import org.springframework.data.jpa.repository.Query
 
 
@@ -31,4 +32,14 @@ interface FollowRepository : JpaRepository<Follow, Long> {
         """
     )
     fun findFollowedIds(followerId: Long, followeeIds: Collection<Long>): List<Long>
+
+    /**
+     * Everyone [followerId] follows, most recently followed first.
+     *
+     * Unbounded on purpose: a follow list is a personal, hand-curated set, and
+     * the caller that needs it (the tournament page's "Following" card) has to
+     * intersect the whole set with the boards in play, not a page of it.
+     */
+    @Query("select f.followee from Follow f where f.follower.id = :followerId order by f.id desc")
+    fun findFollowees(followerId: Long): List<User>
 }

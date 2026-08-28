@@ -73,8 +73,16 @@ class TournamentResultService(
                 else -> TournamentPairingResult.DRAW
             }
 
-        val whiteAward = apply(white, black, scoreWhite ?: 0.0, isVoid = scoreWhite == null, isWhite = true)
-        val blackAward = apply(black, white, 1.0 - (scoreWhite ?: 1.0), isVoid = scoreWhite == null, isWhite = false)
+        // Read both ranks BEFORE either award lands: once white is saved, black's
+        // rank has already moved, and the delta would be measured against a board
+        // that is half updated.
+        val whiteRankBefore = rankOf(tournamentId, white)
+        val blackRankBefore = rankOf(tournamentId, black)
+
+        val whiteAward =
+            apply(white, black, scoreWhite ?: 0.0, isVoid = scoreWhite == null, isWhite = true, rankBefore = whiteRankBefore)
+        val blackAward =
+            apply(black, white, 1.0 - (scoreWhite ?: 1.0), isVoid = scoreWhite == null, isWhite = false, rankBefore = blackRankBefore)
 
         pairingRepository.save(
             pairing.copy(
@@ -112,6 +120,7 @@ class TournamentResultService(
         score: Double,
         isVoid: Boolean,
         isWhite: Boolean,
+        rankBefore: Int,
     ): TournamentAward {
         if (isVoid) {
             return TournamentAward(
@@ -133,6 +142,7 @@ class TournamentResultService(
                 losses = player.losses + if (score <= 0.0) 1 else 0,
                 streakWins = award.streakWins,
                 onFire = award.onFire,
+                previousRank = rankBefore,
                 whiteCount = player.whiteCount + if (isWhite) 1 else 0,
                 opponentRatingSum = player.opponentRatingSum + opponent.seedRating,
                 performanceSum =
@@ -143,6 +153,20 @@ class TournamentResultService(
 
         return award
     }
+
+    /** Where [player] stands right now, on the same ordering the standings use. */
+    private fun rankOf(
+        tournamentId: String,
+        player: TournamentPlayer,
+    ): Int =
+        playerRepository
+            .rankOf(
+                tournamentId = tournamentId,
+                points = player.points,
+                performanceSum = player.performanceSum,
+                seedRating = player.seedRating,
+                playerId = player.id ?: 0L,
+            ).toInt()
 
     private companion object {
         val log = LoggerFactory.getLogger(TournamentResultService::class.java)

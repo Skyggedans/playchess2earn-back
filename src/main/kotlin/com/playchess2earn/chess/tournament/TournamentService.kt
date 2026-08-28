@@ -5,6 +5,7 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.tournament.dto.TournamentConfigDto
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.user.User
 import org.springframework.http.HttpStatus
@@ -395,8 +396,9 @@ class TournamentService(
 
     /**
      * Downgrades a money model to [TournamentPrizeModel.FREE] when either switch
-     * is off, rather than refusing the request. The client already hides the paid
-     * options in that configuration; a stale tab must not become an error page.
+     * is off, rather than refusing the request. A client that reads
+     * `GET /tournaments/config` hides the paid options in that configuration; a
+     * stale tab that did not must not become an error page.
      */
     private fun resolvePrizeModel(requested: TournamentPrizeModel): TournamentPrizeModel =
         if (requested.hasMoney && !(properties.paidEnabled && moneyProperties.enforce)) {
@@ -562,6 +564,26 @@ class TournamentService(
             }
         }
     }
+
+    /**
+     * The server-owned terms of creating a tournament.
+     *
+     * [TournamentConfigDto.paidEnabled] is the same conjunction `create` applies,
+     * so what the wizard offers and what the server will accept cannot drift.
+     */
+    fun config(): TournamentConfigDto =
+        TournamentConfigDto(
+            paidEnabled = properties.paidEnabled && moneyProperties.enforce,
+            rakeBps = properties.defaultRakeBps,
+            splitBps = parseSplit(properties.defaultSplitBps),
+            minEntryFee = properties.minEntryFee,
+            maxEntryFee = properties.maxEntryFee,
+            maxPrizeFund = properties.maxPrizeFund,
+            minDurationMins = properties.minDurationMins,
+            maxDurationMins = properties.maxDurationMins,
+            minPlayers = properties.minPlayers,
+            maxPlayers = properties.maxPlayers,
+        )
 
     private fun parseSplit(csv: String): List<Int> =
         csv

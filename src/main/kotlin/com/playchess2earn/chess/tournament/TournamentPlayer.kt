@@ -80,6 +80,15 @@ class TournamentPlayer(
     val opponentRatingSum: Long = 0,
     @Column(name = "performance_sum", nullable = false)
     val performanceSum: Long = 0,
+    /**
+     * Where this player stood immediately before their last finished game.
+     *
+     * Written by the result service in the same save as the award, so the page
+     * can say "▲2" without keeping a client-side history it would lose on every
+     * reload. Null until the player has finished a game — nothing has moved yet.
+     */
+    @Column(name = "previous_rank")
+    val previousRank: Int? = null,
     /** Final placement, written at settlement. */
     @Column
     val place: Int? = null,
@@ -109,6 +118,7 @@ fun TournamentPlayer.copy(
     whiteCount: Int = this.whiteCount,
     opponentRatingSum: Long = this.opponentRatingSum,
     performanceSum: Long = this.performanceSum,
+    previousRank: Int? = this.previousRank,
     place: Int? = this.place,
     prize: BigDecimal = this.prize,
     entryPaid: BigDecimal = this.entryPaid,
@@ -133,6 +143,7 @@ fun TournamentPlayer.copy(
         whiteCount = whiteCount,
         opponentRatingSum = opponentRatingSum,
         performanceSum = performanceSum,
+        previousRank = previousRank,
         place = place,
         prize = prize,
         entryPaid = entryPaid,

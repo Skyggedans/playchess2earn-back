@@ -4,6 +4,7 @@ import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
 import com.playchess2earn.chess.shared.event.TournamentStartingEvent
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -35,6 +36,7 @@ class TournamentLifecycleService(
     private val guard: TournamentGuard,
     private val properties: TournamentProperties,
     private val eventPublisher: ApplicationEventPublisher,
+    @param:Lazy private val queryService: TournamentQueryService,
 ) {
     /**
      * Tells everyone waiting on [tournament] that it starts shortly.
@@ -124,6 +126,11 @@ class TournamentLifecycleService(
 
         guard.scheduleTick(tournamentId, Instant.now())
         guard.scheduleLifecycle(tournamentId, tournament.endsAt)
+
+        // A status change is news to everyone with the page open, and until now
+        // the topic only ever spoke when a result landed — so a tournament could
+        // start under a page still saying it had not.
+        queryService.publishSnapshot(tournamentId)
     }
 
     /**
@@ -151,6 +158,8 @@ class TournamentLifecycleService(
 
             guard.clearTick(tournamentId)
             guard.scheduleLifecycle(tournamentId, now.plusSeconds(FINISHING_POLL_SECONDS))
+
+            queryService.publishSnapshot(tournamentId)
 
             return
         }
@@ -206,6 +215,11 @@ class TournamentLifecycleService(
 
         guard.clearTick(tournamentId)
         guard.clearLifecycle(tournamentId)
+
+        // Last frame of the event: the final table, with the places settlement
+        // just wrote. Published after settle() so the standings it carries are
+        // the paid ones.
+        queryService.publishSnapshot(tournamentId)
     }
 
     /** Registers a newly created tournament with the clocks that will run it. */
@@ -231,6 +245,8 @@ class TournamentLifecycleService(
 
         guard.clearTick(tournament.id)
         guard.clearLifecycle(tournament.id)
+
+        queryService.publishSnapshot(tournament.id)
 
         log.info(
             "Canceled tournament {} — fewer than {} players registered",

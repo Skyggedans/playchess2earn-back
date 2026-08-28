@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tournament.dto
 
+import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
@@ -96,6 +97,8 @@ data class TournamentDayDto(
 
 /** The organizer, as the tournament page shows them. */
 data class TournamentOrganizerDto(
+    /** So the page can link the name to a profile rather than print it. */
+    val userId: Long,
     val nickname: String,
     val avatarUrl: String?,
 )
@@ -108,6 +111,8 @@ data class TournamentPrizePlaceDto(
     val sponsorBoost: BigDecimal,
     /** Filled in only once the tournament has settled. */
     val winnerNickname: String?,
+    /** Same, and for the same reason the organizer carries one. */
+    val winnerUserId: Long?,
     val paid: Boolean,
 )
 
@@ -140,6 +145,12 @@ data class TournamentMeDto(
      * tournament pays nothing, or when the viewer is already in the zone.
      */
     val pointsToPrizeZone: Int?,
+    /**
+     * Places gained since the viewer's last finished game — positive is upward.
+     * Null before the tournament starts and before the first game finishes,
+     * when there is no previous position to have moved from.
+     */
+    val rankDelta: Int?,
 )
 
 /** Everything the tournament page needs for its header, timeline and CTA. */
@@ -200,6 +211,12 @@ data class TournamentStandingDto(
     val prize: BigDecimal,
     val place: Int?,
     val me: Boolean,
+    /**
+     * Whether the viewer already follows this player. Resolved for the whole
+     * page in one query, because the alternative the client had to use was one
+     * `/follows/{id}/status` round trip per row.
+     */
+    val following: Boolean,
 )
 
 data class TournamentStandingsPageDto(
@@ -244,6 +261,22 @@ data class TournamentBoardDto(
     val fen: String?,
     val startedAt: Long,
     val isFinished: Boolean,
+    /**
+     * Both clocks as they stood at [lastMoveAt], in milliseconds, plus whose
+     * move it is.
+     *
+     * Deliberately not decremented to "now": by the time the response is read
+     * the number is already wrong. The client knows [turn] and [lastMoveAt] and
+     * ticks the side to move down itself, which is what a board does anyway.
+     * Null [turn] means the clocks are not running — an unlimited game, or one
+     * that has not seen its second move.
+     */
+    val whiteTimeMs: Int,
+    val blackTimeMs: Int,
+    val turn: GameSide?,
+    val lastMoveAt: Long?,
+    /** How many people are watching this board right now. */
+    val watchers: Int,
 ) {
     data class Player(
         val userId: Long,
@@ -286,6 +319,31 @@ data class TournamentRecordDto(
     val wins: Long,
     val earned: BigDecimal,
     val bySpeed: List<TournamentSpeedRecordDto>,
+)
+
+/**
+ * The terms the create wizard must not guess.
+ *
+ * Every number here is server-owned. The rake and the split are configuration,
+ * not fields on the create payload, and [paidEnabled] is the same switch
+ * `create` uses to silently downgrade a money model to FREE — so a client that
+ * reads this can stop offering a prize fund it is about to lose, instead of
+ * finding out afterwards.
+ */
+data class TournamentConfigDto(
+    /** Whether a paid or funded tournament can be created at all right now. */
+    val paidEnabled: Boolean,
+    /** House cut of the entries, in basis points. 1200 = 12%. */
+    val rakeBps: Int,
+    /** Prize split, best place first, in basis points. */
+    val splitBps: List<Int>,
+    val minEntryFee: BigDecimal,
+    val maxEntryFee: BigDecimal,
+    val maxPrizeFund: BigDecimal,
+    val minDurationMins: Int,
+    val maxDurationMins: Int,
+    val minPlayers: Int,
+    val maxPlayers: Int,
 )
 
 /** Resolution of a `/t/{slug}` invite link. */

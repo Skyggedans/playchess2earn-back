@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.follow
 
+import com.playchess2earn.chess.follow.dto.FollowedUserDto
 import com.playchess2earn.chess.shared.event.FollowedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
@@ -53,6 +54,17 @@ class FollowService(
 
         return followRepository.existsByFollowerIdAndFolloweeId(viewerId, userId)
     }
+
+    /** Everyone [followerId] follows, most recently followed first. */
+    @Transactional(readOnly = true)
+    fun following(followerId: Long): List<FollowedUserDto> =
+        followRepository.findFollowees(followerId).map {
+            FollowedUserDto(
+                userId = it.id ?: 0L,
+                nickname = it.nickname,
+                avatarUrl = it.avatarUrl,
+            )
+        }
 
     fun followersCount(userId: Long): Int = followRepository.countByFolloweeId(userId).toInt()
 

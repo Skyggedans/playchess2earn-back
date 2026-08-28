@@ -1,6 +1,9 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameViewerCountService
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -61,6 +64,8 @@ class TournamentQueryService(
     private val mapper: TournamentMapper,
     private val broadcaster: TournamentBroadcaster,
     private val gameRepository: GameRepository,
+    private val followRepository: FollowRepository,
+    private val viewerCountService: GameViewerCountService,
 ) {
     /**
      * Pushes the live scoreboard to everyone watching the tournament.
@@ -260,22 +265,37 @@ class TournamentQueryService(
                 .associateBy { it.user.id }
 
         val ranks = playerRanks(tournamentId)
+        // One Redis round trip for the whole grid rather than one per board.
+        val watchers = viewerCountService.counts(pairings.map { it.gameId })
 
         return pairings
             .sortedBy { it.boardNumber }
             .mapNotNull { pairing ->
                 val white = players[pairing.whiteUserId] ?: return@mapNotNull null
                 val black = players[pairing.blackUserId] ?: return@mapNotNull null
-                val position = gameRepository.findById(pairing.gameId).orElse(null)?.fen
+                val game = gameRepository.findById(pairing.gameId).orElse(null)
+                val lastMove = game?.lastMove
 
                 TournamentBoardDto(
                     gameId = pairing.gameId,
                     boardNumber = pairing.boardNumber,
                     white = toBoardPlayer(white, ranks),
                     black = toBoardPlayer(black, ranks),
-                    fen = position,
+                    fen = game?.fen,
                     startedAt = pairing.startedAt.toEpochMilli(),
                     isFinished = pairing.finishedAt != null,
+                    whiteTimeMs = game?.whitePlayerTime ?: 0,
+                    blackTimeMs = game?.blackPlayerTime ?: 0,
+                    // Only once a clock is genuinely running: an unlimited game
+                    // has no clock to tick, and before the second move neither
+                    // side has spent anything, so there is nothing to count down
+                    // from.
+                    turn =
+                        game
+                            ?.takeIf { it.timeLimit == GameTimeLimit.LIMITED && it.moves.size > 1 }
+                            ?.currentSide,
+                    lastMoveAt = lastMove?.time,
+                    watchers = watchers[pairing.gameId] ?: 0,
                 )
             }
     }
@@ -509,6 +529,15 @@ class TournamentQueryService(
                 tournamentPlayerRepository.searchRanked(tournamentId, trimmed, pageable)
             }
 
+        // One query for the whole page's follow edges, not one per row.
+        val pageUserIds = results.content.mapNotNull { it.user.id }
+        val followed =
+            if (viewerId == null || pageUserIds.isEmpty()) {
+                emptySet()
+            } else {
+                followRepository.findFollowedIds(viewerId, pageUserIds).toSet()
+            }
+
         // A filtered page is a search result, not a ladder position — ranks there
         // come from the player's real standing, not from where they landed in the
         // filtered list.
@@ -522,6 +551,7 @@ class TournamentQueryService(
                     lastScores = scoreSequence(tournamentId, player),
                     prize = places.getOrNull(rank - 1)?.amount ?: BigDecimal.ZERO,
                     viewerId = viewerId,
+                    isFollowing = player.user.id in followed,
                 )
             }
 
@@ -615,17 +645,20 @@ class TournamentQueryService(
             .map { if (it.whiteUserId == userId) it.whitePoints else it.blackPoints }
     }
 
-    /** Nicknames of the players who finished in each paying place, once settled. */
+    /** Who finished in each paying place, once settled. */
     private fun winnersByPlace(
         tournamentId: String,
         tournament: Tournament,
-    ): Map<Int, String> {
+    ): Map<Int, TournamentWinner> {
         if (tournament.settledAt == null) return emptyMap()
 
         return tournamentPlayerRepository
             .findAllByTournamentId(tournamentId)
-            .mapNotNull { player -> player.place?.let { it to player.user.nickname } }
-            .toMap()
+            .mapNotNull { player ->
+                player.place?.let {
+                    it to TournamentWinner(player.user.id ?: 0L, player.user.nickname)
+                }
+            }.toMap()
     }
 
     private fun countsFor(ids: List<String>): Map<String, Long> {

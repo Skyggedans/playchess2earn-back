@@ -80,7 +80,7 @@ class TournamentMapper {
         me: TournamentPlayer?,
         myRank: Int?,
         pointsToPrizeZone: Int?,
-        winnersByPlace: Map<Int, String>,
+        winnersByPlace: Map<Int, TournamentWinner>,
         viewerIsOrganizer: Boolean,
         now: Instant,
     ): TournamentDetailDto {
@@ -95,6 +95,7 @@ class TournamentMapper {
             source = tournament.source,
             organizer =
                 TournamentOrganizerDto(
+                    userId = tournament.organizer.id ?: 0L,
                     nickname = tournament.organizer.nickname,
                     avatarUrl = tournament.organizer.avatarUrl,
                 ),
@@ -133,7 +134,7 @@ class TournamentMapper {
     fun toPrizeDto(
         tournament: Tournament,
         pool: BigDecimal,
-        winnersByPlace: Map<Int, String>,
+        winnersByPlace: Map<Int, TournamentWinner>,
     ): TournamentPrizeDto {
         val paidOut = tournament.settledAt != null
 
@@ -148,7 +149,8 @@ class TournamentMapper {
                         place = place.place,
                         amount = place.amount,
                         sponsorBoost = place.sponsorBoost,
-                        winnerNickname = winnersByPlace[place.place],
+                        winnerNickname = winnersByPlace[place.place]?.nickname,
+                        winnerUserId = winnersByPlace[place.place]?.userId,
                         paid = paidOut && winnersByPlace.containsKey(place.place),
                     )
                 },
@@ -175,6 +177,7 @@ class TournamentMapper {
         pointsToPrizeZone: Int?,
     ): TournamentMeDto {
         val started = player.tournament.status != TournamentStatus.SCHEDULED
+        val previousRank = player.previousRank
 
         return TournamentMeDto(
             joined = player.status != TournamentPlayerStatus.WITHDRAWN,
@@ -186,6 +189,14 @@ class TournamentMapper {
             onFire = player.onFire,
             prize = player.prize,
             pointsToPrizeZone = pointsToPrizeZone,
+            // A lower number is a better place, so the delta is previous minus
+            // current: climbing from 8th to 6th reads as +2, not -2.
+            rankDelta =
+                if (started && rank != null && previousRank != null) {
+                    previousRank - rank
+                } else {
+                    null
+                },
         )
     }
 
@@ -195,6 +206,7 @@ class TournamentMapper {
         lastScores: List<Int>,
         prize: BigDecimal,
         viewerId: Long?,
+        isFollowing: Boolean,
     ): TournamentStandingDto =
         TournamentStandingDto(
             rank = rank,
@@ -210,6 +222,7 @@ class TournamentMapper {
             prize = prize,
             place = player.place,
             me = viewerId != null && player.user.id == viewerId,
+            following = isFollowing,
         )
 
     fun toEligibilityDto(result: TournamentEligibilityResult): TournamentEligibilityDto =

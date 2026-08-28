@@ -5,6 +5,7 @@ import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.tournament.dto.TournamentBoardDto
 import com.playchess2earn.chess.tournament.dto.TournamentByCodeDto
+import com.playchess2earn.chess.tournament.dto.TournamentConfigDto
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.tournament.dto.TournamentDayDto
 import com.playchess2earn.chess.tournament.dto.TournamentDetailDto
@@ -107,6 +108,14 @@ class TournamentController(
     fun record(
         authentication: Authentication,
     ): TournamentRecordDto = tournamentQueryService.getRecord(userService.getAuthenticatedUser(authentication))
+
+    /**
+     * The server-owned terms of creating a tournament — rake, split, bounds, and
+     * whether money tournaments are switched on at all. Public, because the
+     * wizard has to know before it can offer anything.
+     */
+    @GetMapping("/config")
+    fun config(): TournamentConfigDto = tournamentService.config()
 
     /** Resolves a `/t/{slug}` invite link to the tournament it points at. */
     @GetMapping("/by-code/{slug}")
