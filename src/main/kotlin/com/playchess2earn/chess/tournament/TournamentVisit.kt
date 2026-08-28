@@ -29,8 +29,12 @@ import java.time.LocalDate
     ],
 )
 class TournamentVisit(
+    /**
+     * Identity, not a sequence: the row is written by a native idempotent
+     * insert that names no id, so the column's own default has to supply one.
+     */
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long? = null,
     @Column(name = "tournament_id", nullable = false)
     val tournamentId: String,

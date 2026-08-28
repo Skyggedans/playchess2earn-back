@@ -11,10 +11,10 @@ import java.time.LocalDate
  * Counts who opened a tournament page, so a sponsor's reach panel can say
  * something true about audience rather than only about players.
  *
- * A direct copy of the shape `SponsorAnalyticsService` uses, deliberately: the
- * privacy trade, the dedup key and the "swallow the race" behaviour were all
- * argued out there, and a second set of answers to the same questions would be
- * a second set to keep in step.
+ * The privacy trade and the dedup key follow `SponsorAnalyticsService`, whose
+ * answers to those questions were already argued out. The write does not: that
+ * one saves and catches, which leaves the transaction unable to commit, so here
+ * the database does the deduplicating and nothing is thrown to catch.
  */
 @Service
 class TournamentVisitService(
@@ -32,17 +32,10 @@ class TournamentVisitService(
     ) {
         val key = visitorKey(ClientIpUtil.resolve(request), request.getHeader("User-Agent"))
 
-        // Two tabs can race the insert; the unique constraint settles it, and a
-        // lost race is a visit that was already counted.
-        runCatching {
-            visitRepository.save(
-                TournamentVisit(
-                    tournamentId = tournamentId,
-                    visitorKey = key,
-                    day = LocalDate.now(),
-                ),
-            )
-        }
+        // Idempotent in the database, so a second open today is a no-op rather
+        // than a caught exception: catching one still poisons the persistence
+        // context, and the commit then failed the read it was attached to.
+        visitRepository.recordVisit(tournamentId, key, LocalDate.now())
     }
 
     @Transactional(readOnly = true)
