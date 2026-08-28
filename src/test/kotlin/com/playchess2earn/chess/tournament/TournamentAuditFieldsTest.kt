@@ -48,21 +48,21 @@ class TournamentAuditFieldsTest {
     @Test
     fun climbingTheTableReadsAsAPositiveDelta() {
         // 8th before the game, 6th after it — two places gained, not two lost.
-        val me = mapper().toMeDto(player(previousRank = 8, isStarted = true), rank = 6, pointsToPrizeZone = null)
+        val me = mapper().toMeDto(player(previousRank = 8, isStarted = true), rank = 6, pointsToPrizeZone = null, prizeChance = null)
 
         assertThat(me.rankDelta).isEqualTo(2)
     }
 
     @Test
     fun slippingDownTheTableReadsAsANegativeDelta() {
-        val me = mapper().toMeDto(player(previousRank = 3, isStarted = true), rank = 7, pointsToPrizeZone = null)
+        val me = mapper().toMeDto(player(previousRank = 3, isStarted = true), rank = 7, pointsToPrizeZone = null, prizeChance = null)
 
         assertThat(me.rankDelta).isEqualTo(-4)
     }
 
     @Test
     fun thereIsNoDeltaBeforeTheFirstGameFinishes() {
-        val me = mapper().toMeDto(player(previousRank = null, isStarted = true), rank = 6, pointsToPrizeZone = null)
+        val me = mapper().toMeDto(player(previousRank = null, isStarted = true), rank = 6, pointsToPrizeZone = null, prizeChance = null)
 
         assertThat(me.rankDelta).isNull()
     }
@@ -71,7 +71,7 @@ class TournamentAuditFieldsTest {
     fun thereIsNoDeltaBeforeTheTournamentStarts() {
         // Ahead of the start the number on screen is a seed, not a rank, so
         // nothing has moved and a delta would be meaningless.
-        val me = mapper().toMeDto(player(previousRank = 8, isStarted = false), rank = 6, pointsToPrizeZone = null)
+        val me = mapper().toMeDto(player(previousRank = 8, isStarted = false), rank = 6, pointsToPrizeZone = null, prizeChance = null)
 
         assertThat(me.rankDelta).isNull()
         assertThat(me.seed).isEqualTo(6)

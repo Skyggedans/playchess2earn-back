@@ -52,6 +52,21 @@ class User(
     @Column
     val chessdotcom: String? = null,
     /**
+     * FIDE-style playing title — GM, IM, FM, WGM and so on.
+     *
+     * Not self-declared: it is copied from a linked lichess or chess.com
+     * account, and only once that link has been *proven* (OAuth, or the
+     * profile-code challenge). Both sites publish the title in the same
+     * response the verified ratings come from, so it carries exactly the
+     * evidence the rating beside it already does.
+     *
+     * Stored here rather than read from `linked_chess_accounts` on demand so
+     * that every surface that already has a `User` — the leaderboard, the
+     * standings row — can show it without reaching into `onboarding`.
+     */
+    @Column
+    val title: String? = null,
+    /**
      * Whether the account is OPEN. False means closed -- `delete()` is a soft
      * delete and flips this.
      *
@@ -104,6 +119,7 @@ fun User.copy(
     discord: String? = this.discord,
     lichess: String? = this.lichess,
     chessdotcom: String? = this.chessdotcom,
+    title: String? = this.title,
     enabled: Boolean = this.enabled,
     emailConfirmedAt: Date? = this.emailConfirmedAt,
     avatarUrl: String? = this.avatarUrl,
@@ -133,6 +149,7 @@ fun User.copy(
         discord = discord,
         lichess = lichess,
         chessdotcom = chessdotcom,
+        title = title,
         enabled = enabled,
         emailConfirmedAt = emailConfirmedAt,
         avatarUrl = avatarUrl,

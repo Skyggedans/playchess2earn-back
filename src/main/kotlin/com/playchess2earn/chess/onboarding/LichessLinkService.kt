@@ -135,6 +135,7 @@ class LichessLinkService(
                     verifiedAt = Date(),
                 )
             ).copy(
+                title = account.title,
                 ratingBullet = ratings.bullet?.rating,
                 ratingBlitz = ratings.blitz?.rating,
                 ratingRapid = ratings.rapid?.rating,
@@ -147,7 +148,7 @@ class LichessLinkService(
 
         val saved = linkedAccountRepository.save(row)
 
-        userService.linkLichess(user, username)
+        userService.linkLichess(user, username, account.title)
 
         return saved.toDto()
     }

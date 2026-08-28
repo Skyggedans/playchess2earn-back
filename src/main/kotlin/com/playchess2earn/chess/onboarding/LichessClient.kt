@@ -41,6 +41,8 @@ data class LichessPerfs(
 data class LichessAccount(
     val id: String? = null,
     val username: String,
+    /** GM / IM / FM / … — lichess publishes it beside the ratings we already take. */
+    val title: String? = null,
     val perfs: LichessPerfs = LichessPerfs(),
 )
 

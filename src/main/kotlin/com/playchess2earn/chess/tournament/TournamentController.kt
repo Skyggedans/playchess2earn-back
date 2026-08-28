@@ -14,8 +14,10 @@ import com.playchess2earn.chess.tournament.dto.TournamentJoinDto
 import com.playchess2earn.chess.tournament.dto.TournamentLeaderRowDto
 import com.playchess2earn.chess.tournament.dto.TournamentRecordDto
 import com.playchess2earn.chess.tournament.dto.TournamentPageDto
+import com.playchess2earn.chess.tournament.dto.TournamentReachDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
 import com.playchess2earn.chess.user.UserService
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -47,6 +49,7 @@ class TournamentController(
     private val tournamentService: TournamentService,
     private val tournamentQueryService: TournamentQueryService,
     private val userService: UserService,
+    private val visitService: TournamentVisitService,
 ) {
     @GetMapping
     fun schedule(
@@ -123,15 +126,31 @@ class TournamentController(
         @PathVariable slug: String,
     ): TournamentByCodeDto = TournamentByCodeDto(id = tournamentQueryService.resolveSlug(slug).id)
 
+    /**
+     * What this tournament is reaching — the sponsor panel's numbers. Public,
+     * as the design marks it: these are counts anyone watching can see anyway.
+     */
+    @GetMapping("/{tournamentId}/reach")
+    fun reach(
+        @PathVariable tournamentId: String,
+    ): TournamentReachDto = tournamentQueryService.getReach(tournamentId)
+
     @GetMapping("/{tournamentId}")
     fun tournament(
         authentication: Authentication?,
         @PathVariable tournamentId: String,
-    ): TournamentDetailDto =
-        tournamentQueryService.getTournament(
+        request: HttpServletRequest,
+    ): TournamentDetailDto {
+        // Counted where the page is actually read, so the client needs no extra
+        // call and cannot forget to make it. Best-effort: the service swallows
+        // its own failures, because a page must not 500 over a counter.
+        visitService.record(tournamentId, request)
+
+        return tournamentQueryService.getTournament(
             tournamentId,
             tournamentQueryService.viewerOrNull(viewerId(authentication)),
         )
+    }
 
     @GetMapping("/{tournamentId}/standings")
     fun standings(

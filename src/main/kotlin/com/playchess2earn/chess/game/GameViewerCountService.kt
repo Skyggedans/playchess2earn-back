@@ -7,7 +7,14 @@ import org.springframework.stereotype.Service
 import java.util.concurrent.TimeUnit
 
 /**
- * How many people are watching each board right now, guests included.
+ * How many people are in a room right now, guests included.
+ *
+ * "Room" is any place a headcount is wanted: a board (`game:{id}`) or a
+ * tournament's arena chat (`tournament:{id}`). It started board-only and was
+ * generalised rather than copied — the reverse lookup that makes UNSUBSCRIBE
+ * work (a STOMP unsubscribe frame carries no destination, only a subscription
+ * id) is the fiddly part, and a second copy of it would be a second thing to
+ * get wrong.
  *
  * Deliberately a second structure alongside
  * [com.playchess2earn.chess.spectator.SpectatorPresenceService] rather than a
@@ -17,15 +24,15 @@ import java.util.concurrent.TimeUnit
  * wrong. This one answers "how many", stores no principal at all, and therefore
  * has nothing that could ever be rendered as a person.
  *
- * Keyed on the same `(sessionId, subscriptionId)` identity and fed by the same
- * STOMP lifecycle, because a subscription to `/topic/game/{id}/spectators` is
- * what "I am on this board" means: only the game page subscribes to it, never
- * the hub grid.
+ * Keyed on the `(sessionId, subscriptionId)` identity and fed by the STOMP
+ * lifecycle, because a subscription to the room's topic is what "I am here"
+ * means: only the board page subscribes to `/topic/game/{id}/spectators`, and
+ * only the tournament page subscribes to `/topic/tournament/{id}/chat`.
  *
- *  - `viewers:game:{gameId}`  SET of `{sessionId}:{subId}` — the count is its
+ *  - `viewers:room:{room}`  SET of `{sessionId}:{subId}` — the count is its
  *    cardinality, and an empty set auto-deletes in Redis.
- *  - `viewers:session:{sessionId}`  SET of `{gameId}|{sessionId}:{subId}` so a
- *    dropped socket can clear every board it was watching.
+ *  - `viewers:session:{sessionId}`  SET of `{room}|{sessionId}:{subId}` so a
+ *    dropped socket can clear every room it was in.
  *
  * Both carry a TTL refreshed on join, so viewers left behind by a node that
  * died without a DISCONNECT evaporate instead of inflating the count forever.
@@ -34,18 +41,18 @@ import java.util.concurrent.TimeUnit
 class GameViewerCountService(
     private val redisTemplate: RedisTemplate<String, Any>,
 ) {
-    /** Count one subscription onto [gameId]. */
-    fun join(gameId: String, sessionId: String?, subscriptionId: String?) {
+    /** Count one subscription into [room]. */
+    fun join(room: String, sessionId: String?, subscriptionId: String?) {
         if (sessionId == null || subscriptionId == null) return
 
         val member = member(sessionId, subscriptionId)
-        val gameKey = gameKey(gameId)
+        val roomKey = roomKey(room)
         val sessionKey = sessionKey(sessionId)
 
-        redisTemplate.opsForSet().add(gameKey, member)
-        redisTemplate.opsForSet().add(sessionKey, sessionMember(gameId, member))
+        redisTemplate.opsForSet().add(roomKey, member)
+        redisTemplate.opsForSet().add(sessionKey, sessionMember(room, member))
 
-        redisTemplate.expire(gameKey, TTL_HOURS, TimeUnit.HOURS)
+        redisTemplate.expire(roomKey, TTL_HOURS, TimeUnit.HOURS)
         redisTemplate.expire(sessionKey, TTL_HOURS, TimeUnit.HOURS)
     }
 
@@ -56,7 +63,7 @@ class GameViewerCountService(
         val member = member(sessionId, subscriptionId)
         val sessionKey = sessionKey(sessionId)
 
-        // The session index says which board this subscription was on -- a
+        // The session index says which room this subscription was in -- a
         // handful of entries at most, so a suffix match over them is fine.
         val entry = redisTemplate.opsForSet().members(sessionKey)
             .orEmpty()
@@ -64,7 +71,7 @@ class GameViewerCountService(
             .firstOrNull { it.substringAfter('|') == member }
             ?: return
 
-        redisTemplate.opsForSet().remove(gameKey(entry.substringBefore('|')), member)
+        redisTemplate.opsForSet().remove(roomKey(entry.substringBefore('|')), member)
         redisTemplate.opsForSet().remove(sessionKey, entry)
     }
 
@@ -79,7 +86,7 @@ class GameViewerCountService(
 
         entries.forEach { entry ->
             redisTemplate.opsForSet().remove(
-                gameKey(entry.substringBefore('|')),
+                roomKey(entry.substringBefore('|')),
                 entry.substringAfter('|'),
             )
         }
@@ -88,7 +95,7 @@ class GameViewerCountService(
     }
 
     /**
-     * Viewer counts for a batch of boards, missing ones reported as zero.
+     * Headcounts for a batch of rooms, missing ones reported as zero.
      *
      * One round trip rather than one per game: the caller is a scheduled
      * broadcast that asks for thirty boards every five seconds, and thirty
@@ -97,8 +104,8 @@ class GameViewerCountService(
      * connection commands instead would bypass the template's key serializer
      * and read a differently-encoded key.
      */
-    fun counts(gameIds: List<String>): Map<String, Int> {
-        if (gameIds.isEmpty()) return emptyMap()
+    fun counts(rooms: List<String>): Map<String, Int> {
+        if (rooms.isEmpty()) return emptyMap()
 
         val sizes = redisTemplate.executePipelined(
             object : SessionCallback<Any?> {
@@ -106,32 +113,47 @@ class GameViewerCountService(
                     @Suppress("UNCHECKED_CAST")
                     val ops = operations as RedisOperations<String, Any>
 
-                    gameIds.forEach { ops.opsForSet().size(gameKey(it)) }
+                    rooms.forEach { ops.opsForSet().size(roomKey(it)) }
 
                     return null
                 }
             },
         )
 
-        return gameIds
-            .mapIndexed { index, gameId -> gameId to (sizes.getOrNull(index) as? Long ?: 0L).toInt() }
+        return rooms
+            .mapIndexed { index, room -> room to (sizes.getOrNull(index) as? Long ?: 0L).toInt() }
             .toMap()
     }
 
-    /** Viewers on one board. */
-    fun count(gameId: String): Int = (redisTemplate.opsForSet().size(gameKey(gameId)) ?: 0L).toInt()
+    /** Headcount in one room. */
+    fun count(room: String): Int = (redisTemplate.opsForSet().size(roomKey(room)) ?: 0L).toInt()
 
     private fun member(sessionId: String, subscriptionId: String) = "$sessionId:$subscriptionId"
 
-    private fun sessionMember(gameId: String, member: String) = "$gameId|$member"
+    private fun sessionMember(room: String, member: String) = "$room|$member"
 
-    private fun gameKey(gameId: String) = "$GAME_KEY_PREFIX$gameId"
+    private fun roomKey(room: String) = "$ROOM_KEY_PREFIX$room"
 
     private fun sessionKey(sessionId: String) = "$SESSION_KEY_PREFIX$sessionId"
 
     companion object {
-        private const val GAME_KEY_PREFIX = "viewers:game:"
+        /**
+         * The room a board's spectators are counted in.
+         *
+         * Deliberately not an instance method: naming a room is a convention,
+         * not behaviour, and on the service it could be stubbed away by a
+         * collaborator's mock — which reads as "nobody is watching" rather
+         * than as a broken test.
+         */
+        fun gameRoom(gameId: String) = "$GAME_ROOM$gameId"
+
+        /** The room a tournament's arena chat is counted in. */
+        fun tournamentRoom(tournamentId: String) = "$TOURNAMENT_ROOM$tournamentId"
+
+        private const val ROOM_KEY_PREFIX = "viewers:room:"
         private const val SESSION_KEY_PREFIX = "viewers:session:"
+        private const val GAME_ROOM = "game:"
+        private const val TOURNAMENT_ROOM = "tournament:"
         private const val TTL_HOURS = 6L
     }
 }

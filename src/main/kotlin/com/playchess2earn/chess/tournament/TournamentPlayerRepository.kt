@@ -121,6 +121,7 @@ interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
         select p.user.id                        as userId,
                p.user.nickname                  as nickname,
                p.user.avatarUrl                 as avatarUrl,
+               p.user.title                     as title,
                max(p.seedRating)                as rating,
                count(p)                         as tournaments,
                sum(p.points)                    as points,
@@ -129,7 +130,7 @@ interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
         from TournamentPlayer p
         where p.tournament.status = com.playchess2earn.chess.tournament.TournamentStatus.COMPLETED
           and (:speed is null or p.tournament.speed = :speed)
-        group by p.user.id, p.user.nickname, p.user.avatarUrl
+        group by p.user.id, p.user.nickname, p.user.avatarUrl, p.user.title
         order by sum(p.points) desc, count(p) desc, p.user.id asc
         """,
     )
@@ -256,6 +257,8 @@ interface TournamentRecordRow {
     fun getNickname(): String
 
     fun getAvatarUrl(): String?
+
+    fun getTitle(): String?
 
     fun getRating(): Int
 

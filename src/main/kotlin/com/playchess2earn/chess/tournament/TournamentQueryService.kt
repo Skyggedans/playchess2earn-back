@@ -3,6 +3,8 @@ package com.playchess2earn.chess.tournament
 import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameViewerCountService
+import com.playchess2earn.chess.rating.RatingHistoryRepository
+import com.playchess2earn.chess.rating.UserRatingRepository
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
@@ -16,6 +18,7 @@ import com.playchess2earn.chess.tournament.dto.TournamentLeaderRowDto
 import com.playchess2earn.chess.tournament.dto.TournamentRecordDto
 import com.playchess2earn.chess.tournament.dto.TournamentSpeedRecordDto
 import com.playchess2earn.chess.tournament.dto.TournamentPageDto
+import com.playchess2earn.chess.tournament.dto.TournamentReachDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsPageDto
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsStompDto
 import com.playchess2earn.chess.user.User
@@ -25,9 +28,29 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Date
+import kotlin.math.roundToInt
 import java.time.format.DateTimeFormatter
+
+/**
+ * Where a player sits relative to the last paying place.
+ *
+ * Exactly one of the two is set: [pointsToZone] while outside the prize zone,
+ * [cushion] while inside it.
+ */
+/** A player's rating in one speed today, and its movement over the window. */
+private data class LiveRating(
+    val rating: Int,
+    val delta: Int?,
+)
+
+private data class PrizeStanding(
+    val pointsToZone: Int?,
+    val cushion: Int?,
+)
 
 /** The lobby's filter bar, as one value. */
 data class TournamentScheduleFilter(
@@ -66,6 +89,9 @@ class TournamentQueryService(
     private val gameRepository: GameRepository,
     private val followRepository: FollowRepository,
     private val viewerCountService: GameViewerCountService,
+    private val visitService: TournamentVisitService,
+    private val userRatingRepository: UserRatingRepository,
+    private val ratingHistoryRepository: RatingHistoryRepository,
 ) {
     /**
      * Pushes the live scoreboard to everyone watching the tournament.
@@ -121,6 +147,7 @@ class TournamentQueryService(
             endsAt = tournament.endsAt.toEpochMilli(),
             playerCount = playerCount,
             boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
+            chatOnline = viewerCountService.count(GameViewerCountService.tournamentRoom(tournamentId)),
             // Monotonic without a counter of its own: the clock only moves
             // forward, so a client can drop a frame that arrives late.
             version = Instant.now().toEpochMilli(),
@@ -229,6 +256,7 @@ class TournamentQueryService(
         val now = Instant.now()
         val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
         val me = viewer?.id?.let { tournamentPlayerRepository.findByTournamentIdAndUserId(tournamentId, it) }
+        val standing = me?.let { prizeStanding(tournament, it, playerCount) }
 
         return mapper.toDetailDto(
             tournament = tournament,
@@ -236,7 +264,20 @@ class TournamentQueryService(
             boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
             me = me,
             myRank = me?.let { rankOf(tournamentId, it) },
-            pointsToPrizeZone = me?.let { pointsToPrizeZone(tournament, it, playerCount) },
+            pointsToPrizeZone = standing?.pointsToZone,
+            prizeChance =
+                me?.let {
+                    TournamentPrizeChance.estimate(
+                        now = now,
+                        startedAt = tournament.startedAt,
+                        endsAt = tournament.endsAt,
+                        gamesPlayed = it.gamesPlayed,
+                        timeBaseMs = tournament.timeBaseMs,
+                        timeIncrementMs = tournament.timeIncrementMs,
+                        pointsToPrizeZone = standing?.pointsToZone,
+                        cushion = standing?.cushion,
+                    )
+                },
             winnersByPlace = winnersByPlace(tournamentId, tournament),
             viewerIsOrganizer = viewer?.id != null && viewer.id == tournament.organizer.id,
             now = now,
@@ -266,7 +307,9 @@ class TournamentQueryService(
 
         val ranks = playerRanks(tournamentId)
         // One Redis round trip for the whole grid rather than one per board.
-        val watchers = viewerCountService.counts(pairings.map { it.gameId })
+        val rooms = pairings.associate { it.gameId to GameViewerCountService.gameRoom(it.gameId) }
+        val byRoom = viewerCountService.counts(rooms.values.toList())
+        val watchers = rooms.mapValues { byRoom[it.value] ?: 0 }
 
         return pairings
             .sortedBy { it.boardNumber }
@@ -330,22 +373,70 @@ class TournamentQueryService(
     fun getLeaderboard(
         speed: Speed?,
         limit: Int,
-    ): List<TournamentLeaderRowDto> =
-        tournamentPlayerRepository
-            .findLeaderboard(speed, PageRequest.of(0, limit))
-            .mapIndexed { index, row ->
-                TournamentLeaderRowDto(
-                    rank = index + 1,
-                    userId = row.getUserId(),
-                    nickname = row.getNickname(),
-                    avatarUrl = row.getAvatarUrl(),
-                    rating = row.getRating(),
-                    tournaments = row.getTournaments(),
-                    points = row.getPoints(),
-                    wins = row.getWins(),
-                    earned = row.getPrize() ?: BigDecimal.ZERO,
-                )
-            }
+    ): List<TournamentLeaderRowDto> {
+        val rows = tournamentPlayerRepository.findLeaderboard(speed, PageRequest.of(0, limit))
+        val live = if (speed == null) emptyMap() else liveRatings(rows.mapNotNull { it.getUserId() }, speed)
+
+        return rows.mapIndexed { index, row ->
+            val current = live[row.getUserId()]
+
+            TournamentLeaderRowDto(
+                rank = index + 1,
+                userId = row.getUserId(),
+                nickname = row.getNickname(),
+                avatarUrl = row.getAvatarUrl(),
+                title = row.getTitle(),
+                // With a speed chosen the row is about that speed, so it shows
+                // the player's rating in it today. Without one the board spans
+                // every category, and the only figure that means anything
+                // across all of them is the best rating they have entered with.
+                rating = current?.rating ?: row.getRating(),
+                ratingDelta = current?.delta,
+                tournaments = row.getTournaments(),
+                points = row.getPoints(),
+                wins = row.getWins(),
+                earned = row.getPrize() ?: BigDecimal.ZERO,
+            )
+        }
+    }
+
+    /**
+     * Today's rating in one speed for a whole leaderboard page, and how far it
+     * has moved over [RATING_WINDOW_DAYS].
+     *
+     * Two batched queries, not one per row. Classic is the variant every
+     * leaderboard speed is understood in — the per-speed tabs select a speed,
+     * not a variant, and mixing variants into one figure would make the delta
+     * mean nothing.
+     */
+    private fun liveRatings(
+        userIds: List<Long>,
+        speed: Speed,
+    ): Map<Long, LiveRating> {
+        if (userIds.isEmpty()) return emptyMap()
+
+        val since = Date.from(Instant.now().minus(Duration.ofDays(RATING_WINDOW_DAYS)))
+
+        val baselines =
+            ratingHistoryRepository
+                .findBaselines(userIds, GameVariant.CLASSIC, speed, since)
+                .associate { it.getUserId() to it.getRating() }
+
+        return userIds
+            .mapNotNull { userId ->
+                val rating =
+                    userRatingRepository
+                        .findByUserIdAndVariantAndSpeed(userId, GameVariant.CLASSIC, speed)
+                        ?.rating
+                        ?: return@mapNotNull null
+
+                // No baseline means no rated game in the window — nothing has
+                // moved, so there is no delta to draw rather than a zero.
+                val delta = baselines[userId]?.let { (rating - it).roundToInt() }
+
+                userId to LiveRating(rating.roundToInt(), delta?.takeIf { it != 0 })
+            }.toMap()
+    }
 
     /** One player's own record, per speed and in total. */
     fun getRecord(viewer: User): TournamentRecordDto {
@@ -577,6 +668,37 @@ class TournamentQueryService(
         )
     }
 
+    /**
+     * What a sponsor's placement here is reaching.
+     *
+     * Every figure is one the arena already knows; none of them is new
+     * instrumentation except the page count. Money in play is computed from the
+     * live field rather than read off `Tournament.pot`, which stays zero until
+     * settlement — i.e. for the whole of the event a sponsor is watching.
+     */
+    fun getReach(tournamentId: String): TournamentReachDto {
+        val tournament = require(tournamentId)
+        val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
+        val open = tournamentPairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+
+        val viewersNow =
+            if (open.isEmpty()) {
+                0
+            } else {
+                viewerCountService.counts(open.map { GameViewerCountService.gameRoom(it.gameId) }).values.sum()
+            }
+
+        return TournamentReachDto(
+            pageViewsToday = visitService.viewsToday(tournamentId),
+            peakViewers = maxOf(tournament.peakViewers, viewersNow),
+            viewersNow = viewersNow,
+            chatOnline = viewerCountService.count(GameViewerCountService.tournamentRoom(tournamentId)),
+            playerCount = playerCount,
+            boardsLive = open.size.toLong(),
+            moneyInPlay = TournamentPrizes.poolFor(tournament, playerCount),
+        )
+    }
+
     fun getEligibility(
         tournamentId: String,
         viewer: User,
@@ -602,34 +724,51 @@ class TournamentQueryService(
         }
 
     /**
-     * How many points the viewer needs to reach the last paying place.
+     * Where the viewer stands relative to the last paying place: the gap up to
+     * it, or the cushion over the first player below it.
      *
-     * Read off the cut-off row rather than estimated: "one more point" is the
-     * kind of guess that turns a lost prize into a support ticket. Null when
-     * nothing pays, or when the viewer is already in the zone.
+     * The gap is read off the cut-off row rather than estimated: "one more
+     * point" is the kind of guess that turns a lost prize into a support ticket.
+     *
+     * One query for both. The ladder down to the cut-off was already being
+     * fetched and all but its last row thrown away; asking for one row more
+     * gives the cushion for free, and the prize-chance estimate needs both
+     * halves of the picture.
      */
-    private fun pointsToPrizeZone(
+    private fun prizeStanding(
         tournament: Tournament,
         me: TournamentPlayer,
         playerCount: Long,
-    ): Int? {
+    ): PrizeStanding {
         val places = TournamentPrizes.placesFor(tournament, TournamentPrizes.poolFor(tournament, playerCount)).size
 
-        if (places == 0) return null
+        if (places == 0) return PrizeStanding(null, null)
 
-        val cutoff =
+        val page =
             tournamentPlayerRepository
-                .findRanked(tournament.id, PageRequest.of(0, places))
+                .findRanked(tournament.id, PageRequest.of(0, places + 1))
                 .content
-                .lastOrNull()
-                ?: return null
 
-        if (cutoff.id == me.id) return null
+        val cutoff = page.getOrNull(places - 1) ?: return PrizeStanding(null, null)
+
+        if (cutoff.id == me.id) {
+            return PrizeStanding(null, cushionOver(me, page.getOrNull(places)))
+        }
 
         val gap = cutoff.points - me.points
 
-        return if (gap < 0) null else gap + 1
+        return if (gap < 0) {
+            PrizeStanding(null, cushionOver(me, page.getOrNull(places)))
+        } else {
+            PrizeStanding(gap + 1, null)
+        }
     }
+
+    /** Points in hand over the best player outside the zone, floored at zero. */
+    private fun cushionOver(
+        me: TournamentPlayer,
+        firstOutside: TournamentPlayer?,
+    ): Int = ((firstOutside?.let { me.points - it.points }) ?: me.points).coerceAtLeast(0)
 
     private fun rankOf(
         tournamentId: String,
@@ -704,6 +843,9 @@ class TournamentQueryService(
     fun viewerOrNull(viewerId: Long?): User? = viewerId?.let { userRepository.findById(it).orElse(null) }
 
     private companion object {
+        /** How far back the leaderboard's rating movement looks. */
+        const val RATING_WINDOW_DAYS = 30L
+
         val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE.withZone(ZoneOffset.UTC)
 
         /** How much of the field one broadcast carries; the rest is paged over REST. */

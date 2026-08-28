@@ -11,6 +11,8 @@ import java.time.Duration
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ChessComProfile(
     val username: String? = null,
+    /** Same field, same meaning, as lichess's — chess.com publishes it too. */
+    val title: String? = null,
     val name: String? = null,
     val location: String? = null,
     val url: String? = null,

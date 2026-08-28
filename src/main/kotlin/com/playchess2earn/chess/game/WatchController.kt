@@ -65,7 +65,9 @@ class WatchController(
 
         // Same shape the broadcast sends: moves dropped, headcount stamped.
         val games = results.content.map { gameMapper.mapToStompDto(it).copy(moves = null) }
-        val viewers = viewerCounts.counts(games.map { it.id })
+        val rooms = games.associate { it.id to GameViewerCountService.gameRoom(it.id) }
+        val byRoom = viewerCounts.counts(rooms.values.toList())
+        val viewers = rooms.mapValues { byRoom[it.value] ?: 0 }
 
         return LiveGamesPageDto(
             items = games.map { it.copy(viewers = viewers[it.id] ?: 0) },

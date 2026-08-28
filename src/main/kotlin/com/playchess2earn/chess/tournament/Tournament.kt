@@ -207,6 +207,16 @@ class Tournament(
     /** Gross prize pool recorded at start, before rake. */
     @Column(nullable = false, precision = 19, scale = 2)
     val pot: BigDecimal = BigDecimal.ZERO,
+    /**
+     * The most people ever watching this tournament's boards at once.
+     *
+     * A high-water mark, sampled while the arena runs. The sponsor's reach
+     * panel wants the peak rather than the current count, because the peak is
+     * what the placement was worth and the current number is whatever happens
+     * to be true at the moment they look.
+     */
+    @Column(name = "peak_viewers", nullable = false)
+    val peakViewers: Int = 0,
 ) : AbstractEntity() {
     /** The pooled split as a list of basis points, best place first. */
     val splitBps: List<Int>
@@ -274,6 +284,7 @@ fun Tournament.copy(
     settledAt: Instant? = this.settledAt,
     canceledAt: Instant? = this.canceledAt,
     pot: BigDecimal = this.pot,
+    peakViewers: Int = this.peakViewers,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Tournament =
@@ -325,6 +336,7 @@ fun Tournament.copy(
         settledAt = settledAt,
         canceledAt = canceledAt,
         pot = pot,
+        peakViewers = peakViewers,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt

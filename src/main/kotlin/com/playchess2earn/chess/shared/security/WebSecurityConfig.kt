@@ -187,6 +187,10 @@ class WebSecurityConfig(
                     permitAll,
                 )
                 authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/reach"),
+                    permitAll,
+                )
+                authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}"),
                     permitAll,
                 )

@@ -85,7 +85,8 @@ class ChessComLinkServiceTest {
         val result = service.verify(user)
 
         assertThat(result.verified).isFalse()
-        verify(userService, never()).linkChessDotCom(nn(org.mockito.Mockito.any()), nn(org.mockito.Mockito.any()))
+        verify(userService, never())
+            .linkChessDotCom(nn(org.mockito.Mockito.any()), nn(org.mockito.Mockito.any()), org.mockito.Mockito.any())
     }
 
     @Test

@@ -52,6 +52,9 @@ class LinkedChessAccount(
     val status: LinkStatus,
     @Column(name = "verified_at")
     val verifiedAt: Date? = null,
+    /** The playing title the site publishes — GM, IM, FM, WGM … */
+    @Column
+    val title: String? = null,
     @Column(name = "rating_bullet")
     val ratingBullet: Int? = null,
     @Column(name = "rating_blitz")
@@ -78,6 +81,7 @@ fun LinkedChessAccount.copy(
     status: LinkStatus = this.status,
     externalUsername: String = this.externalUsername,
     verifiedAt: Date? = this.verifiedAt,
+    title: String? = this.title,
     ratingBullet: Int? = this.ratingBullet,
     ratingBlitz: Int? = this.ratingBlitz,
     ratingRapid: Int? = this.ratingRapid,
@@ -98,6 +102,7 @@ fun LinkedChessAccount.copy(
         externalUsername = externalUsername,
         status = status,
         verifiedAt = verifiedAt,
+        title = title,
         ratingBullet = ratingBullet,
         ratingBlitz = ratingBlitz,
         ratingRapid = ratingRapid,

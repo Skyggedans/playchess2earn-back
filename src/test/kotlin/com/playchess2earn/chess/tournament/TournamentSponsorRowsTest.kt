@@ -3,6 +3,8 @@ package com.playchess2earn.chess.tournament
 import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameViewerCountService
+import com.playchess2earn.chess.rating.RatingHistoryRepository
+import com.playchess2earn.chess.rating.UserRatingRepository
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
@@ -41,6 +43,9 @@ class TournamentSponsorRowsTest {
         mock(GameRepository::class.java),
         mock(FollowRepository::class.java),
         mock(GameViewerCountService::class.java),
+        mock(TournamentVisitService::class.java),
+        mock(UserRatingRepository::class.java),
+        mock(RatingHistoryRepository::class.java),
     )
 
     @Test

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.shared.event.TournamentGameReadyEvent
 import org.springframework.context.ApplicationEventPublisher
@@ -30,6 +31,7 @@ class TournamentArenaService(
     private val broadcaster: TournamentBroadcaster,
     private val properties: TournamentProperties,
     private val eventPublisher: ApplicationEventPublisher,
+    private val viewerCountService: GameViewerCountService,
 ) {
     /**
      * Pairs whoever is waiting.
@@ -48,6 +50,15 @@ class TournamentArenaService(
         if (tournament.status != TournamentStatus.RUNNING) return
 
         val open = pairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
+
+        // Sampled here and not further down: the pairing pass returns early
+        // when the pool is thin or nothing can be paired, which is exactly when
+        // every board is full and the audience is at its largest. A sampler
+        // below those guards would stop measuring at the peak it exists to
+        // record. One pipelined Redis read, on a tick that already has the
+        // live game list in hand.
+        recordPeakViewers(tournament, open)
+
         val busy = open.flatMap { listOf(it.whiteUserId, it.blackUserId) }.toSet()
 
         val ranked =
@@ -184,6 +195,25 @@ class TournamentArenaService(
             used += candidate
 
             return candidate
+        }
+    }
+
+    /**
+     * Raises the tournament's high-water mark if more people are watching now
+     * than ever before. A max-write, so duplicate ticks across nodes are
+     * harmless.
+     */
+    private fun recordPeakViewers(
+        tournament: Tournament,
+        open: List<TournamentPairing>,
+    ) {
+        if (open.isEmpty()) return
+
+        val rooms = open.map { GameViewerCountService.gameRoom(it.gameId) }
+        val watching = viewerCountService.counts(rooms).values.sum()
+
+        if (watching > tournament.peakViewers) {
+            tournamentRepository.save(tournament.copy(peakViewers = watching))
         }
     }
 

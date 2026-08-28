@@ -49,7 +49,10 @@ class LiveGamesServiceTest {
 
         given(gameRepository.findTopRunning(anyList(), nn(any()))).willReturn(entities)
         given(gameRepository.countRunning(anyList())).willReturn(running)
-        given(viewerCounts.counts(anyList())).willReturn(viewers)
+        // The fixture reads in game ids; the service asks — and is answered —
+        // in room names, so a board count cannot collide with a chat count.
+        given(viewerCounts.counts(anyList()))
+            .willReturn(viewers.mapKeys { GameViewerCountService.gameRoom(it.key) })
 
         entities.forEachIndexed { index, entity ->
             given(gameMapper.mapToStompDto(entity)).willReturn(dto(games[index]))
@@ -109,7 +112,9 @@ class LiveGamesServiceTest {
     fun theWholeSnapshotIsCountedInOneAsk() {
         service().publishLiveGames()
 
-        verify(viewerCounts).counts(listOf("g1", "g2"))
+        // The service now asks for named rooms, so a board count and a chat count
+        // cannot collide on a shared id space.
+        verify(viewerCounts).counts(listOf("game:g1", "game:g2"))
     }
 
     @Test

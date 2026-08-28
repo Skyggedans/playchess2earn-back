@@ -43,7 +43,9 @@ class LiveGamesService(
             .map { gameMapper.mapToStompDto(it).copy(moves = null) }
 
         // One Redis round trip for the whole snapshot, not one per board.
-        val viewers = viewerCounts.counts(games.map { it.id })
+        val rooms = games.associate { it.id to GameViewerCountService.gameRoom(it.id) }
+        val byRoom = viewerCounts.counts(rooms.values.toList())
+        val viewers = rooms.mapValues { byRoom[it.value] ?: 0 }
 
         socket.convertAndSend(TOPIC_GAMES_LIVE, games.map { it.copy(viewers = viewers[it.id] ?: 0) })
 

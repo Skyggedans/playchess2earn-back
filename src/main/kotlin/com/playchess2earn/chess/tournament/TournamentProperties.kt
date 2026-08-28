@@ -52,6 +52,13 @@ data class TournamentProperties(
     val rematchCooldown: Int = 1,
     /** How often the reconciliation sweep runs, in milliseconds. */
     val sweep: SweepProperties = SweepProperties(),
+    /**
+     * Salt for the page-visit key. Same trade the sponsor counter makes: the
+     * hash collapses one device without keeping an address at rest, and two
+     * people behind one NAT share a key — acceptable for a number that gates
+     * nothing.
+     */
+    val visitorKeySalt: String = "pc2e-tournament-visits",
 ) {
     data class SweepProperties(
         val rateMs: Long = 300_000,

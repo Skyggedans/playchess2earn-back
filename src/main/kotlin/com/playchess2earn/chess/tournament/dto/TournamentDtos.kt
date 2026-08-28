@@ -151,6 +151,13 @@ data class TournamentMeDto(
      * when there is no previous position to have moved from.
      */
     val rankDelta: Int?,
+    /**
+     * Rough odds of finishing in the money, 0-100. An estimate, and labelled as
+     * one in the interface — see [TournamentPrizeChance] for the model and for
+     * what it knowingly ignores. Null when the event pays nothing, has not
+     * started, or is over.
+     */
+    val prizeChance: Int?,
 )
 
 /** Everything the tournament page needs for its header, timeline and CTA. */
@@ -202,6 +209,8 @@ data class TournamentStandingDto(
     val nickname: String,
     val avatarUrl: String?,
     val rating: Int,
+    /** GM / IM / FM … taken from a proven link to lichess or chess.com. */
+    val title: String?,
     val reputation: Int,
     val points: Int,
     val gamesPlayed: Int,
@@ -295,7 +304,15 @@ data class TournamentLeaderRowDto(
     val userId: Long,
     val nickname: String,
     val avatarUrl: String?,
+    /** GM / IM / FM … taken from a proven link to lichess or chess.com. */
+    val title: String?,
     val rating: Int,
+    /**
+     * Rating movement over the last 30 days in the selected speed. Null with no
+     * speed selected — the rating is then a cross-category best, and a change
+     * in it would not answer "over what, in what".
+     */
+    val ratingDelta: Int?,
     val tournaments: Long,
     val points: Long,
     val wins: Long,
@@ -358,6 +375,32 @@ data class TournamentConfigDto(
     val maxDurationMins: Int,
     val minPlayers: Int,
     val maxPlayers: Int,
+)
+
+/**
+ * What a sponsor's placement on this tournament is reaching.
+ *
+ * Public on purpose — the mockup marks the panel "Public", and these are the
+ * same numbers everybody watching the arena can already see for themselves.
+ * Nothing here identifies a person: they are all headcounts and sums.
+ */
+data class TournamentReachDto(
+    /** Distinct visitors to this tournament's page today. */
+    val pageViewsToday: Long,
+    /** The most people ever watching its boards at once. */
+    val peakViewers: Int,
+    /** Watching its boards right now. */
+    val viewersNow: Int,
+    /** With the arena chat open right now. */
+    val chatOnline: Int,
+    val playerCount: Long,
+    val boardsLive: Long,
+    /**
+     * The prize pool as it currently stands. Not `Tournament.pot`, which is
+     * only written at settlement and so reads zero for the whole of the event
+     * a sponsor is actually watching.
+     */
+    val moneyInPlay: BigDecimal,
 )
 
 /** Resolution of a `/t/{slug}` invite link. */
@@ -448,6 +491,11 @@ data class TournamentStandingsStompDto(
     val endsAt: Long,
     val playerCount: Long,
     val boardsLive: Long,
+    /**
+     * How many people have the arena chat open, guests included. A headcount,
+     * not a roster — nothing here identifies anyone.
+     */
+    val chatOnline: Int,
     val version: Long,
     val standings: List<Row>,
 ) {

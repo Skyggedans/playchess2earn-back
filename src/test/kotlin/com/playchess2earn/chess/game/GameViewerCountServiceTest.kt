@@ -151,7 +151,7 @@ class GameViewerCountServiceTest {
             mapOf("g1" to 2, "g2" to 0, "g3" to 1),
         )
         // One SCARD per board, issued inside a single pipeline.
-        assertThat(pipelined).containsExactly("viewers:game:g1", "viewers:game:g2", "viewers:game:g3")
+        assertThat(pipelined).containsExactly("viewers:room:g1", "viewers:room:g2", "viewers:room:g3")
         verify(redisTemplate).executePipelined(nn(any(SessionCallback::class.java)))
     }
 
@@ -169,7 +169,7 @@ class GameViewerCountServiceTest {
 
         service.join("g1", "sess-a", "sub-1")
 
-        verify(redisTemplate).expire("viewers:game:g1", 6L, TimeUnit.HOURS)
+        verify(redisTemplate).expire("viewers:room:g1", 6L, TimeUnit.HOURS)
         verify(redisTemplate).expire("viewers:session:sess-a", 6L, TimeUnit.HOURS)
     }
 }

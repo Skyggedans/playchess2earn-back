@@ -241,7 +241,8 @@ class UserService(
     fun linkLichess(
         user: User,
         handle: String,
-    ): User = userRepository.save(user.copy(lichess = handle))
+        title: String? = null,
+    ): User = userRepository.save(user.copy(lichess = handle, title = title ?: user.title))
 
     /** Store a verified chess.com handle on the user (profile badge). */
     @CacheEvict(value = ["users_cache"], allEntries = true)
@@ -249,7 +250,8 @@ class UserService(
     fun linkChessDotCom(
         user: User,
         handle: String,
-    ): User = userRepository.save(user.copy(chessdotcom = handle))
+        title: String? = null,
+    ): User = userRepository.save(user.copy(chessdotcom = handle, title = title ?: user.title))
 
     /** Stamp onboarding as done so the router stops gating the wizard. Idempotent per caller. */
     @CacheEvict(value = ["users_cache"], allEntries = true)

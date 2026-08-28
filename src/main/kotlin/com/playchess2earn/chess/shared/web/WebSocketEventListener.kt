@@ -64,7 +64,20 @@ class WebSocketEventListener(
         // headcount, which has no names in it.
         if (urlParts != null && areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
             gameViewerCountService.join(
-                gameId = urlParts[urlParts.size - 2],
+                room = GameViewerCountService.gameRoom(urlParts[urlParts.size - 2]),
+                sessionId = sessionId,
+                subscriptionId = stompAccessor.subscriptionId,
+            )
+        }
+
+        // Also outside the authenticated block: the arena chat is public by
+        // design -- ChatService does not check membership, because gating it on
+        // registration would silence the spectators the arena exists to attract.
+        // Counting only signed-in subscribers would report a number nobody in
+        // the room recognises.
+        if (urlParts != null && areUrlsEqual(destination, TOPIC_TOURNAMENT_CHAT_PATTERN)) {
+            gameViewerCountService.join(
+                room = GameViewerCountService.tournamentRoom(urlParts[urlParts.size - 2]),
                 sessionId = sessionId,
                 subscriptionId = stompAccessor.subscriptionId,
             )
@@ -271,6 +284,7 @@ class WebSocketEventListener(
         private const val TOPIC_GAME_ID_PATTERN = "^/topic/game/[^/]+$"
         private const val TOPIC_PUZZLE_SESSION_PATTERN = "^/topic/puzzle/session/[^/]+$"
         private const val TOPIC_TOURNAMENT_PATTERN = "^/topic/tournament/[^/]+$"
+        private const val TOPIC_TOURNAMENT_CHAT_PATTERN = "^/topic/tournament/[^/]+/chat$"
         private const val TOPIC_GAME_SPECTATORS_PATTERN = "^/topic/game/[^/]+/spectators$"
         private const val TOPIC_GAME_PRESENCE_PATTERN = "^/topic/game/[^/]+/presence$"
         private const val USER_NOTIFICATIONS_PATTERN = "^/topic/user/\\d+/notifications$"

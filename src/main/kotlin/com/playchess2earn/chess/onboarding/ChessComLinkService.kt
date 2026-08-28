@@ -124,6 +124,7 @@ class ChessComLinkService(
                     status = LinkStatus.VERIFIED,
                     verifiedAt = Date(),
                     challengeToken = null,
+                    title = profile.title,
                     ratingBullet = stats.bullet?.last?.rating,
                     ratingBlitz = stats.blitz?.last?.rating,
                     ratingRapid = stats.rapid?.last?.rating,
@@ -135,7 +136,7 @@ class ChessComLinkService(
                 ),
             )
 
-        userService.linkChessDotCom(user, username)
+        userService.linkChessDotCom(user, username, profile.title)
 
         return ChessComVerifyResponse(verified = true, account = saved.toDto())
     }
