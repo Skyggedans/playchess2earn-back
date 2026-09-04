@@ -33,10 +33,17 @@ class TournamentSponsorSettlementTest {
     private val tournamentRepository = mock(TournamentRepository::class.java)
     private val playerRepository = mock(TournamentPlayerRepository::class.java)
     private val moneyService = mock(MoneyService::class.java)
+    private val broadcaster = mock(TournamentBroadcaster::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
 
     private val service =
-        TournamentSettlementService(tournamentRepository, playerRepository, moneyService, eventPublisher)
+        TournamentSettlementService(
+            tournamentRepository,
+            playerRepository,
+            moneyService,
+            broadcaster,
+            eventPublisher,
+        )
 
     // ---- what each party is charged ------------------------------------
 

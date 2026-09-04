@@ -22,6 +22,7 @@ class TournamentSettlementServiceTest {
             mock(TournamentRepository::class.java),
             mock(TournamentPlayerRepository::class.java),
             mock(MoneyService::class.java),
+            mock(TournamentBroadcaster::class.java),
             mock(ApplicationEventPublisher::class.java),
         )
 

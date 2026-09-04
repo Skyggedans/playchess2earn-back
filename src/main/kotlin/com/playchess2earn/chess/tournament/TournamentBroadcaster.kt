@@ -7,6 +7,7 @@ import com.playchess2earn.chess.tournament.dto.TournamentUserStompDto
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 import java.time.Instant
 
 /**
@@ -87,6 +88,58 @@ class TournamentBroadcaster(
             gameId = gameId,
             boardNumber = boardNumber,
             colour = if (isWhite) "WHITE" else "BLACK",
+        ),
+    )
+
+    /**
+     * Tells a player their standing moved, after one of their games was scored.
+     *
+     * [points] is the player's total, not the award for that game: the client
+     * shows it beside their rank, where a per-game figure would read as a
+     * scoreboard that had lost most of its history.
+     */
+    fun publishRank(
+        userId: Long,
+        tournamentId: String,
+        rank: Int,
+        points: Int,
+        isOnFire: Boolean,
+    ) = publishToUser(
+        userId,
+        TournamentUserStompDto(
+            tournamentId = tournamentId,
+            kind = TournamentUserStompDto.Kind.RANK,
+            serverNow = Instant.now().toEpochMilli(),
+            rank = rank,
+            points = points,
+            onFire = isOnFire,
+        ),
+    )
+
+    /**
+     * Tells a player where they finished and what it paid.
+     *
+     * Sent for a free arena too, with a prize of zero — the place is the whole
+     * result there. Never sent for a cancelled event: nobody finished anywhere,
+     * and a frame would have to invent a position to carry.
+     */
+    fun publishSettled(
+        userId: Long,
+        tournamentId: String,
+        rank: Int,
+        points: Int,
+        isOnFire: Boolean,
+        prize: BigDecimal,
+    ) = publishToUser(
+        userId,
+        TournamentUserStompDto(
+            tournamentId = tournamentId,
+            kind = TournamentUserStompDto.Kind.SETTLED,
+            serverNow = Instant.now().toEpochMilli(),
+            rank = rank,
+            points = points,
+            onFire = isOnFire,
+            prize = prize,
         ),
     )
 

@@ -37,6 +37,7 @@ class TournamentSettlementService(
     private val tournamentRepository: TournamentRepository,
     private val playerRepository: TournamentPlayerRepository,
     private val moneyService: MoneyService,
+    private val broadcaster: TournamentBroadcaster,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
     /**
@@ -151,20 +152,23 @@ class TournamentSettlementService(
         // payouts at all. `paidAt` is stamped only when something was actually
         // paid: it used to be written before the early return below, telling
         // players they had been paid a prize that never moved.
-        ranked.forEachIndexed { index, player ->
-            val payout = byUser[player.user.id].takeIf { paysMoney }
+        val results =
+            ranked.mapIndexed { index, player ->
+                val payout = byUser[player.user.id].takeIf { paysMoney }
 
-            playerRepository.save(
-                player.copy(
-                    place = index + 1,
-                    prize = payout?.amount ?: BigDecimal.ZERO,
-                    paidAt = payout?.let { Instant.now() },
-                ),
-            )
-        }
+                playerRepository.save(
+                    player.copy(
+                        place = index + 1,
+                        prize = payout?.amount ?: BigDecimal.ZERO,
+                        paidAt = payout?.let { Instant.now() },
+                    ),
+                )
+            }
 
         if (!paysMoney) {
             tournamentRepository.save(tournament.copy(settledAt = Instant.now()))
+
+            publishSettled(tournament.id, results)
 
             return
         }
@@ -215,6 +219,37 @@ class TournamentSettlementService(
                     tournamentName = tournament.name,
                     place = it.place,
                 ),
+            )
+        }
+
+        publishSettled(tournament.id, results)
+    }
+
+    /**
+     * Tells every finisher where they came and what it paid.
+     *
+     * Deliberately called from two places rather than from inside the loop that
+     * writes the places, though that would be shorter. A paid tournament can
+     * still refuse to settle above — a ladder that exceeds the pot returns
+     * without paying anyone — and an announcement sent from the loop would have
+     * outrun the money. The same mistake `paidAt` made once, for the same
+     * reason, which is why the comment above it exists.
+     *
+     * Not called from [refund] at all: a cancelled event has no places, so the
+     * frame would have to invent one.
+     */
+    private fun publishSettled(
+        tournamentId: String,
+        results: List<TournamentPlayer>,
+    ) {
+        results.forEach {
+            broadcaster.publishSettled(
+                userId = it.user.id ?: return@forEach,
+                tournamentId = tournamentId,
+                rank = it.place ?: return@forEach,
+                points = it.points,
+                isOnFire = it.onFire,
+                prize = it.prize,
             )
         }
     }

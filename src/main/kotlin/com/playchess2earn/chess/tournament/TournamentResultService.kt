@@ -26,6 +26,7 @@ class TournamentResultService(
     private val pairingRepository: TournamentPairingRepository,
     private val tournamentRepository: TournamentRepository,
     private val guard: TournamentGuard,
+    private val broadcaster: TournamentBroadcaster,
     @param:Lazy private val queryService: TournamentQueryService,
 ) {
     /**
@@ -79,10 +80,13 @@ class TournamentResultService(
         val whiteRankBefore = rankOf(tournamentId, white)
         val blackRankBefore = rankOf(tournamentId, black)
 
-        val whiteAward =
+        val whiteApplied =
             apply(white, black, scoreWhite ?: 0.0, isVoid = scoreWhite == null, isWhite = true, rankBefore = whiteRankBefore)
-        val blackAward =
+        val blackApplied =
             apply(black, white, 1.0 - (scoreWhite ?: 1.0), isVoid = scoreWhite == null, isWhite = false, rankBefore = blackRankBefore)
+
+        val whiteAward = whiteApplied.award
+        val blackAward = blackApplied.award
 
         pairingRepository.save(
             pairing.copy(
@@ -105,6 +109,40 @@ class TournamentResultService(
         }
 
         queryService.publishSnapshot(tournamentId)
+
+        // Both new ranks are read after both awards have landed. Reading white's
+        // between the two would measure it against a board that is half updated,
+        // which is the same reason the pre-game ranks are read together above.
+        //
+        // A void moved nothing, so there is nothing to announce.
+        if (scoreWhite != null) {
+            publishRanks(tournamentId, whiteApplied, blackApplied)
+        }
+    }
+
+    /**
+     * Tells each player where they now stand.
+     *
+     * The kind was declared on the wire from the beginning and never sent, so
+     * the viewer's own row sat still until they reloaded the page.
+     */
+    private fun publishRanks(
+        tournamentId: String,
+        white: Applied,
+        black: Applied,
+    ) {
+        listOf(white, black).forEach {
+            broadcaster.publishRank(
+                userId = it.player.user.id ?: return@forEach,
+                tournamentId = tournamentId,
+                rank = rankOf(tournamentId, it.player),
+                // The player's total, not the award for this game — `apply`
+                // computes the sum on the way to saving it and used to throw it
+                // away.
+                points = it.player.points,
+                isOnFire = it.award.onFire,
+            )
+        }
     }
 
     /**
@@ -121,20 +159,25 @@ class TournamentResultService(
         isVoid: Boolean,
         isWhite: Boolean,
         rankBefore: Int,
-    ): TournamentAward {
+    ): Applied {
         if (isVoid) {
-            return TournamentAward(
-                points = 0,
-                wasOnFire = player.onFire,
-                streakWins = player.streakWins,
-                onFire = player.onFire,
+            return Applied(
+                award =
+                    TournamentAward(
+                        points = 0,
+                        wasOnFire = player.onFire,
+                        streakWins = player.streakWins,
+                        onFire = player.onFire,
+                    ),
+                player = player,
             )
         }
 
         val award = TournamentScoring.award(score, player.streakWins, player.onFire)
 
-        playerRepository.save(
-            player.copy(
+        val saved =
+            playerRepository.save(
+                player.copy(
                 points = player.points + award.points,
                 gamesPlayed = player.gamesPlayed + 1,
                 wins = player.wins + if (score >= 1.0) 1 else 0,
@@ -145,14 +188,26 @@ class TournamentResultService(
                 previousRank = rankBefore,
                 whiteCount = player.whiteCount + if (isWhite) 1 else 0,
                 opponentRatingSum = player.opponentRatingSum + opponent.seedRating,
-                performanceSum =
-                    player.performanceSum +
-                        TournamentScoring.performanceDelta(opponent.seedRating, score),
-            ),
-        )
+                    performanceSum =
+                        player.performanceSum +
+                            TournamentScoring.performanceDelta(opponent.seedRating, score),
+                ),
+            )
 
-        return award
+        return Applied(award = award, player = saved)
     }
+
+    /**
+     * One side's award and the row it was written into.
+     *
+     * The award alone is not enough to tell a player anything: its `points` is
+     * what this one game paid, while what they want beside their rank is the
+     * total the save has just produced.
+     */
+    private data class Applied(
+        val award: TournamentAward,
+        val player: TournamentPlayer,
+    )
 
     /** Where [player] stands right now, on the same ordering the standings use. */
     private fun rankOf(
