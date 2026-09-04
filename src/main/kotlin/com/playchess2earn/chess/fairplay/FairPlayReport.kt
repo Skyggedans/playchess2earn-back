@@ -48,6 +48,7 @@ data class FairPlayReportId(
     indexes = [
         Index(name = "idx_fairplay_reports_nickname", columnList = "nickname, created_at"),
         Index(name = "idx_fairplay_reports_window", columnList = "nickname, staked, created_at"),
+        Index(name = "idx_fairplay_reports_created_at", columnList = "created_at"),
     ],
 )
 @IdClass(FairPlayReportId::class)
@@ -172,6 +173,28 @@ interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayRepor
     fun findRecentlyScoredNicknames(
         @Param("since") since: Date,
     ): List<String>
+
+    /**
+     * Distinct games the detector actually scored since [since].
+     *
+     * `risk is not null` is what "scored" means here, matching
+     * [findRecentlyScoredNicknames]: a round the detector looked at and declined
+     * to score is not a verified game. Distinct on the game, because a report is
+     * written per player per round and one game yields several.
+     *
+     * Unlike its neighbour this counts casual play too — the claim on the
+     * anti-cheat card is about how many boards were checked, not how much money
+     * was on them.
+     */
+    @Query(
+        """
+        select count(distinct r.gameId) from FairPlayReport r
+        where r.createdAt >= :since and r.risk is not null
+        """,
+    )
+    fun countVerifiedGamesSince(
+        @Param("since") since: Date,
+    ): Long
 
     fun findTop24ByNicknameAndStakedTrueOrderByCreatedAtDesc(nickname: String): List<FairPlayReport>
 

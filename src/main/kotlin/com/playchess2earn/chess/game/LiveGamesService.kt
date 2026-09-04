@@ -27,6 +27,7 @@ class LiveGamesService(
     private val gameRepository: GameRepository,
     private val viewerCounts: GameViewerCountService,
     private val socket: SimpMessagingTemplate,
+    private val verifiedGames: VerifiedGamesProvider,
 ) {
     @Transactional(readOnly = true)
     @Scheduled(fixedRateString = "\${live-games.publish-rate-ms:5000}")
@@ -56,6 +57,9 @@ class LiveGamesService(
             WatchPulseDto(
                 boards = gameRepository.countRunning(RUNNING_STATUSES),
                 watching = viewers.values.sum(),
+                // Memoised behind the port: this moves on the order of minutes
+                // and the tick is five seconds.
+                verifiedToday = verifiedGames.verifiedGamesToday(),
             ),
         )
     }

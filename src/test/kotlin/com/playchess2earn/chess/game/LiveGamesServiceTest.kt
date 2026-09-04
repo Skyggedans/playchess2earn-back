@@ -24,6 +24,7 @@ class LiveGamesServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val viewerCounts = mock(GameViewerCountService::class.java)
     private val socket = mock(SimpMessagingTemplate::class.java)
+    private val verifiedGames = mock(VerifiedGamesProvider::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -44,11 +45,13 @@ class LiveGamesServiceTest {
         games: List<String> = listOf("g1", "g2"),
         viewers: Map<String, Int> = mapOf("g1" to 12, "g2" to 3),
         running: Long = 284L,
+        verifiedToday: Long = 12450L,
     ): LiveGamesService {
         val entities = games.map { mock(Game::class.java) }
 
         given(gameRepository.findTopRunning(anyList(), nn(any()))).willReturn(entities)
         given(gameRepository.countRunning(anyList())).willReturn(running)
+        given(verifiedGames.verifiedGamesToday()).willReturn(verifiedToday)
         // The fixture reads in game ids; the service asks — and is answered —
         // in room names, so a board count cannot collide with a chat count.
         given(viewerCounts.counts(anyList()))
@@ -58,7 +61,7 @@ class LiveGamesServiceTest {
             given(gameMapper.mapToStompDto(entity)).willReturn(dto(games[index]))
         }
 
-        return LiveGamesService(gameMapper, gameRepository, viewerCounts, socket)
+        return LiveGamesService(gameMapper, gameRepository, viewerCounts, socket, verifiedGames)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -106,6 +109,17 @@ class LiveGamesServiceTest {
 
         assertThat(pulse.boards).isEqualTo(284L)
         assertThat(pulse.watching).isEqualTo(15)
+    }
+
+    @Test
+    fun thePulseAlsoCarriesTodaysVerifiedGames() {
+        // The home page's anti-cheat card rides this frame rather than fetching
+        // its own: the block beside it already subscribes to the pulse.
+        service(verifiedToday = 12450L).publishLiveGames()
+
+        val pulse = published(LiveGamesService.TOPIC_GAMES_LIVE_PULSE) as WatchPulseDto
+
+        assertThat(pulse.verifiedToday).isEqualTo(12450L)
     }
 
     @Test
