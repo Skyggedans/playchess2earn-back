@@ -5,10 +5,12 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
+import com.playchess2earn.chess.sponsor.dto.MissionPayoutSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.user.UserRepository
+import java.time.ZoneOffset
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
@@ -176,6 +178,31 @@ class MissionService(
      * on a page every unit test says is fine, because a fake has no session to
      * be outside of.
      */
+    /**
+     * What this tournament's missions have paid out.
+     *
+     * Anonymous on purpose — the block sits on a public tournament page, and
+     * the anti-farm rule this controller is otherwise built around is about
+     * what one player can learn about their own opportunities, not about the
+     * totals everyone in the event contributed to.
+     */
+    @Transactional(readOnly = true)
+    fun payoutSummary(tournamentId: String): MissionPayoutSummaryDto {
+        val missions = missionRepository.findAllByTournamentId(tournamentId)
+        val since = Date.from(LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant())
+        val row = claimRepository.payoutSummary(tournamentId, since)
+
+        return MissionPayoutSummaryDto(
+            claimedToday = row.getClaimedToday(),
+            paidToday = row.getPaidToday(),
+            paidTotal = row.getPaidTotal(),
+            players = row.getPlayers(),
+            // An event with no missions at all is not "closed" — there was
+            // never anything to close, and the block does not render.
+            closed = missions.isNotEmpty() && missions.all { it.status.isTerminal },
+        )
+    }
+
     @Transactional(readOnly = true)
     fun openClaims(userId: Long): List<MissionClaimDto> =
         claimRepository

@@ -127,6 +127,16 @@ data class TournamentPrizeDto(
     /** Whether the money is still held rather than paid out. */
     val escrowed: Boolean,
     val paidOut: Boolean,
+    /**
+     * Set on a create response whose money model was not the one asked for.
+     *
+     * Paid tournaments are switched off by configuration, and a request for one
+     * is downgraded to free rather than refused — a client reading
+     * `GET /tournaments/config` never offers the option, and a stale tab must
+     * not become an error page. But the organizer was still handed something
+     * other than what they asked for, and until now nothing said so.
+     */
+    val downgradedFromPaid: Boolean = false,
 )
 
 /** The viewer's own standing, split out of the shared standings payload. */
@@ -158,6 +168,14 @@ data class TournamentMeDto(
      * started, or is over.
      */
     val prizeChance: Int?,
+    /**
+     * The same estimate with the next game already won.
+     *
+     * The design asks the question that way round — "win this one and you are
+     * at N%" — because that is the number a player can act on. Same model,
+     * same caveats, and null in exactly the same cases.
+     */
+    val prizeChanceIfWin: Int?,
 )
 
 /** Everything the tournament page needs for its header, timeline and CTA. */

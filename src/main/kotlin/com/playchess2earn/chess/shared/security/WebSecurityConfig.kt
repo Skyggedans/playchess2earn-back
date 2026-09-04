@@ -190,6 +190,13 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/reach"),
                     permitAll,
                 )
+                // The one anonymous read on an otherwise per-player controller: an
+                // aggregate teaches a farm account nothing it could act on, and it
+                // is drawn on a page a guest can already open.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/missions/summary"),
+                    permitAll,
+                )
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}"),
                     permitAll,

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.ConsentOfferDto
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
+import com.playchess2earn.chess.sponsor.dto.MissionPayoutSummaryDto
 import com.playchess2earn.chess.sponsor.dto.QuizAnswersDto
 import com.playchess2earn.chess.sponsor.dto.QuizAttemptDto
 import com.playchess2earn.chess.sponsor.dto.QuizResultDto
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
@@ -42,6 +44,17 @@ class MissionController(
     @GetMapping
     fun mine(authentication: Authentication): List<MissionClaimDto> =
         missionService.openClaims(authentication.userId())
+
+    /**
+     * What one tournament's missions have paid out. Public.
+     *
+     * The exception to this controller's per-player rule, and deliberately so:
+     * an aggregate teaches a farm account nothing it could act on, and the
+     * block that reads it sits on a page a guest can already open.
+     */
+    @GetMapping("/summary")
+    fun summary(@RequestParam tournamentId: String): MissionPayoutSummaryDto =
+        missionService.payoutSummary(tournamentId)
 
     @PostMapping("/claims/{claimId}")
     fun claim(authentication: Authentication, @PathVariable claimId: Long): MissionClaimDto =

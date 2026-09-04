@@ -157,6 +157,25 @@ class TournamentServiceTest {
     }
 
     @Test
+    fun anEntryFeeIsStillCheckedEvenThoughItIsAboutToBeThrownAway() {
+        // The validator used to run on the resolved model, so with the money
+        // switches off a nonsense fee was answered with a 201 and a free
+        // tournament. Downgrading the model is deliberate; skipping the
+        // request's own validation was not.
+        val service = service(paidEnabled = false, enforce = false)
+
+        assertThatThrownBy {
+            service.create(
+                organizer(),
+                createDto(
+                    prizeModel = TournamentPrizeModel.PAID_ENTRY,
+                    entryFee = BigDecimal("99999"),
+                ),
+            )
+        }.isInstanceOf(ApiException::class.java)
+    }
+
+    @Test
     fun aFundedTournamentEscrowsTheOrganizersDepositAtCreation() {
         // A guaranteed prize fund that is only promised is not guaranteed — the
         // lobby advertises the number, so the money is held before the row is.

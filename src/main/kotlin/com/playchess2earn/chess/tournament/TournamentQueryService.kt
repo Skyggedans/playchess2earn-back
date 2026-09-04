@@ -279,6 +279,24 @@ class TournamentQueryService(
                         cushion = standing?.cushion,
                     )
                 },
+            // The same model asked a second question: what a win would be
+            // worth. Winning moves the gap and the cushion by the base award,
+            // so the answer is the estimate with those two numbers shifted —
+            // no new arithmetic, and nothing the player has to be told twice.
+            prizeChanceIfWin =
+                me?.let {
+                    TournamentPrizeChance.estimate(
+                        now = now,
+                        startedAt = tournament.startedAt,
+                        endsAt = tournament.endsAt,
+                        gamesPlayed = it.gamesPlayed + 1,
+                        timeBaseMs = tournament.timeBaseMs,
+                        timeIncrementMs = tournament.timeIncrementMs,
+                        pointsToPrizeZone =
+                            standing?.pointsToZone?.minus(TournamentScoring.WIN_POINTS),
+                        cushion = standing?.cushion?.plus(TournamentScoring.WIN_POINTS),
+                    )
+                },
             winnersByPlace = winnersByPlace(tournamentId, tournament),
             viewerIsOrganizer = viewer?.id != null && viewer.id == tournament.organizer.id,
             now = now,

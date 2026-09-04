@@ -646,3 +646,23 @@ data class ConsentOfferDto(
     @param:JsonProperty("textVersion") val textVersion: String,
     @param:JsonProperty("granted") val granted: Boolean,
 )
+
+/**
+ * What a tournament's sponsored missions have paid, for the block on its page.
+ *
+ * Public, in the same category as `GET /tournaments/{id}/reach`: these are
+ * counts anyone who played the event could tally, and none of them names a
+ * person. [players] is a headcount, not a roster.
+ *
+ * Scoped to the missions attached to this tournament. A campaign-wide mission
+ * carries no tournament of its own, so it is outside these numbers by
+ * construction — the panel's copy says as much rather than implying a total.
+ */
+data class MissionPayoutSummaryDto(
+    val claimedToday: Long,
+    val paidToday: java.math.BigDecimal,
+    val paidTotal: java.math.BigDecimal,
+    val players: Long,
+    /** Every mission on this event has ended, so nothing more can be claimed. */
+    val closed: Boolean,
+)

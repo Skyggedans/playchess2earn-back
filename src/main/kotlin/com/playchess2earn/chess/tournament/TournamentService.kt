@@ -61,10 +61,16 @@ class TournamentService(
         validateField(dto)
         validateOrganizerQuota(organizer, now)
 
-        val prizeModel = resolvePrizeModel(dto.prizeModel)
         val fundAmounts = dto.prizeFund.filter { it > BigDecimal.ZERO }
 
-        validateMoney(prizeModel, dto, fundAmounts)
+        // Validated against what was asked for, not against what it will be
+        // downgraded to. Checking the resolved model meant an entry fee far
+        // above the maximum was answered with a 201 and a free tournament
+        // instead of a 400 — the money switches silenced the validator as well
+        // as the money.
+        validateMoney(dto.prizeModel, dto, fundAmounts)
+
+        val prizeModel = resolvePrizeModel(dto.prizeModel)
 
         val fundTotal =
             if (prizeModel == TournamentPrizeModel.FUNDED) {

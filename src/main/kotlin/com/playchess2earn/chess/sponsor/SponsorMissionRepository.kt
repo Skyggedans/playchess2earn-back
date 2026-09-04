@@ -11,6 +11,8 @@ interface SponsorMissionRepository : JpaRepository<SponsorMission, Long> {
      * Campaign-wide missions have a null `tournamentId` and are matched
      * separately, so a puzzle solved during no tournament at all still counts.
      */
+    fun findAllByTournamentId(tournamentId: String): List<SponsorMission>
+
     fun findAllByTournamentIdAndStatus(
         tournamentId: String,
         status: SponsorMissionStatus,

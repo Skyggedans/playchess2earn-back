@@ -192,8 +192,14 @@ class TournamentController(
     ): TournamentDetailDto {
         val organizer = userService.getAuthenticatedUser(authentication)
         val created = tournamentService.create(organizer, dto)
+        val detail = tournamentQueryService.getTournament(created.id, organizer)
 
-        return tournamentQueryService.getTournament(created.id, organizer)
+        // Said once, here, rather than stored: it is a fact about this request,
+        // not about the tournament, and every later read of the same row would
+        // otherwise keep repeating it.
+        if (created.prizeModel == dto.prizeModel) return detail
+
+        return detail.copy(prize = detail.prize.copy(downgradedFromPaid = true))
     }
 
     @PostMapping("/{tournamentId}/join")
