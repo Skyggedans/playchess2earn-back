@@ -11,6 +11,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.rating.PlayerTitle
+import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.shared.reputation.ReputationBand
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.UserPrincipal
@@ -134,13 +135,13 @@ class UserService(
     }
 
     /**
-     * Overlays the tier badge the headline rating earns.
+     * Overlays the badge that belongs beside the rating.
      *
-     * Derived here rather than mapped, because [PlayerTitle] is a function of
-     * `rating` and nothing stores it — the same reason `PlayerService` derives
-     * it for the leaderboard rather than reading a column.
+     * A verified title survives; only an account without one falls back to the
+     * tier its headline rating earns. This used to derive unconditionally, which
+     * overwrote every GM/IM read off a linked account with the rating tier.
      */
-    private fun withTitle(dto: UserDto): UserDto = dto.copy(title = PlayerTitle.of(dto.rating)?.name)
+    private fun withTitle(dto: UserDto): UserDto = dto.copy(title = playerTitleLabel(dto.title, dto.rating))
 
     /**
      * Overlays the band the reputation score falls into.

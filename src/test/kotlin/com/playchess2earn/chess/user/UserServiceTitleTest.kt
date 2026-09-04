@@ -17,11 +17,12 @@ import org.mockito.Mockito.mock
 import org.springframework.context.ApplicationEventPublisher
 
 /**
- * The tier badge on a public profile.
+ * The badge on a public profile.
  *
- * Derived from the headline rating, the same way `PlayerDto.title` already is
- * for the leaderboard — two surfaces showing different badges for one player
- * would be the bug worth catching, so both read `PlayerTitle`.
+ * A verified playing title when the account carries one, and otherwise the tier
+ * the headline rating earns — the same way `PlayerDto.title` already resolves it
+ * for the leaderboard. Two surfaces showing different badges for one player is
+ * the bug worth catching, so both go through `playerTitleLabel`.
  */
 class UserServiceTitleTest {
     private val userRepository = mock(UserRepository::class.java)
@@ -53,8 +54,19 @@ class UserServiceTitleTest {
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
         )
 
-    private fun titleFor(rating: Int): String? {
-        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER), rating = rating)
+    private fun titleFor(
+        rating: Int,
+        storedTitle: String? = null,
+    ): String? {
+        val user =
+            User(
+                id = 1L,
+                email = "u@example.com",
+                nickname = "u",
+                roles = listOf(UserRole.USER),
+                rating = rating,
+                title = storedTitle,
+            )
 
         given(userRepository.findByNickname("u")).willReturn(user)
         given(userMapper.mapToDto(nn(any(User::class.java))))
@@ -65,6 +77,7 @@ class UserServiceTitleTest {
                     nickname = "u",
                     roles = emptyList(),
                     rating = rating,
+                    title = storedTitle,
                 ),
             )
         given(userGameStatsProvider.statsFor(1L)).willReturn(UserGameStats(0L, 0, 0))
@@ -96,5 +109,18 @@ class UserServiceTitleTest {
         // Null, not "": the client renders the badge only when there is one, and
         // an empty string would draw an empty chip.
         assertThat(titleFor(1500)).isNull()
+    }
+
+    @Test
+    fun `a verified title outranks the tier the rating would have earned`() {
+        // V111 reads this off a linked lichess or chess.com account; deriving
+        // over it discarded exactly what that column was added to carry.
+        assertThat(titleFor(1263, storedTitle = "GM")).isEqualTo("GM")
+    }
+
+    @Test
+    fun `a blank stored title falls back to the tier rather than showing nothing`() {
+        assertThat(titleFor(2600, storedTitle = " ")).isEqualTo("GM")
+        assertThat(titleFor(1263, storedTitle = "")).isNull()
     }
 }

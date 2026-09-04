@@ -30,5 +30,28 @@ enum class PlayerTitle(val minRating: Int) {
 
         fun parse(label: String): PlayerTitle? =
             entries.firstOrNull { it.name.equals(label, ignoreCase = true) }
+
+        /** The tier above [title], or null when there is none above it. */
+        fun above(title: PlayerTitle?): PlayerTitle? =
+            when (title) {
+                null -> CM
+                else -> entries.getOrNull(title.ordinal - 1)
+            }
     }
 }
+
+/**
+ * The badge to show beside a rating.
+ *
+ * The account's verified playing title when it has one -- V111 reads it off the
+ * linked lichess/chess.com account -- and otherwise the tier [rating] earns.
+ *
+ * One function, because a lobby row and a profile header showing different
+ * badges for the same player is the failure this prevents. Previously
+ * `UserService` derived the tier straight over the stored value, silently
+ * discarding the very thing V111 was added to carry.
+ */
+fun playerTitleLabel(
+    stored: String?,
+    rating: Int,
+): String? = stored?.takeIf { it.isNotBlank() } ?: PlayerTitle.of(rating)?.name
