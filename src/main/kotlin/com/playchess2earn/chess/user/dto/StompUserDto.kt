@@ -61,4 +61,13 @@ data class StompUserDto(
     /** Public 0-100 trust score; mirrors [UserDto.reputation]. `ra` is taken by the rating. */
     @param:JsonProperty("rp")
     val reputation: Int = 80,
+    /**
+     * GM/IM/FM…, mirroring [UserDto.title].
+     *
+     * Public, like the rating beside it: it rests on the same proven link to a
+     * lichess or chess.com account, so anywhere the rating is safe to show, so
+     * is this.
+     */
+    @param:JsonProperty("ti")
+    val title: String? = null,
 )
