@@ -4,8 +4,12 @@ import com.playchess2earn.chess.lobby.dto.LobbyFilterDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
+import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.shared.chess.SpeedClassifier
+import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserMapper
+import com.playchess2earn.chess.user.dto.UserPresenceDto
 import org.mapstruct.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.messaging.simp.user.SimpUserRegistry
@@ -20,6 +24,22 @@ import org.springframework.messaging.simp.user.SimpUserRegistry
 abstract class LobbyMapper {
     @Autowired
     private val registry: SimpUserRegistry? = null
+
+    /**
+     * Last-seen stamps for the creator seat.
+     *
+     * Set rather than field-injected, unlike [registry]: `ModularityTests`
+     * rejects field injection of a type belonging to another module, and this
+     * abstract class cannot take a constructor because MapStruct generates the
+     * implementation's. Nullable so a mapper built by hand in a test reports no
+     * stamp rather than throwing — which is exactly what the row did before.
+     */
+    private var presence: OnlinePresenceService? = null
+
+    @Autowired
+    fun setPresence(presence: OnlinePresenceService) {
+        this.presence = presence
+    }
 
     abstract fun mapToDto(entity: LobbyGame): LobbyGameDto
     abstract fun mapToStompDto(entity: LobbyGame): StompLobbyGameDto
@@ -48,6 +68,11 @@ abstract class LobbyMapper {
             timeIncrement = dto.timeIncrement,
             status = dto.status,
             variant = dto.variant,
+            // Derived, not carried: a game has no speed column. It must be set
+            // here all the same — a cached subscriber filter naming a speed is
+            // intersected against this, and leaving it null would quietly stop
+            // every speed-filtered topic from ever broadcasting.
+            speed = SpeedClassifier.classify(dto.timeLimit, dto.time, dto.timeIncrement),
             recordable = dto.recordable,
         )
     abstract fun mapToDtos(dtos: List<LobbyGame>): List<LobbyGameDto>
@@ -63,10 +88,16 @@ abstract class LobbyMapper {
             registry!!.getUser(it.email)
         } != null
 
+        val creatorOnline = isOnline(lobby.creator)
+
         return lobbyGameDto.copy(
             whitePlayerOnline = whitePlayerOnline,
             blackPlayerOnline = blackPlayerOnline,
-            creatorOnline = isOnline(lobby.creator),
+            creatorOnline = creatorOnline,
+            creator = lobbyGameDto.creator.copy(
+                title = playerTitleLabel(lobbyGameDto.creator.title, lobbyGameDto.creator.rating),
+                presence = UserPresenceDto(online = creatorOnline, lastSeenAt = lastSeenOf(lobby.creator, creatorOnline)),
+            ),
         )
     }
 
@@ -76,12 +107,47 @@ abstract class LobbyMapper {
      * every frame built straight from the entity.
      */
     @AfterMapping
-    fun checkOnlinePlayers(lobby: LobbyGame, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto =
-        stompDto.copy(
+    fun checkOnlinePlayers(lobby: LobbyGame, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto {
+        val creatorOnline = isOnline(lobby.creator)
+
+        return stompDto.copy(
             whitePlayerOnline = lobby.whitePlayer?.let { isOnline(it) } ?: false,
             blackPlayerOnline = lobby.blackPlayer?.let { isOnline(it) } ?: false,
-            creatorOnline = isOnline(lobby.creator),
+            creatorOnline = creatorOnline,
+            creator = stompDto.creator?.let {
+                it.copy(
+                    title = playerTitleLabel(it.title, it.rating),
+                    lastSeenAt = lastSeenOf(lobby.creator, creatorOnline),
+                )
+            },
         )
+    }
+
+    /**
+     * The DTO -> STOMP path has no entity to ask, so it carries across what the
+     * REST row already worked out. Without it a realtime frame would drop the
+     * stamp the page it is updating is currently showing.
+     */
+    @AfterMapping
+    fun carryCreatorPresence(dto: LobbyGameDto, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto =
+        stompDto.copy(creator = stompDto.creator?.copy(lastSeenAt = dto.creator.presence?.lastSeenAt))
 
     private fun isOnline(user: User): Boolean = registry!!.getUser(user.email) != null
+
+    /**
+     * When [user] was last at the board, or null while they are there now.
+     *
+     * Published for the creator seat only. That seat already carries an
+     * ungated `creatorOnline` on every public row -- it is a game they chose to
+     * advertise -- and this is the same fact with a number on it, shown only
+     * while they are away. Seated players are not enriched. If product ever
+     * wants it gated, `UserOnlineVisibilityProvider` wraps this one call.
+     */
+    private fun lastSeenOf(user: User, isOnline: Boolean): Long? {
+        if (isOnline) {
+            return null
+        }
+
+        return user.id?.let { presence?.lastSeenAt(it)?.toEpochMilli() }
+    }
 }

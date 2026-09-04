@@ -2,6 +2,7 @@ package com.playchess2earn.chess.lobby
 
 import com.playchess2earn.chess.lobby.dto.*
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.data.domain.Pageable
@@ -25,6 +26,7 @@ class LobbyController(
         @RequestParam time: Int?,
         @RequestParam timeIncrement: Int?,
         @RequestParam variant: GameVariant?,
+        @RequestParam speed: Speed?,
         @RequestParam bet: BigDecimal?,
         @RequestParam recordable: Boolean?,
         @RequestParam owner: String?
@@ -41,6 +43,7 @@ class LobbyController(
             time = time,
             timeIncrement = timeIncrement,
             variant = variant,
+            speed = speed,
             bet = bet,
             recordable = recordable,
             nickname = owner

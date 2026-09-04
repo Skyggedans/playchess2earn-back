@@ -70,4 +70,15 @@ data class StompUserDto(
      */
     @param:JsonProperty("ti")
     val title: String? = null,
+    /**
+     * When this account was last at the board, epoch millis.
+     *
+     * Flattened rather than nested the way [UserDto.presence] is, because the
+     * STOMP shape trades structure for bytes everywhere else too. Null while the
+     * account is connected -- the server stamps on connect as well as on
+     * disconnect, so for a live session the stamp is when it opened, and "last
+     * seen 20 minutes ago" under a green dot reads as a contradiction.
+     */
+    @param:JsonProperty("ls")
+    val lastSeenAt: Long? = null,
 )

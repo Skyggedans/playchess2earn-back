@@ -29,6 +29,13 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
             WHERE l.type = com.playchess2earn.chess.shared.chess.GameType.PUBLIC
                 AND (:#{#filter.status == null} = true or l.status = :#{#filter.status})
                 AND (:#{#filter.variant == null} = true or l.variant = :#{#filter.variant})
+                AND (:#{#filter.speed == null} = true
+                    or (:#{#filter.speed?.name() == 'CORRESPONDENCE'} = true
+                        and l.timeLimit = com.playchess2earn.chess.shared.chess.GameTimeLimit.UNLIMITED)
+                    or (:#{#filter.speed != null and #filter.speed.name() != 'CORRESPONDENCE'} = true
+                        and l.timeLimit <> com.playchess2earn.chess.shared.chess.GameTimeLimit.UNLIMITED
+                        and (l.time + 40 * l.timeIncrement) >= :#{#filter.speed?.minEstimatedMs}
+                        and (l.time + 40 * l.timeIncrement) < :#{#filter.speed?.maxEstimatedMs}))
                 AND (:#{#filter.time == null} = true or l.time = :#{#filter.time})
                 AND (:#{#filter.timeIncrement == null} = true or l.timeIncrement = :#{#filter.timeIncrement})
                 AND (:#{#filter.bet == null} = true or l.bet = :#{#filter.bet})

@@ -63,9 +63,10 @@ class GamePerformanceService(
         val rating = userService.findById(userId)?.rating ?: DEFAULT_RATING
         val storedTitle = userService.findById(userId)?.title
 
-        // The ladder is a function of the rating, so the rung above is read off
-        // the rating too -- a verified title does not move the progress bar.
-        val nextTitle = PlayerTitle.above(PlayerTitle.of(rating))
+        // The ladder is a function of the rating, so both rungs are read off the
+        // rating -- a verified title is a badge, and does not move the bar.
+        val tier = PlayerTitle.of(rating)
+        val nextTitle = PlayerTitle.above(tier)
 
         return GamePerformanceDto(
             userId = userId,
@@ -82,6 +83,7 @@ class GamePerformanceService(
             ratingDelta = current.sumOf { it.ratingDelta ?: 0 },
             rating = rating,
             title = playerTitleLabel(storedTitle, rating),
+            titleRating = tier?.minRating,
             nextTitle = nextTitle?.name,
             nextTitleRating = nextTitle?.minRating,
             biggestWin = current.map { it.delta }.filter { it > BigDecimal.ZERO }.maxOrNull(),

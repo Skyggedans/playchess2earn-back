@@ -15,16 +15,11 @@ object SpeedClassifier {
             return Speed.CORRESPONDENCE
         }
 
-        val baseSeconds = baseMs / 1000.0
-        val incrementSeconds = incrementMs / 1000.0
-        val estimated = baseSeconds + 40.0 * incrementSeconds
+        // The bounds live on the enum so the lobby's speed filter can range-match
+        // in SQL against exactly the buckets this function hands out.
+        val estimatedMs = baseMs + 40 * incrementMs
 
-        return when {
-            estimated < 180 -> Speed.BULLET
-            estimated < 480 -> Speed.BLITZ
-            estimated < 1500 -> Speed.RAPID
-            else -> Speed.CLASSICAL
-        }
+        return Speed.entries.first { it != Speed.CORRESPONDENCE && estimatedMs < it.maxEstimatedMs }
     }
 
     fun categoryOf(

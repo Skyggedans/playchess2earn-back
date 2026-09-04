@@ -81,6 +81,13 @@ data class GamePerformanceDto(
     val rating: Int,
     @param:JsonProperty("title")
     val title: String? = null,
+    /**
+     * The floor of the tier [rating] currently sits in, so a client can draw
+     * progress across the band without a second copy of the ladder. Null below
+     * the bottom rung, where the band starts at zero.
+     */
+    @param:JsonProperty("titleRating")
+    val titleRating: Int? = null,
     /** Null at the top of the ladder — there is nothing above GM. */
     @param:JsonProperty("nextTitle")
     val nextTitle: String? = null,

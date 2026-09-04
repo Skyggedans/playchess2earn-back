@@ -192,8 +192,19 @@ class GamePerformanceServiceTest {
         val result = performance(rating = 1263)
 
         assertThat(result.title).isNull()
+        assertThat(result.titleRating).isNull()
         assertThat(result.nextTitle).isEqualTo("CM")
         assertThat(result.nextTitleRating).isEqualTo(1900)
+    }
+
+    @Test
+    fun `a rung's floor comes back so a bar can be drawn across the band`() {
+        val result = performance(rating = 2150)
+
+        assertThat(result.title).isEqualTo("FM")
+        assertThat(result.titleRating).isEqualTo(2100)
+        assertThat(result.nextTitle).isEqualTo("IM")
+        assertThat(result.nextTitleRating).isEqualTo(2300)
     }
 
     @Test
@@ -211,6 +222,7 @@ class GamePerformanceServiceTest {
 
         assertThat(result.title).isEqualTo("GM")
         // The bar still tracks the rating: a badge does not move it.
+        assertThat(result.titleRating).isNull()
         assertThat(result.nextTitle).isEqualTo("CM")
     }
 
