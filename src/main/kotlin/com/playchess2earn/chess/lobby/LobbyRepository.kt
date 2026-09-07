@@ -10,9 +10,21 @@ import org.springframework.data.repository.query.Param
 import java.util.Date
 
 interface LobbyRepository : JpaRepository<LobbyGame, String> {
+    /**
+     * The game's place in the waiting list, ranked by the priority bid.
+     *
+     * The tiebreaker is not decoration. `commission` is zero for almost every
+     * waiting game, so ordering by it alone left `ROW_NUMBER()` free to number
+     * equal rows however the plan happened to read them — the lobby showed
+     * ranks running 1, 2, 3, 4, 24, 22, 21 down a page. Newest-first breaks the
+     * tie because that is the list's own default ordering, so on the view most
+     * people see the numbers and the rows agree; `id` settles the rest.
+     */
     @Query(
         value = """
-            SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (ORDER BY l.commission DESC) AS pos
+            SELECT pos FROM (SELECT l.*, ROW_NUMBER() OVER (
+                ORDER BY l.commission DESC, l.created_at DESC, l.id
+            ) AS pos
             FROM lobby l WHERE l.status = :status AND l.type = 'PUBLIC') AS ranked WHERE ranked.id = :lobbyId
         """,
         nativeQuery = true,
