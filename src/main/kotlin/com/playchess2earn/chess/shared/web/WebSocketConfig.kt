@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.presence.UserActivityInterceptor
 import com.playchess2earn.chess.shared.maintenance.MaintenanceChannelInterceptor
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
@@ -20,6 +21,7 @@ class WebSocketConfig(
     private val webSocketHandshakeHandler: WebSocketHandshakeHandler,
     private val relayProps: StompRelayProperties,
     private val maintenanceChannelInterceptor: MaintenanceChannelInterceptor,
+    private val userActivityInterceptor: UserActivityInterceptor,
 ) : WebSocketMessageBrokerConfigurer {
     private val log = LoggerFactory.getLogger(WebSocketConfig::class.java)
 
@@ -60,13 +62,15 @@ class WebSocketConfig(
     }
 
     /**
-     * The maintenance wall, on the realtime side.
+     * The maintenance wall and the activity stamp, on the realtime side.
      *
-     * Without it a player already in a game is the last to know the platform is
-     * down — the HTTP interceptor never sees their socket.
+     * Without the first, a player already in a game is the last to know the
+     * platform is down — the HTTP interceptor never sees their socket. The second
+     * is the only place that can tell an account still doing things from a tab
+     * left open, which is what the catalog's idle status is made of.
      */
     override fun configureClientInboundChannel(registration: ChannelRegistration) {
-        registration.interceptors(maintenanceChannelInterceptor)
+        registration.interceptors(maintenanceChannelInterceptor, userActivityInterceptor)
     }
 
     @Bean

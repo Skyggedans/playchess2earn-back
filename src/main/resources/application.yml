@@ -141,6 +141,23 @@ money:
   cancel-penalty: ${MONEY_CANCEL_PENALTY:1.00}
   settlement-rake: ${MONEY_SETTLEMENT_RAKE:0.05}
 
+presence:
+  # How long a connected session may stay silent before the players catalog
+  # calls it idle. Idle is the absence of activity, so nothing raises an event
+  # for it -- this is the threshold a sweep compares against.
+  idle-after: ${PRESENCE_IDLE_AFTER:PT5M}
+
+player:
+  presence:
+    # How often the catalog's presence ticker diffs and publishes. A catalog does
+    # not need sub-second presence, and every frame goes to every visitor.
+    publish-rate-ms: ${PLAYER_PRESENCE_PUBLISH_RATE_MS:15000}
+  stats:
+    # Nightly rebuild of the player_stats read model. The listener keeps it fresh
+    # game by game; this repairs whatever a dropped event or a hand-edited row
+    # left behind.
+    recompute-cron: ${PLAYER_STATS_RECOMPUTE_CRON:0 20 3 * * *}
+
 responsible:
   # Responsible-gaming limits, timeouts and self-exclusion. Defaults to ON,
   # unlike money.enforce and the paid-mode switches above: a feature that

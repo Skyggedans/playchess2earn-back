@@ -10,6 +10,11 @@ import com.playchess2earn.chess.game.dto.WatchPoolRowDto
 import com.playchess2earn.chess.lobby.MatchmakingCriteria
 import com.playchess2earn.chess.lobby.MatchmakingPairing
 import com.playchess2earn.chess.lobby.MatchmakingSeek
+import com.playchess2earn.chess.player.PlayerPresence
+import com.playchess2earn.chess.player.dto.PlayerEarnerRowDto
+import com.playchess2earn.chess.player.dto.PlayerPresenceRowDto
+import com.playchess2earn.chess.player.dto.PlayersPresenceDto
+import com.playchess2earn.chess.player.dto.PlayersTopEarnersDto
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.config.JacksonMapper
@@ -192,6 +197,60 @@ class RedisMapperRoundtripTest {
         assertThat(json).contains("\"@type\":\"WatchPoolRowDto\"")
         assertThat(json).contains("\"@type\":\"WatchEarnerRowDto\"")
         assertThat(json).doesNotContain("com.playchess2earn.chess.game.dto.")
+        assertThat(read).isEqualTo(dto)
+    }
+
+    /** The players catalog's weekly money rail is cached whole. */
+    @Test
+    fun playersTopEarnersCarryLogicalTypeNames() {
+        val dto =
+            PlayersTopEarnersDto(
+                period = "week",
+                rows =
+                    listOf(
+                        PlayerEarnerRowDto(
+                            rank = 1,
+                            userId = 7,
+                            nickname = "zugzwang_zoe",
+                            avatarUrl = null,
+                            country = "NO",
+                            title = "WIM",
+                            games = 14,
+                            wins = 11,
+                            earned = BigDecimal("412.00"),
+                            delta = BigDecimal("-38.00"),
+                        ),
+                    ),
+            )
+
+        val (json, read) = roundtrip(dto)
+
+        assertThat(json).contains("\"@type\":\"PlayersTopEarnersDto\"")
+        assertThat(json).contains("\"@type\":\"PlayerEarnerRowDto\"")
+        assertThat(json).doesNotContain("com.playchess2earn.chess.player.dto.")
+        assertThat(read).isEqualTo(dto)
+    }
+
+    /**
+     * The presence ticker's payload. Not itself cached, but the broadcaster
+     * keeps its previous snapshot in Redis and the DTO travels the same mapper.
+     */
+    @Test
+    fun playersPresenceCarriesLogicalTypeNames() {
+        val dto =
+            PlayersPresenceDto(
+                changes =
+                    listOf(
+                        PlayerPresenceRowDto(userId = 7, presence = PlayerPresence.PLAYING, gameId = "g1"),
+                        PlayerPresenceRowDto(userId = 8, presence = PlayerPresence.IDLE),
+                    ),
+            )
+
+        val (json, read) = roundtrip(dto)
+
+        assertThat(json).contains("\"@type\":\"PlayersPresenceDto\"")
+        assertThat(json).contains("\"@type\":\"PlayerPresenceRowDto\"")
+        assertThat(json).doesNotContain("com.playchess2earn.chess.player.dto.")
         assertThat(read).isEqualTo(dto)
     }
 }

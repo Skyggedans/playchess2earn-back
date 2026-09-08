@@ -32,8 +32,8 @@ interface TrophyMetricsRepository : Repository<User, Long> {
      * so subtracting them yields an island id that is constant exactly while
      * `is_win` does not change. A draw or a loss ends the run.
      *
-     * [com.playchess2earn.chess.player.PlayerStatsRepository.latestFormFor]
-     * cannot serve this: it is hard-capped at the last five games.
+     * The players catalog's `PlayerStats.lastForm` cannot serve this: it is
+     * hard-capped at the last five games.
      */
     @Query(
         nativeQuery = true,

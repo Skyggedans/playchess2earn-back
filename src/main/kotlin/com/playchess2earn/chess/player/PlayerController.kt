@@ -2,9 +2,9 @@ package com.playchess2earn.chess.player
 
 import com.playchess2earn.chess.player.dto.PlayersResponseDto
 import com.playchess2earn.chess.player.dto.PlayersStatsDto
+import com.playchess2earn.chess.player.dto.PlayersTopEarnersDto
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
-import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.user.UserService
 import org.springframework.data.domain.Pageable
 import org.springframework.security.core.Authentication
@@ -18,12 +18,17 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/players")
 class PlayerController(
     private val playerService: PlayerService,
+    private val topEarnersCache: PlayerTopEarnersCache,
     private val userService: UserService,
 ) {
     /**
-     * The players leaderboard, paged and filtered. Public; the viewer (if any)
-     * gets `following` flags. All filter params are optional. `status=playing`
-     * keeps only players in a game; `titles`/`speeds`/`stakes` are repeatable.
+     * The players leaderboard, paged, filtered and sorted. Public; the viewer (if
+     * any) gets `following` flags. All filter params are optional.
+     * `status=playing|online|idle` narrows by presence; `titles`/`speeds`/`stakes`
+     * are repeatable.
+     *
+     * `?sort=` accepts the [PlayerSortKey] wire names and nothing else — see
+     * [parseSorting].
      */
     @GetMapping
     fun getPlayers(
@@ -46,19 +51,29 @@ class PlayerController(
             search = search,
             playing = status.equals("playing", ignoreCase = true),
             online = status.equals("online", ignoreCase = true),
-            titles = titles.orEmpty().mapNotNull(PlayerTitle::parse),
+            idle = status.equals("idle", ignoreCase = true),
+            titles = PlayerTitleFilter.parse(titles.orEmpty()),
             speeds = speeds.orEmpty().mapNotNull(::parseSpeed),
             stakes = stakes.orEmpty().mapNotNull(StakeBucket::parse),
             categorySpeed = category?.let(::parseSpeed),
             categoryVariant = category?.let(::parseVariant),
         )
 
-        return playerService.getPlayers(viewerId(authentication), pageable, filter)
+        return playerService.getPlayers(viewerId(authentication), pageable, filter, PlayerSorting.from(pageable))
     }
 
     /** Headline counts for the leaderboard hero (public). */
     @GetMapping("/stats")
     fun stats(): PlayersStatsDto = playerService.getStats()
+
+    /**
+     * Who is up the most this week (public).
+     *
+     * May come back with fewer than six rows, or none: the board keeps only
+     * players actually in profit, so a quiet week is a short rail.
+     */
+    @GetMapping("/top-earners")
+    fun topEarners(): PlayersTopEarnersDto = topEarnersCache.getWeeklyTopEarners()
 
     private fun parseSpeed(value: String): Speed? =
         Speed.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }

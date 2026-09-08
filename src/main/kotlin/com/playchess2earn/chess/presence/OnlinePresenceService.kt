@@ -14,6 +14,11 @@ import java.util.concurrent.TimeUnit
  * tab closing marks them offline. Redis (not JVM memory) so presence is shared
  * across instances behind the load balancer; a TTL is the safety net for a node
  * that dies without emitting DISCONNECT.
+ *
+ * Activity — the input to IDLE — is a separate, single sorted set keyed by time.
+ * Deliberately not a second key family: [onlineUserIds] already pays for a
+ * `KEYS` scan on every catalog request, and mirroring that shape would double
+ * it. A ZSET answers "who has been active since T" as one ranged read.
  */
 @Service
 class OnlinePresenceService(
@@ -38,6 +43,8 @@ class OnlinePresenceService(
         // sighting would be whenever it happened to disconnect cleanly last,
         // which can be days before it was actually here.
         stampLastSeen(userId)
+        // A session that has only just opened is activity in its own right.
+        markActive(userId)
 
         return (redisTemplate.opsForSet().size(key) ?: 0) <= 1
     }
@@ -83,10 +90,41 @@ class OnlinePresenceService(
             .mapNotNull { it.removePrefix(KEY_PREFIX).toLongOrNull() }
             .toSet()
 
+    /**
+     * Records that [userId] just did something on the realtime channel.
+     *
+     * Called from every SEND and SUBSCRIBE, so it must stay one O(log n) write
+     * and must never throw into the message path.
+     */
+    fun markActive(userId: Long) {
+        runCatching {
+            redisTemplate.opsForZSet().add(ACTIVITY_KEY, userId.toString(), Instant.now(clock).toEpochMilli().toDouble())
+        }
+    }
+
+    /** The ids of everyone who has been active since [since]. */
+    fun activeUserIds(since: Instant): Set<Long> =
+        (redisTemplate.opsForZSet().rangeByScore(ACTIVITY_KEY, since.toEpochMilli().toDouble(), Double.MAX_VALUE)
+            ?: emptySet())
+            .mapNotNull { it.toString().toLongOrNull() }
+            .toSet()
+
+    /**
+     * Drops activity stamps older than [before]. The set is otherwise unbounded:
+     * nothing removes a member when its user disconnects, because the disconnect
+     * is exactly the moment their last activity matters most.
+     */
+    fun trimActivityBefore(before: Instant) {
+        runCatching {
+            redisTemplate.opsForZSet().removeRangeByScore(ACTIVITY_KEY, 0.0, before.toEpochMilli().toDouble())
+        }
+    }
+
     private fun userKey(userId: Long) = "$KEY_PREFIX$userId"
 
     companion object {
         private const val KEY_PREFIX = "presence:online:"
+        private const val ACTIVITY_KEY = "presence:activity"
         private const val TTL_HOURS = 12L
     }
 }

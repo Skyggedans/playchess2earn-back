@@ -1,0 +1,70 @@
+package com.playchess2earn.chess.player
+
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.Id
+import jakarta.persistence.Table
+import org.springframework.data.jpa.repository.JpaRepository
+import java.math.BigDecimal
+import java.util.Date
+
+/**
+ * One player's precomputed catalog aggregates — a read model, not a fact.
+ *
+ * It exists so the board can ORDER BY total winnings, win rate and games played.
+ * Those live in `games ⋈ lobby`, which the paginated query over `users` has never
+ * seen, so before this table the aggregates could only be fetched for the rows a
+ * page had already selected: enough to render a page, never enough to order the
+ * board.
+ *
+ * Everything here is derived and disposable. [PlayerStatsWriteRepository]
+ * recomputes a player from scratch on every conclusion of one of their games and
+ * [PlayerStatsProjectionService.recomputeAll] rebuilds the whole table nightly,
+ * so a lost event costs freshness and never correctness. [computedAt] is what
+ * makes that staleness visible.
+ *
+ * No association to `User` in either direction: `player` may read `user`, but an
+ * inverse `User.stats` would close a module cycle, and there is no foreign key
+ * for the same reason a cache has none.
+ */
+@Entity
+@Table(name = "player_stats")
+data class PlayerStats(
+    @Id
+    @Column(name = "user_id")
+    val userId: Long = 0,
+    @Column(nullable = false)
+    val games: Int = 0,
+    @Column(nullable = false)
+    val wins: Int = 0,
+    @Column(nullable = false)
+    val draws: Int = 0,
+    @Column(nullable = false)
+    val losses: Int = 0,
+    @Column(name = "win_pct", nullable = false)
+    val winPct: Int = 0,
+    /**
+     * Net over the player's staked finished games: the stake less the rake when
+     * they won, the stake when they lost, nothing on a draw. Can be negative.
+     */
+    @Column(name = "total_won", nullable = false)
+    val totalWon: BigDecimal = BigDecimal.ZERO,
+    /** Mean stake over their staked games; null when they have never staked. */
+    @Column(name = "avg_stake")
+    val avgStake: BigDecimal? = null,
+    @Column(name = "last_game_at")
+    val lastGameAt: Date? = null,
+    /** Rating change from the most recent rated game, 0 when there is none. */
+    @Column(name = "last_trend", nullable = false)
+    val lastTrend: Int = 0,
+    /** Last up-to-5 results, oldest→newest, as "W"/"D"/"L" characters. */
+    @Column(name = "last_form", nullable = false)
+    val lastForm: String = "",
+    @Column(name = "computed_at", nullable = false)
+    val computedAt: Date = Date(0),
+)
+
+/** Reads the catalog aggregates for a page of players. */
+interface PlayerStatsReadRepository : JpaRepository<PlayerStats, Long> {
+    fun findByUserIdIn(userIds: Collection<Long>): List<PlayerStats>
+}

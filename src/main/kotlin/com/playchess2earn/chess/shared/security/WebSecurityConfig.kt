@@ -114,6 +114,7 @@ class WebSecurityConfig(
                 authorize("/lobby/{id}", permitAll)
                 authorize("/players", permitAll)
                 authorize("/players/stats", permitAll)
+                authorize("/players/top-earners", permitAll)
                 // SEO fragments rendered for nginx SSI (see the `seo` module).
                 authorize("/seo/head", permitAll)
                 authorize("/seo/body", permitAll)
@@ -335,6 +336,12 @@ class WebSecurityConfig(
             .simpDestMatchers("/topic/game/**")
             .permitAll()
             .simpDestMatchers("/topic/games/live/**")
+            .permitAll()
+            // The players catalog's presence ticker. Public because /players is,
+            // and a signed-out visitor browses the same board. It carries only
+            // what the board already shows them -- see PlayerPresenceBroadcaster,
+            // which is where the decision about *what* goes on it is enforced.
+            .simpDestMatchers("/topic/players/**")
             .permitAll()
             .simpDestMatchers("/topic/lobby/**")
             .permitAll()

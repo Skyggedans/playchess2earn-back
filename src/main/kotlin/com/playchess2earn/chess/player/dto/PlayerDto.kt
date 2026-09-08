@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.player.dto
 
 import com.playchess2earn.chess.player.PlayerPresence
+import java.math.BigDecimal
 
 
 /**
@@ -8,7 +9,7 @@ import com.playchess2earn.chess.player.PlayerPresence
  * bar selects a category — the player's rating in that category (null if they
  * have no played rating there). The win/draw/loss form is aggregated over the
  * player's finished games. [following] is the signed-in viewer's follow state
- * (false for anonymous). Money columns (earnings, average stake) are not modelled yet.
+ * (false for anonymous).
  */
 data class PlayerDto(
     val id: Long,
@@ -19,7 +20,12 @@ data class PlayerDto(
     val rating: Int?,
     /** Rating change from the player's most recent rated game (0 if none). */
     val trend: Int,
-    /** Tier badge derived from the headline rating (GM/IM/FM/CM), or null below CM. */
+    /**
+     * The badge to show: the account's verified playing title when it has one,
+     * otherwise the tier its headline rating earns (GM/IM/FM/CM), or null below
+     * CM. Resolved by `playerTitleLabel`, so this row and a profile header can
+     * never disagree about the same player.
+     */
     val title: String?,
     val joinedAt: Long?,
     val games: Int,
@@ -27,9 +33,22 @@ data class PlayerDto(
     val draws: Int,
     val losses: Int,
     val winPct: Int,
+    /**
+     * Net over the player's staked finished games: the stake less the rake when
+     * they won, the stake when they lost, nothing on a draw. Read from the
+     * `player_stats` read model, which is built with the same expression
+     * `WatchHighlightsRepository.findTopEarners` uses — deliberately not from the
+     * ledger, where `GAME_RESERVE` / `GAME_RESERVE_RELEASE` are escrow movements
+     * and would count a stake twice. Can be negative.
+     */
+    val earned: BigDecimal,
+    /** Mean stake over the player's staked games; null if they never staked. */
+    val avgStake: BigDecimal?,
     /** Last up-to-5 finished-game results, oldest→newest: "W" / "D" / "L". */
     val streak: List<String>,
     val presence: PlayerPresence,
+    /** The board to open for a PLAYING row; null for every other presence. */
+    val currentGameId: String?,
     val following: Boolean,
     /**
      * Whether the signed-in viewer may challenge this player, per the player's

@@ -18,6 +18,7 @@ import com.playchess2earn.chess.lobby.RecordingProperties
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.onboarding.ChessComProperties
 import com.playchess2earn.chess.onboarding.LichessProperties
+import com.playchess2earn.chess.presence.PresenceProperties
 import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.referral.ReferralProperties
 import com.playchess2earn.chess.responsible.ResponsibleProperties
@@ -72,6 +73,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     MaintenanceProperties::class,
     MatchmakingProperties::class,
     MoneyProperties::class,
+    PresenceProperties::class,
     PuzzleProperties::class,
     RecordingProperties::class,
     LichessProperties::class,

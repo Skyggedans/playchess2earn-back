@@ -10,6 +10,13 @@ import java.math.BigDecimal
 import java.util.Date
 
 
+/** One occupied seat in a running game: who is playing, and at which board. */
+interface PlayingSeatRow {
+    val userId: Long
+    val gameId: String
+}
+
+
 interface GameRepository : JpaRepository<Game, String> {
     /**
      * The two players, the result and the settled money for one game.
@@ -199,21 +206,27 @@ interface GameRepository : JpaRepository<Game, String> {
     fun findGamesForPlayers(userIds: Collection<Long>, statuses: List<GameStatus>): List<Game>
 
     /**
-     * Distinct ids of every user currently in a game in one of [statuses] (passed
-     * as status names). Id-only union — cheap enough to run on each leaderboard
-     * page for both the presence flag and the "playing" filter.
+     * Every seat currently occupied in a game in one of [statuses] (passed as
+     * status names), as the player and the board they are sitting at.
+     *
+     * The board id is what the catalog's Watch action needs; without it a row
+     * knows a player is playing but not what to open. A player at two boards
+     * yields two rows and the caller keeps whichever it saw last — which board a
+     * "watch this player" action lands on is arbitrary either way.
      */
     @Query(
         nativeQuery = true,
         value = """
-            select l.white_player_id as id from lobby l join games g on g.id = l.id
+            select l.white_player_id as "userId", g.id as "gameId"
+            from lobby l join games g on g.id = l.id
             where g.status in (:statuses) and l.white_player_id is not null
-            union
-            select l.black_player_id as id from lobby l join games g on g.id = l.id
+            union all
+            select l.black_player_id as "userId", g.id as "gameId"
+            from lobby l join games g on g.id = l.id
             where g.status in (:statuses) and l.black_player_id is not null
         """,
     )
-    fun findPlayingUserIds(statuses: Collection<String>): List<Long>
+    fun findPlayingSeats(statuses: Collection<String>): List<PlayingSeatRow>
 
     /**
      * Rated (staked, two-player) finished games in play order — the input to the

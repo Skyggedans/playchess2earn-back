@@ -4,8 +4,10 @@ import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.rating.UserRating
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.criteria.Predicate
+import org.springframework.data.domain.Sort
 import org.springframework.data.jpa.domain.Specification
 import java.math.BigDecimal
 
@@ -15,13 +17,15 @@ object PlayerSpecifications {
     /**
      * Builds the leaderboard filter predicate. Aggregate dimensions (time control,
      * stake) are expressed as EXISTS subqueries so the whole thing stays a single
-     * paginatable query. [playingUserIds] are the ids currently in a game — passed
-     * in because presence isn't a stored column.
+     * paginatable query. The three presence sets are passed in because presence
+     * isn't a stored column; each is already narrowed to what this viewer may
+     * see, so a hidden player cannot leak through the filter.
      */
     fun matching(
         filter: PlayerFilter,
         playingUserIds: Collection<Long>,
         onlineUserIds: Collection<Long>,
+        idleUserIds: Collection<Long>,
     ): Specification<User> =
         Specification { root, query, cb ->
             val predicates = mutableListOf<Predicate>()
@@ -61,15 +65,40 @@ object PlayerSpecifications {
                 }
             }
 
+            if (filter.idle) {
+                predicates += if (idleUserIds.isEmpty()) {
+                    cb.disjunction()
+                } else {
+                    root.get<Long>("id").`in`(idleUserIds)
+                }
+            }
+
             if (filter.titles.isNotEmpty()) {
-                val bands = filter.titles.map { title ->
+                // Match the badge the row actually renders, which is what
+                // `playerTitleLabel` resolves: the verified title when the account
+                // has one, the rating tier otherwise. Filtering on the tier alone
+                // — as this did — hands a WIM back under the FM chip and never
+                // under her own, because her rating sits in the FM band.
+                val hasStored = cb.and(
+                    cb.isNotNull(root.get<String>("title")),
+                    cb.notEqual(root.get<String>("title"), ""),
+                )
+                val storedMatches = cb.and(hasStored, cb.upper(root.get("title")).`in`(filter.titles))
+
+                val bands = filter.titles.mapNotNull(PlayerTitle::parse).map { tier ->
                     cb.and(
-                        cb.greaterThanOrEqualTo(root.get<Int>("rating"), title.minRating),
-                        cb.lessThanOrEqualTo(root.get<Int>("rating"), title.maxRating),
+                        cb.greaterThanOrEqualTo(root.get<Int>("rating"), tier.minRating),
+                        cb.lessThanOrEqualTo(root.get<Int>("rating"), tier.maxRating),
                     )
                 }
+                val derivedMatches = if (bands.isEmpty()) {
+                    // Only women's titles were asked for; nothing is derivable.
+                    cb.disjunction()
+                } else {
+                    cb.and(cb.not(hasStored), cb.or(*bands.toTypedArray()))
+                }
 
-                predicates += cb.or(*bands.toTypedArray())
+                predicates += cb.or(storedMatches, derivedMatches)
             }
 
             if (filter.speeds.isNotEmpty()) {
@@ -143,7 +172,60 @@ object PlayerSpecifications {
                 // Unrated-in-category → -1 so they sort below everyone with a rating.
                 val categoryRating = cb.coalesce(sub, cb.literal(-1.0))
 
-                query.orderBy(cb.desc(categoryRating), cb.desc(root.get<Int>("rating")))
+                query.orderBy(
+                    cb.desc(categoryRating),
+                    cb.desc(root.get<Int>("rating")),
+                    // A total order, so a row cannot land on two pages or neither.
+                    cb.asc(root.get<Long>("id")),
+                )
+            }
+
+            cb.conjunction()
+        }
+
+    /**
+     * Orders the board by a [PlayerStats] column: total winnings, win rate or
+     * games played.
+     *
+     * A correlated subquery rather than a join, because there is no association
+     * to traverse and there must not be one — `PlayerStats` lives in `player`
+     * and `User` in `user`, so an inverse `User.stats` would close a module
+     * cycle. Coalescing to zero gives the join's LEFT semantics: a player who
+     * has never finished a game has no row, and must sort as zero rather than
+     * vanish off the board, which an inner join would do.
+     *
+     * Applied only to the content query — count queries carry no ORDER BY. Pair
+     * with an unsorted `Pageable` so Spring Data doesn't overwrite this.
+     */
+    fun orderByStat(key: PlayerSortKey, direction: Sort.Direction): Specification<User> =
+        Specification { root, query, cb ->
+            if (query!!.resultType != java.lang.Long::class.java) {
+                // Two arms only because the read model stores money as a decimal
+                // and the counts as integers, and a coalesce has to agree with
+                // its subquery about which it is.
+                val value = if (key == PlayerSortKey.EARNED) {
+                    val sub = query.subquery(BigDecimal::class.java)
+                    val stats = sub.from(PlayerStats::class.java)
+
+                    sub.select(stats.get(key.statProperty!!))
+                        .where(cb.equal(stats.get<Long>("userId"), root.get<Long>("id")))
+
+                    cb.coalesce(sub, cb.literal(BigDecimal.ZERO))
+                } else {
+                    val sub = query.subquery(Int::class.javaObjectType)
+                    val stats = sub.from(PlayerStats::class.java)
+
+                    sub.select(stats.get(key.statProperty!!))
+                        .where(cb.equal(stats.get<Long>("userId"), root.get<Long>("id")))
+
+                    cb.coalesce(sub, cb.literal(0))
+                }
+
+                query.orderBy(
+                    if (direction.isAscending) cb.asc(value) else cb.desc(value),
+                    cb.desc(root.get<Int>("rating")),
+                    cb.asc(root.get<Long>("id")),
+                )
             }
 
             cb.conjunction()

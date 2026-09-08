@@ -54,6 +54,9 @@ class RedisConfig {
                     // LIVE badges: a five-minute-old "live now" is not stale,
                     // it is wrong.
                     CACHE_WATCH_HIGHLIGHTS to cacheConfiguration.entryTtl(Duration.ofSeconds(60)),
+                    // The players catalog's weekly money rail. A week board with
+                    // no live badge on it: five minutes late is invisible.
+                    CACHE_PLAYERS_TOP_EARNERS to cacheConfiguration.entryTtl(Duration.ofMinutes(5)),
                     // One easy position for the landing page. Rotating it hourly
                     // keeps a returning visitor from meeting the same puzzle.
                     CACHE_PUZZLE_DEMO to cacheConfiguration.entryTtl(Duration.ofHours(1)),
@@ -93,5 +96,6 @@ class RedisConfig {
 
         /** The Watch hub's side rail, owned by the `game` module. */
         const val CACHE_WATCH_HIGHLIGHTS = "watch_highlights_cache"
+        const val CACHE_PLAYERS_TOP_EARNERS = "players_top_earners_cache"
     }
 }
