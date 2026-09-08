@@ -88,6 +88,14 @@ interface WatchHighlightsRepository : Repository<Game, String> {
      * escrow movements, so summing balance transactions counts a stake as a loss
      * the moment it is posted and again when it is returned.
      *
+     * Gated on `stake_amount > 0` and deliberately NOT on `settled`. That flag
+     * records whether the ledger moved, not whether the game was reckoned: while
+     * `money.enforce` is off `MoneyService.settle` returns an unsettled summary
+     * (`MoneyService.settle`), so `GameService` stamps `settled = false` onto
+     * every game while still stamping the stake, the rake and the winner. Gating
+     * on it would zero this rail -- and every other money aggregate -- on every
+     * deployment that has not yet turned enforcement on.
+     *
      * A draw contributes zero to both sides rather than being skipped, so it
      * still counts towards the games played and the win rate. `HAVING` keeps the
      * board to players actually up on the day: a rail titled "top earners" that
@@ -112,8 +120,7 @@ interface WatchHighlightsRepository : Repository<Game, String> {
                        END AS delta
                 FROM games g
                 JOIN lobby l ON l.id = g.id
-                WHERE g.settled IS TRUE
-                  AND g.stake_amount > 0
+                WHERE g.stake_amount > 0
                   AND g.status IN (:finishedStatuses)
                   AND g.settled_at >= :since
                   AND l.white_player_id IS NOT NULL
@@ -128,8 +135,7 @@ interface WatchHighlightsRepository : Repository<Game, String> {
                        END
                 FROM games g
                 JOIN lobby l ON l.id = g.id
-                WHERE g.settled IS TRUE
-                  AND g.stake_amount > 0
+                WHERE g.stake_amount > 0
                   AND g.status IN (:finishedStatuses)
                   AND g.settled_at >= :since
                   AND l.black_player_id IS NOT NULL
@@ -146,5 +152,65 @@ interface WatchHighlightsRepository : Repository<Game, String> {
         @Param("finishedStatuses") finishedStatuses: List<String>,
         @Param("since") since: Date,
         @Param("limit") limit: Int,
+    ): List<WatchEarnerRow>
+
+    /**
+     * What each of [userIds] made in the window `[from, to)`.
+     *
+     * The bounded twin of [findTopEarners], for a period-over-period delta. No
+     * `HAVING` and no `LIMIT`: last week's figure is allowed to be zero or
+     * negative, and that is precisely the comparison the arrow is drawing.
+     */
+    @Query(
+        value = """
+            SELECT u.id          AS "userId",
+                   u.nickname    AS "nickname",
+                   u.avatar_url  AS "avatarUrl",
+                   count(*)      AS "games",
+                   count(*) FILTER (WHERE p.won) AS "wins",
+                   sum(p.delta)  AS "profit"
+            FROM (
+                SELECT l.white_player_id AS user_id,
+                       g.winner_side = 'WHITE' AS won,
+                       CASE
+                           WHEN g.winner_side = 'WHITE'
+                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
+                           WHEN g.winner_side IS NULL THEN 0
+                           ELSE -g.stake_amount
+                       END AS delta
+                FROM games g
+                JOIN lobby l ON l.id = g.id
+                WHERE g.stake_amount > 0
+                  AND g.status IN (:finishedStatuses)
+                  AND g.settled_at >= :from
+                  AND g.settled_at < :to
+                  AND l.white_player_id IN (:userIds)
+                UNION ALL
+                SELECT l.black_player_id,
+                       g.winner_side = 'BLACK',
+                       CASE
+                           WHEN g.winner_side = 'BLACK'
+                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
+                           WHEN g.winner_side IS NULL THEN 0
+                           ELSE -g.stake_amount
+                       END
+                FROM games g
+                JOIN lobby l ON l.id = g.id
+                WHERE g.stake_amount > 0
+                  AND g.status IN (:finishedStatuses)
+                  AND g.settled_at >= :from
+                  AND g.settled_at < :to
+                  AND l.black_player_id IN (:userIds)
+            ) p
+            JOIN users u ON u.id = p.user_id
+            GROUP BY u.id, u.nickname, u.avatar_url
+        """,
+        nativeQuery = true,
+    )
+    fun findEarningsBetween(
+        @Param("finishedStatuses") finishedStatuses: List<String>,
+        @Param("from") from: Date,
+        @Param("to") to: Date,
+        @Param("userIds") userIds: Collection<Long>,
     ): List<WatchEarnerRow>
 }

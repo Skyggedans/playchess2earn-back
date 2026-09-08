@@ -16,7 +16,7 @@ interface PerformanceGameRow {
     val playedAt: Date
     val won: Boolean?
 
-    /** What the game moved for this player: 0 for anything unsettled or casual. */
+    /** What the game moved for this player: 0 for a casual game. */
     val delta: BigDecimal
     val ratingDelta: Int?
 }
@@ -38,9 +38,14 @@ interface GamePerformanceRepository : Repository<Game, String> {
      * would count a stake as a loss when the escrow is reserved and again when
      * it is released.
      *
-     * Unsettled and casual games still come back, with a zero delta. They are
-     * games the player played; they are not money that moved, and the caller
-     * counts the two populations separately.
+     * Casual games still come back, with a zero delta. They are games the player
+     * played; they are not money that moved, and the caller counts the two
+     * populations separately.
+     *
+     * Only the stake gates the money arm -- `settled` does not, for the reason
+     * spelled out on `WatchHighlightsRepository.findTopEarners`: it records
+     * whether the ledger moved, and it is false for every game while
+     * `money.enforce` is off.
      *
      * The window is measured on `coalesce(settled_at, updated_at, created_at)`,
      * the same expression the filter uses, so a casual game -- which never gets
@@ -56,8 +61,7 @@ interface GamePerformanceRepository : Repository<Game, String> {
                 SELECT coalesce(g.settled_at, g.updated_at, g.created_at) AS played_at,
                        g.winner_side = 'WHITE' AS won,
                        CASE
-                           WHEN g.settled IS NOT TRUE
-                               OR coalesce(g.stake_amount, 0) <= 0 THEN 0
+                           WHEN coalesce(g.stake_amount, 0) <= 0 THEN 0
                            WHEN g.winner_side = 'WHITE'
                                THEN g.stake_amount - coalesce(g.rake_amount, 0)
                            WHEN g.winner_side IS NULL THEN 0
@@ -74,8 +78,7 @@ interface GamePerformanceRepository : Repository<Game, String> {
                 SELECT coalesce(g.settled_at, g.updated_at, g.created_at),
                        g.winner_side = 'BLACK',
                        CASE
-                           WHEN g.settled IS NOT TRUE
-                               OR coalesce(g.stake_amount, 0) <= 0 THEN 0
+                           WHEN coalesce(g.stake_amount, 0) <= 0 THEN 0
                            WHEN g.winner_side = 'BLACK'
                                THEN g.stake_amount - coalesce(g.rake_amount, 0)
                            WHEN g.winner_side IS NULL THEN 0

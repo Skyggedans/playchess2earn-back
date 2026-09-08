@@ -91,7 +91,10 @@ class GamePerformanceRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `an unsettled result is not money yet`() {
+    fun `a reckoned result counts even though the ledger has not moved`() {
+        // `settled` records the ledger movement, and it is false for every game
+        // while money.enforce is off. The stake, rake and winner are stamped
+        // regardless, and the delta is made of those.
         board(
             "u1",
             white = zoe,
@@ -103,7 +106,7 @@ class GamePerformanceRepositoryTest : PostgresRepositoryTest() {
         )
 
         assertThat(rowsFor(zoe)).singleElement().satisfies({
-            assertThat(it.delta).isEqualByComparingTo("0")
+            assertThat(it.delta).isEqualByComparingTo("95")
         })
     }
 

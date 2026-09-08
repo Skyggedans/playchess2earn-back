@@ -231,7 +231,11 @@ class WatchHighlightsRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `an unsettled result is not money and does not count`() {
+    fun `a reckoned result counts even though the ledger has not moved`() {
+        // `settled` says the ledger moved, and it is false for every game while
+        // money.enforce is off -- which is every deployment until deposits ship.
+        // The stake, the rake and the winner are stamped either way, and they are
+        // what this rail is made of.
         board(
             "u1",
             white = zoe,
@@ -242,6 +246,26 @@ class WatchHighlightsRepositoryTest : PostgresRepositoryTest() {
             stake = BigDecimal("100"),
             rake = BigDecimal("5"),
             settled = false,
+            settledAt = Date.from(now.minusSeconds(3600)),
+        )
+
+        assertThat(highlights.findTopEarners(finished, midnight, 5)).singleElement().satisfies({
+            assertThat(it.nickname).isEqualTo("zugzwang_zoe")
+            assertThat(it.profit).isEqualByComparingTo("95")
+        })
+    }
+
+    @Test
+    fun `a casual game is not money and does not count`() {
+        board(
+            "c1",
+            white = zoe,
+            black = rook,
+            bet = BigDecimal.ZERO,
+            status = GameStatus.RESIGN,
+            winner = GameSide.WHITE,
+            stake = BigDecimal.ZERO,
+            rake = BigDecimal.ZERO,
             settledAt = Date.from(now.minusSeconds(3600)),
         )
 
