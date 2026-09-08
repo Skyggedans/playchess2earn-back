@@ -47,10 +47,14 @@ data class PlayerStats(
      * Net over the player's staked finished games: the stake less the rake when
      * they won, the stake when they lost, nothing on a draw. Can be negative.
      */
-    @Column(name = "total_won", nullable = false)
+    // Precision and length are spelled out because `ddl-auto=update` runs after
+    // Flyway and rewrites any column whose mapping disagrees with the migration:
+    // without these it widened total_won to numeric(38,2) and last_form to
+    // varchar(255) behind V114's back.
+    @Column(name = "total_won", nullable = false, precision = 19, scale = 2)
     val totalWon: BigDecimal = BigDecimal.ZERO,
     /** Mean stake over their staked games; null when they have never staked. */
-    @Column(name = "avg_stake")
+    @Column(name = "avg_stake", precision = 19, scale = 2)
     val avgStake: BigDecimal? = null,
     @Column(name = "last_game_at")
     val lastGameAt: Date? = null,
@@ -58,7 +62,7 @@ data class PlayerStats(
     @Column(name = "last_trend", nullable = false)
     val lastTrend: Int = 0,
     /** Last up-to-5 results, oldest→newest, as "W"/"D"/"L" characters. */
-    @Column(name = "last_form", nullable = false)
+    @Column(name = "last_form", nullable = false, length = 5)
     val lastForm: String = "",
     @Column(name = "computed_at", nullable = false)
     val computedAt: Date = Date(0),
