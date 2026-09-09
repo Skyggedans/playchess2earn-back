@@ -143,6 +143,10 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/follows/{userId}/count"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/ratings"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/rating-history"), permitAll)
+                // Same audience as the two above: the statistics panel is drawn
+                // on a stranger's profile, and every figure in it is derived
+                // from games that are already public.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/stats"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation/events"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/trophies"), permitAll)

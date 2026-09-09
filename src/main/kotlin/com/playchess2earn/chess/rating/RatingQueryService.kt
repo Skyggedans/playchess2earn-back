@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service
 import kotlin.math.roundToInt
 
 
+/** How many game ids go into one `in` list. */
+private const val OPPONENT_CHUNK = 500
+
 /** Read side for the profile rating card: current standings + history series. */
 @Service
 class RatingQueryService(
@@ -28,6 +31,27 @@ class RatingQueryService(
                 lastPlayedAt = row.lastPlayedAt?.toEpochMilli(),
             )
         }
+
+    /**
+     * Mean opponent rating over [gameIds], as those opponents stood after each
+     * of those games. Null when none of them was rated.
+     *
+     * Chunked because the caller passes a whole history and an unbounded `in`
+     * list is a query nobody can plan.
+     */
+    fun averageOpponentRating(userId: Long, gameIds: Collection<String>): Int? {
+        if (gameIds.isEmpty()) return null
+
+        val summed = gameIds.chunked(OPPONENT_CHUNK).map { chunk ->
+            ratingHistoryRepository.sumOpponentRatings(chunk, userId)
+        }
+
+        val count = summed.sumOf { it.count }
+
+        if (count == 0L) return null
+
+        return (summed.sumOf { it.total } / count).roundToInt()
+    }
 
     fun getHistory(userId: Long, variant: GameVariant, speed: Speed): List<RatingHistoryPointDto> =
         ratingHistoryRepository

@@ -25,6 +25,30 @@ interface RatingHistoryRepository : JpaRepository<RatingHistory, Long> {
     ): List<RatingHistory>
 
     /**
+     * The sum and count of the OTHER side's post-game ratings over [gameIds].
+     *
+     * Sum and count rather than the rows, because the caller only wants a mean
+     * and a heavy player's history is thousands of games — and rather than a
+     * single `avg`, because the caller has to chunk [gameIds] to keep the `in`
+     * list sane and means do not add up.
+     *
+     * "As it was after that game", never as they are rated today. Averaging the
+     * opponents' current ratings would describe the past with the present, which
+     * is the same reason PGN export leaves WhiteElo/BlackElo out.
+     */
+    @Query(
+        """
+        select new com.playchess2earn.chess.rating.RatingSum(
+            coalesce(sum(h.rating), 0.0),
+            count(h)
+        )
+        from RatingHistory h
+        where h.gameId in :gameIds and h.user.id <> :userId
+        """
+    )
+    fun sumOpponentRatings(gameIds: Collection<String>, userId: Long): RatingSum
+
+    /**
      * Each user's earliest rating in a category at or after [since] — one query
      * for a whole leaderboard page.
      *
