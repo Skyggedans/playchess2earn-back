@@ -405,7 +405,13 @@ class CryptoAutoWithdrawalServiceTest {
         // leave this assertion — and every other test in the file — green,
         // because nothing else observes what the event carries.
         verify(eventPublisher).publishEvent(
-            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("200"), autoApproved = false),
+            AutoWithdrawalFiledEvent(
+                userId = 1L,
+                amountUsd = BigDecimal("200"),
+                autoApproved = false,
+                // The bell has to be able to reach this very request.
+                withdrawalId = 1L,
+            ),
         )
     }
 
@@ -452,7 +458,13 @@ class CryptoAutoWithdrawalServiceTest {
         service.runFor(instruction(threshold = "50"))
 
         verify(eventPublisher).publishEvent(
-            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = false),
+            AutoWithdrawalFiledEvent(
+                userId = 1L,
+                amountUsd = BigDecimal("130"),
+                autoApproved = false,
+                // The bell has to be able to reach this very request.
+                withdrawalId = 1L,
+            ),
         )
     }
 
@@ -479,7 +491,13 @@ class CryptoAutoWithdrawalServiceTest {
         service.runFor(instruction(threshold = "50"))
 
         verify(eventPublisher).publishEvent(
-            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = true),
+            AutoWithdrawalFiledEvent(
+                userId = 1L,
+                amountUsd = BigDecimal("130"),
+                autoApproved = true,
+                // The bell has to be able to reach this very request.
+                withdrawalId = 1L,
+            ),
         )
     }
 
@@ -493,7 +511,13 @@ class CryptoAutoWithdrawalServiceTest {
         service.runFor(instruction(threshold = "50"))
 
         verify(eventPublisher).publishEvent(
-            AutoWithdrawalFiledEvent(userId = 1L, amountUsd = BigDecimal("130"), autoApproved = false),
+            AutoWithdrawalFiledEvent(
+                userId = 1L,
+                amountUsd = BigDecimal("130"),
+                autoApproved = false,
+                // The bell has to be able to reach this very request.
+                withdrawalId = 1L,
+            ),
         )
     }
 }

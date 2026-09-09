@@ -497,7 +497,12 @@ class NotificationService(
     fun onAutoWithdrawalFiled(event: AutoWithdrawalFiledEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverAutoWithdrawalFiled(user, event.amountUsd, event.autoApproved)
+        self.deliverAutoWithdrawalFiled(
+            user,
+            event.amountUsd,
+            event.autoApproved,
+            event.withdrawalId,
+        )
     }
 
     @Transactional
@@ -505,6 +510,7 @@ class NotificationService(
         user: User,
         amountUsd: BigDecimal,
         autoApproved: Boolean,
+        withdrawalId: Long,
     ) {
         deliverInApp(
             Notification(
@@ -520,6 +526,9 @@ class NotificationService(
                 toUser = user,
                 // Escaped so the literal dollar sign survives the template.
                 message = "${'$'}$amountUsd",
+                // Without this the bell lands on the wallet at large, while the
+                // screen that renders this very request already exists.
+                targetId = withdrawalId.toString(),
             ),
         )
     }

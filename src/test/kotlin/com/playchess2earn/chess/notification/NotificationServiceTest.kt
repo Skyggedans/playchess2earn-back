@@ -118,6 +118,44 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `a filed auto-withdrawal carries the request id onto the row`() {
+        // Without the id on the row, linkFor falls back to the wallet at large
+        // and the fix to the route map is silently dead. This is the half that
+        // a test of the map alone cannot see.
+        given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
+
+        service.deliverAutoWithdrawalFiled(
+            user(7, "bob"),
+            BigDecimal("42.50"),
+            autoApproved = false,
+            withdrawalId = 88,
+        )
+
+        val saved = savedNotification()
+
+        assertThat(saved.type).isEqualTo(NotificationType.AUTO_WITHDRAWAL_FILED)
+        assertThat(saved.targetId).isEqualTo("88")
+        assertThat(linkFor(saved)).isEqualTo("/wallet/withdraw/88")
+    }
+
+    @Test
+    fun `an approved auto-withdrawal points at the same request`() {
+        given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
+
+        service.deliverAutoWithdrawalFiled(
+            user(7, "bob"),
+            BigDecimal("42.50"),
+            autoApproved = true,
+            withdrawalId = 88,
+        )
+
+        val saved = savedNotification()
+
+        assertThat(saved.type).isEqualTo(NotificationType.AUTO_WITHDRAWAL_APPROVED)
+        assertThat(linkFor(saved)).isEqualTo("/wallet/withdraw/88")
+    }
+
+    @Test
     fun `push on persists, pushes over STOMP and to devices, and sends no email`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(friendsSocial(7, push = true, email = false))
 

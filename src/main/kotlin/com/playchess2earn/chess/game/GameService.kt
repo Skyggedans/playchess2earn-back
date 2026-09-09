@@ -9,6 +9,7 @@ import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.lobby.isRated
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
@@ -476,6 +477,8 @@ class GameService(
                 stake = stake,
                 money = money,
                 playedAt = (game.updatedAt ?: game.createdAt)?.time ?: 0L,
+                isRated = lobby.isRated,
+                isTournament = lobby.type == GameType.TOURNAMENT,
                 fairPlayRefund = refunds[game.id]?.refundedAmount,
                 fairPlayCaseId = refunds[game.id]?.caseId,
                 fairPlayRatingRestored = refunds[game.id]?.ratingRestored,
@@ -1268,12 +1271,7 @@ class GameService(
         val white = lobby.whitePlayer
         val black = lobby.blackPlayer
 
-        // A tournament game carries no stake — the tournament holds the money —
-        // so rating it on the bet alone would silently make every arena game
-        // casual, contradicting the "Rated" chip the tournament page shows.
-        val isRated = lobby.bet > BigDecimal.ZERO || lobby.type == GameType.TOURNAMENT
-
-        if (!isRated || white?.id == null || black?.id == null) {
+        if (!lobby.isRated || white?.id == null || black?.id == null) {
             return game
         }
 

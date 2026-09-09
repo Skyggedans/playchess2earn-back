@@ -26,6 +26,16 @@ data class GameHistoryDto(
     val money: BigDecimal,
     val playedAt: Long,
     /**
+     * Whether this game counted for rating — see `LobbyGame.isRated`.
+     *
+     * Sent rather than inferred: the client used to read `stake > 0`, which is
+     * only half the rule, so every free tournament game was shown as casual and
+     * its rating change hidden.
+     */
+    val isRated: Boolean = false,
+    /** Whether it was played inside a tournament. */
+    val isTournament: Boolean = false,
+    /**
      * Set only when a Tribunal confirmed the opponent cheated in THIS game and
      * the stake plus the platform's fee were paid back.
      *

@@ -247,6 +247,11 @@ data class AutoWithdrawalFiledEvent(
     val userId: Long,
     val amountUsd: BigDecimal,
     val autoApproved: Boolean,
+    /**
+     * The withdrawal the notification is about, so its bell can land on the
+     * request's own status screen rather than on the wallet at large.
+     */
+    val withdrawalId: Long,
 )
 
 /**

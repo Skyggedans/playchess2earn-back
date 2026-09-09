@@ -12,6 +12,22 @@ import java.security.SecureRandom
 import java.util.*
 
 
+/**
+ * Whether a finished game off this posting counts for rating.
+ *
+ * A tournament game carries no stake — the tournament holds the money — so
+ * rating it on the bet alone would silently make every arena game casual,
+ * contradicting the "Rated" chip the tournament page shows.
+ *
+ * One definition because it has to be one answer: `GameService.settleRating`
+ * decides whether Glicko-2 runs, and the profile's game history decides what to
+ * call the row. They were the same expression written twice, and the history
+ * only had half of it — so a free tournament game was labelled casual, and its
+ * real rating change was hidden behind that label.
+ */
+val LobbyGame.isRated: Boolean
+    get() = bet > BigDecimal.ZERO || type == GameType.TOURNAMENT
+
 @Entity
 @Table(name = "lobby")
 class LobbyGame(

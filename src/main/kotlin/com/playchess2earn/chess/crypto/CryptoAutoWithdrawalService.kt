@@ -174,6 +174,7 @@ class CryptoAutoWithdrawalService(
                 userId = instruction.user.id!!,
                 amountUsd = amount,
                 autoApproved = withdrawal.status == CryptoWithdrawalStatus.APPROVED,
+                withdrawalId = withdrawal.id!!,
             ),
         )
 

@@ -67,6 +67,30 @@ class NotificationLinkTest {
     }
 
     @Test
+    fun `a filed auto-withdrawal opens that request, not the wallet at large`() {
+        listOf(
+            NotificationType.AUTO_WITHDRAWAL_FILED,
+            NotificationType.AUTO_WITHDRAWAL_APPROVED,
+        ).forEach { type ->
+            assertThat(linkFor(notification(type, targetId = "88")))
+                .`as`("%s", type)
+                .isEqualTo("/wallet/withdraw/88")
+        }
+    }
+
+    @Test
+    fun `a withdrawal notification with no target still lands somewhere useful`() {
+        listOf(
+            NotificationType.AUTO_WITHDRAWAL_FILED,
+            NotificationType.AUTO_WITHDRAWAL_APPROVED,
+        ).forEach { type ->
+            assertThat(linkFor(notification(type)))
+                .`as`("%s", type)
+                .isEqualTo("/@me/wallet")
+        }
+    }
+
+    @Test
     fun `tournament types open the tournament named by targetId`() {
         assertThat(linkFor(notification(NotificationType.TOURNAMENT_STARTING, targetId = "t7")))
             .isEqualTo("/tournament/t7")

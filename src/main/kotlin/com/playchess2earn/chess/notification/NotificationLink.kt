@@ -75,8 +75,13 @@ fun linkFor(notification: Notification): String {
         NotificationType.TRIBUNAL_APPEAL_DECIDED,
         -> APPEAL
 
+        // The request's own status screen, which has existed the whole time —
+        // these two used to land on the wallet and leave the reader to find the
+        // row themselves.
         NotificationType.AUTO_WITHDRAWAL_FILED,
         NotificationType.AUTO_WITHDRAWAL_APPROVED,
+        -> target?.let { "/wallet/withdraw/$it" } ?: MY_WALLET
+
         NotificationType.DEPOSIT_CREDITED,
         -> MY_WALLET
 
