@@ -17,10 +17,19 @@ class RatingService(
     private val ratingHistoryRepository: RatingHistoryRepository,
     private val userService: UserService,
 ) {
-    /** Per-game integer rating change for each side of a finished rated game. */
+    /**
+     * Per-game integer rating change for each side of a finished rated game,
+     * and the rating each side is left on.
+     *
+     * The "after" figures are returned rather than re-read because they cannot
+     * be recovered later: Glicko-2 is path-dependent, so once the next game is
+     * settled there is no way back to what this one produced.
+     */
     data class Settlement(
         val whiteDelta: Int,
         val blackDelta: Int,
+        val whiteAfter: Int,
+        val blackAfter: Int,
     )
 
     /**
@@ -72,7 +81,12 @@ class RatingService(
         refreshHeadline(white)
         refreshHeadline(black)
 
-        return Settlement(whiteDelta, blackDelta)
+        return Settlement(
+            whiteDelta = whiteDelta,
+            blackDelta = blackDelta,
+            whiteAfter = whiteNew.rating.roundToInt(),
+            blackAfter = blackNew.rating.roundToInt(),
+        )
     }
 
     /**

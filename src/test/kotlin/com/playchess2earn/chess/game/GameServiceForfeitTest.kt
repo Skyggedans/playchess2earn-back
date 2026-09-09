@@ -136,7 +136,7 @@ class GameServiceForfeitTest {
         given(gameMapper.mapToStompShortDto(nn(any(StompGameDto::class.java))))
             .willReturn(StompGameShortDto(id = "g1"))
         given(ratingService.settle(nn(any()), nn(any()), nn(any()), anyDouble(), anyString()))
-            .willReturn(RatingService.Settlement(whiteDelta = -8, blackDelta = 8))
+            .willReturn(RatingService.Settlement(whiteDelta = -8, blackDelta = 8, whiteAfter = 1492, blackAfter = 1508))
         given(
             moneyService.settle(
                 anyString(),

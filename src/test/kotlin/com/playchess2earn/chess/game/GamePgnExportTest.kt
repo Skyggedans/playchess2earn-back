@@ -227,7 +227,7 @@ class GamePgnExportTest {
         given(userService.getAuthenticatedUser(nn(any()))).willReturn(user(nickname))
         given(gameService.exportPgn(anyLong(), nn(any()))).willReturn("")
 
-        return GameController(gameService, userService)
+        return GameController(gameService, mock(HeadToHeadService::class.java), userService)
             .exportPgn(authentication, GamePgnRequest(gameIds = listOf("g1")))
             .headers
     }

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.game.dto.GamePgnRequest
 import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.game.dto.GameRoundDto
+import com.playchess2earn.chess.game.dto.HeadToHeadDto
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
@@ -27,6 +28,7 @@ import java.util.Date
 @RequestMapping("/game")
 class GameController(
     private val gameService: GameService,
+    private val headToHeadService: HeadToHeadService,
     private val userService: UserService,
 ) {
     @GetMapping("/history/{userId}")
@@ -86,6 +88,17 @@ class GameController(
     fun getRounds(
         @PathVariable gameId: String,
     ): List<GameRoundDto> = gameService.getRounds(gameId)
+
+    /**
+     * Every board these two players have finished against each other.
+     *
+     * Public, like the board it is opened from: it says nothing a spectator
+     * cannot already read off the two profiles.
+     */
+    @GetMapping("/{gameId}/h2h")
+    fun getHeadToHead(
+        @PathVariable gameId: String,
+    ): HeadToHeadDto = headToHeadService.forGame(gameId)
 
     @GetMapping("/{gameId}/rounds/{roundNumber}")
     fun getRound(

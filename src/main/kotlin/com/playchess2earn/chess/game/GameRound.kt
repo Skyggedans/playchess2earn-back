@@ -80,6 +80,26 @@ class GameRound(
     /** Mirrors `Game.concludedBy` for this round — see that field for why. */
     @Column(name = "concluded_by")
     var concludedBy: String? = null,
+    /**
+     * What this board did to each player's rating, and where it left them.
+     *
+     * Per round, unlike [Game.whiteRatingDelta], which sums every round of the
+     * match — the head-to-head panel lists boards, so it needs the board's own
+     * numbers. Written once at settlement (`GameService.settleRating`) and never
+     * touched again.
+     *
+     * Null for a casual round (nothing was rated) and for every round played
+     * before V115 — Glicko-2 is path-dependent, so there is no honest value to
+     * backfill.
+     */
+    @Column(name = "white_rating_delta")
+    var whiteRatingDelta: Int? = null,
+    @Column(name = "black_rating_delta")
+    var blackRatingDelta: Int? = null,
+    @Column(name = "white_rating_after")
+    var whiteRatingAfter: Int? = null,
+    @Column(name = "black_rating_after")
+    var blackRatingAfter: Int? = null,
 ) : AbstractEntity()
 
 data class GameRoundId(

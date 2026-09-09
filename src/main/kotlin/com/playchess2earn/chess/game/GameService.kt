@@ -1313,6 +1313,8 @@ class GameService(
 
         publishStakeSettled(game, lobby.id, lobby.bet, payout, whiteId, blackId)
 
+        stampRoundRating(game, settlement)
+
         return game.copy(
             whiteRatingDelta = (game.whiteRatingDelta ?: 0) + settlement.whiteDelta,
             blackRatingDelta = (game.blackRatingDelta ?: 0) + settlement.blackDelta,
@@ -1323,6 +1325,36 @@ class GameService(
             // money moved, and updatedAt drifts with every later write.
             settledAt = Date(),
         )
+    }
+
+    /**
+     * Records on the round itself what this board did to both ratings.
+     *
+     * The match row accumulates its deltas across every round, so it cannot
+     * answer "what did THIS board cost me" — which is exactly the question the
+     * head-to-head panel asks of each row. Captured here because it is
+     * unrecoverable afterwards: Glicko-2 is path-dependent.
+     *
+     * `syncCurrentRound` mirrors the game onto the round on every save but does
+     * not list these fields, so it will not overwrite them. A missing round row
+     * is a no-op rather than a failure — a settled round has always been synced
+     * at least once already, and losing a rating footnote is not worth failing
+     * the settlement that carries the money.
+     */
+    private fun stampRoundRating(
+        game: Game,
+        settlement: RatingService.Settlement,
+    ) {
+        val round =
+            gameRoundRepository.findByGameIdAndNumber(game.id, game.currentRoundNumber)
+                ?: return
+
+        round.whiteRatingDelta = settlement.whiteDelta
+        round.blackRatingDelta = settlement.blackDelta
+        round.whiteRatingAfter = settlement.whiteAfter
+        round.blackRatingAfter = settlement.blackAfter
+
+        gameRoundRepository.save(round)
     }
 
     /**
