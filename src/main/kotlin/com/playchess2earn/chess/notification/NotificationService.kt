@@ -742,6 +742,15 @@ class NotificationService(
         self.sendFriendshipDeclined(byUser, toUser)
     }
 
+    /**
+     * A withdrawn request takes its notification with it, and sends none of its
+     * own: the addressee is not told about a request that no longer stands.
+     */
+    @ApplicationModuleListener
+    fun onFriendshipRequestCancelled(event: FriendshipRequestCancelledEvent) {
+        deleteRequestNotifications(toUserId = event.addresseeId, fromUserId = event.requesterId)
+    }
+
     @ApplicationModuleListener
     fun onFriendshipRemoved(event: FriendshipRemovedEvent) {
         val byUser =

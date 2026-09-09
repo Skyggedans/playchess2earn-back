@@ -143,6 +143,19 @@ data class FriendshipRequestDeclinedEvent(
     val addresseeId: Long,
 )
 
+/**
+ * The requester withdrew a request the addressee had not answered.
+ *
+ * Deliberately NOT the mirror of [FriendshipRequestDeclinedEvent]: declining is
+ * an answer and the requester is told, withdrawing is a retraction and the
+ * addressee is not. All it does is take back the pending notification, which may
+ * well never have been read.
+ */
+data class FriendshipRequestCancelledEvent(
+    val requesterId: Long,
+    val addresseeId: Long,
+)
+
 data class FriendshipRemovedEvent(
     val removedByUserId: Long,
     val otherUserId: Long,

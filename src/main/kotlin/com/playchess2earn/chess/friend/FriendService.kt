@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.event.FriendshipRemovedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestAcceptedEvent
+import com.playchess2earn.chess.shared.event.FriendshipRequestCancelledEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestDeclinedEvent
 import com.playchess2earn.chess.shared.event.FriendshipRequestedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -149,6 +150,26 @@ class FriendService(
 
         friendRepository.delete(edge)
         eventPublisher.publishEvent(FriendshipRequestDeclinedEvent(requesterId, viewer.id!!))
+    }
+
+    /**
+     * Withdraw the request [viewer] sent to [targetId].
+     *
+     * Its own method rather than a branch of [remove]: that one publishes
+     * [FriendshipRemovedEvent], which says a friendship ended, and no friendship
+     * ever existed here.
+     */
+    @Transactional
+    fun cancelRequest(viewer: User, targetId: Long) {
+        val edge = friendRepository.findEdge(viewer.id!!, targetId)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No such request")
+
+        if (edge.status != FriendshipStatus.PENDING || edge.requester.id != viewer.id) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "No pending request to this user")
+        }
+
+        friendRepository.delete(edge)
+        eventPublisher.publishEvent(FriendshipRequestCancelledEvent(viewer.id!!, targetId))
     }
 
     @Transactional

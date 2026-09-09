@@ -47,6 +47,12 @@ class FriendController(
         friendService.decline(userService.getAuthenticatedUser(authentication), userId)
     }
 
+    /** Withdraw a request the viewer sent and [userId] has not answered. */
+    @DeleteMapping("/{userId}/request")
+    fun cancelRequest(@PathVariable userId: Long, authentication: Authentication) {
+        friendService.cancelRequest(userService.getAuthenticatedUser(authentication), userId)
+    }
+
     @DeleteMapping("/{userId}")
     fun remove(@PathVariable userId: Long, authentication: Authentication) {
         friendService.remove(userService.getAuthenticatedUser(authentication), userId)
