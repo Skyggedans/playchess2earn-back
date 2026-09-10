@@ -22,4 +22,21 @@ data class GameLimitsProperties(
      * games are not capped.
      */
     val maxStakedRounds: Int = 20,
+    /**
+     * Seconds handed to the opponent by one press of the "+15 sec" button.
+     *
+     * A server constant rather than a number on the wire: the interaction frame
+     * carries an action and an interaction and nothing else, and a
+     * client-supplied quantity of time in a game played for money is not a thing
+     * to invent a slot for.
+     */
+    val addTimeSeconds: Long = 15,
+    /**
+     * How many times one player may do it per round.
+     *
+     * A rate limit, not a fairness rule — the gesture can only ever help the
+     * other player, so the only thing to defend against is a client sending it
+     * in a loop.
+     */
+    val addTimeMaxPerPlayer: Int = 5,
 )

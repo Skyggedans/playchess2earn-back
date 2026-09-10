@@ -548,6 +548,7 @@ class GameService(
                 GameInteraction.REVERT_MOVE -> revertMove(interaction, authenticatedUser, game)
                 GameInteraction.CANCEL_GAME -> cancelGame(authenticatedUser, game)
                 GameInteraction.REMATCH -> rematch(interaction, authenticatedUser, game)
+                GameInteraction.ADD_TIME -> addTime(authenticatedUser, game)
             }
 
         val gameDto = self.saveGame(updatedGame)
@@ -1283,6 +1284,101 @@ class GameService(
         user: User,
     ): GameSide = if (game.whitePlayerNickname == user.nickname) GameSide.WHITE else GameSide.BLACK
 
+    /**
+     * Hand the opponent [GameLimitsProperties.addTimeSeconds] more on their clock.
+     *
+     * Always the opponent's clock, never your own — which is the whole safety
+     * argument. The gesture can only help the other player, so there is no
+     * exploit to design against and no need to gate it on whose move it is; the
+     * cap below is only there so a client cannot send it in a loop.
+     */
+    private fun addTime(
+        user: User,
+        game: Game,
+    ): Game {
+        if (game.lobby.timeLimit != GameTimeLimit.LIMITED || !game.status.isInProgress) {
+            throw GameException(
+                StompErrorCode.UNABLE_TO_ADD_TIME,
+                "Game has no running clock to credit",
+                game.id,
+            )
+        }
+
+        val giver = getSideByNickname(game, user)
+
+        if (!claimAddTime(game, giver)) return game
+
+        val target = giver.negate()
+        val bonus = (gameLimits.addTimeSeconds * MILLIS_PER_SECOND).toInt()
+
+        // The stored time is what was left as of the last move; the live figure
+        // is derived from it by subtracting elapsed. Adding here therefore
+        // survives every later recompute, for the side on move and the side
+        // waiting alike.
+        val credited =
+            if (target == GameSide.WHITE) {
+                game.copy(whitePlayerTime = game.whitePlayerTime + bonus)
+            } else {
+                game.copy(blackPlayerTime = game.blackPlayerTime + bonus)
+            }
+
+        extendGameTimerDeadline(game.id, target, bonus.toLong())
+
+        return credited
+    }
+
+    /**
+     * Whether this player has any gifts left this round.
+     *
+     * Counted in Redis under the game's own key rather than a column, because it
+     * is a rate limit on a gesture and not a fact about the game worth keeping.
+     * A Redis that cannot answer lets the gift through: failing open costs at
+     * most some extra seconds handed to an opponent, and failing closed would
+     * silently break a working button.
+     */
+    private fun claimAddTime(
+        game: Game,
+        giver: GameSide,
+    ): Boolean =
+        try {
+            val key = "$ADD_TIME_COUNT::${game.id}::${game.currentRoundNumber}::$giver"
+            val used = redisTemplate.opsForValue().increment(key) ?: return true
+
+            if (used == 1L) redisTemplate.expire(key, Duration.ofDays(1).toSeconds(), TimeUnit.SECONDS)
+
+            used <= gameLimits.addTimeMaxPerPlayer
+        } catch (e: Exception) {
+            log.warn("Could not count added time for game {}: {}", game.id, e.message)
+
+            true
+        }
+
+    /**
+     * Pushes a running clock's deadline out without restarting it.
+     *
+     * [updateGameTimersCache] recomputes `now + timeLeft`, which is right at the
+     * instant a move hands the clock over and wrong at every other instant — it
+     * would hand back the time the mover has already spent on the current move.
+     * A credit moves the deadline by exactly what was granted and leaves the
+     * elapsed part alone.
+     *
+     * Only the running clock has a deadline at all, so crediting the waiting
+     * side needs nothing here: the stored field is enough, and their deadline is
+     * computed fresh when the clock reaches them.
+     */
+    private fun extendGameTimerDeadline(
+        gameId: String,
+        side: GameSide,
+        byMs: Long,
+    ) {
+        val timers = getGameTimersFromCache(gameId) ?: return
+
+        if (timers.side != side) return
+
+        self.getGameTimers(gameId, side, timers.expiration + byMs)
+        redisTemplate.opsForZSet().incrementScore(TIMER_DEADLINES, gameId, byMs.toDouble())
+    }
+
     private fun resign(
         user: User,
         game: Game,
@@ -1939,6 +2035,11 @@ class GameService(
 
         /** Half-moves without a capture or a pawn move that make a draw automatic. */
         private const val FIFTY_MOVE_PLIES = 100
+
+        private const val MILLIS_PER_SECOND = 1_000L
+
+        /** Redis key prefix counting how much time each side has given away. */
+        private const val ADD_TIME_COUNT = "game_add_time"
 
         // The same, for the disconnect grace window. Its own prefix so a game can
         // be claimed independently by each of the two deadline sweeps.
