@@ -17,6 +17,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -78,10 +79,10 @@ class GameServiceAbandonTest {
 
     private fun <T> nn(value: T?): T = value as T
 
-    private fun lobby() =
+    private fun lobby(bet: BigDecimal = BigDecimal.ZERO) =
         LobbyGame(
             id = "g1",
-            bet = BigDecimal.ZERO,
+            bet = bet,
             timeLimit = GameTimeLimit.UNLIMITED,
             variant = GameVariant.CLASSIC,
             recordable = true,
@@ -96,9 +97,10 @@ class GameServiceAbandonTest {
         white: String? = null,
         black: String? = null,
         halfMoves: Int = 0,
+        bet: BigDecimal = BigDecimal.ZERO,
     ) = Game(
         id = "g1",
-        lobby = lobby(),
+        lobby = lobby(bet),
         allMoves = emptyList(),
         timeLimit = GameTimeLimit.UNLIMITED,
         status = status,
@@ -268,5 +270,39 @@ class GameServiceAbandonTest {
         assertThat(statuses.value).allMatch { it.isInProgress }
         // threshold ~ now - 24h (allow a few seconds of drift)
         assertThat(threshold.value.time).isBetween(before.time - 5000, before.time + 5000)
+    }
+
+    @Test
+    fun stampsTheRefundOnAVoidedGame() {
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(GameStatus.PROGRESS, bet = BigDecimal("10"))))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+        given(moneyService.cancelReserve(anyString())).willReturn(true)
+
+        service.abandonStaleGame("g1")
+
+        // The voided game has to be able to state its own refund: the result
+        // screen's payout breakdown bails out entirely on a null stake.
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.stakeAmount).isEqualByComparingTo("10")
+        assertThat(saved.value.rakeAmount).isEqualByComparingTo("0")
+        assertThat(saved.value.settled).isTrue()
+        assertThat(saved.value.settledAt).isNotNull()
+    }
+
+    @Test
+    fun refundsBeforePublishingTheFrameThatStatesIt() {
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(GameStatus.PROGRESS, bet = BigDecimal("10"))))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.abandonStaleGame("g1")
+
+        val order = inOrder(moneyService, self)
+        order.verify(moneyService).cancelReserve("g1")
+        order.verify(self).saveGame(nn(any(Game::class.java)))
     }
 }

@@ -215,4 +215,47 @@ class MoneyServiceSettleTest {
         assertThat(available(1L)).isEqualByComparingTo("109.50")
         assertThat(available(2L)).isEqualByComparingTo("90")
     }
+
+    @Test
+    fun `cancelling a game reserve hands both stakes back and says that it did`() {
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+
+        val released = service.cancelReserve("lobby-1")
+
+        // Asserted on money rather than on calls: a test that mocks MoneyService
+        // can only assert the ABSENCE of a refund, which is what let a cancelled
+        // game keep both stakes locked in escrow for as long as it did.
+        assertThat(released).isTrue()
+        assertThat(available(1L)).isEqualByComparingTo("100")
+        assertThat(available(2L)).isEqualByComparingTo("100")
+        assertThat(pending(1L)).isEqualByComparingTo("0")
+        assertThat(pending(2L)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `cancelling twice reports the second run moved nothing`() {
+        val white = user(1L)
+        seed(white, "100")
+        val service = service()
+
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.cancelReserve("lobby-1")
+
+        assertThat(service.cancelReserve("lobby-1")).isFalse()
+        assertThat(available(1L)).isEqualByComparingTo("100")
+    }
+
+    @Test
+    fun `cancelling reports nothing moved when enforcement is off`() {
+        val unenforced = MoneyService(userBalanceRepository, balanceTransactionRepository, MoneyProperties(enforce = false))
+
+        assertThat(unenforced.cancelReserve("lobby-1")).isFalse()
+    }
 }

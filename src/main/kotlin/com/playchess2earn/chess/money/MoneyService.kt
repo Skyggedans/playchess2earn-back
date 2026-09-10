@@ -106,16 +106,31 @@ class MoneyService(
 
     fun cancelReserve(lobbyGameId: String) = cancelReserve(REF_LOBBY_GAME, lobbyGameId)
 
-    /** Refunds every escrow held under one reference, whoever holds it. */
+    /**
+     * Refunds every escrow held under one reference, whoever holds it.
+     *
+     * Returns whether the ledger actually moved: false when enforcement is off,
+     * and false on a re-run, because the first call left nothing held. Callers
+     * that go on to tell the player what happened need to know the difference —
+     * a result screen saying "balance now $115.50" over money that never moved
+     * is worse than one that admits nothing has settled yet.
+     */
     fun cancelReserve(
         referenceType: String,
         referenceId: String,
-    ) {
-        if (!moneyProperties.enforce) return
+    ): Boolean {
+        if (!moneyProperties.enforce) return false
+
+        var released = false
 
         heldByUser(referenceType, referenceId).forEach { (userId, held) ->
-            if (held > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, held)
+            if (held > BigDecimal.ZERO) {
+                releaseReserve(userId, referenceType, referenceId, held)
+                released = true
+            }
         }
+
+        return released
     }
 
     /**

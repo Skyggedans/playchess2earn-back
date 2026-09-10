@@ -971,10 +971,12 @@ class GameService(
 
         cleanUp(game)
 
-        val dto = self.saveGame(game.copy(status = GameStatus.CANCEL))
-        publishGameState(dto)
+        // Refund first so the saved row can state what the refund did; the frame
+        // published below is the one the result screen reads.
+        val refunded = moneyService.cancelReserve(game.lobby.id)
 
-        moneyService.cancelReserve(game.lobby.id)
+        val dto = self.saveGame(stampRefund(game.copy(status = GameStatus.CANCEL), refunded))
+        publishGameState(dto)
 
         if (isPlayerAtFault(game)) penalizeAbandoner(game)
 
@@ -1065,11 +1067,21 @@ class GameService(
             )
         }
 
-        moneyService.takeCommission(user)
         cleanUp(game)
 
-        return game.copy(
-            status = GameStatus.CANCEL,
+        // Refund before the penalty, not after. takeCommission charges
+        // min(available, cancelPenalty), and until the escrow is released the
+        // stake is still sitting in pendingAmount — so charging first reads an
+        // available balance the player does not actually have.
+        val refunded = moneyService.cancelReserve(game.lobby.id)
+
+        moneyService.takeCommission(user)
+
+        return stampRefund(
+            game.copy(
+                status = GameStatus.CANCEL,
+            ),
+            refunded,
         )
     }
 
@@ -1260,6 +1272,42 @@ class GameService(
                 blackPlayerScore = game.blackPlayerScore + 1,
             )
         }
+
+    /**
+     * Records what a voided game settled for: both stakes back, no rake, now.
+     *
+     * Deliberately not [settleRating]. A cancelled game has no result — nothing
+     * is rated, nobody is paid, and the two stakes were never a pot. Routing a
+     * cancel through the settler would move Glicko-2 on a game that had no
+     * outcome, ask MoneyService to pay a winner who does not exist, and announce
+     * a stake won to nobody. The two paths share four columns and nothing else.
+     *
+     * They have to share those four, though, because they are where the result
+     * screen's payout breakdown reads from: it bails out entirely on a null
+     * stake, which is why an aborted game on real money has been showing the
+     * player no statement at all while their money was in fact moved.
+     *
+     * [refunded] is what the ledger actually did, so "nothing has settled yet"
+     * stays honest when enforcement is off.
+     *
+     * Casual games are left alone — writing a zero stake would file a row with
+     * no money in it into every settled_at-bounded window.
+     */
+    private fun stampRefund(
+        game: Game,
+        refunded: Boolean,
+    ): Game {
+        val stake = game.lobby.bet
+
+        if (stake <= BigDecimal.ZERO) return game
+
+        return game.copy(
+            stakeAmount = stake,
+            rakeAmount = BigDecimal.ZERO.setScale(2),
+            settled = refunded,
+            settledAt = Date(),
+        )
+    }
 
     /**
      * Settles the Glicko-2 rating change for a finished rated round: updates both
