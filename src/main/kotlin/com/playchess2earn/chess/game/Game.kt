@@ -102,6 +102,17 @@ class Game(
     @Column(name = "concluded_by")
     val concludedBy: String? = null,
     /**
+     * How the game ended, as a rule rather than as a status — see
+     * [GameConclusionReason].
+     *
+     * Orthogonal to [concludedBy], which names who chose it: this says which
+     * rule ended the game, that says whose decision it was, and the two together
+     * are what the result screen needs to stop guessing from the FEN.
+     */
+    @Column(name = "conclusion_reason")
+    @Enumerated(EnumType.STRING)
+    val conclusionReason: GameConclusionReason? = null,
+    /**
      * What the game settled for, captured when the result was decided (see
      * `GameService.settleRating`): each player's stake, the rake taken off the
      * winner's credit, and whether the money ledger actually moved
@@ -164,6 +175,7 @@ fun Game.copy(
     blackRatingDelta: Int? = this.blackRatingDelta,
     durationMs: Long? = this.durationMs,
     concludedBy: String? = this.concludedBy,
+    conclusionReason: GameConclusionReason? = this.conclusionReason,
     stakeAmount: BigDecimal? = this.stakeAmount,
     rakeAmount: BigDecimal? = this.rakeAmount,
     settled: Boolean? = this.settled,
@@ -201,6 +213,7 @@ fun Game.copy(
         blackRatingDelta = blackRatingDelta,
         durationMs = durationMs,
         concludedBy = concludedBy,
+        conclusionReason = conclusionReason,
         stakeAmount = stakeAmount,
         rakeAmount = rakeAmount,
         settled = settled,

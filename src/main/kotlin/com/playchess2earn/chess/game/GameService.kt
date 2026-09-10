@@ -172,6 +172,7 @@ class GameService(
                     currentSide = null,
                     winnerSide = winner,
                     status = GameStatus.TIMEOUT,
+                    conclusionReason = GameConclusionReason.TIMEOUT,
                 ).let {
                     if (timers.side == GameSide.WHITE) {
                         it.copy(
@@ -276,6 +277,7 @@ class GameService(
                     currentSide = null,
                     winnerSide = winner,
                     status = GameStatus.FORFEIT,
+                    conclusionReason = GameConclusionReason.DISCONNECT,
                 ).let {
                     incrementScoreForWinner(it, winner)
                 }.let {
@@ -733,12 +735,25 @@ class GameService(
                     }
                 }.let {
                     when {
-                        lichessGame.isAutoDraw || lichessGame.isInsufficientMaterial -> {
-                            declareDraw(it)
-                        }
-
                         lichessGame.isCheckMate -> {
                             declareCheckmate(it, currentMoveSide)
+                        }
+
+                        // Stalemate is NOT covered by autoDraw — scalachess reports
+                        // it separately — so without this arm a stalemated player
+                        // sat with no legal moves until their clock ran out.
+                        lichessGame.isStaleMate -> {
+                            declareDraw(it, GameConclusionReason.STALEMATE)
+                        }
+
+                        // Deliberately not `isInsufficientMaterial`: that is the
+                        // wrapper's name for scalachess's opponentHasInsufficientMaterial,
+                        // the TIMEOUT predicate — "the side not to move cannot mate".
+                        // It is true of a lone king facing a king and rook, so
+                        // including it drew every won K+R endgame the moment the
+                        // losing side moved, and handed both stakes back.
+                        lichessGame.isAutoDraw -> {
+                            declareDraw(it, autoDrawReason(lichessGame))
                         }
 
                         else -> {
@@ -975,7 +990,16 @@ class GameService(
         // published below is the one the result screen reads.
         val refunded = moneyService.cancelReserve(game.lobby.id)
 
-        val dto = self.saveGame(stampRefund(game.copy(status = GameStatus.CANCEL), refunded))
+        val dto =
+            self.saveGame(
+                stampRefund(
+                    game.copy(
+                        status = GameStatus.CANCEL,
+                        conclusionReason = GameConclusionReason.ABORTED,
+                    ),
+                    refunded,
+                ),
+            )
         publishGameState(dto)
 
         if (isPlayerAtFault(game)) penalizeAbandoner(game)
@@ -1080,6 +1104,7 @@ class GameService(
         return stampRefund(
             game.copy(
                 status = GameStatus.CANCEL,
+                conclusionReason = GameConclusionReason.ABORTED,
             ),
             refunded,
         )
@@ -1141,6 +1166,7 @@ class GameService(
         game
             .copy(
                 status = GameStatus.FINISH,
+                conclusionReason = GameConclusionReason.CHECKMATE,
                 currentSide = null,
                 winnerSide = side,
             ).also {
@@ -1153,8 +1179,31 @@ class GameService(
      * for a draw the rules produced on their own — stalemate, threefold, the
      * fifty-move rule. That is the only thing separating the two afterwards.
      */
+    /**
+     * Which rule fired, for a draw the engine declared on its own.
+     *
+     * `autoDraw` is exactly the fifty-move rule or a dead position in the
+     * standard variant — verified against the engine in `DrawRulesTest`, which
+     * also pins that repetition does NOT reach here: scalachess leaves threefold
+     * claimable rather than automatic, and the product offers no way to claim it.
+     *
+     * The halfmove clock is field five of the FEN. A FEN short of six fields
+     * reads as zero, which classifies as a dead position — the safer wrong
+     * answer of the two, since a fifty-move draw needs a clock at 100 to exist
+     * at all.
+     */
+    private fun autoDrawReason(lichessGame: LichessGame): GameConclusionReason =
+        if (halfMoveClockOf(lichessGame.fen) >= FIFTY_MOVE_PLIES) {
+            GameConclusionReason.FIFTY_MOVE
+        } else {
+            GameConclusionReason.INSUFFICIENT_MATERIAL
+        }
+
+    private fun halfMoveClockOf(fen: String?): Int = fen?.split(" ")?.getOrNull(4)?.toIntOrNull() ?: 0
+
     private fun declareDraw(
         game: Game,
+        reason: GameConclusionReason,
         proposedBy: String? = null,
     ): Game =
         game
@@ -1163,6 +1212,7 @@ class GameService(
                 currentSide = null,
                 winnerSide = null,
                 concludedBy = proposedBy,
+                conclusionReason = reason,
             ).also {
                 cleanUp(it)
             }.let { settleRating(it) }
@@ -1179,7 +1229,7 @@ class GameService(
 
         return processOffer(interaction, user, game, GameStatus.OFFER_DRAW).let {
             if (interaction.action == GameAction.CONFIRM) {
-                declareDraw(it, proposedBy)
+                declareDraw(it, GameConclusionReason.AGREEMENT, proposedBy)
             } else {
                 it
             }
@@ -1251,6 +1301,7 @@ class GameService(
         return game
             .copy(
                 status = GameStatus.RESIGN,
+                conclusionReason = GameConclusionReason.RESIGNATION,
                 winnerSide = winner,
                 concludedBy = user.nickname,
             ).also {
@@ -1788,6 +1839,7 @@ class GameService(
         round.evaluationBestMove = game.evaluationBestMove
         round.evaluationEngine = game.evaluationEngine
         round.concludedBy = game.concludedBy
+        round.conclusionReason = game.conclusionReason
 
         if (!game.status.isInProgress) {
             round.endedAt = round.endedAt ?: Instant.now()
@@ -1884,6 +1936,9 @@ class GameService(
         // while staying small enough that a crashed holder's game retries quickly.
         private const val TIMER_CHECK_LOCK = "timer_check_lock"
         private const val TIMER_CHECK_LOCK_TTL_SECONDS = 15L
+
+        /** Half-moves without a capture or a pawn move that make a draw automatic. */
+        private const val FIFTY_MOVE_PLIES = 100
 
         // The same, for the disconnect grace window. Its own prefix so a game can
         // be claimed independently by each of the two deadline sweeps.

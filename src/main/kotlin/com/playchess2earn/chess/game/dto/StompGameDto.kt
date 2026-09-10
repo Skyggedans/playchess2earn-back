@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonTypeName
+import com.playchess2earn.chess.game.GameConclusionReason
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
@@ -97,4 +98,18 @@ data class StompGameDto(
      */
     @param:JsonProperty("vw")
     val viewers: Int? = null,
+    /**
+     * Who ended the game by choosing to -- the resigner, or whoever proposed the
+     * draw that was accepted -- and which rule ended it.
+     *
+     * Orthogonal and complementary: [conclusionReason] says what ended the game,
+     * [concludedBy] says whose decision it was, and [concludedBy] is null exactly
+     * when a rule produced the ending on its own. Together they are what lets the
+     * result screen write "You resigned" or "Draw by agreement" instead of
+     * re-deriving an ending from the FEN and the winning side.
+     */
+    @param:JsonProperty("cb")
+    val concludedBy: String? = null,
+    @param:JsonProperty("cr")
+    val conclusionReason: GameConclusionReason? = null,
 )

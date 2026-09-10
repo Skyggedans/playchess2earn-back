@@ -197,4 +197,54 @@ class GameServiceCancelTest {
         assertThat(saved.stakeAmount).isEqualByComparingTo("10")
         assertThat(saved.settled).isFalse()
     }
+
+    @Test
+    fun `names the abort as what ended the game`() {
+        stubInfrastructure()
+
+        cancel()
+
+        assertThat(savedGame().conclusionReason).isEqualTo(GameConclusionReason.ABORTED)
+    }
+
+    @Test
+    fun `a resignation names both the rule and the player who chose it`() {
+        stubInfrastructure()
+        // Resigning needs a game that is actually under way, not merely started.
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game().copy(status = GameStatus.PROGRESS)))
+
+        service.persistInteraction(
+            authentication,
+            "g1",
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.conclusionReason).isEqualTo(GameConclusionReason.RESIGNATION)
+        assertThat(saved.concludedBy).isEqualTo("alice")
+    }
+
+    @Test
+    fun `an accepted draw offer is named an agreement, and names who offered it`() {
+        given(userService.getAuthenticatedUser(authentication)).willReturn(alice)
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game().copy(status = GameStatus.OFFER_DRAW, offerNickname = "bob")))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.persistInteraction(
+            authentication,
+            "g1",
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.DRAW),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.status).isEqualTo(GameStatus.DRAW)
+        // The accept nulls offerNickname in place, so this is the only record of
+        // which side proposed it — and the only thing separating an agreed draw
+        // from a stalemate on the result screen.
+        assertThat(saved.conclusionReason).isEqualTo(GameConclusionReason.AGREEMENT)
+        assertThat(saved.concludedBy).isEqualTo("bob")
+    }
 }

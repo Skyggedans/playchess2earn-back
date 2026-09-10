@@ -1,0 +1,42 @@
+package com.playchess2earn.chess.game
+
+
+/**
+ * How a game reached its end, as a rule rather than as a status.
+ *
+ * [GameStatus] says what the row became; this says why. The two are not the
+ * same question: `DRAW` covers an agreement, a stalemate, the fifty-move rule
+ * and a dead position, and `FINISH` covers only checkmate. The result screen
+ * has to name the actual cause ("Draw by agreement", "You resigned"), and
+ * without this the client was re-deriving it from the FEN and from which side
+ * happened to be the winner — a guess that could not tell an agreed draw from a
+ * stalemate at all.
+ *
+ * Pairs with `Game.concludedBy`, which names *who* chose it. The two are
+ * orthogonal: `concludedBy` is set exactly for [RESIGNATION] and [AGREEMENT],
+ * and null for every reason a rule produced on its own.
+ *
+ * There is deliberately no THREEFOLD: scalachess's `autoDraw` does not fire on
+ * repetition and the product has no claim mechanism, so a threefold draw is not
+ * an ending this server can currently produce. Adding the value before the
+ * ending exists would put a reason on screen that nothing can ever write.
+ */
+enum class GameConclusionReason {
+    CHECKMATE,
+    RESIGNATION,
+    TIMEOUT,
+
+    /** Lost by staying offline past the disconnect grace window. */
+    DISCONNECT,
+
+    /** A draw offer that the other player accepted. */
+    AGREEMENT,
+    STALEMATE,
+    FIFTY_MOVE,
+
+    /** Neither side has the material to mate — a dead position. */
+    INSUFFICIENT_MATERIAL,
+
+    /** Cancelled before it could finish: by a player, or by the stale sweep. */
+    ABORTED,
+}

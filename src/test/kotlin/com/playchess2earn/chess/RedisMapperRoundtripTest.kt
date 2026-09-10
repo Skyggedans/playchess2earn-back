@@ -52,6 +52,8 @@ class RedisMapperRoundtripTest {
                 currentSide = GameSide.WHITE,
                 status = GameStatus.START,
                 timeLimit = GameTimeLimit.LIMITED,
+                concludedBy = "alice",
+                conclusionReason = com.playchess2earn.chess.game.GameConclusionReason.RESIGNATION,
             )
 
         val (json, read) = roundtrip(dto)

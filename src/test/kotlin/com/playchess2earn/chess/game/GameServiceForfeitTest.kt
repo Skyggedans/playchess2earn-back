@@ -279,4 +279,20 @@ class GameServiceForfeitTest {
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.winnerSide).isEqualTo(GameSide.WHITE)
     }
+
+    @Test
+    fun `names the disconnect as what ended the game`() {
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        stubInfrastructure()
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.conclusionReason).isEqualTo(GameConclusionReason.DISCONNECT)
+        // Nobody chose it, so nobody is named.
+        assertThat(saved.value.concludedBy).isNull()
+    }
 }

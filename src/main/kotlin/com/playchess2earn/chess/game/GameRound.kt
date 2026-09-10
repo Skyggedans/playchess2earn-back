@@ -80,6 +80,10 @@ class GameRound(
     /** Mirrors `Game.concludedBy` for this round — see that field for why. */
     @Column(name = "concluded_by")
     var concludedBy: String? = null,
+    /** Mirrors `Game.conclusionReason` for this round — see that field for why. */
+    @Column(name = "conclusion_reason")
+    @Enumerated(EnumType.STRING)
+    var conclusionReason: GameConclusionReason? = null,
     /**
      * What this board did to each player's rating, and where it left them.
      *
