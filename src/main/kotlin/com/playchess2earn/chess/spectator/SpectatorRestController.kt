@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.spectator
 
-import com.playchess2earn.chess.spectator.dto.StompSpectatorDto
+import com.playchess2earn.chess.spectator.dto.StompGameAudienceDto
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
@@ -18,6 +18,6 @@ class SpectatorRestController(
      * the `/topic/game/{gameId}/spectators` STOMP topic.
      */
     @GetMapping("/game/{gameId}")
-    fun getSpectators(@PathVariable gameId: String): List<StompSpectatorDto> =
-        spectatorPresenceService.snapshot(gameId)
+    fun getSpectators(@PathVariable gameId: String): StompGameAudienceDto =
+        spectatorPresenceService.audience(gameId)
 }

@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.spectator
 
 import com.playchess2earn.chess.game.GameTableService
+import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.spectator.dto.StompGameAudienceDto
 import com.playchess2earn.chess.spectator.dto.StompSpectatorDto
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
@@ -34,6 +36,7 @@ import java.util.concurrent.TimeUnit
 @Service
 class SpectatorPresenceService(
     private val gameTableService: GameTableService,
+    private val gameViewerCountService: GameViewerCountService,
     private val eventPublisher: ApplicationEventPublisher,
     private val redisTemplate: RedisTemplate<String, Any>,
 ) {
@@ -159,12 +162,40 @@ class SpectatorPresenceService(
             .sortedByDescending { it.rating }
             .map { StompSpectatorDto(it.userId, it.nickname, it.rating, it.avatarUrl) }
 
+    /**
+     * Everyone watching [gameId]: the headcount, and the named rows within it.
+     *
+     * The count comes from the subscription tally rather than from the list
+     * below, because the list can only hold accounts — it needs a nickname and
+     * a rating to draw a row — and a board whose audience is mostly signed-out
+     * would otherwise report itself as empty.
+     */
+    fun audience(gameId: String): StompGameAudienceDto =
+        StompGameAudienceDto(
+            viewers = gameViewerCountService.count(GameViewerCountService.gameRoom(gameId)),
+            spectators = snapshot(gameId),
+        )
+
+    /**
+     * Re-send the audience for [gameId].
+     *
+     * Public because a guest arriving changes the headcount without touching the
+     * named list, so the websocket listener has to say so — [join] and the leave
+     * paths below only ever run for somebody with an account.
+     */
+    fun publishAudience(gameId: String) = broadcast(gameId)
+
     private fun broadcast(gameId: String) {
-        val list = snapshot(gameId)
+        val frame = audience(gameId)
 
-        log.debug("Broadcasting {} spectator(s) for game {}", list.size, gameId)
+        log.debug(
+            "Broadcasting {} viewer(s), {} named, for game {}",
+            frame.viewers,
+            frame.spectators.size,
+            gameId,
+        )
 
-        eventPublisher.publishEvent(StompSendEvent(spectatorsTopic(gameId), list))
+        eventPublisher.publishEvent(StompSendEvent(spectatorsTopic(gameId), frame))
     }
 
     private fun field(sessionId: String, subscriptionId: String) = "$sessionId:$subscriptionId"

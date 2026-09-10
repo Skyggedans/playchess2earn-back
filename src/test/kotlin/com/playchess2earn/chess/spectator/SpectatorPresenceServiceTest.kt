@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.spectator
 
 import com.playchess2earn.chess.game.GameTableService
+import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.game.TableSeats
 import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.spectator.dto.StompGameAudienceDto
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -39,6 +41,7 @@ class SpectatorPresenceServiceTest {
     private val setOps = mock(SetOperations::class.java) as SetOperations<String, Any>
 
     private val gameTableService = mock(GameTableService::class.java)
+    private val viewerCounts = mock(GameViewerCountService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
 
     /** key -> field -> value. */
@@ -59,7 +62,7 @@ class SpectatorPresenceServiceTest {
             hashes[inv.getArgument<String>(0)]?.values?.toList() ?: emptyList<Any>()
         }
 
-        return SpectatorPresenceService(gameTableService, eventPublisher, redisTemplate)
+        return SpectatorPresenceService(gameTableService, viewerCounts, eventPublisher, redisTemplate)
     }
 
     private fun principal(nickname: String, id: Long) =
@@ -94,7 +97,7 @@ class SpectatorPresenceServiceTest {
         val event = broadcast()
 
         assertThat(event.destination).isEqualTo("/topic/game/g1/spectators")
-        assertThat(event.payload as List<*>).hasSize(1)
+        assertThat((event.payload as StompGameAudienceDto).spectators).hasSize(1)
     }
 
     @Test
@@ -128,5 +131,36 @@ class SpectatorPresenceServiceTest {
 
         assertThat(hashes).isEmpty()
         verify(gameTableService, never()).seatsOf(anyString())
+    }
+
+    @Test
+    fun `the audience counts the guests the named list cannot hold`() {
+        given(viewerCounts.count(GameViewerCountService.gameRoom("g1"))).willReturn(7)
+        given(gameTableService.seatsOf("g1")).willReturn(openTable())
+
+        val service = service()
+        service.join("g1", "s1", "sub1", principal("watcher", 2L))
+
+        val audience = service.audience("g1")
+
+        // One account watching, seven people watching. Reporting only the first
+        // is how a board with an audience reads as empty.
+        assertThat(audience.spectators).hasSize(1)
+        assertThat(audience.viewers).isEqualTo(7)
+    }
+
+    @Test
+    fun `re-announcing an audience needs nobody to have joined`() {
+        given(viewerCounts.count(GameViewerCountService.gameRoom("g1"))).willReturn(3)
+
+        val service = service()
+        service.publishAudience("g1")
+
+        // The path a guest arriving takes: no named viewer, and still a frame,
+        // because the headcount changed and nothing else would say so.
+        val event = broadcast()
+        val frame = event.payload as StompGameAudienceDto
+        assertThat(frame.viewers).isEqualTo(3)
+        assertThat(frame.spectators).isEmpty()
     }
 }

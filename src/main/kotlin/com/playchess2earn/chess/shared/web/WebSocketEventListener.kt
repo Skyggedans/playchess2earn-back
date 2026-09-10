@@ -63,11 +63,18 @@ class WebSocketEventListener(
         // named spectator list below still only sees accounts -- this is the
         // headcount, which has no names in it.
         if (urlParts != null && areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
+            val gameId = urlParts[urlParts.size - 2]
+
             gameViewerCountService.join(
-                room = GameViewerCountService.gameRoom(urlParts[urlParts.size - 2]),
+                room = GameViewerCountService.gameRoom(gameId),
                 sessionId = sessionId,
                 subscriptionId = stompAccessor.subscriptionId,
             )
+
+            // A guest arriving moves the headcount without touching the named
+            // list, so nothing else would say so — and the board they joined
+            // would go on reporting the audience it had before they got there.
+            announceAudience(gameId)
         }
 
         // Also outside the authenticated block: the arena chat is public by
@@ -228,10 +235,27 @@ class WebSocketEventListener(
             sessionId = stompAccessor.sessionId,
             subscriptionId = stompAccessor.subscriptionId,
         )
-        gameViewerCountService.leaveSubscription(
-            sessionId = stompAccessor.sessionId,
-            subscriptionId = stompAccessor.subscriptionId,
-        )
+        gameViewerCountService
+            .leaveSubscription(
+                sessionId = stompAccessor.sessionId,
+                subscriptionId = stompAccessor.subscriptionId,
+            )
+            ?.let { gameViewerCountService.gameIdOf(it) }
+            ?.let(::announceAudience)
+    }
+
+    /**
+     * Re-send a board's audience after its headcount changed.
+     *
+     * Best-effort: a failure here costs a stale number on a panel, and is not a
+     * reason to fail a subscribe or leave a socket half-closed.
+     */
+    private fun announceAudience(gameId: String) {
+        try {
+            spectatorPresenceService.publishAudience(gameId)
+        } catch (e: Exception) {
+            log.info("Unable to publish audience for game {}: {}", gameId, e.message)
+        }
     }
 
     @EventListener
@@ -240,7 +264,10 @@ class WebSocketEventListener(
         val sessionId = stompAccessor.sessionId
 
         spectatorPresenceService.leaveSession(sessionId)
-        gameViewerCountService.leaveSession(sessionId)
+        gameViewerCountService
+            .leaveSession(sessionId)
+            .mapNotNull(gameViewerCountService::gameIdOf)
+            .forEach(::announceAudience)
 
         if (event.user != null) {
             log.info(

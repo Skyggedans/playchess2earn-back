@@ -56,9 +56,12 @@ class GameViewerCountService(
         redisTemplate.expire(sessionKey, TTL_HOURS, TimeUnit.HOURS)
     }
 
-    /** Drop one subscription (a tab left the board). */
-    fun leaveSubscription(sessionId: String?, subscriptionId: String?) {
-        if (sessionId == null || subscriptionId == null) return
+    /**
+     * Drop one subscription (a tab left the board), reporting the room it was
+     * in so the caller can re-announce that room's headcount.
+     */
+    fun leaveSubscription(sessionId: String?, subscriptionId: String?): String? {
+        if (sessionId == null || subscriptionId == null) return null
 
         val member = member(sessionId, subscriptionId)
         val sessionKey = sessionKey(sessionId)
@@ -69,30 +72,42 @@ class GameViewerCountService(
             .orEmpty()
             .map { it.toString() }
             .firstOrNull { it.substringAfter('|') == member }
-            ?: return
+            ?: return null
 
-        redisTemplate.opsForSet().remove(roomKey(entry.substringBefore('|')), member)
+        val room = entry.substringBefore('|')
+
+        redisTemplate.opsForSet().remove(roomKey(room), member)
         redisTemplate.opsForSet().remove(sessionKey, entry)
+
+        return room
     }
 
-    /** Drop every subscription a closed socket held. */
-    fun leaveSession(sessionId: String?) {
-        if (sessionId == null) return
+    /** Drop every subscription a closed socket held, reporting the rooms it left. */
+    fun leaveSession(sessionId: String?): List<String> {
+        if (sessionId == null) return emptyList()
 
         val sessionKey = sessionKey(sessionId)
         val entries = redisTemplate.opsForSet().members(sessionKey).orEmpty().map { it.toString() }
 
-        if (entries.isEmpty()) return
+        if (entries.isEmpty()) return emptyList()
 
-        entries.forEach { entry ->
-            redisTemplate.opsForSet().remove(
-                roomKey(entry.substringBefore('|')),
-                entry.substringAfter('|'),
-            )
-        }
+        val rooms =
+            entries.map { entry ->
+                val room = entry.substringBefore('|')
+
+                redisTemplate.opsForSet().remove(roomKey(room), entry.substringAfter('|'))
+
+                room
+            }
 
         redisTemplate.delete(sessionKey)
+
+        return rooms.distinct()
     }
+
+    /** The game id behind a `game:` room name, or null for any other room. */
+    fun gameIdOf(room: String): String? =
+        if (room.startsWith(GAME_ROOM)) room.removePrefix(GAME_ROOM) else null
 
     /**
      * Headcounts for a batch of rooms, missing ones reported as zero.
@@ -152,7 +167,7 @@ class GameViewerCountService(
 
         private const val ROOM_KEY_PREFIX = "viewers:room:"
         private const val SESSION_KEY_PREFIX = "viewers:session:"
-        private const val GAME_ROOM = "game:"
+        const val GAME_ROOM = "game:"
         private const val TOURNAMENT_ROOM = "tournament:"
         private const val TTL_HOURS = 6L
     }
