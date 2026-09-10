@@ -3,6 +3,7 @@ package com.playchess2earn.chess.lobby
 import com.playchess2earn.chess.lobby.dto.LobbyFilterDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
+import com.playchess2earn.chess.lobby.dto.LobbyRatingDto
 import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
 import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
@@ -91,6 +92,10 @@ abstract class LobbyMapper {
         val creatorOnline = isOnline(lobby.creator)
 
         return lobbyGameDto.copy(
+            // Folded in here rather than given its own @AfterMapping: MapStruct
+            // returns from the FIRST after-mapping method that returns a value,
+            // so a second one is generated and never called.
+            rating = LobbyRatingDto.of(lobby.isRated),
             whitePlayerOnline = whitePlayerOnline,
             blackPlayerOnline = blackPlayerOnline,
             creatorOnline = creatorOnline,
@@ -111,6 +116,7 @@ abstract class LobbyMapper {
         val creatorOnline = isOnline(lobby.creator)
 
         return stompDto.copy(
+            rating = LobbyRatingDto.of(lobby.isRated),
             whitePlayerOnline = lobby.whitePlayer?.let { isOnline(it) } ?: false,
             blackPlayerOnline = lobby.blackPlayer?.let { isOnline(it) } ?: false,
             creatorOnline = creatorOnline,
@@ -130,7 +136,10 @@ abstract class LobbyMapper {
      */
     @AfterMapping
     fun carryCreatorPresence(dto: LobbyGameDto, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto =
-        stompDto.copy(creator = stompDto.creator?.copy(lastSeenAt = dto.creator.presence?.lastSeenAt))
+        stompDto.copy(
+            rating = dto.rating,
+            creator = stompDto.creator?.copy(lastSeenAt = dto.creator.presence?.lastSeenAt),
+        )
 
     private fun isOnline(user: User): Boolean = registry!!.getUser(user.email) != null
 

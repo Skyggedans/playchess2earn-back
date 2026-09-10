@@ -43,6 +43,9 @@ data class StompLobbyGameDto(
 
     @param:JsonProperty("r")
     val recordable: Boolean? = null,
+    /** Whether a result here moves a rating — see [LobbyRatingDto]. */
+    @param:JsonProperty("ra")
+    val rating: LobbyRatingDto? = null,
 
     @param:JsonProperty("s")
     val side: GameSideSelection? = null,
