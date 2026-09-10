@@ -203,6 +203,44 @@ class MatchmakingServiceTest {
     }
 
     @Test
+    fun `cancelling out of an offer really leaves the pool`() {
+        givenUnwindRequeues()
+        service.startSearch(alice, search())
+        service.startSearch(bob, search())
+
+        assertThat(service.cancelSearch(alice).phase).isEqualTo(MatchmakingPhase.IDLE)
+
+        // Cancel used to return through decline, which re-queues BOTH players —
+        // so the one who walked away stayed in the pool, was offered another
+        // game on a screen they had left, and was re-queued again when it
+        // expired. A permanent ghost.
+        assertThat(service.currentState(alice).phase).isEqualTo(MatchmakingPhase.IDLE)
+    }
+
+    @Test
+    fun `the opponent of a cancelled offer keeps searching`() {
+        givenUnwindRequeues()
+        service.startSearch(alice, search())
+        service.startSearch(bob, search())
+
+        service.cancelSearch(alice)
+
+        // Bob said nothing and wants a game — unwinding the offer is right for
+        // him, it is only the canceller who has to come back out.
+        assertThat(service.currentState(bob).phase).isEqualTo(MatchmakingPhase.SEARCHING)
+    }
+
+    @Test
+    fun `the offer states how wide its window is`() {
+        service.startSearch(alice, search())
+
+        val state = service.startSearch(bob, search())
+
+        // The client draws a bar that empties over this; it used to hard-code 8.
+        assertThat(state.pairing?.windowSeconds).isEqualTo(properties.proposalTimeout.seconds)
+    }
+
+    @Test
     fun `a reloaded client rejoins the search it left behind`() {
         service.startSearch(alice, search())
 

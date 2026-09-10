@@ -145,11 +145,25 @@ class MatchmakingService(
         return propose(seek, partner, userId)
     }
 
-    /** Withdraws [user] from the queue. Silent when they were not searching. */
+    /**
+     * Withdraws [user] from the queue. Silent when they were not searching.
+     *
+     * A cancel is a judgement about the search; [decline] is a judgement about
+     * the pairing, and so it deliberately puts BOTH players back in the pool.
+     * Unwinding an offer that way is right — the opponent said nothing and
+     * should keep searching — but the caller's own seek, which the unwind just
+     * re-saved, has to come straight back out again.
+     *
+     * Without that second half this returned through decline and skipped the
+     * withdrawal below, so a player who pressed "cancel" walked away from the
+     * screen while the server went on matching them against people they would
+     * never see. Each of those offers expired, was unwound, and re-queued them:
+     * a permanent ghost in the pool.
+     */
     fun cancelSearch(user: User): MatchmakingStateDto {
         val userId = user.id ?: return idleState()
 
-        store.pairingOfUser(userId)?.let { return decline(user, it.id) }
+        store.pairingOfUser(userId)?.let { decline(user, it.id) }
 
         store.seekOfUser(userId)?.let {
             queue.withdraw(it.criteria.pool, it.id)
@@ -416,6 +430,7 @@ class MatchmakingService(
                     expiresAt = pairing.expiresAtEpochMs,
                     youAccepted = accepted,
                     opponentAccepted = pairing.acceptedBy(theirs.userId),
+                    windowSeconds = properties.proposalTimeout.seconds,
                 ),
         )
     }

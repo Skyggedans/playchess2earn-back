@@ -74,6 +74,15 @@ data class MatchmakingPairingDto(
     val youAccepted: Boolean,
     @param:JsonProperty("opponentAccepted")
     val opponentAccepted: Boolean,
+    /**
+     * How wide the accept window is, in seconds.
+     *
+     * The client draws a bar that empties over it, and had the number hard-coded
+     * — so retuning [MatchmakingProperties.proposalTimeout] on the server would
+     * have left the bar starting part-full or never reaching the end.
+     */
+    @param:JsonProperty("windowSeconds")
+    val windowSeconds: Long,
 )
 
 /**
