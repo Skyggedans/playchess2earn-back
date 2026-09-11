@@ -227,13 +227,36 @@ data class PuzzleDemoDto(
     val theme: String?,
 )
 
-/** One open table in the live-now strip. */
+/**
+ * The player waiting at an open table.
+ *
+ * [title] is the verified one only, the way tournaments show it: the number
+ * beside it is the *puzzle* rating, and a tier inferred from the chess rating
+ * next to a puzzle number would lie about one or the other.
+ */
+data class PuzzleOpenSeatPlayerDto(
+    val nickname: String,
+    val avatarUrl: String?,
+    val title: String?,
+    val rating: Int,
+)
+
+/**
+ * One open table in the live-now strip — a table the viewer can actually join:
+ * inside their rating band, not their own, still matching.
+ */
 data class PuzzleOpenSeatDto(
+    val tableId: String,
     val mode: PuzzleMode,
     val stake: BigDecimal,
     val pot: BigDecimal,
     val seats: Int,
     val seatsTaken: Int,
+    /** Epoch ms the table opened; the ⏳ wait is measured against [PuzzleHubDto.serverNow]. */
+    val openedAt: Long,
+    /** The opener — the face on the card. */
+    val player: PuzzleOpenSeatPlayerDto,
+    /** Tables open at this mode × stake. Kept one release for bundles that still require it. */
     val openTables: Long,
 )
 
@@ -250,4 +273,10 @@ data class PuzzleHubDto(
     val resumableSessionId: String?,
     /** Tables waiting for a field right now. Empty until matched modes are on. */
     val openSeats: List<PuzzleOpenSeatDto> = emptyList(),
+    /**
+     * The server's clock when this was built, epoch ms. The client measures
+     * every [PuzzleOpenSeatDto.openedAt] against it rather than its own clock,
+     * the way a session's countdown is measured against `PuzzleSessionDto.serverNow`.
+     */
+    val serverNow: Long,
 )

@@ -30,6 +30,28 @@ interface PuzzleSessionPlayerRepository : JpaRepository<PuzzleSessionPlayer, Lon
         @Param("sessionId") sessionId: String,
     ): List<PuzzleSessionPlayer>
 
+    /**
+     * Every seat at every one of [sessionIds], players loaded, in one query.
+     *
+     * The hub's live strip reads the opener's name and title for up to eight
+     * tables on every load; one [findBySessionId] per table would be eight
+     * round trips where one will do. The session is fetched too so callers can
+     * group by `session.id` without a lazy dereference per row. Ordered by
+     * session then seat, so the first row of a group is the opener.
+     */
+    @Query(
+        """
+            select p from PuzzleSessionPlayer p
+            join fetch p.session s
+            join fetch p.user
+            where s.id in :sessionIds
+            order by s.id, p.seat
+        """,
+    )
+    fun findBySessionIdIn(
+        @Param("sessionIds") sessionIds: Collection<String>,
+    ): List<PuzzleSessionPlayer>
+
     fun findBySessionIdAndUserId(
         sessionId: String,
         userId: Long,

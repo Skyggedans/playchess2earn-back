@@ -7,6 +7,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleLeaderboardRowDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleModeDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatPlayerDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
 import com.playchess2earn.chess.shared.config.RedisConfig
@@ -18,6 +19,8 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Instant
+import kotlin.math.abs
 
 /**
  * The read side of puzzles: the hub, a session snapshot, stats and the board.
@@ -77,6 +80,9 @@ class PuzzleQueryService(
     fun getHub(user: User): PuzzleHubDto {
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Unknown user")
         val stats = getStats(user)
+        // Read once: the hub's clock and every seat's fallback stamp are the
+        // same instant, so a wait can never come out negative.
+        val serverNow = Instant.now().toEpochMilli()
 
         return PuzzleHubDto(
             rating = stats.rating,
@@ -87,7 +93,8 @@ class PuzzleQueryService(
             stats = stats,
             leaderboard = getLeaderboard(userId),
             resumableSessionId = findResumable(userId),
-            openSeats = getOpenSeats(),
+            openSeats = getOpenSeats(userId, stats.rating, serverNow),
+            serverNow = serverNow,
         )
     }
 
@@ -161,36 +168,88 @@ class PuzzleQueryService(
     }
 
     /**
-     * Tables waiting for a field right now, per mode and stake — the "live now"
-     * strip.
+     * Tables waiting for a field right now that the viewer could sit down at —
+     * the "live now" strip, one card per table.
      *
      * Real open seats, not the mockup's fabricated feed: a page that takes
-     * deposits must not invent activity.
+     * deposits must not invent activity. And *joinable* ones: the same band
+     * `startMatched` uses decides what is shown, because a card outside it
+     * would have its Join open a brand-new table on the viewer's own escrow,
+     * and the viewer's own table would answer Join with a 409. The queue can
+     * hold ids whose session has since left MATCHING, so status is checked
+     * against the row the way `startMatched` checks it.
+     *
+     * [viewerRating] is the viewer's puzzle rating; [serverNow] is the hub's
+     * clock, used where a session row carries no creation stamp.
      */
     @Transactional(readOnly = true)
-    fun getOpenSeats(): List<PuzzleOpenSeatDto> {
+    fun getOpenSeats(
+        viewerId: Long,
+        viewerRating: Int,
+        serverNow: Long,
+    ): List<PuzzleOpenSeatDto> {
         if (!isPaidEnabled()) return emptyList()
 
-        return PuzzleMode.entries
-            .filter { it.isMatched }
-            .flatMap { mode ->
-                val terms = properties.modeOrNull(mode) ?: return@flatMap emptyList()
+        val queued =
+            PuzzleMode.entries
+                .filter { it.isMatched }
+                .flatMap { mode ->
+                    val terms = properties.modeOrNull(mode) ?: return@flatMap emptyList()
 
-                terms.stakes.mapNotNull { stake ->
-                    val open = queueService.openSeatCount(mode, stake)
+                    terms.stakes.flatMap { stake ->
+                        val open = queueService.openSeats(mode, stake, viewerRating)
 
-                    if (open == 0L) return@mapNotNull null
-
-                    PuzzleOpenSeatDto(
-                        mode = mode,
-                        stake = stake,
-                        pot = stake.multiply(java.math.BigDecimal(terms.seats)),
-                        seats = terms.seats,
-                        seatsTaken = 1,
-                        openTables = open,
-                    )
+                        open
+                            .filter { abs(it.rating - viewerRating) <= properties.ratingBand }
+                            .map { QueuedTable(it, openTables = open.size.toLong()) }
+                    }
                 }
-            }
+
+        // Nothing queued in the band: no query, and no `IN ()` to get wrong.
+        if (queued.isEmpty()) return emptyList()
+
+        val sessions =
+            sessionRepository
+                .findAllById(queued.map { it.seat.sessionId })
+                .filter { it.status == PuzzleSessionStatus.MATCHING }
+                .associateBy { it.id }
+
+        if (sessions.isEmpty()) return emptyList()
+
+        val playersBySession = playerRepository.findBySessionIdIn(sessions.keys).groupBy { it.session.id }
+
+        return queued
+            .mapNotNull { table ->
+                val session = sessions[table.seat.sessionId] ?: return@mapNotNull null
+                val players = playersBySession[session.id].orEmpty()
+
+                // The viewer's own table: Join would be a 409, and the Resume
+                // strip is already pointing at it.
+                if (players.any { it.user.id == viewerId }) return@mapNotNull null
+
+                val opener = players.minByOrNull { it.seat } ?: return@mapNotNull null
+
+                PuzzleOpenSeatDto(
+                    tableId = session.id,
+                    mode = session.mode,
+                    stake = session.stake,
+                    pot = session.pot,
+                    seats = session.seats,
+                    seatsTaken = players.size,
+                    openedAt = session.createdAt?.time ?: serverNow,
+                    player =
+                        PuzzleOpenSeatPlayerDto(
+                            nickname = opener.user.nickname,
+                            avatarUrl = opener.user.avatarUrl,
+                            // Verified only: the number beside it is the puzzle
+                            // rating, and a chess-rating tier would contradict it.
+                            title = opener.user.title,
+                            rating = table.seat.rating,
+                        ),
+                    openTables = table.openTables,
+                )
+            }.sortedBy { abs(it.player.rating - viewerRating) }
+            .take(OPEN_SEATS_CAP)
     }
 
     /**
@@ -237,11 +296,27 @@ class PuzzleQueryService(
         )
     }
 
+    /**
+     * The live session the viewer belongs to, newest first.
+     *
+     * MATCHING counts. Opening or joining a table claims the single-active-
+     * session lock, so a player who opened a staked table and went back to the
+     * hub was refused every Play with a 409 and shown no way back to the table
+     * holding their stake.
+     */
     private fun findResumable(userId: Long): String? =
         sessionRepository
-            .findByParticipant(userId, listOf(PuzzleSessionStatus.RUNNING, PuzzleSessionStatus.COUNTDOWN))
-            .firstOrNull()
+            .findByParticipant(
+                userId,
+                listOf(PuzzleSessionStatus.MATCHING, PuzzleSessionStatus.COUNTDOWN, PuzzleSessionStatus.RUNNING),
+            ).firstOrNull()
             ?.id
+
+    /** A queued table as the strip sees it before the row is loaded. */
+    private class QueuedTable(
+        val seat: PuzzleOpenSeat,
+        val openTables: Long,
+    )
 
     companion object {
         private const val CACHE_DEMO = RedisConfig.CACHE_PUZZLE_DEMO
@@ -251,5 +326,8 @@ class PuzzleQueryService(
         private const val DEMO_MAX_RATING = 1100
 
         private const val LEADERBOARD_DAYS = PuzzleLeaderboardCache.LEADERBOARD_DAYS
+
+        /** The strip is a strip, not a list: eight nearest-rated tables. */
+        private const val OPEN_SEATS_CAP = 8
     }
 }
