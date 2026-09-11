@@ -31,6 +31,14 @@ interface PuzzleModeSeatsRow {
 /**
  * Read-only aggregates over settled sessions.
  *
+ * Money is `payout - stake` per staked seat, and a refund is neutral: a seat
+ * whose outcome is `REFUNDED` never played — the table was cancelled and the
+ * escrow went back, or nobody solved anything and everyone got their stake as
+ * payout — so it is left out of every sum rather than counted as a loss of the
+ * stake. The board lists earners: [findTopEarners] keeps only players whose net
+ * is positive, while [findEarnerRow] still returns the viewer's own row when
+ * they are down, and [countAhead] ranks against everyone with a real result.
+ *
  * Direct SQL rather than a materialised read model: the window is seven days and
  * the volume is small until the feature has traction. Promote to a `computed_at`
  * read model (the `trophy` pattern) only once this shows up in the slow-query
@@ -54,7 +62,9 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             JOIN users u ON u.id = p.user_id
             WHERE s.settled_at > now() - make_interval(days => :days)
               AND s.stake > 0
+              AND p.outcome <> 'REFUNDED'
             GROUP BY p.user_id, u.nickname, u.avatar_url, u.title, u.rating
+            HAVING sum(p.payout - s.stake) > 0
             ORDER BY "earned" DESC, "solved" DESC
             LIMIT :limit
         """,
@@ -79,6 +89,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             JOIN users u ON u.id = p.user_id
             WHERE s.settled_at > now() - make_interval(days => :days)
               AND s.stake > 0
+              AND p.outcome <> 'REFUNDED'
               AND p.user_id = :userId
             GROUP BY p.user_id, u.nickname, u.avatar_url, u.title, u.rating
         """,
@@ -98,6 +109,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
                 JOIN puzzle_sessions s ON s.id = p.session_id
                 WHERE s.settled_at > now() - make_interval(days => :days)
                   AND s.stake > 0
+                  AND p.outcome <> 'REFUNDED'
                 GROUP BY p.user_id
                 HAVING sum(p.payout - s.stake) > :earned
             ) ahead
@@ -109,7 +121,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
         @Param("earned") earned: BigDecimal,
     ): Long
 
-    /** Lifetime payouts minus stakes over the last [days] for one user. */
+    /** Payouts minus stakes over the last [days] for one user, refunds excluded. */
     @Query(
         value = """
             SELECT coalesce(sum(p.payout - s.stake), 0)
@@ -117,6 +129,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             JOIN puzzle_sessions s ON s.id = p.session_id
             WHERE s.settled_at > now() - make_interval(days => :days)
               AND s.stake > 0
+              AND p.outcome <> 'REFUNDED'
               AND p.user_id = :userId
         """,
         nativeQuery = true,

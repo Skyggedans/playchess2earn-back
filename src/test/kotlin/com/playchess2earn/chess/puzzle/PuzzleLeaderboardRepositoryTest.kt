@@ -138,6 +138,61 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
         assertThat(leaderboard.countAhead(7, BigDecimal("8"))).isEqualTo(1)
     }
 
+    // ------------------------------------------------------- refunds are neutral
+
+    @Test
+    fun `a refunded seat is not a loss and adds nothing to the viewer's week`() {
+        settled(wim, stake = "10", payout = "18", solved = 7)
+        settled(wim, stake = "5", payout = "0", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
+
+        assertThat(leaderboard.sumEarned(7, wim.id!!)).isEqualByComparingTo("8")
+        assertThat(leaderboard.findEarnerRow(7, wim.id!!)!!.earned).isEqualByComparingTo("8")
+    }
+
+    @Test
+    fun `a player whose only settled seats are refunds is not an earner`() {
+        settled(club, stake = "5", payout = "0", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
+        settled(club, stake = "5", payout = "0", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
+
+        assertThat(leaderboard.findTopEarners(7, 5)).isEmpty()
+        assertThat(leaderboard.sumEarned(7, club.id!!)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a duel nobody solved refunds the stake as payout, and that is neutral too`() {
+        settled(club, stake = "5", payout = "5", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
+
+        assertThat(leaderboard.findTopEarners(7, 5)).isEmpty()
+        assertThat(leaderboard.sumEarned(7, club.id!!)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a player who is down this week is off the board but still sees their own row`() {
+        settled(wim, stake = "10", payout = "18", solved = 7)
+        settled(strong, stake = "10", payout = "40", solved = 9)
+        settled(club, stake = "5", payout = "0", solved = 1, outcome = PuzzlePlayerOutcome.LOST)
+
+        assertThat(leaderboard.findTopEarners(7, 5))
+            .extracting<String> { it.nickname }
+            .containsExactly("untitled_but_strong", "queens_gambit_irl")
+
+        val own = leaderboard.findEarnerRow(7, club.id!!)!!
+
+        assertThat(own.earned).isEqualByComparingTo("-5")
+        assertThat(leaderboard.countAhead(7, own.earned)).isEqualTo(2)
+    }
+
+    @Test
+    fun `countAhead does not rank a refund above a loss`() {
+        settled(wim, stake = "10", payout = "18", solved = 7)
+        settled(strong, stake = "5", payout = "0", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
+        settled(club, stake = "10", payout = "0", solved = 1, outcome = PuzzlePlayerOutcome.LOST)
+
+        // Only wim out-earned club. Counted as -5, strong's cancelled table
+        // would sit above club's real -10; it is no result at all.
+        assertThat(leaderboard.countAhead(7, BigDecimal("-10"))).isEqualTo(1)
+    }
+
     // ------------------------------------------------------------ popularity
 
     @Test
@@ -203,6 +258,7 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
         payout: String,
         solved: Int,
         settledAt: Instant = Instant.now().minusSeconds(3600),
+        outcome: PuzzlePlayerOutcome = PuzzlePlayerOutcome.WON,
     ): PuzzleSession {
         val session =
             sessions.save(
@@ -225,7 +281,7 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
                 seat = 0,
                 solved = solved,
                 payout = BigDecimal(payout),
-                outcome = PuzzlePlayerOutcome.WON,
+                outcome = outcome,
             ),
         )
 
