@@ -155,6 +155,18 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
         settled(club, stake = "5", payout = "0", solved = 0, outcome = PuzzlePlayerOutcome.REFUNDED)
 
         assertThat(leaderboard.findTopEarners(7, 5)).isEmpty()
+        assertThat(leaderboard.findEarnerRow(7, club.id!!)).isNull()
+        assertThat(leaderboard.sumEarned(7, club.id!!)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `winning your stake back is a real result, but not an earning`() {
+        // A rake-free split: the seat counts, the money is a wash. It is the one
+        // shape that reaches HAVING with a zero — a refund never gets that far.
+        settled(club, stake = "5", payout = "5", solved = 1)
+
+        assertThat(leaderboard.findTopEarners(7, 5)).isEmpty()
+        assertThat(leaderboard.findEarnerRow(7, club.id!!)!!.earned).isEqualByComparingTo("0")
         assertThat(leaderboard.sumEarned(7, club.id!!)).isEqualByComparingTo("0")
     }
 
