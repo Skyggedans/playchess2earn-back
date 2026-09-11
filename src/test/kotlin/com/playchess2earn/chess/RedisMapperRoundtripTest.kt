@@ -262,7 +262,9 @@ class RedisMapperRoundtripTest {
      * shape default typing is worst at: the collection class and every element
      * go out under type tags. `PuzzlePopularityCache` builds a `LinkedHashSet`
      * on purpose, so that is the class pinned here — at one element, where a
-     * `setOf` would have been a `SingletonSet`, and at two.
+     * `setOf` would have been a `SingletonSet`, at two, and empty, which is the
+     * answer the cache holds for as long as paid modes are off and a
+     * `kotlin.collections.EmptySet` would not have been.
      */
     @Test
     fun aPopularModesSetOfOneSurvivesTheRoundTrip() {
@@ -283,5 +285,16 @@ class RedisMapperRoundtripTest {
 
         assertThat(read).isInstanceOf(Set::class.java)
         assertThat((read as Set<*>).toList()).containsExactly(PuzzleMode.DUEL, PuzzleMode.RACE)
+    }
+
+    @Test
+    fun anEmptyPopularModesSetSurvivesTheRoundTrip() {
+        val modes: Set<PuzzleMode> = LinkedHashSet()
+
+        val (json, read) = roundtrip(modes)
+
+        assertThat(json).doesNotContain("kotlin.collections")
+        assertThat(read).isInstanceOf(Set::class.java)
+        assertThat(read as Set<*>).isEmpty()
     }
 }

@@ -18,22 +18,24 @@ import org.springframework.transaction.annotation.Transactional
  * advice is proxy-based and a `@Cacheable` called from inside
  * [PuzzleQueryService] would never reach it.
  *
- * Two things keep Redis honest. The result is built as a concrete
- * `LinkedHashSet`: the cache mapper writes with default typing, so whatever
- * class the set happens to be is stamped into the entry — `setOf(x)` is a
- * `Collections$SingletonSet` and `emptySet()` is `kotlin.collections.EmptySet`,
- * both readable today only because the Kotlin module knows them, and an entry
- * written under such a name outlives the JVM that wrote it. A `LinkedHashSet`
- * is the one plain JDK class every reader agrees on; `RedisMapperRoundtripTest`
- * pins the round trip. And `unless` skips an empty result, so a quiet week is
- * re-asked rather than pinned; the TTL lives with the cache manager in
- * [RedisConfig].
+ * One thing keeps Redis honest. The result is built as a concrete
+ * `LinkedHashSet`, empty or not: the cache mapper writes with default typing,
+ * so whatever class the set happens to be is stamped into the entry —
+ * `setOf(x)` is a `Collections$SingletonSet` and `emptySet()` is
+ * `kotlin.collections.EmptySet`, both readable today only because the Kotlin
+ * module knows them, and an entry written under such a name outlives the JVM
+ * that wrote it. A `LinkedHashSet` is the one plain JDK class every reader
+ * agrees on; `RedisMapperRoundtripTest` pins the round trip. An empty week is
+ * cached like any other: until paid modes are on it is the only answer there
+ * is, and `/puzzles/modes` is public, so skipping it would run the week's
+ * aggregate for every anonymous visitor. The TTL lives with the cache manager
+ * in [RedisConfig].
  */
 @Service
 class PuzzlePopularityCache(
     private val leaderboardRepository: PuzzleLeaderboardRepository,
 ) {
-    @Cacheable(value = [RedisConfig.CACHE_PUZZLE_POPULAR], key = "'modes'", unless = "#result.isEmpty()")
+    @Cacheable(value = [RedisConfig.CACHE_PUZZLE_POPULAR], key = "'modes'")
     @Transactional(readOnly = true)
     fun popularModes(): Set<PuzzleMode> =
         leaderboardRepository

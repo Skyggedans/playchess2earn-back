@@ -42,6 +42,9 @@ class PuzzleQueryServiceOpenSeatsTest {
 
     private val properties = PuzzleProperties(paidModesEnabled = true)
 
+    /** Puzzle ratings by user id, as the ladder would answer them. Declared before [viewer], which fills it. */
+    private val puzzleRatings = mutableMapOf<Long, Int>()
+
     private val viewer = user(1, "viewer")
     private val viewerRating = 1500
     private val serverNow = 1_760_000_000_000L
@@ -64,6 +67,14 @@ class PuzzleQueryServiceOpenSeatsTest {
             val ids = invocation.arguments[0] as Collection<String>?
 
             (ids ?: emptyList()).flatMap { tables[it]?.players.orEmpty() }
+        }
+        // The ladder answers for every user built through [user], with the
+        // puzzle rating that user was given.
+        given(ratingService.ratingsOf(nn(any()))).willAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val ids = invocation.arguments[0] as Collection<Long>?
+
+            (ids ?: emptyList()).associateWith { puzzleRatings.getValue(it) }
         }
     }
 
@@ -163,11 +174,11 @@ class PuzzleQueryServiceOpenSeatsTest {
     }
 
     @Test
-    fun `the player's rating is the queue's score and the title is the verified one only`() {
+    fun `the title is the verified one only, never the tier the chess rating would earn`() {
         // 2400 would earn a GM tier on a chess board; the number beside it here
         // is the puzzle rating, so an inferred tier would be a lie.
-        val strong = user(2, "strong", title = null, chessRating = 2400)
-        val titled = user(3, "titled", title = "WIM", chessRating = 1200)
+        val strong = user(2, "strong", title = null, chessRating = 2400, puzzleRating = 1510)
+        val titled = user(3, "titled", title = "WIM", chessRating = 1200, puzzleRating = 1520)
 
         queue(
             PuzzleMode.DUEL,
@@ -183,6 +194,81 @@ class PuzzleQueryServiceOpenSeatsTest {
         assertThat(cards["t2"]!!.player.title).isEqualTo("WIM")
         assertThat(cards["t2"]!!.player.rating).isEqualTo(1520)
         assertThat(cards["t2"]!!.player.avatarUrl).isEqualTo("https://cdn/titled.png")
+    }
+
+    @Test
+    fun `the rating on the card is the opener's own, not the score the last joiner left in the queue`() {
+        // A partial join re-scores the table with the joiner's rating, so on a
+        // half-full race the queue's score belongs to whoever sat down last.
+        // The card names the opener, and must carry the opener's number.
+        val opener = user(2, "opener", puzzleRating = 1500)
+        val joiner = user(3, "joiner", puzzleRating = 1690)
+
+        queue(PuzzleMode.RACE, "5", table("race", PuzzleMode.RACE, "5", opener, joiner, rating = 1690))
+
+        val card = service.getOpenSeats(viewer.id!!, viewerRating, serverNow).single()
+
+        assertThat(card.player.nickname).isEqualTo("opener")
+        assertThat(card.player.rating).isEqualTo(1500)
+    }
+
+    @Test
+    fun `the band and the order still follow the queue's score, because that is what startMatched matches on`() {
+        // Displayed nearest would be `far` (opener 1500 vs viewer 1500); the
+        // pairing looks at the score, so the strip must agree with the pairing.
+        val far = table("far", PuzzleMode.RACE, "5", user(2, "far_opener", puzzleRating = 1500), user(3, "j", puzzleRating = 1690), rating = 1690)
+        val near = table("near", PuzzleMode.DUEL, "5", user(4, "near_opener", puzzleRating = 1900), rating = 1510)
+        // Out of the band by score, though the opener's own rating is inside it.
+        val out =
+            table(
+                "out",
+                PuzzleMode.RACE,
+                "5",
+                user(5, "out_opener", puzzleRating = 1500),
+                user(6, "k", puzzleRating = 1500 + properties.ratingBand + 1),
+                rating = 1500 + properties.ratingBand + 1,
+            )
+
+        queue(PuzzleMode.RACE, "5", far, out)
+        queue(PuzzleMode.DUEL, "5", near)
+
+        val cards = service.getOpenSeats(viewer.id!!, viewerRating, serverNow)
+
+        assertThat(cards.map { it.tableId }).containsExactly("near", "far")
+        assertThat(cards.map { it.player.rating }).containsExactly(1900, 1500)
+    }
+
+    @Test
+    fun `opener ratings come from one batch lookup, never one query per card`() {
+        val a = table("a", PuzzleMode.DUEL, "5", user(2, "a"), rating = 1500)
+        val b = table("b", PuzzleMode.RACE, "10", user(3, "b"), rating = 1510)
+
+        queue(PuzzleMode.DUEL, "5", a)
+        queue(PuzzleMode.RACE, "10", b)
+
+        service.getOpenSeats(viewer.id!!, viewerRating, serverNow)
+
+        @Suppress("UNCHECKED_CAST")
+        val asked = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<Long>>
+
+        verify(ratingService).ratingsOf(nn(asked.capture()))
+        assertThat(asked.value).containsExactlyInAnyOrder(2L, 3L)
+        verify(ratingService, never()).ratingOf(anyLong())
+    }
+
+    @Test
+    fun `only the cards that make the strip are looked up, not every table in the band`() {
+        val duels = (0 until 10).map { table("d$it", PuzzleMode.DUEL, "5", user(10L + it, "d$it"), rating = 1500 + it * 10) }
+
+        queue(PuzzleMode.DUEL, "5", *duels.toTypedArray())
+
+        service.getOpenSeats(viewer.id!!, viewerRating, serverNow)
+
+        @Suppress("UNCHECKED_CAST")
+        val asked = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<Long>>
+
+        verify(ratingService).ratingsOf(nn(asked.capture()))
+        assertThat(asked.value).hasSize(8)
     }
 
     @Test
@@ -310,6 +396,32 @@ class PuzzleQueryServiceOpenSeatsTest {
     }
 
     @Test
+    fun `a viewer with a session to go back to is shown no cards, because every Join would be a 409`() {
+        // Opening or joining a table claims the single-active-session lock, so
+        // while the Resume strip is up no other table can be joined. Showing
+        // them is the trap the own-table exclusion was added to remove.
+        val running =
+            PuzzleSession(
+                id = "r1",
+                mode = PuzzleMode.DUEL,
+                status = PuzzleSessionStatus.RUNNING,
+                stake = BigDecimal("5"),
+                pot = BigDecimal("10"),
+                seats = 2,
+            )
+
+        stubHubCollaborators()
+        given(sessionRepository.findByParticipant(eq(viewer.id!!), nn(any()))).willReturn(listOf(running))
+        queue(PuzzleMode.DUEL, "5", table("t", PuzzleMode.DUEL, "5", user(2, "opener"), rating = 1500))
+
+        val hub = service.getHub(viewer)
+
+        assertThat(hub.resumableSessionId).isEqualTo("r1")
+        assertThat(hub.openSeats).isEmpty()
+        verify(queueService, never()).openSeats(nn(any()), nn(any()), anyInt())
+    }
+
+    @Test
     fun `the hub carries the server clock and hands it to the seats`() {
         stubHubCollaborators()
         given(ratingService.ratingOf(viewer.id!!)).willReturn(1650)
@@ -416,13 +528,18 @@ class PuzzleQueryServiceOpenSeatsTest {
         nickname: String,
         title: String? = null,
         chessRating: Int = 1500,
-    ) = User(
-        id = id,
-        email = "$nickname@example.com",
-        nickname = nickname,
-        roles = listOf(UserRole.USER),
-        title = title,
-        rating = chessRating,
-        avatarUrl = "https://cdn/$nickname.png",
-    )
+        puzzleRating: Int = 1500,
+    ): User {
+        puzzleRatings[id] = puzzleRating
+
+        return User(
+            id = id,
+            email = "$nickname@example.com",
+            nickname = nickname,
+            roles = listOf(UserRole.USER),
+            title = title,
+            rating = chessRating,
+            avatarUrl = "https://cdn/$nickname.png",
+        )
+    }
 }

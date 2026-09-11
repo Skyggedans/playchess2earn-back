@@ -29,6 +29,19 @@ class PuzzleRatingService(
     /** The user's current puzzle rating, defaulting for a user who has none. */
     fun ratingOf(userId: Long): Int = (ratingRepository.findByUserId(userId)?.rating ?: Glicko2.DEFAULT_RATING).toInt()
 
+    /**
+     * [ratingOf] for many users in one query, keyed by user id. Every id asked
+     * for is in the answer, defaulted the same way, so a caller need not handle
+     * a missing key. An empty ask never reaches the database.
+     */
+    fun ratingsOf(userIds: Collection<Long>): Map<Long, Int> {
+        if (userIds.isEmpty()) return emptyMap()
+
+        val known = ratingRepository.findRatingsByUserIdIn(userIds).associate { it.userId to it.rating.toInt() }
+
+        return userIds.associateWith { known[it] ?: Glicko2.DEFAULT_RATING.toInt() }
+    }
+
     fun findOrNull(userId: Long): PuzzleRating? = ratingRepository.findByUserId(userId)
 
     /**

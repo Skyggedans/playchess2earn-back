@@ -10,6 +10,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatPlayerDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
+import com.playchess2earn.chess.rating.Glicko2
 import com.playchess2earn.chess.shared.config.RedisConfig
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.rating.playerTitleLabel
@@ -83,6 +84,7 @@ class PuzzleQueryService(
         // Read once: the hub's clock and every seat's fallback stamp are the
         // same instant, so a wait can never come out negative.
         val serverNow = Instant.now().toEpochMilli()
+        val resumable = findResumable(userId)
 
         return PuzzleHubDto(
             rating = stats.rating,
@@ -92,8 +94,11 @@ class PuzzleQueryService(
             modes = getModes(),
             stats = stats,
             leaderboard = getLeaderboard(userId),
-            resumableSessionId = findResumable(userId),
-            openSeats = getOpenSeats(userId, stats.rating, serverNow),
+            resumableSessionId = resumable,
+            // A live session of the viewer's own holds the single-active-session
+            // lock, so while the Resume strip is up every Join would be a 409:
+            // the same trap the own-table exclusion removes, on every card.
+            openSeats = if (resumable != null) emptyList() else getOpenSeats(userId, stats.rating, serverNow),
             serverNow = serverNow,
         )
     }
@@ -179,6 +184,13 @@ class PuzzleQueryService(
      * hold ids whose session has since left MATCHING, so status is checked
      * against the row the way `startMatched` checks it.
      *
+     * The queue's score is what the band and the nearest-first order follow,
+     * because it is what `startMatched` matches on — but it is not what the
+     * card shows. A partial join re-scores the table with the joiner's rating,
+     * so on a half-full race the score belongs to whoever sat down last, while
+     * the face on the card is the opener. The opener's own rating is looked up
+     * for the cards that make the strip, in one batch.
+     *
      * [viewerRating] is the viewer's puzzle rating; [serverNow] is the hub's
      * clock, used where a session row carries no creation stamp.
      */
@@ -218,38 +230,46 @@ class PuzzleQueryService(
 
         val playersBySession = playerRepository.findBySessionIdIn(sessions.keys).groupBy { it.session.id }
 
-        return queued
-            .mapNotNull { table ->
-                val session = sessions[table.seat.sessionId] ?: return@mapNotNull null
-                val players = playersBySession[session.id].orEmpty()
+        val strip =
+            queued
+                .mapNotNull { table ->
+                    val session = sessions[table.seat.sessionId] ?: return@mapNotNull null
+                    val players = playersBySession[session.id].orEmpty()
 
-                // The viewer's own table: Join would be a 409, and the Resume
-                // strip is already pointing at it.
-                if (players.any { it.user.id == viewerId }) return@mapNotNull null
+                    // The viewer's own table: Join would be a 409, and the Resume
+                    // strip is already pointing at it.
+                    if (players.any { it.user.id == viewerId }) return@mapNotNull null
 
-                val opener = players.minByOrNull { it.seat } ?: return@mapNotNull null
+                    val opener = players.minByOrNull { it.seat } ?: return@mapNotNull null
+                    val openerId = opener.user.id ?: return@mapNotNull null
 
-                PuzzleOpenSeatDto(
-                    tableId = session.id,
-                    mode = session.mode,
-                    stake = session.stake,
-                    pot = session.pot,
-                    seats = session.seats,
-                    seatsTaken = players.size,
-                    openedAt = session.createdAt?.time ?: serverNow,
-                    player =
-                        PuzzleOpenSeatPlayerDto(
-                            nickname = opener.user.nickname,
-                            avatarUrl = opener.user.avatarUrl,
-                            // Verified only: the number beside it is the puzzle
-                            // rating, and a chess-rating tier would contradict it.
-                            title = opener.user.title,
-                            rating = table.seat.rating,
-                        ),
-                    openTables = table.openTables,
-                )
-            }.sortedBy { abs(it.player.rating - viewerRating) }
-            .take(OPEN_SEATS_CAP)
+                    OpenTable(table, session, players, opener, openerId)
+                }.sortedBy { abs(it.queued.seat.rating - viewerRating) }
+                .take(OPEN_SEATS_CAP)
+
+        val openerRatings = ratingService.ratingsOf(strip.map { it.openerId }.distinct())
+
+        return strip.map { open ->
+            PuzzleOpenSeatDto(
+                tableId = open.session.id,
+                mode = open.session.mode,
+                stake = open.session.stake,
+                pot = open.session.pot,
+                seats = open.session.seats,
+                seatsTaken = open.players.size,
+                openedAt = open.session.createdAt?.time ?: serverNow,
+                player =
+                    PuzzleOpenSeatPlayerDto(
+                        nickname = open.opener.user.nickname,
+                        avatarUrl = open.opener.user.avatarUrl,
+                        // Verified only: the number beside it is the puzzle
+                        // rating, and a chess-rating tier would contradict it.
+                        title = open.opener.user.title,
+                        rating = openerRatings[open.openerId] ?: Glicko2.DEFAULT_RATING.toInt(),
+                    ),
+                openTables = open.queued.openTables,
+            )
+        }
     }
 
     /**
@@ -316,6 +336,15 @@ class PuzzleQueryService(
     private class QueuedTable(
         val seat: PuzzleOpenSeat,
         val openTables: Long,
+    )
+
+    /** A table that made the strip: its row, its seats and the opener whose rating the card shows. */
+    private class OpenTable(
+        val queued: QueuedTable,
+        val session: PuzzleSession,
+        val players: List<PuzzleSessionPlayer>,
+        val opener: PuzzleSessionPlayer,
+        val openerId: Long,
     )
 
     companion object {

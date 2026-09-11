@@ -228,11 +228,14 @@ data class PuzzleDemoDto(
 )
 
 /**
- * The player waiting at an open table.
+ * The player waiting at an open table — the opener, whoever joined since.
  *
- * [title] is the verified one only, the way tournaments show it: the number
- * beside it is the *puzzle* rating, and a tier inferred from the chess rating
- * next to a puzzle number would lie about one or the other.
+ * [rating] is the opener's own puzzle rating, not the queue's score: a partial
+ * join re-scores the table with the joiner's rating, and a number next to a
+ * name must be that person's. [title] is the verified one only, the way
+ * tournaments show it: the number beside it is the *puzzle* rating, and a tier
+ * inferred from the chess rating next to a puzzle number would lie about one or
+ * the other.
  */
 data class PuzzleOpenSeatPlayerDto(
     val nickname: String,

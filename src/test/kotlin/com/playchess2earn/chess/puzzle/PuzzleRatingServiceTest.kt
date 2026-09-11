@@ -169,6 +169,33 @@ class PuzzleRatingServiceTest {
         assertThat(service.ratingOf(1L)).isEqualTo(Glicko2.DEFAULT_RATING.toInt())
     }
 
+    @Test
+    fun manyRatingsComeBackInOneQueryWithTheDefaultForAnyoneWithoutALadder() {
+        // The hub's live strip asks for every opener at once; a user who has
+        // never been rated gets the same default `ratingOf` would give.
+        given(ratingRepository.findRatingsByUserIdIn(nn(ArgumentMatchers.any())))
+            .willReturn(listOf(ratingRow(1L, 1712.4), ratingRow(3L, 1388.9)))
+
+        assertThat(service.ratingsOf(listOf(1L, 2L, 3L)))
+            .containsExactlyInAnyOrderEntriesOf(mapOf(1L to 1712, 2L to Glicko2.DEFAULT_RATING.toInt(), 3L to 1388))
+        verify(ratingRepository).findRatingsByUserIdIn(nn(ArgumentMatchers.any()))
+        verify(ratingRepository, never()).findByUserId(ArgumentMatchers.anyLong())
+    }
+
+    @Test
+    fun askingForNobodyNeverTouchesTheDatabase() {
+        assertThat(service.ratingsOf(emptyList())).isEmpty()
+        verify(ratingRepository, never()).findRatingsByUserIdIn(nn(ArgumentMatchers.any()))
+    }
+
+    private fun ratingRow(
+        userId: Long,
+        rating: Double,
+    ) = object : PuzzleUserRatingRow {
+        override val userId = userId
+        override val rating = rating
+    }
+
     private fun attempt(
         result: PuzzleAttemptResult,
         hintUsed: Boolean = false,
