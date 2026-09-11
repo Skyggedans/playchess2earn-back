@@ -11,6 +11,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
 import com.playchess2earn.chess.shared.config.RedisConfig
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.user.User
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.http.HttpStatus
@@ -226,7 +227,9 @@ class PuzzleQueryService(
             rank = (leaderboardRepository.countAhead(LEADERBOARD_DAYS, row.earned) + 1).toInt(),
             nickname = row.nickname,
             avatarUrl = row.avatarUrl,
-            title = null,
+            // The same resolver the cached top slice uses: the viewer's own row
+            // and their entry in the top five must agree about the badge.
+            title = playerTitleLabel(row.title, row.rating),
             solved = row.solved,
             earned = row.earned,
         )

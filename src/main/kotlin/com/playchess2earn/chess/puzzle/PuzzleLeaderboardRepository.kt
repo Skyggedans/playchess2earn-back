@@ -5,11 +5,19 @@ import org.springframework.data.repository.Repository
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
 
-/** One row of the top-earners board. */
+/**
+ * One row of the top-earners board.
+ *
+ * [title] is the verified title stored on the user and [rating] their headline
+ * rating; together they are what `playerTitleLabel` needs to pick the badge, so
+ * the row carries both rather than costing a second lookup per player.
+ */
 interface PuzzleEarnerRow {
     val userId: Long
     val nickname: String
     val avatarUrl: String?
+    val title: String?
+    val rating: Int
     val solved: Long
     val earned: BigDecimal
 }
@@ -31,6 +39,8 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             SELECT p.user_id            AS "userId",
                    u.nickname           AS "nickname",
                    u.avatar_url         AS "avatarUrl",
+                   u.title              AS "title",
+                   u.rating             AS "rating",
                    sum(p.solved)        AS "solved",
                    sum(p.payout - s.stake) AS "earned"
             FROM puzzle_session_players p
@@ -38,7 +48,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             JOIN users u ON u.id = p.user_id
             WHERE s.settled_at > now() - make_interval(days => :days)
               AND s.stake > 0
-            GROUP BY p.user_id, u.nickname, u.avatar_url
+            GROUP BY p.user_id, u.nickname, u.avatar_url, u.title, u.rating
             ORDER BY "earned" DESC, "solved" DESC
             LIMIT :limit
         """,
@@ -54,6 +64,8 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             SELECT p.user_id            AS "userId",
                    u.nickname           AS "nickname",
                    u.avatar_url         AS "avatarUrl",
+                   u.title              AS "title",
+                   u.rating             AS "rating",
                    sum(p.solved)        AS "solved",
                    sum(p.payout - s.stake) AS "earned"
             FROM puzzle_session_players p
@@ -62,7 +74,7 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
             WHERE s.settled_at > now() - make_interval(days => :days)
               AND s.stake > 0
               AND p.user_id = :userId
-            GROUP BY p.user_id, u.nickname, u.avatar_url
+            GROUP BY p.user_id, u.nickname, u.avatar_url, u.title, u.rating
         """,
         nativeQuery = true,
     )
