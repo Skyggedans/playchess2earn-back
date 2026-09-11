@@ -123,10 +123,14 @@ class PuzzleMapper(
      * [isPaidEnabled] is decided once by the caller from the module switch AND
      * `money.enforce`: offering a staked mode while nothing actually moves would
      * put "escrowed stake · instant payout" on screen over a no-op.
+     *
+     * [popular] is the measured set from `PuzzlePopularityCache`, read once by
+     * the caller for all modes; membership is the whole of the badge.
      */
     fun toModeDto(
         mode: PuzzleMode,
         isPaidEnabled: Boolean,
+        popular: Set<PuzzleMode>,
     ): PuzzleModeDto {
         val terms = properties.modeOrNull(mode)
 
@@ -139,6 +143,7 @@ class PuzzleMapper(
             targetSolves = terms?.targetSolves,
             multiplierBps = terms?.multiplierBps,
             available = terms != null && (!mode.isPaid || isPaidEnabled),
+            popular = mode in popular,
         )
     }
 

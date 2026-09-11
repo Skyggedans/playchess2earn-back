@@ -15,6 +15,7 @@ import com.playchess2earn.chess.player.dto.PlayerEarnerRowDto
 import com.playchess2earn.chess.player.dto.PlayerPresenceRowDto
 import com.playchess2earn.chess.player.dto.PlayersPresenceDto
 import com.playchess2earn.chess.player.dto.PlayersTopEarnersDto
+import com.playchess2earn.chess.puzzle.PuzzleMode
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.config.JacksonMapper
@@ -254,5 +255,33 @@ class RedisMapperRoundtripTest {
         assertThat(json).contains("\"@type\":\"PlayerPresenceRowDto\"")
         assertThat(json).doesNotContain("com.playchess2earn.chess.player.dto.")
         assertThat(read).isEqualTo(dto)
+    }
+
+    /**
+     * The 🔥 badge's cache is a `Set<PuzzleMode>`, and a set of enums is the
+     * shape default typing is worst at: the collection class and every element
+     * go out under type tags. `PuzzlePopularityCache` builds a `LinkedHashSet`
+     * on purpose, so that is the class pinned here — at one element, where a
+     * `setOf` would have been a `SingletonSet`, and at two.
+     */
+    @Test
+    fun aPopularModesSetOfOneSurvivesTheRoundTrip() {
+        val modes: Set<PuzzleMode> = linkedSetOf(PuzzleMode.DUEL)
+
+        val (json, read) = roundtrip(modes)
+
+        assertThat(json).contains("DUEL")
+        assertThat(read).isInstanceOf(Set::class.java)
+        assertThat(read).isEqualTo(modes)
+    }
+
+    @Test
+    fun aPopularModesSetOfTwoSurvivesTheRoundTripInOrder() {
+        val modes: Set<PuzzleMode> = linkedSetOf(PuzzleMode.DUEL, PuzzleMode.RACE)
+
+        val (_, read) = roundtrip(modes)
+
+        assertThat(read).isInstanceOf(Set::class.java)
+        assertThat((read as Set<*>).toList()).containsExactly(PuzzleMode.DUEL, PuzzleMode.RACE)
     }
 }

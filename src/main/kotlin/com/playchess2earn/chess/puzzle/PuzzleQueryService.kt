@@ -43,6 +43,7 @@ class PuzzleQueryService(
     private val attemptRepository: PuzzleAttemptRepository,
     private val leaderboardRepository: PuzzleLeaderboardRepository,
     private val leaderboardCache: PuzzleLeaderboardCache,
+    private val popularityCache: PuzzlePopularityCache,
     private val puzzleRepository: PuzzleRepository,
     private val queueService: PuzzleQueueService,
     private val broadcaster: PuzzleBroadcaster,
@@ -67,8 +68,9 @@ class PuzzleQueryService(
     @Transactional(readOnly = true)
     fun getModes(): List<PuzzleModeDto> {
         val isPaidEnabled = isPaidEnabled()
+        val popular = popularityCache.popularModes()
 
-        return PuzzleMode.entries.map { mapper.toModeDto(it, isPaidEnabled) }
+        return PuzzleMode.entries.map { mapper.toModeDto(it, isPaidEnabled, popular) }
     }
 
     @Transactional(readOnly = true)

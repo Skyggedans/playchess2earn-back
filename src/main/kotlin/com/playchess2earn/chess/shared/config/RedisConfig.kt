@@ -50,6 +50,10 @@ class RedisConfig {
                     // A rolling 7-day money board. Five minutes late is
                     // invisible; frozen forever is a bug report.
                     CACHE_PUZZLE_LEADERBOARD to cacheConfiguration.entryTtl(Duration.ofMinutes(5)),
+                    // Which puzzle modes wear the 🔥 badge, from a week of
+                    // seated players. The same board's clock: five minutes late
+                    // is invisible.
+                    CACHE_PUZZLE_POPULAR to cacheConfiguration.entryTtl(Duration.ofMinutes(5)),
                     // The Watch hub's rail. Short, because the pool rows carry
                     // LIVE badges: a five-minute-old "live now" is not stale,
                     // it is wrong.
@@ -92,6 +96,7 @@ class RedisConfig {
          * where their TTLs live; the module refers to the same strings.
          */
         const val CACHE_PUZZLE_LEADERBOARD = "puzzle_leaderboard_cache"
+        const val CACHE_PUZZLE_POPULAR = "puzzle_popular_cache"
         const val CACHE_PUZZLE_DEMO = "puzzle_demo_cache"
 
         /** The Watch hub's side rail, owned by the `game` module. */

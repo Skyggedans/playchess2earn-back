@@ -22,6 +22,12 @@ interface PuzzleEarnerRow {
     val earned: BigDecimal
 }
 
+/** Seated players per mode over a window — the popularity signal. */
+interface PuzzleModeSeatsRow {
+    val mode: String
+    val players: Long
+}
+
 /**
  * Read-only aggregates over settled sessions.
  *
@@ -119,4 +125,27 @@ interface PuzzleLeaderboardRepository : Repository<PuzzleSession, String> {
         @Param("days") days: Int,
         @Param("userId") userId: Long,
     ): BigDecimal
+
+    /**
+     * Seated players per mode among staked sessions that actually started in the
+     * last [days]. Players, not sessions: a solo mode runs one session per
+     * player and would win a session count by construction. [PuzzleModeSeatsRow.mode]
+     * is the raw column, decoded by the caller.
+     */
+    @Query(
+        value = """
+            SELECT s.mode        AS "mode",
+                   count(p.id)   AS "players"
+            FROM puzzle_session_players p
+            JOIN puzzle_sessions s ON s.id = p.session_id
+            WHERE s.stake > 0
+              AND s.started_at IS NOT NULL
+              AND s.created_at > now() - make_interval(days => :days)
+            GROUP BY s.mode
+        """,
+        nativeQuery = true,
+    )
+    fun countSeatedByMode(
+        @Param("days") days: Int,
+    ): List<PuzzleModeSeatsRow>
 }

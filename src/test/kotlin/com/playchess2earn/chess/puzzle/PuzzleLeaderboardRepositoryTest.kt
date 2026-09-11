@@ -7,9 +7,11 @@ import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
 import java.math.BigDecimal
 import java.time.Instant
+import java.util.Date
 
 /**
  * The puzzle top-earners board, run against the engine that serves it.
@@ -28,6 +30,8 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
     @Autowired private lateinit var players: PuzzleSessionPlayerRepository
 
     @Autowired private lateinit var users: UserRepository
+
+    @Autowired private lateinit var entityManager: EntityManager
 
     private lateinit var wim: User
     private lateinit var strong: User
@@ -134,6 +138,50 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
         assertThat(leaderboard.countAhead(7, BigDecimal("8"))).isEqualTo(1)
     }
 
+    // ------------------------------------------------------------ popularity
+
+    @Test
+    fun `seated players are counted per mode, and a solo mode counts one per session`() {
+        // Two duels of two, and three rush runs: four duel players, three rush.
+        table(PuzzleMode.DUEL, wim, strong)
+        table(PuzzleMode.DUEL, club, strong)
+        table(PuzzleMode.RUSH, wim)
+        table(PuzzleMode.RUSH, wim)
+        table(PuzzleMode.RUSH, club)
+
+        val rows = leaderboard.countSeatedByMode(7).associate { it.mode to it.players }
+
+        assertThat(rows).containsExactlyInAnyOrderEntriesOf(mapOf("DUEL" to 4L, "RUSH" to 3L))
+    }
+
+    @Test
+    fun `a table still waiting for its field is not activity yet`() {
+        table(PuzzleMode.DUEL, wim, started = false)
+
+        assertThat(leaderboard.countSeatedByMode(7)).isEmpty()
+    }
+
+    @Test
+    fun `a free session is not staked activity`() {
+        table(PuzzleMode.FREE, wim, stake = "0")
+
+        assertThat(leaderboard.countSeatedByMode(7)).isEmpty()
+    }
+
+    @Test
+    fun `a session opened before the window has dropped off`() {
+        val old = table(PuzzleMode.DUEL, wim, strong)
+
+        // @CreationTimestamp stamps the insert, so the age is set underneath it.
+        entityManager
+            .createNativeQuery("update puzzle_sessions set created_at = :at where id = :id")
+            .setParameter("at", Date.from(Instant.now().minusSeconds(8 * 24 * 3600)))
+            .setParameter("id", old.id)
+            .executeUpdate()
+
+        assertThat(leaderboard.countSeatedByMode(7)).isEmpty()
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     private fun user(
@@ -180,6 +228,32 @@ class PuzzleLeaderboardRepositoryTest : PostgresRepositoryTest() {
                 outcome = PuzzlePlayerOutcome.WON,
             ),
         )
+
+        return session
+    }
+
+    /** A staked table with [seated] at it, started unless told otherwise. */
+    private fun table(
+        mode: PuzzleMode,
+        vararg seated: User,
+        stake: String = "10",
+        started: Boolean = true,
+    ): PuzzleSession {
+        val session =
+            sessions.save(
+                PuzzleSession(
+                    mode = mode,
+                    status = if (started) PuzzleSessionStatus.RUNNING else PuzzleSessionStatus.MATCHING,
+                    stake = BigDecimal(stake),
+                    pot = BigDecimal(stake).multiply(BigDecimal(seated.size)),
+                    seats = seated.size,
+                    startedAt = if (started) Instant.now().minusSeconds(60) else null,
+                ),
+            )
+
+        seated.forEachIndexed { seat, player ->
+            players.save(PuzzleSessionPlayer(session = session, user = player, seat = seat))
+        }
 
         return session
     }

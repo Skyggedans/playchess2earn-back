@@ -47,6 +47,13 @@ data class PuzzleModeDto(
      * never decide this for itself.
      */
     val available: Boolean,
+    /**
+     * Whether the mode is one of the busiest this week, by seated players.
+     * Measured on the server, never configured — a "popular" badge is a claim
+     * about other people's activity. Defaults false so an older client reading
+     * a newer payload, or the reverse, sees no badge rather than an error.
+     */
+    val popular: Boolean = false,
 )
 
 /** A participant's live scoreboard within a session. */
