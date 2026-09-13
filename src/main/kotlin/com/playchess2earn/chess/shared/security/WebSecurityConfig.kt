@@ -210,13 +210,15 @@ class WebSecurityConfig(
                 // The sponsor read side is public: a brand page is a marketing
                 // surface that has to render for a signed-out visitor and be
                 // crawlable, and the tier catalog is what a prospective sponsor
-                // reads before they have an account at all. `packages` is a
-                // literal and MUST precede `{slug}` — same ordering trap as
-                // /tournaments/calendar and /referral/leaderboard above.
+                // reads before they have an account at all. `packages` and
+                // `placements` are literals and MUST precede `{slug}` — same
+                // ordering trap as /tournaments/calendar and /referral/leaderboard
+                // above.
                 // Everything under /brands/** is the private side and falls to
                 // the authenticated catch-all, so it needs no entry here.
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/packages"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/placements"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/sponsors/{slug}"), permitAll)
                 // Counters, not identity. Both answer 204 for any slug, so
                 // neither can be used to probe which brands exist.

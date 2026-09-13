@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
@@ -21,9 +22,10 @@ import org.springframework.web.bind.annotation.RestController
  * to render for a signed-out visitor and be crawlable, and the packages catalog
  * is what a prospective sponsor reads before they have an account at all.
  *
- * `/sponsors/packages` is a literal and is registered in `WebSecurityConfig`
- * **before** `/sponsors/{slug}` — the same ordering trap `/tournaments/calendar`
- * and `/referral/leaderboard` already document.
+ * `/sponsors/packages` and `/sponsors/placements` are literals and are
+ * registered in `WebSecurityConfig` **before** `/sponsors/{slug}` — the same
+ * ordering trap `/tournaments/calendar` and `/referral/leaderboard` already
+ * document.
  */
 @RestController
 @RequestMapping("/sponsors")
@@ -41,6 +43,9 @@ class SponsorController(
 
     @GetMapping("/packages")
     fun packages(): List<SponsorPackageDto> = sponsorService.packages()
+
+    @GetMapping("/placements")
+    fun placements(): List<SponsorPlacementDto> = sponsorService.placements()
 
     @GetMapping("/{slug}")
     fun page(@PathVariable slug: String): SponsorPublicDto = sponsorQueryService.publicPage(slug)

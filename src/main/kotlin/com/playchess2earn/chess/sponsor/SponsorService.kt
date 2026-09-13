@@ -7,6 +7,7 @@ import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.context.ApplicationEventPublisher
@@ -56,6 +57,9 @@ class SponsorService(
 ) {
     /** The tier catalog, straight from config. */
     fun packages(): List<SponsorPackageDto> = properties.packages.map(mapper::toPackageDto)
+
+    /** Where a brand shows up, and which of it is built — straight from config. */
+    fun placements(): List<SponsorPlacementDto> = properties.placements.map(mapper::toPlacementDto)
 
     fun directory(pageable: Pageable): List<com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto> =
         sponsorRepository

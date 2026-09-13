@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
@@ -92,6 +93,14 @@ class SponsorServiceTest {
 
         assertThat(brand.slug).isNotEqualTo("sponsors")
         assertThat(brand.slug).startsWith("sponsors-")
+    }
+
+    @Test
+    fun `a name that would collide with the placements route gets a suffix too`() {
+        val brand = service.register(founder.id!!, SponsorCreateDto(name = "Placements", category = "TECH"))
+
+        assertThat(brand.slug).isNotEqualTo("placements")
+        assertThat(brand.slug).startsWith("placements-")
     }
 
     @Test
@@ -333,5 +342,36 @@ class SponsorServiceTest {
             assertThat(it.id).isEqualTo("event")
         })
         assertThat(tiers.first { it.id == "title" }.fromUsd).isNull()
+    }
+
+    @Test
+    fun `the placement board comes from config, in order, and only built placements are live`() {
+        // The client renders the list as sent, so order is contract: built
+        // first, roadmap after, the row-wide dashboard last.
+        val placements = service.placements()
+
+        assertThat(placements.map { it.id }).containsExactly(
+            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes",
+            "boardWatermark", "winnerBadge", "puzzle", "broadcast", "dashboard",
+        )
+        assertThat(placements.filter { it.live }.map { it.id }).containsExactly(
+            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes", "dashboard",
+        )
+        assertThat(placements.map { it.id }).doesNotHaveDuplicates()
+    }
+
+    @Test
+    fun `the placement board serialises to the shape the client pins`() {
+        // The Dart contract test carries this exact string, produced by the
+        // app's own ObjectMapper. Only the id and the flag travel.
+        val json = JacksonMapper().mapper().writeValueAsString(service.placements())
+
+        assertThat(json).isEqualTo(
+            """[{"id":"tournamentBranding","live":true},{"id":"tournamentSidebar","live":true},""" +
+                """{"id":"sponsorPage","live":true},{"id":"promoCodes","live":true},""" +
+                """{"id":"boardWatermark","live":false},{"id":"winnerBadge","live":false},""" +
+                """{"id":"puzzle","live":false},{"id":"broadcast","live":false},""" +
+                """{"id":"dashboard","live":true}]""",
+        )
     }
 }

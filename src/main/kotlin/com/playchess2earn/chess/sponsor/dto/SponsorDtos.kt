@@ -139,6 +139,21 @@ data class SponsorPackageDto(
     @param:JsonProperty("features") val features: List<String>,
 )
 
+/**
+ * One place a brand shows up.
+ *
+ * Only the id and the flag travel; the words for each placement are the
+ * client's, keyed by [id], so a client without words for an id skips it.
+ * [live] is what the client branches on: a placement that is not built renders
+ * as "planned", never as the product. Hardcoding which placement is real in
+ * the client would leave the two disagreeing the day a feature ships — the
+ * same argument as [SponsorPackageDto.selfServe].
+ */
+data class SponsorPlacementDto(
+    @param:JsonProperty("id") val id: String,
+    @param:JsonProperty("live") val live: Boolean,
+)
+
 /** A brand the caller acts for, as the `/brands` picker draws it. */
 data class BrandSummaryDto(
     /** The brand's own team may know its id: a create request names it by id. */

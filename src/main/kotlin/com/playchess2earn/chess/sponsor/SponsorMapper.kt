@@ -7,6 +7,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCompanyDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPerkDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatsDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
@@ -141,6 +142,11 @@ class SponsorMapper {
         featured = pkg.featured,
         selfServe = pkg.selfServe,
         features = pkg.features,
+    )
+
+    fun toPlacementDto(placement: SponsorPlacement): SponsorPlacementDto = SponsorPlacementDto(
+        id = placement.id,
+        live = placement.live,
     )
 
     /**

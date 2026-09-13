@@ -111,11 +111,12 @@ data class SponsorProperties(
 
     /** Slugs that would collide with a route or read as official. */
     val slugReserved: List<String> = listOf(
-        "admin", "api", "brand", "brands", "new", "packages", "playchess2earn",
+        "admin", "api", "brand", "brands", "new", "packages", "placements", "playchess2earn",
         "pc2e", "official", "sponsor", "sponsors", "support", "system",
     ),
 
     val packages: List<SponsorPackage> = defaultPackages(),
+    val placements: List<SponsorPlacement> = defaultPlacements(),
 ) {
     /** The fee on [budget], rounded the way money is rounded everywhere here. */
     fun feeOn(budget: BigDecimal): BigDecimal =
@@ -174,6 +175,30 @@ data class SponsorProperties(
                 ),
             ),
         )
+
+        /**
+         * Nine placements, in the order the board draws them: what is built
+         * first, the roadmap after, and the dashboard last because the client
+         * draws it a row wide, and a wide tile closes a grid rather than
+         * splitting one. Order is part of the contract — the client renders
+         * the list as sent and skips any id it has no words for.
+         *
+         * `promoCodes` is live on the strength of what exists: a copy-counted
+         * code on the brand page and a per-player pool paid by the quiz
+         * mission. Board watermark, winner badge, puzzle and broadcast are not
+         * built, and saying so is the point of the flag.
+         */
+        fun defaultPlacements(): List<SponsorPlacement> = listOf(
+            SponsorPlacement(id = "tournamentBranding", live = true),
+            SponsorPlacement(id = "tournamentSidebar", live = true),
+            SponsorPlacement(id = "sponsorPage", live = true),
+            SponsorPlacement(id = "promoCodes", live = true),
+            SponsorPlacement(id = "boardWatermark"),
+            SponsorPlacement(id = "winnerBadge"),
+            SponsorPlacement(id = "puzzle"),
+            SponsorPlacement(id = "broadcast"),
+            SponsorPlacement(id = "dashboard", live = true),
+        )
     }
 }
 
@@ -194,4 +219,16 @@ data class SponsorPackage(
     val featured: Boolean = false,
     val selfServe: Boolean = false,
     val features: List<String> = emptyList(),
+)
+
+/**
+ * One place a brand shows up, on the placements board.
+ *
+ * [id] is the client's i18n key stem (`tournamentBranding`, `promoCodes`, …)
+ * and is never shown raw. [live] defaults to false: being built is the claim
+ * that has to be made explicitly, the same way [SponsorPackage.selfServe] is.
+ */
+data class SponsorPlacement(
+    val id: String,
+    val live: Boolean = false,
 )
