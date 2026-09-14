@@ -86,6 +86,7 @@ class TournamentMapper {
         winnersByPlace: Map<Int, TournamentWinner>,
         viewerIsOrganizer: Boolean,
         now: Instant,
+        sponsorAbout: String? = null,
     ): TournamentDetailDto {
         val pool = TournamentPrizes.poolFor(tournament, playerCount)
 
@@ -128,6 +129,7 @@ class TournamentMapper {
             sponsorLogoUrl = tournament.sponsorLogoUrl,
             sponsorAccent = tournament.sponsorAccent,
             sponsorSlug = tournament.sponsorSlug,
+            sponsorAbout = sponsorAbout,
             inviteToken = tournament.inviteToken.takeIf { viewerIsOrganizer },
             me = me?.let { toMeDto(it, myRank, pointsToPrizeZone, prizeChance, prizeChanceIfWin) },
             chatOnline = chatOnline,

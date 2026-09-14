@@ -34,6 +34,9 @@ class SponsorTournamentAdapter(
     override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean =
         campaignService.attachEvent(campaignId, tournamentId, boost)
 
+    override fun aboutOf(sponsorId: Long): String? =
+        sponsorRepository.findById(sponsorId).orElse(null)?.about?.takeIf { it.isNotBlank() }
+
     override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult {
         // The first three refusals all read as NOT_ALLOWED on purpose. A brand
         // that does not exist, one that is not verified and one the caller has

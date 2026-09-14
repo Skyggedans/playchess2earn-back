@@ -215,6 +215,11 @@ data class TournamentDetailDto(
     val sponsorAccent: String?,
     /** Set only for a registered brand, so the header can link to its page. */
     val sponsorSlug: String?,
+    /**
+     * The brand's own words, read as they are today rather than snapshotted
+     * with the kit. Null for a credit-only sponsor or a brand that wrote none.
+     */
+    val sponsorAbout: String?,
     /** Present only for the organizer, so they can share the private link. */
     val inviteToken: String?,
     val me: TournamentMeDto?,

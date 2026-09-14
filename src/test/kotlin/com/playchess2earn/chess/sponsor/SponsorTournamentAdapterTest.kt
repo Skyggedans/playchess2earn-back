@@ -96,6 +96,35 @@ class SponsorTournamentAdapterTest {
     }
 
     @Test
+    fun aBrandsWordsAreReadAsTheyStandToday() {
+        sponsors.save(
+            Sponsor(
+                id = brand.id,
+                slug = "nordwing",
+                name = "NORDWING",
+                about = "Nordic routes, chess on board.",
+                accent = "#c9d645",
+                status = SponsorStatus.VERIFIED,
+            ),
+        )
+
+        assertThat(adapter().aboutOf(brand.id!!)).isEqualTo("Nordic routes, chess on board.")
+    }
+
+    @Test
+    fun aBrandThatWroteNothingHasNoWordsToShow() {
+        // The fixture brand never wrote an about; a blank one counts as none too.
+        assertThat(adapter().aboutOf(brand.id!!)).isNull()
+
+        sponsors.save(
+            Sponsor(id = brand.id, slug = "nordwing", name = "NORDWING", about = "   ", status = SponsorStatus.VERIFIED),
+        )
+
+        assertThat(adapter().aboutOf(brand.id!!)).isNull()
+        assertThat(adapter().aboutOf(999L)).isNull()
+    }
+
+    @Test
     fun anUnknownBrandIsNotAllowed() {
         assertThat(adapter().resolveFunding(sponsorId = 999L, campaignId = null, actorUserId = owner.id!!))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))

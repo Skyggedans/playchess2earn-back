@@ -39,6 +39,16 @@ interface SponsorPort {
      * "committed <= budget" check guarding a number that had not caught up.
      */
     fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean
+
+    /**
+     * The brand's own words, for the card beside the arena chat.
+     *
+     * Read at request time rather than snapshotted with the kit: the name,
+     * logo and accent are the mark an event ran under and must not repaint,
+     * but a blurb is prose, and a brand that rewrites its story should be read
+     * as it is today. Null when the brand wrote none, or is gone.
+     */
+    fun aboutOf(sponsorId: Long): String?
 }
 
 /**

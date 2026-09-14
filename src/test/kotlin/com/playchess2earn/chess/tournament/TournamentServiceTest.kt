@@ -69,6 +69,8 @@ class TournamentServiceTest {
 
                 return true
             }
+
+            override fun aboutOf(sponsorId: Long): String? = null
         }
 
     private fun service(
