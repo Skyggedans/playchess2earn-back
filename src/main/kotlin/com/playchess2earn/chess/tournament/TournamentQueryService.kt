@@ -92,7 +92,7 @@ class TournamentQueryService(
     private val visitService: TournamentVisitService,
     private val userRatingRepository: UserRatingRepository,
     private val ratingHistoryRepository: RatingHistoryRepository,
-    private val sponsorPort: SponsorPort,
+    private val sponsorBlurbPort: SponsorBlurbPort,
 ) {
     /**
      * Pushes the live scoreboard to everyone watching the tournament.
@@ -265,7 +265,7 @@ class TournamentQueryService(
             boardsLive = tournamentPairingRepository.countByTournamentIdAndFinishedAtIsNull(tournamentId),
             // A registered brand's words, as they are today; a credit-only
             // sponsor has no brand to ask.
-            sponsorAbout = tournament.sponsorId?.let(sponsorPort::aboutOf),
+            sponsorAbout = tournament.sponsorId?.let(sponsorBlurbPort::aboutOf),
             me = me,
             myRank = me?.let { rankOf(tournamentId, it) },
             pointsToPrizeZone = standing?.pointsToZone,

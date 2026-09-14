@@ -46,7 +46,7 @@ class TournamentSponsorRowsTest {
         mock(TournamentVisitService::class.java),
         mock(UserRatingRepository::class.java),
         mock(RatingHistoryRepository::class.java),
-        mock(SponsorPort::class.java),
+        mock(SponsorBlurbPort::class.java),
     )
 
     @Test

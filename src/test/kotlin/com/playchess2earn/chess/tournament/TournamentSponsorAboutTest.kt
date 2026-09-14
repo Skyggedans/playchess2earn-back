@@ -26,7 +26,7 @@ import java.util.Optional
  */
 class TournamentSponsorAboutTest {
     private val tournamentRepository = mock(TournamentRepository::class.java)
-    private val sponsorPort = mock(SponsorPort::class.java)
+    private val sponsorPort = mock(SponsorBlurbPort::class.java)
 
     private val service = TournamentQueryService(
         tournamentRepository,

@@ -39,15 +39,23 @@ interface SponsorPort {
      * "committed <= budget" check guarding a number that had not caught up.
      */
     fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean
+}
 
-    /**
-     * The brand's own words, for the card beside the arena chat.
-     *
-     * Read at request time rather than snapshotted with the kit: the name,
-     * logo and accent are the mark an event ran under and must not repaint,
-     * but a blurb is prose, and a brand that rewrites its story should be read
-     * as it is today. Null when the brand wrote none, or is gone.
-     */
+/**
+ * The brand's own words, for the card beside the arena chat.
+ *
+ * A port of its own, not a method on [SponsorPort]: that one is implemented
+ * by an adapter that needs the campaign service, which reaches back into
+ * `TournamentQueryService` — the very reader that wants the blurb. A read this
+ * small gets an adapter that depends on the brand repository and nothing else,
+ * so the context has no cycle to refuse.
+ *
+ * Read at request time rather than snapshotted with the kit: the name, logo
+ * and accent are the mark an event ran under and must not repaint, but a
+ * blurb is prose, and a brand that rewrites its story should be read as it is
+ * today. Null when the brand wrote none, or is gone.
+ */
+interface SponsorBlurbPort {
     fun aboutOf(sponsorId: Long): String?
 }
 
