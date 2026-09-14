@@ -2,6 +2,10 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.tournament.SponsorFunding
+import com.playchess2earn.chess.tournament.SponsorFundingRefusal
+import com.playchess2earn.chess.tournament.SponsorFundingResult
+import com.playchess2earn.chess.tournament.SponsorFundingResult.Funded
+import com.playchess2earn.chess.tournament.SponsorFundingResult.Refused
 import com.playchess2earn.chess.tournament.SponsorPort
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -14,7 +18,8 @@ import java.math.BigDecimal
  * scoring paths. Those swallow a failure because a downstream bug must not
  * break a game; this one sits on the money path, and swallowing here would
  * create a tournament advertising a prize contribution that nobody was charged
- * for. Every refusal collapses to null, and null means refuse the request.
+ * for. Every refusal is a [Refused] with a reason; the caller throws on it and
+ * never proceeds without the brand.
  */
 @Component
 class SponsorTournamentAdapter(
@@ -29,44 +34,54 @@ class SponsorTournamentAdapter(
     override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean =
         campaignService.attachEvent(campaignId, tournamentId, boost)
 
-    override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFunding? {
-        val sponsor = sponsorRepository.findById(sponsorId).orElse(null) ?: return null
+    override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult {
+        // The first three refusals all read as NOT_ALLOWED on purpose. A brand
+        // that does not exist, one that is not verified and one the caller has
+        // the wrong role on must be indistinguishable from outside — see
+        // SponsorFundingRefusal.
+        val sponsor =
+            sponsorRepository.findById(sponsorId).orElse(null)
+                ?: return Refused(SponsorFundingRefusal.NOT_ALLOWED)
 
         if (!sponsor.canSpend) {
             log.debug("Brand {} cannot spend: status {}, category {}", sponsorId, sponsor.status, sponsor.category)
 
-            return null
+            return Refused(SponsorFundingRefusal.NOT_ALLOWED)
         }
 
         val actor = memberRepository.findBySponsorIdAndUserId(sponsorId, actorUserId)
 
-        if (actor == null || !actor.role.canSpend) return null
+        if (actor == null || !actor.role.canSpend) return Refused(SponsorFundingRefusal.NOT_ALLOWED)
 
         // No billing member means nobody's balance to hold the contribution on.
-        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsorId) ?: return null
+        val billing =
+            memberRepository.findBySponsorIdAndIsBillingTrue(sponsorId)
+                ?: return Refused(SponsorFundingRefusal.NO_BILLING_MEMBER)
 
         // A named campaign has to be this brand's and has to be running. A
         // request naming one that is neither is refused rather than quietly
         // funded outside any campaign, which would put money against a plan the
         // brand thinks it is reconciling.
         val remaining = campaignId?.let {
-            campaignService.remainingBudget(sponsorId, it) ?: return null
+            campaignService.remainingBudget(sponsorId, it) ?: return Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE)
         }
 
-        return SponsorFunding(
-            sponsorId = sponsorId,
-            slug = sponsor.slug,
-            name = sponsor.name,
-            logoUrl = sponsor.logoUrl,
-            accent = sponsor.accent,
-            funder = billing.user,
-            maxBoostUsd = properties.maxEventBoost,
-            minBoostUsd = properties.minEventBoost,
-            campaignId = campaignId,
-            remainingCampaignBudget = remaining,
-            // ANDed here so `tournament` never reads SponsorProperties, which
-            // would be a real import edge for the sake of one boolean.
-            moneyAllowed = properties.enforce && moneyProperties.enforce,
+        return Funded(
+            SponsorFunding(
+                sponsorId = sponsorId,
+                slug = sponsor.slug,
+                name = sponsor.name,
+                logoUrl = sponsor.logoUrl,
+                accent = sponsor.accent,
+                funder = billing.user,
+                maxBoostUsd = properties.maxEventBoost,
+                minBoostUsd = properties.minEventBoost,
+                campaignId = campaignId,
+                remainingCampaignBudget = remaining,
+                // ANDed here so `tournament` never reads SponsorProperties, which
+                // would be a real import edge for the sake of one boolean.
+                moneyAllowed = properties.enforce && moneyProperties.enforce,
+            ),
         )
     }
 }

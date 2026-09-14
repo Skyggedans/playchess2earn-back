@@ -150,4 +150,86 @@ enum class ApiErrorCode {
      * appeals.
      */
     MAINTENANCE,
+
+    /**
+     * The request named a brand this caller may not spend for.
+     *
+     * One code for every reason — no such brand, not a member, a role that
+     * cannot spend, a brand that is not verified or whose category we do not
+     * carry. Enumerating them would tell a stranger which brands exist and in
+     * what state, and the client's remedy is the same either way: pick a brand
+     * you act for. Carried on a 403.
+     */
+    SPONSOR_NOT_ALLOWED,
+
+    /**
+     * The caller may spend for the brand, but nobody on it is set to be billed.
+     *
+     * Apart from [SPONSOR_NOT_ALLOWED] because the fix is on a different
+     * screen — the brand's members page, not the picker — and the person who
+     * hit it is exactly the person who can go there.
+     */
+    SPONSOR_NO_BILLING_MEMBER,
+
+    /**
+     * The campaign named is not this brand's, or is not running.
+     *
+     * The client sends a campaign it believes is live; this says its list is
+     * stale, and it should reload the brand's campaigns rather than retry.
+     */
+    SPONSOR_CAMPAIGN_NOT_LIVE,
+
+    /** The brand's contribution is under the per-event floor. The message says the floor. */
+    SPONSOR_BOOST_BELOW_MIN,
+
+    /**
+     * The brand's contribution is over the per-event cap.
+     *
+     * Distinct from [SPONSOR_CAMPAIGN_BUDGET_EXCEEDED]: this is a fixed rule
+     * the client can re-check locally, that one is a moving number.
+     */
+    SPONSOR_BOOST_ABOVE_MAX,
+
+    /**
+     * The campaign has less left to commit than the contribution asked for.
+     *
+     * The message carries the remainder so the client can pre-fill it; the
+     * client branches on THIS so it knows to offer that rather than "lower the
+     * number" in the abstract.
+     */
+    SPONSOR_CAMPAIGN_BUDGET_EXCEEDED,
+
+    /**
+     * The brand's billing member cannot cover the contribution.
+     *
+     * Not the organizer's balance — the client must not send them to top up.
+     * The message names the brand for the same reason.
+     */
+    SPONSOR_INSUFFICIENT_FUNDS,
+
+    /**
+     * The organizer cannot cover the prize fund they are guaranteeing.
+     *
+     * The twin of [SPONSOR_INSUFFICIENT_FUNDS] on the other balance, and the
+     * one refusal here whose remedy IS a deposit — so the client shows the
+     * top-up path on this and only this.
+     */
+    TOURNAMENT_INSUFFICIENT_FUNDS,
+
+    /**
+     * The organizer has created as many tournaments today as anybody may.
+     *
+     * Carried on a 429. Nothing in the request is wrong, so the client says
+     * "tomorrow" rather than re-opening the form for edits.
+     */
+    TOURNAMENT_DAILY_QUOTA,
+
+    /**
+     * The campaign refused the event between the ceiling check and the write.
+     *
+     * Carried on a 409 and nothing was created or held. Transient in the way
+     * [APPEAL_NO_REVIEWERS] is: the client offers "try again", and reloads the
+     * campaign before it does.
+     */
+    SPONSOR_CAMPAIGN_CHANGED,
 }

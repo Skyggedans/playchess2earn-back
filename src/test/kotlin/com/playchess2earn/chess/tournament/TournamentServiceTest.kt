@@ -4,7 +4,9 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -18,6 +20,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -36,10 +39,14 @@ class TournamentServiceTest {
     private val settlementService = mock(TournamentSettlementService::class.java)
 
     /**
-     * Stands in for the `sponsor` module. Returning null is the refusal path,
-     * and it is the default because most tournaments have no brand at all.
+     * Stands in for the `sponsor` module. With nothing here every request
+     * naming a brand is refused, and that is the default because most
+     * tournaments have no brand at all.
      */
     private var funding: SponsorFunding? = null
+
+    /** Why the stub refuses when [funding] does not answer the request. */
+    private var refusal = SponsorFundingRefusal.NOT_ALLOWED
 
     /** Tournaments this fake booked against a campaign, and for how much. */
     private val attached = mutableMapOf<String, BigDecimal>()
@@ -49,8 +56,11 @@ class TournamentServiceTest {
 
     private val sponsorPort =
         object : SponsorPort {
-            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFunding? =
-                funding?.takeIf { it.sponsorId == sponsorId && it.campaignId == campaignId }
+            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult =
+                funding
+                    ?.takeIf { it.sponsorId == sponsorId && it.campaignId == campaignId }
+                    ?.let { SponsorFundingResult.Funded(it) }
+                    ?: SponsorFundingResult.Refused(refusal)
 
             override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean {
                 if (!campaignTakesEvent) return false
@@ -137,6 +147,9 @@ class TournamentServiceTest {
             service().create(organizer(), createDto())
         }.isInstanceOf(ApiException::class.java)
             .hasMessageContaining("too many")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.TOURNAMENT_DAILY_QUOTA)
     }
 
     @Test
@@ -214,6 +227,9 @@ class TournamentServiceTest {
             )
         }.isInstanceOf(ApiException::class.java)
             .hasMessageContaining("Not enough money")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.TOURNAMENT_INSUFFICIENT_FUNDS)
     }
 
     @Test
@@ -432,6 +448,7 @@ class TournamentServiceTest {
     @Test
     fun aBrandTheCallerDoesNotActForIsRefused() {
         funding = null
+        refusal = SponsorFundingRefusal.NOT_ALLOWED
 
         assertThatThrownBy {
             service(paidEnabled = true, enforce = true).create(
@@ -440,6 +457,76 @@ class TournamentServiceTest {
             )
         }.isInstanceOf(ApiException::class.java)
             .hasMessageContaining("cannot create a tournament for that brand")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_NOT_ALLOWED)
+    }
+
+    @Test
+    fun aBrandWithNobodyToBillIsRefusedAsSuch() {
+        // Not the same screen as "you cannot act for this brand": the caller
+        // CAN act for it, and the fix is on the brand's members page.
+        funding = null
+        refusal = SponsorFundingRefusal.NO_BILLING_MEMBER
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_NO_BILLING_MEMBER)
+    }
+
+    @Test
+    fun aCampaignThatIsNotRunningIsRefusedAsSuch() {
+        funding = null
+        refusal = SponsorFundingRefusal.CAMPAIGN_NOT_LIVE
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
+            )
+        }.isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_CAMPAIGN_NOT_LIVE)
+    }
+
+    @Test
+    fun everyPortRefusalIsForbiddenWhateverTheReason() {
+        // The code is what the client branches on; the status just says "not
+        // yours to do", and it says so for all three.
+        for (reason in SponsorFundingRefusal.entries) {
+            funding = null
+            refusal = reason
+
+            assertThatThrownBy {
+                service(paidEnabled = true, enforce = true).create(
+                    organizer(),
+                    createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
+                )
+            }.isInstanceOf(CodedApiException::class.java)
+                .extracting { (it as CodedApiException).statusCode }
+                .isEqualTo(HttpStatus.FORBIDDEN)
+        }
+    }
+
+    @Test
+    fun aContributionBelowTheFloorIsRefused() {
+        funding = brandFunding()
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("10")),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("starts at 50")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_BOOST_BELOW_MIN)
     }
 
     @Test
@@ -452,7 +539,10 @@ class TournamentServiceTest {
                 createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300")),
             )
         }.isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("cannot contribute more than")
+            .hasMessageContaining("cannot contribute more than 250")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_BOOST_ABOVE_MAX)
     }
 
     @Test
@@ -468,7 +558,10 @@ class TournamentServiceTest {
                 createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
             )
         }.isInstanceOf(ApiException::class.java)
-            .hasMessageContaining("left to commit")
+            .hasMessageContaining("has 200 left to commit")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_CAMPAIGN_BUDGET_EXCEEDED)
     }
 
     @Test
@@ -505,6 +598,9 @@ class TournamentServiceTest {
             )
         }.isInstanceOf(ApiException::class.java)
             .hasMessageContaining("can no longer take this event")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_CAMPAIGN_CHANGED)
     }
 
     @Test
@@ -535,12 +631,14 @@ class TournamentServiceTest {
                 createDto(
                     sponsorId = BRAND_ID,
                     sponsorName = "SOMEBODY ELSE",
+                    sponsorAccent = "#ff0000",
                     sponsorAmount = BigDecimal("300"),
                 ),
             )
 
         assertThat(created.sponsorName).isEqualTo("NORDWING")
         assertThat(created.sponsorSlug).isEqualTo("nordwing")
+        assertThat(created.sponsorAccent).isEqualTo("#c9d645")
         assertThat(created.sponsorId).isEqualTo(BRAND_ID)
         assertThat(created.sponsorFunderUserId).isEqualTo(FUNDER_ID)
     }
@@ -568,10 +666,15 @@ class TournamentServiceTest {
     fun aCreditOnlySponsorIsKeptButCanNeverCarryMoney() {
         given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
 
-        val created = service().create(organizer(), createDto(sponsorName = "NORDWING"))
+        val created =
+            service().create(organizer(), createDto(sponsorName = "NORDWING", sponsorAccent = "#C9D645"))
 
         assertThat(created.sponsorName).isEqualTo("NORDWING")
         assertThat(created.sponsorId).isNull()
+        // The client's colour is honoured — there is no kit to take one from —
+        // and stored the way the brand kit stores it, so the two never differ
+        // by case.
+        assertThat(created.sponsorAccent).isEqualTo("#c9d645")
         assertThat(created.sponsorAmount).isEqualByComparingTo("0.00")
         assertThat(reserveCalls()).isEmpty()
     }
@@ -592,6 +695,9 @@ class TournamentServiceTest {
             )
         }.isInstanceOf(ApiException::class.java)
             .hasMessageContaining("NORDWING does not have enough")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_INSUFFICIENT_FUNDS)
     }
 
     /** (userId, amount) of every escrow taken, in the order it was taken. */
@@ -635,6 +741,7 @@ class TournamentServiceTest {
         prizeFund: List<BigDecimal> = emptyList(),
         sponsorId: Long? = null,
         sponsorName: String? = null,
+        sponsorAccent: String? = null,
         sponsorAmount: BigDecimal = BigDecimal.ZERO,
         campaignId: Long? = null,
     ) = TournamentCreateDto(
@@ -652,6 +759,7 @@ class TournamentServiceTest {
         prizeFund = prizeFund,
         sponsorId = sponsorId,
         sponsorName = sponsorName,
+        sponsorAccent = sponsorAccent,
         sponsorAmount = sponsorAmount,
         campaignId = campaignId,
     )

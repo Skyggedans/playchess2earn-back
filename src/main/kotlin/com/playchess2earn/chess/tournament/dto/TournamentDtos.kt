@@ -14,6 +14,7 @@ import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
@@ -492,7 +493,14 @@ data class TournamentCreateDto(
     val campaignId: Long? = null,
     val sponsorName: String? = null,
     val sponsorLogoUrl: String? = null,
-    @field:Size(max = 16) val sponsorAccent: String? = null,
+    /**
+     * `#rrggbb`, lowercased on save — the same rule as the brand kit, so a
+     * credit-only event and a brand-funded one never differ by case. Only read
+     * without [sponsorId]; with a brand the kit's colour wins, even when the
+     * kit has none.
+     */
+    @field:Pattern(regexp = "^#[0-9a-fA-F]{6}$", message = "must be a #rrggbb colour")
+    val sponsorAccent: String? = null,
     @field:DecimalMin("0.0") val sponsorAmount: BigDecimal = BigDecimal.ZERO,
 )
 

@@ -18,17 +18,16 @@ import java.math.BigDecimal
  */
 interface SponsorPort {
     /**
-     * The brand [actorUserId] may commit money for, or **null** — which means
-     * refuse the sponsorship outright, not carry on without it.
+     * The brand [actorUserId] may commit money for, or why not.
      *
-     * Null covers every reason at once: no such brand, the caller is not a
-     * member, their role cannot spend, the brand is not verified, its category
-     * is one we do not carry, or nobody is set to be billed. A [campaignId]
-     * that is not this brand's, or not running, refuses the same way — a
-     * request naming a campaign it cannot use is a mistake, not a hint to
-     * proceed without one.
+     * A [SponsorFundingResult.Refused] means refuse the sponsorship outright,
+     * not carry on without it: a request naming a brand it cannot use is a
+     * mistake, not a hint to proceed without one. The reason rides along so
+     * the organizer is told which of three different things to fix — see
+     * [SponsorFundingRefusal] for what each covers and what it deliberately
+     * does not say.
      */
-    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFunding?
+    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult
 
     /**
      * Books [tournamentId] against a campaign and raises what it has committed.
@@ -40,6 +39,42 @@ interface SponsorPort {
      * "committed <= budget" check guarding a number that had not caught up.
      */
     fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean
+}
+
+/**
+ * What [SponsorPort.resolveFunding] answers: the brand's terms, or a reason.
+ *
+ * Sealed rather than nullable so a caller cannot forget that a refusal has a
+ * reason — `when` over it is exhaustive, and the reason is what becomes the
+ * error code the organizer's screen branches on.
+ */
+sealed interface SponsorFundingResult {
+    data class Funded(val funding: SponsorFunding) : SponsorFundingResult
+
+    data class Refused(val reason: SponsorFundingRefusal) : SponsorFundingResult
+}
+
+/**
+ * Why a brand could not be resolved for a request.
+ *
+ * Three values for five checks, on purpose. Everything about the brand's own
+ * state and the caller's standing with it is one reason: telling a caller
+ * "that brand exists but is unverified" or "you are a member, just the wrong
+ * kind" is an oracle over data the brand has not published. The other two are
+ * kept apart because their remedies live on different screens.
+ */
+enum class SponsorFundingRefusal {
+    /**
+     * No such brand, the caller is not a member, their role cannot spend, the
+     * brand is not verified, or its category is one we do not carry.
+     */
+    NOT_ALLOWED,
+
+    /** The caller may spend for the brand, but nobody on it is set to be billed. */
+    NO_BILLING_MEMBER,
+
+    /** The campaign named is not this brand's, or is not running. */
+    CAMPAIGN_NOT_LIVE,
 }
 
 /**

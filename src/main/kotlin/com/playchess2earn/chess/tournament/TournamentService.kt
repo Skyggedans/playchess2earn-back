@@ -4,7 +4,9 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.tournament.dto.TournamentConfigDto
 import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.user.User
@@ -119,13 +121,15 @@ class TournamentService(
                     prizeSplitBps = properties.defaultSplitBps,
                     // With a registered brand the kit comes from the brand,
                     // not from the client: a create request must not be able to
-                    // paint somebody else's logo onto an event.
+                    // paint somebody else's logo onto an event. Not `?:` for
+                    // the accent — a brand with no colour of its own is still
+                    // the brand, and the client's colour must not fill the gap.
                     sponsorId = funding?.sponsorId,
                     sponsorSlug = funding?.slug,
                     sponsorFunderUserId = funding?.funder?.id.takeIf { sponsorAmount > BigDecimal.ZERO },
                     sponsorName = funding?.name ?: dto.sponsorName?.trim()?.takeIf { it.isNotEmpty() },
                     sponsorLogoUrl = funding?.logoUrl ?: dto.sponsorLogoUrl,
-                    sponsorAccent = funding?.accent ?: dto.sponsorAccent,
+                    sponsorAccent = if (funding != null) funding.accent else dto.sponsorAccent?.lowercase(),
                     sponsorAmount = sponsorAmount,
                     sponsorSplit =
                         TournamentPrizes
@@ -142,7 +146,11 @@ class TournamentService(
             responsibleGuard.requireStakeAllowed(organizer.id, fundTotal)
 
             if (!moneyService.hasMoneyOnBalance(organizer, fundTotal)) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money to fund the prize")
+                throw CodedApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ApiErrorCode.TOURNAMENT_INSUFFICIENT_FUNDS,
+                    "Not enough money to fund the prize",
+                )
             }
 
             moneyService.reserve(organizer, MoneyService.REF_TOURNAMENT, tournament.id, fundTotal)
@@ -154,8 +162,9 @@ class TournamentService(
             // `responsible` has no notion of spending, only of staking,
             // depositing and losing. The brand's own ceilings do this job.
             if (!moneyService.hasMoneyOnBalance(funding.funder, sponsorAmount)) {
-                throw ApiException(
+                throw CodedApiException(
                     HttpStatus.BAD_REQUEST,
+                    ApiErrorCode.SPONSOR_INSUFFICIENT_FUNDS,
                     "${funding.name} does not have enough to fund the contribution",
                 )
             }
@@ -170,7 +179,11 @@ class TournamentService(
             val campaignId = funding.campaignId
 
             if (campaignId != null && !sponsorPort.attachToCampaign(campaignId, tournament.id, sponsorAmount)) {
-                throw ApiException(HttpStatus.CONFLICT, "That campaign can no longer take this event")
+                throw CodedApiException(
+                    HttpStatus.CONFLICT,
+                    ApiErrorCode.SPONSOR_CAMPAIGN_CHANGED,
+                    "That campaign can no longer take this event",
+                )
             }
         }
 
@@ -465,17 +478,23 @@ class TournamentService(
         val created = tournamentRepository.countByOrganizerSince(organizer.id!!, since)
 
         if (created >= properties.maxPerOrganizerPerDay) {
-            throw ApiException(HttpStatus.TOO_MANY_REQUESTS, "You have created too many tournaments today")
+            throw CodedApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                ApiErrorCode.TOURNAMENT_DAILY_QUOTA,
+                "You have created too many tournaments today",
+            )
         }
     }
 
     /**
-     * The brand this request may spend for, or null when there is none.
+     * The brand this request may spend for, or null when none was named.
      *
      * A refused brand is a refused request, not a request carried on without
      * the brand: the event would go out advertising a contribution nobody was
      * charged for. The adapter behind this port is deliberately not fail-soft
-     * for the same reason.
+     * for the same reason. The port's reason becomes the code the organizer's
+     * screen branches on; the status is 403 for all of them, because whichever
+     * it is, this request is not theirs to make as it stands.
      */
     private fun resolveSponsorFunding(
         organizer: User,
@@ -483,8 +502,32 @@ class TournamentService(
     ): SponsorFunding? {
         val sponsorId = dto.sponsorId ?: return null
 
-        return sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!)
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "You cannot create a tournament for that brand")
+        return when (val result = sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!)) {
+            is SponsorFundingResult.Funded -> result.funding
+            is SponsorFundingResult.Refused ->
+                throw when (result.reason) {
+                    SponsorFundingRefusal.NOT_ALLOWED ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_NOT_ALLOWED,
+                            "You cannot create a tournament for that brand",
+                        )
+
+                    SponsorFundingRefusal.NO_BILLING_MEMBER ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_NO_BILLING_MEMBER,
+                            "That brand has nobody set to be billed",
+                        )
+
+                    SponsorFundingRefusal.CAMPAIGN_NOT_LIVE ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_CAMPAIGN_NOT_LIVE,
+                            "That campaign is not running",
+                        )
+                }
+        }
     }
 
     /**
@@ -515,15 +558,17 @@ class TournamentService(
         if (dto.sponsorAmount <= BigDecimal.ZERO) return BigDecimal.ZERO
 
         if (dto.sponsorAmount < funding.minBoostUsd) {
-            throw ApiException(
+            throw CodedApiException(
                 HttpStatus.BAD_REQUEST,
+                ApiErrorCode.SPONSOR_BOOST_BELOW_MIN,
                 "A contribution starts at ${funding.minBoostUsd}",
             )
         }
 
         if (dto.sponsorAmount > funding.maxBoostUsd) {
-            throw ApiException(
+            throw CodedApiException(
                 HttpStatus.BAD_REQUEST,
+                ApiErrorCode.SPONSOR_BOOST_ABOVE_MAX,
                 "${funding.name} cannot contribute more than ${funding.maxBoostUsd} to one event",
             )
         }
@@ -535,8 +580,9 @@ class TournamentService(
         val remaining = funding.remainingCampaignBudget
 
         if (remaining != null && dto.sponsorAmount > remaining) {
-            throw ApiException(
+            throw CodedApiException(
                 HttpStatus.BAD_REQUEST,
+                ApiErrorCode.SPONSOR_CAMPAIGN_BUDGET_EXCEEDED,
                 "That campaign has ${remaining} left to commit",
             )
         }
