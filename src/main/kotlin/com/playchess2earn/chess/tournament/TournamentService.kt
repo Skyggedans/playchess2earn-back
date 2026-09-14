@@ -468,6 +468,24 @@ class TournamentService(
         if (floor != null && ceiling != null && floor > ceiling) {
             throw ApiException(HttpStatus.BAD_REQUEST, "The rating range is inverted")
         }
+
+        // The window the config publishes is the window the form draws; a
+        // gate outside it came from somewhere other than the form.
+        if ((floor != null && floor < properties.ratingGateMin) ||
+            (ceiling != null && ceiling > properties.ratingGateMax)
+        ) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "The rating gate must stay between ${properties.ratingGateMin} and ${properties.ratingGateMax}",
+            )
+        }
+
+        if (dto.minReputation !in properties.reputationLevels) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "The reputation gate must be one of ${properties.reputationLevels.joinToString()}",
+            )
+        }
     }
 
     private fun validateOrganizerQuota(
@@ -635,6 +653,9 @@ class TournamentService(
             maxDurationMins = properties.maxDurationMins,
             minPlayers = properties.minPlayers,
             maxPlayers = properties.maxPlayers,
+            ratingMin = properties.ratingGateMin,
+            ratingMax = properties.ratingGateMax,
+            reputationLevels = properties.reputationLevels,
         )
 
     private fun parseSplit(csv: String): List<Int> =

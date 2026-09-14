@@ -142,6 +142,29 @@ class TournamentServiceTest {
     }
 
     @Test
+    fun aRatingGateOutsideThePublishedWindowIsRefused() {
+        // The window the config hands the form is the window the form draws;
+        // a gate outside it did not come from the form.
+        assertThatThrownBy {
+            service().create(organizer(), createDto(ratingMin = 400, ratingMax = 1000))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("between 600 and 2800")
+
+        assertThatThrownBy {
+            service().create(organizer(), createDto(ratingMin = 1000, ratingMax = 3000))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("between 600 and 2800")
+    }
+
+    @Test
+    fun aReputationGateOffTheLadderIsRefused() {
+        assertThatThrownBy {
+            service().create(organizer(), createDto(minReputation = 65))
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("one of 0, 50, 80")
+    }
+
+    @Test
     fun anOrganizerWhoHasHitTheDailyCapIsRefused() {
         given(tournamentRepository.countByOrganizerSince(anyLong(), nn(any()))).willReturn(20L)
 
@@ -746,8 +769,10 @@ class TournamentServiceTest {
         sponsorAccent: String? = null,
         sponsorAmount: BigDecimal = BigDecimal.ZERO,
         campaignId: Long? = null,
+        minReputation: Int = 0,
     ) = TournamentCreateDto(
         name = "Friday Night Blitz",
+        minReputation = minReputation,
         visibility = visibility,
         timeBaseMs = timeBaseMs,
         timeIncrementMs = timeIncrementMs,

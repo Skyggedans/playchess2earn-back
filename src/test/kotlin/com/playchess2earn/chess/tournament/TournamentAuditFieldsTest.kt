@@ -32,6 +32,17 @@ class TournamentAuditFieldsTest {
     }
 
     @Test
+    fun configPublishesTheGatesTheFormDrawsItsSliderAndChipsFrom() {
+        val config = service(
+            TournamentProperties(ratingGateMin = 800, ratingGateMax = 2600, reputationLevels = listOf(0, 40, 90)),
+        ).config()
+
+        assertThat(config.ratingMin).isEqualTo(800)
+        assertThat(config.ratingMax).isEqualTo(2600)
+        assertThat(config.reputationLevels).containsExactly(0, 40, 90)
+    }
+
+    @Test
     fun moneyIsOffUnlessBothSwitchesAreOn() {
         // The same conjunction create() applies, which is the whole reason the
         // wizard is allowed to trust this flag.

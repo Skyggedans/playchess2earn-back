@@ -405,6 +405,11 @@ data class TournamentConfigDto(
     val maxDurationMins: Int,
     val minPlayers: Int,
     val maxPlayers: Int,
+    /** The rating window a field may be gated by. */
+    val ratingMin: Int,
+    val ratingMax: Int,
+    /** The reputation levels a field may be gated by, lowest first. */
+    val reputationLevels: List<Int>,
 )
 
 /**

@@ -32,6 +32,15 @@ data class TournamentProperties(
     val maxDurationMins: Int = 480,
     val minPlayers: Int = 2,
     val maxPlayers: Int = 1000,
+    /**
+     * The rating window an organizer may gate the field by, and the
+     * reputation levels they may ask for. The wizard draws its slider and its
+     * chips from these rather than from numbers of its own, so a change here
+     * reaches the form without a release.
+     */
+    val ratingGateMin: Int = 600,
+    val ratingGateMax: Int = 2800,
+    val reputationLevels: List<Int> = listOf(0, 50, 80),
     /** How far ahead a tournament may be scheduled. */
     val maxLeadTime: Duration = Duration.ofDays(90),
     /** How soon a tournament may start — enough time for anyone to see it in the lobby. */
