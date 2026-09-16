@@ -20,16 +20,16 @@ spring:
           use_second_level_cache: false
           use_query_cache: false
   flyway:
-    # Off, and not by preference: the migration set cannot build a database from
-    # nothing. It starts at V10 and never creates `users`, `games` or the other
-    # base tables — those come from `ddl-auto: update`, which production runs
-    # alongside Flyway. Point Flyway at an empty database and V12 dies on
-    # `relation "users" does not exist`.
+    # Off here on purpose: these slices verify queries against the schema the
+    # ENTITIES describe (`create-drop` above), which is the one the queries are
+    # written against, and they must not spend a full migration run per class.
     #
-    # So these tests verify queries against the schema the ENTITIES describe,
-    # which is the one the queries are written against. They do NOT verify the
-    # migrations; nothing does, and making the migration history self-sufficient
-    # is a separate piece of work worth doing.
+    # The migrations themselves are verified elsewhere, from an empty database:
+    # MigrateFromEmptyDatabaseRawTest runs V1..V(latest) on a fresh Postgres
+    # (the `beforeMigrate__bootstrap_hibernate_owned_tables.sql` callback
+    # creates the tables Hibernate used to own before V1 runs) and
+    # FreshDatabaseMigrationTest asks Hibernate to VALIDATE the result. See
+    # docs/database-bootstrap.md.
     enabled: false
 
 # The JPA slice still loads ChessApplication for its annotations, so every

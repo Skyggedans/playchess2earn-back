@@ -52,6 +52,12 @@ spring:
     enabled: true
     baseline-on-migrate: true
     baseline-version: 0
+    # An empty database is bootstrapped by the beforeMigrate callback in
+    # db/migration (it creates the tables Hibernate used to own, then V1..V(n)
+    # run as on any other database); on every existing database it returns at
+    # once. Frozen at V116 — schema changes go into new versions, and a new
+    # GenerationType.AUTO entity needs CREATE SEQUENCE IF NOT EXISTS <table>_seq
+    # INCREMENT BY 50 in its migration. See docs/database-bootstrap.md.
     postgresql:
       # Take the migration lock as a session advisory lock rather than inside a
       # transaction. Flyway's default holds its lock connection `idle in
