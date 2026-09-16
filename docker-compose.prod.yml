@@ -9,6 +9,24 @@
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # This file is NOT auto-loaded; dev (docker-compose.override.yml) is unaffected.
+# Put COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml in the host .env so
+# a bare `docker compose up -d` can never merge the dev override instead.
+#
+# Recordings (LiveKit Egress -> MinIO) are behind the `recordings` profile: the
+# platform does not use them yet, and without the profile neither MinIO nor
+# Egress starts, so nothing listens on 9000/9001 and no default credential is
+# reachable. Enable with COMPOSE_PROFILES=recordings (plus real MINIO_ROOT_* and
+# S3_* values) when the feature ships.
+
+# Log rotation per container, independent of the host's daemon.json. pc2e alone
+# can write gigabytes (Spring Security logs at DEBUG/TRACE by default, see
+# application.yml), and an unbounded json-file log fills the root partition.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "5"
+
 services:
   # Production reverse proxy / load balancer in front of pc2e, which runs 2 nodes
   # (deploy.replicas below). Traefik (docker provider) auto-discovers every pc2e
@@ -29,7 +47,8 @@ services:
   # :80 (Traefik) rather than directly at pc2e:8080 — pc2e no longer publishes a
   # host port (so replicas don't collide), it is reachable only through Traefik.
   traefik:
-    image: traefik:v3
+    image: traefik:v3.7
+    logging: *default-logging
     command:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
@@ -75,16 +94,44 @@ services:
     #    otherwise each has an isolated in-memory broker and players/spectators on
     #    different nodes don't see each other.
     container_name: !reset null
+    logging: *default-logging
     deploy:
       replicas: 2
+      # Hard ceiling per replica so one leaking JVM cannot take the host with
+      # it; the heap is sized as a share of it below. Two replicas on an 8 GB
+      # host leave ~2 GB for Postgres, Redis, the three Artemis/ZooKeeper JVMs,
+      # the engines, Traefik and LiveKit — raise both on a bigger host.
+      resources:
+        limits:
+          memory: ${PC2E_MEMORY_LIMIT:-3g}
     ports: !reset []
     environment:
       - STOMP_RELAY_ENABLED=true
+      # Replaces the base value, so the two DNS flags are repeated. Without a
+      # heap setting the JVM takes 25 % of the HOST's RAM per replica and never
+      # sees the container limit above; MaxRAMPercentage is of the cgroup limit.
+      # ExitOnOutOfMemoryError: a dead JVM is restarted by Docker and dropped by
+      # Traefik's healthcheck, a half-dead one keeps its sticky sessions.
+      - JAVA_TOOL_OPTIONS=-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=0 -XX:MaxRAMPercentage=${PC2E_MAX_RAM_PERCENTAGE:-70} -XX:+ExitOnOutOfMemoryError
+      # Finish in-flight requests (and let STOMP sessions close cleanly) before
+      # the JVM exits on SIGTERM; the base file's stop_grace_period (40 s)
+      # outlasts this timeout so Docker never SIGKILLs a draining replica.
+      - SERVER_SHUTDOWN=graceful
+      - SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=25s
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`)"
+      # /actuator/** is permitAll in the app and this router matches on Host
+      # alone, so without the exclusion the health details, env and metrics
+      # are public. Prometheus scrapes over the Docker network, not the edge.
+      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`) && !PathPrefix(`/actuator`)"
       - "traefik.http.routers.pc2e.entrypoints=web"
       - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
+      # Active readiness probing on top of the container healthcheck: a replica
+      # that stops answering is dropped from rotation within one interval
+      # instead of after Docker's retries x interval.
+      - "traefik.http.services.pc2e.loadbalancer.healthcheck.path=/actuator/health/readiness"
+      - "traefik.http.services.pc2e.loadbalancer.healthcheck.interval=10s"
+      - "traefik.http.services.pc2e.loadbalancer.healthcheck.timeout=3s"
       # pc2e is on two networks (default + pc2e_edge, the latter shared with the
       # frontend nginx for SEO SSI). Pin the network Traefik uses to reach pc2e,
       # else it may pick an IP on a network it isn't on and time out (504).
@@ -104,14 +151,40 @@ services:
   # don't publish it on the host in prod.
   gorush:
     ports: !reset []
+    logging: *default-logging
+
   # Host-network LiveKit loses bridge DNS, so it reaches Redis via the
   # host-published port below instead of the `redis` service name.
+  #
+  # Persistence: Redis holds the JWT denylist, the ShedLock/Redisson locks, the
+  # game clocks (timers_cache, game_timer_deadlines), presence, matchmaking and
+  # the SIWE nonces. The base file keeps its RDB in the container layer, which a
+  # recreate (image pull, config change) throws away: running-game clocks stop
+  # until the next move, revoked tokens come back for up to 24 h. AOF on a named
+  # volume survives a recreate; `--save 60 1` keeps an RDB snapshot beside it.
   redis:
+    command: [ "redis-server", "--appendonly", "yes", "--save", "60", "1" ]
+    volumes:
+      - redis_data:/data
     ports:
       - "127.0.0.1:6379:6379"
+    logging: *default-logging
+
+  postgres:
+    logging: *default-logging
+
+  analysis-engine:
+    logging: *default-logging
+
+  analysis-engine-lb:
+    logging: *default-logging
+
+  geoipupdate:
+    logging: *default-logging
 
   livekit:
     network_mode: host
+    logging: *default-logging
     # Drop the base file's `ports:` — under host networking published ports are
     # discarded (Compose warns), and the server binds host interfaces directly.
     ports: !reset []
@@ -130,7 +203,9 @@ services:
           # host networking that makes RTC config validation fail (the server
           # never starts). Advertise the public IP explicitly instead.
           use_external_ip: false
-          node_ip: 135.181.227.97
+          # The host's public IPv4 — the address clients are told to send
+          # media to. Set LIVEKIT_NODE_IP in .env on any other host.
+          node_ip: ${LIVEKIT_NODE_IP:-135.181.227.97}
 
         keys:
           "${LIVEKIT_KEY:-devkey}": "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
@@ -145,6 +220,55 @@ services:
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
 
+  # --- Recordings: off until the feature ships (profile `recordings`) --------
+  # Egress joins the room as a WebRTC participant, so under host-network
+  # LiveKit it must dial the SFU the way a browser does: the public wss:// URL
+  # through the host nginx, and it must reach node_ip's UDP range (hairpin).
+  # The base file's ws://livekit:7880 and insecure_outbound=true are dev-only.
+  egress:
+    profiles: [ "recordings" ]
+    logging: *default-logging
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: "${LIVEKIT_KEY:-devkey}"
+        api_secret: "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
+        ws_url: ${LIVEKIT_EGRESS_WS_URL:-wss://livekit.playchess2earn.com}
+
+        redis:
+          address: ${LIVEKIT_REDIS_ADDRESS:-redis:6379}
+
+        s3:
+          # `${S3_ENDPOINT-…}` on purpose (no colon): an S3_ENDPOINT= line that
+          # is present but EMPTY selects AWS, an absent one selects MinIO.
+          endpoint: "${S3_ENDPOINT-http://minio:9000}"
+          region: ${S3_REGION:-us-east-1}
+          access_key: "${S3_ACCESS_KEY:-minioadmin}"
+          secret: "${S3_SECRET_KEY:-minioadmin}"
+          bucket: ${S3_BUCKET:-pc2e-recordings}
+          force_path_style: ${S3_PATH_STYLE_ACCESS:-true}
+
+        insecure_outbound: ${EGRESS_INSECURE_OUTBOUND:-false}
+        log_level: ${EGRESS_LOG_LEVEL:-info}
+
+  # Loopback only: the API is reached by pc2e/egress over the Docker network and
+  # by browsers through the host nginx (S3_PUBLIC_ENDPOINT); the console through
+  # an SSH tunnel. The dev Traefik route (Host minio.pc2e.localhost) is dropped.
+  minio:
+    profiles: [ "recordings" ]
+    logging: *default-logging
+    # MINIO_ROOT_USER / MINIO_ROOT_PASSWORD come from the base file's
+    # interpolation; a `:?` guard here would fail `docker compose config` on
+    # every host, profile or not, so the guard is the deploy script's
+    # rendered-config scan instead (it dies on `minioadmin` under this profile).
+    ports: !override
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    labels: !reset []
+
+  minio-init:
+    profiles: [ "recordings" ]
+    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
+
   # --- Artemis HA (EG-101): replication pair + ZooKeeper quorum ---------------
   # The single base `artemis` broker is a SPOF for all realtime fan-out. In prod
   # replace it with an active/backup replication pair whose failover + split-brain
@@ -157,14 +281,16 @@ services:
   zookeeper:
     image: zookeeper:3.9
     hostname: zookeeper
+    logging: *default-logging
     environment:
       ZOO_STANDALONE_ENABLED: "true"
       ZOO_4LW_COMMANDS_WHITELIST: "ruok,stat,srvr,mntr"
     restart: always
 
   artemis-primary:
-    image: apache/activemq-artemis:latest-alpine
+    image: apache/activemq-artemis:2.44.0-alpine
     hostname: artemis-primary
+    logging: *default-logging
     environment:
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
       - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
@@ -184,8 +310,9 @@ services:
     restart: always
 
   artemis-backup:
-    image: apache/activemq-artemis:latest-alpine
+    image: apache/activemq-artemis:2.44.0-alpine
     hostname: artemis-backup
+    logging: *default-logging
     environment:
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
       - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
@@ -200,7 +327,11 @@ services:
   # The base `artemis` service becomes the TCP load balancer in prod, so the relay's
   # STOMP_RELAY_HOST=artemis transparently points at whichever broker is active.
   artemis:
-    image: nginx:stable-alpine
+    image: nginx:1.30-alpine
+    logging: *default-logging
+    # The base service's ARTEMIS_USER/PASSWORD are for the broker image; an
+    # nginx LB has no use for the broker credentials in its environment.
+    environment: !reset []
     volumes:
       - ./artemis/lb.nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -208,3 +339,6 @@ services:
         condition: service_started
       artemis-backup:
         condition: service_started
+
+volumes:
+  redis_data:

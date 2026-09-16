@@ -8,7 +8,12 @@
 #   Prod: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 services:
   postgres:
-    image: postgres:latest
+    # Pinned to the major the data directory was created with: the image keeps
+    # its cluster under /var/lib/postgresql/<major>/docker, so a `latest` that
+    # moved to 19 would initdb an EMPTY cluster beside the 18 one and the app
+    # would boot against an empty database. A major upgrade is a dump/restore,
+    # never a tag change.
+    image: postgres:18
     environment:
       - POSTGRES_DB=chess
       - POSTGRES_USER=${POSTGRES_USER:?missing}
@@ -28,7 +33,16 @@ services:
     restart: always
 
   redis:
-    image: redis:latest
+    image: redis:8
+    # Redis is on the request path (the JWT denylist is checked per request)
+    # and every scheduled tick reads it; pc2e waits for it to answer PING
+    # rather than merely exist. The prod overlay adds persistence.
+    healthcheck:
+      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     restart: always
 
   # External STOMP broker. Lets the app run multiple instances behind a load
@@ -44,7 +58,7 @@ services:
   # configured, so the relay connects there (not the bare 61613 STOMP acceptor).
   # Web console: http://localhost:8161 (pin a version for prod).
   artemis:
-    image: apache/activemq-artemis:latest-alpine
+    image: apache/activemq-artemis:2.44.0-alpine
     hostname: artemis
     environment:
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
@@ -68,7 +82,8 @@ services:
   # image) and mounted read-only. Rotate the key; in prod point the mount at a
   # real secret store.
   gorush:
-    image: appleboy/gorush:latest
+    # Pinned: config keys are version-sensitive (`key_path` vs `credential`).
+    image: appleboy/gorush:1.21.4
     hostname: gorush
     command: [ "-c", "/gorush/config.yml" ]
     volumes:
@@ -147,7 +162,10 @@ services:
       - GORUSH_URL=${GORUSH_URL:-http://gorush:8088}
       - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com/auth.html}
       - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
-      - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-DEBUG}
+      # INFO: at DEBUG the request-logging filter writes bodies (login
+      # passwords, tokens, wallet signatures) to the container log. Set DEBUG in
+      # a dev .env when you need it; never on a host that serves real users.
+      - REQUEST_LOG_LEVEL=${REQUEST_LOG_LEVEL:-INFO}
       # Money ledger and the custodial crypto wallet. Listed here because there is
       # no env_file anywhere, .env is .dockerignore'd, and the container's own
       # ./.env (spring.config.import) does not exist — a variable absent from this
@@ -253,11 +271,87 @@ services:
       - CRYPTO_WITHDRAWAL_CONFIRMATION_MAX_ATTEMPTS
       - CRYPTO_WITHDRAWAL_CONFIRMATION_RESEND_COOLDOWN
       - CRYPTO_WITHDRAWAL_CONFIRMATION_MAX_PER_HOUR
+      # Operator levers. Every one of these is an application.yml placeholder
+      # (or a Kotlin default reached by Spring's relaxed binding — the dash-less
+      # spellings) that could not be set from the host .env until it was listed
+      # here, so the first incident that needed a kill switch would have been a
+      # compose edit. Same pass-through form as above: absent means "whatever
+      # application.yml says". All of them are bound at startup — a change is a
+      # container recreate, not a hot toggle.
+      #
+      # Anti-cheat and its subsystems. ANTICHEAT_ENABLED=false also releases
+      # every automatic payout hold (application.yml documents why).
+      - ANTICHEAT_ENABLED
+      - FAIRPLAY_ENABLED
+      - COLLUSION_ENABLED
+      - TRIBUNAL_AUTODETECT_ENABLED
+      - ANALYSIS_AUTO_ENABLED
+      - LOBBY_LIMITS_ENABLED
+      - GAME_LIMITS_ENABLED
+      - LOBBY_RECORDING_ENFORCE
+      - LOBBY_RECORDING_MIN_STAKE
+      # Player protection and moderation.
+      - RESPONSIBLE_ENFORCE
+      - REPUTATION_GATING_ENFORCED
+      - CHAT_LIMITS_ENABLED
+      - CHAT_RETENTION
+      - CHAT_RETENTION_SWEEP_RATE
+      # Sponsor money (both ANDed with money.enforce) and the consent decision.
+      - SPONSOR_ENFORCE
+      - SPONSOR_FEE_BPS
+      - SPONSOR_CONSENT_MISSIONS
+      # Salts behind the visitor hashes. referral's defaults to EMPTY (unsalted)
+      # and tournament's/sponsor's to a public literal; set random values.
+      - REFERRAL_VISITORKEYSALT
+      - TOURNAMENT_VISITORKEYSALT
+      - SPONSOR_VISITOR_SALT
+      # Crypto knobs added after the wallet page was written; the rest of the
+      # crypto set is above. CRYPTO_AUTO_WITHDRAWAL_ENABLED is the kill switch
+      # for the standing-instruction batch alone.
+      - CRYPTO_AUTO_WITHDRAWAL_ENABLED
+      - CRYPTO_WITHDRAWAL_MIN_USD
+      - ETH_MIN_DEPOSIT_USD
+      - TRX_MIN_DEPOSIT_USD
+      # Capacity. Keep replicas x HIKARI_MAX_POOL_SIZE under
+      # POSTGRES_MAX_CONNECTIONS; keep the analysis pool near
+      # engine replicas x ANALYSIS_ENGINE_POOL_SIZE.
+      - HIKARI_MAX_POOL_SIZE
+      - HIKARI_MIN_IDLE
+      - ANALYSIS_EXECUTOR_CORE_POOL_SIZE
+      - ANALYSIS_EXECUTOR_MAX_POOL_SIZE
+      - ANALYSIS_EVALUATION_EXECUTOR_CORE_POOL_SIZE
+      - ANALYSIS_EVALUATION_EXECUTOR_MAX_POOL_SIZE
+      # Observability. application.yml hard-codes Spring Security at DEBUG and
+      # OAuth2 at TRACE; an OS variable outranks that. Structured logging is
+      # Boot's own (ecs | logstash | gelf).
+      - MANAGEMENT_ENDPOINTS
+      - LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY
+      - LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY_OAUTH2
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE
+      # Cron strings (UTC — the image has no TZ) and the one-off puzzle import.
+      - PLAYER_STATS_RECOMPUTE_CRON
+      - KYC_PURGE_CRON
+      - PUZZLE_IMPORT_ENABLED
+      - PUZZLE_IMPORT_SOURCE
+    # Readiness, not liveness: Boot reports ACCEPTING_TRAFFIC only after
+    # Flyway, Hibernate's schema update and every startup runner are done.
+    # Traefik's docker provider skips a container that is not healthy, which is
+    # what turns a redeploy from a burst of 502s into a hand-over. The JRE image
+    # is alpine — busybox wget, no curl.
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q '\"UP\"' || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    # Boot's graceful shutdown (SERVER_SHUTDOWN=graceful in the prod overlay)
+    # needs longer than Docker's 10 s default before SIGKILL.
+    stop_grace_period: 40s
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       artemis:
         # Only meaningful when STOMP_RELAY_ENABLED=true; the relay reconnects on
         # its own, so we don't block startup on a healthcheck here.
@@ -301,7 +395,7 @@ services:
   # re-resolves the engine service name per request so load spreads across all
   # running replicas (Docker DNS round-robin), which a keep-alive JVM client can't.
   analysis-engine-lb:
-    image: nginx:stable-alpine
+    image: nginx:1.30-alpine
     volumes:
       - ./analysis-lb/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
@@ -314,7 +408,7 @@ services:
   # in production when higher concurrency is needed. Config is injected from
   # .env via LIVEKIT_CONFIG.
   livekit:
-    image: livekit/livekit-server:${LIVEKIT_SERVER_VERSION:-latest}
+    image: livekit/livekit-server:${LIVEKIT_SERVER_VERSION:-v1.12.0}
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
@@ -361,7 +455,7 @@ services:
   # Headless Chromium recorder. Reads composite layout from LiveKit, renders to
   # mp4, uploads to S3 (MinIO locally). Needs SYS_ADMIN for Chrome sandbox.
   egress:
-    image: livekit/egress:${LIVEKIT_EGRESS_VERSION:-latest}
+    image: livekit/egress:${LIVEKIT_EGRESS_VERSION:-v1.12.0}
     cap_add:
       - SYS_ADMIN
     shm_size: 2g
@@ -393,11 +487,13 @@ services:
 
   # S3-compatible storage for recordings. API on 9000, console on 9001.
   minio:
-    image: quay.io/minio/minio:latest
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
     command: server /data --console-address ":9001"
+    # Dev defaults. The prod overlay puts MinIO behind the `recordings` profile,
+    # binds it to loopback and expects real values in .env.
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -424,7 +520,7 @@ services:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 minioadmin minioadmin &&
+        mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin} &&
         mc mb --ignore-existing local/pc2e-recordings &&
         mc anonymous set download local/pc2e-recordings
       "

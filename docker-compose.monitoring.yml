@@ -13,7 +13,7 @@
 # through nginx/Traefik with TLS.
 services:
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.5.4
     volumes:
       - ./monitoring/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -22,7 +22,7 @@ services:
     restart: always
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.1.0
     environment:
       # Real auth in prod: admin password required, anonymous access off.
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}

@@ -190,6 +190,12 @@ fi
 if grep -q 'SPRING_PROFILES_ACTIVE' <<<"$RENDERED"; then
     die "SPRING_PROFILES_ACTIVE reaches pc2e — the dev override is in the file set"
 fi
+# `docker compose config` honours COMPOSE_PROFILES from .env, so the minio
+# service is rendered only when the recordings profile is on — and then its
+# root pair must not be the image's default.
+if grep -q 'MINIO_ROOT_PASSWORD: minioadmin' <<<"$RENDERED"; then
+    $FORCE || die "the recordings profile is on and MINIO_ROOT_USER/PASSWORD are still minioadmin (set them in .env, or --force)"
+fi
 
 log "Keep rollback tags for the images currently deployed ($OLD_SHA)"
 for image in "$IMAGE_APP" "$IMAGE_ENGINE"; do

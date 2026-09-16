@@ -1,6 +1,7 @@
 # Dev-only additions on top of docker-compose.yml.
 # Auto-loaded by `docker compose up` locally. NOT used in production
-# (which runs with `-f docker-compose.yml` to skip this file).
+# (which sets COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml in .env so
+# this file is never merged).
 services:
   # Expose datastore ports to host so the IDE / CLI tools can connect.
   postgres:
