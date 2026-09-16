@@ -389,11 +389,53 @@ class UserService(
 
     fun findById(id: Long): User? = userRepository.findById(id).orElse(null)
 
+    /**
+     * The bookkeeping for "Google has just proven this address", for ANY
+     * existing account -- and so the way a password account gets linked to
+     * Google. Nothing more is needed for the link: sign-in never looks at
+     * [User.provider], so `provider` stays what it was, a record of how the
+     * account was opened.
+     *
+     * Confirms the e-mail if it never was. A local sign-up whose link was never
+     * clicked is refused by `AuthController.login`, and Google's `email_verified`
+     * is at least as strong a proof as our own link, so it counts. This is only
+     * safe because `CustomOAuth2UserService` refuses an unverified address
+     * before calling here -- otherwise anyone could claim an account by opening
+     * a Google account on its e-mail.
+     *
+     * The password survives only if the address had ALREADY been confirmed: the
+     * link proved the inbox, so whoever set the password owned it. On an
+     * unconfirmed account nobody has proven that -- a stranger can sign up on
+     * somebody else's address with a password of their choosing and simply not
+     * confirm; when the owner then arrives through Google, confirming the
+     * account with that password kept would hand the stranger a way in. So it
+     * goes, along with the confirmation link it was waiting on, and the owner
+     * sets one through the reset link, which lands in the inbox only they
+     * control. The old 409 refused this whole case; linking it is what makes
+     * the password unsafe to keep.
+     *
+     * Takes Google's picture only when the player has no avatar: one they chose
+     * is never overwritten.
+     */
     @Transactional
     fun updateOauth2User(
         user: User,
         oAuth2UserInfo: OAuth2UserInfo,
-    ): User = userRepository.save(user)
+    ): User {
+        val confirmed = user.emailConfirmedAt != null
+
+        if (!confirmed) {
+            tokenRepository.deleteByUserIdAndType(user.id!!, TokenType.EMAIL_CONFIRM)
+        }
+
+        return userRepository.save(
+            user.copy(
+                password = user.password.takeIf { confirmed },
+                emailConfirmedAt = user.emailConfirmedAt ?: Date(),
+                avatarUrl = user.avatarUrl ?: (oAuth2UserInfo.attributes["picture"] as? String),
+            ),
+        )
+    }
 
     /**
      * Registers a local account and sends its confirmation link.

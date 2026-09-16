@@ -4,6 +4,7 @@ import com.playchess2earn.chess.shared.security.jwt.JwtAuthenticationEntryPoint
 import com.playchess2earn.chess.shared.security.jwt.JwtAuthenticationFilter
 import com.playchess2earn.chess.shared.security.oauth2.CustomOAuth2UserService
 import com.playchess2earn.chess.shared.security.oauth2.GoogleOAuthResolver
+import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationFailureHandler
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationSuccessHandler
 import com.playchess2earn.chess.shared.web.CorsProperties
 import com.playchess2earn.chess.user.UserRole
@@ -41,6 +42,7 @@ class WebSecurityConfig(
     private val corsProps: CorsProperties,
     private val customOAuth2UserService: CustomOAuth2UserService,
     private val authSuccessHandler: OAuth2AuthenticationSuccessHandler,
+    private val authFailureHandler: OAuth2AuthenticationFailureHandler,
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
     private val entryPoint: JwtAuthenticationEntryPoint,
     private val resolver: GoogleOAuthResolver,
@@ -319,6 +321,9 @@ class WebSecurityConfig(
                     userService = customOAuth2UserService
                 }
                 authenticationSuccessHandler = authSuccessHandler
+                // Without this, a refusal is a bare 401 on the callback URL and
+                // the popup never returns to the app.
+                authenticationFailureHandler = authFailureHandler
             }
             cors { }
             csrf { disable() }

@@ -16,4 +16,9 @@ class GoogleOAuth2UserInfo(attributes: Map<String, Any>) : OAuth2UserInfo(attrib
 
     override val email: String
         get() = attributes["email"] as String
+
+    // A JSON boolean in Google's userinfo. Absent, or anything but true, is
+    // "not verified": the safe reading of a claim we cannot see.
+    override val emailVerified: Boolean
+        get() = attributes["email_verified"] == true
 }

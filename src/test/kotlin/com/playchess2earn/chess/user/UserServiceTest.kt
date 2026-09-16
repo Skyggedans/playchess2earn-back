@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import com.playchess2earn.chess.shared.security.oauth2.GoogleOAuth2UserInfo
 import com.playchess2earn.chess.user.dto.UserChangePasswordDto
 import com.playchess2earn.chess.user.dto.UserCreateDto
 import java.util.Date
@@ -62,13 +63,32 @@ class UserServiceTest {
         email: String,
         enabled: Boolean = true,
         emailConfirmedAt: Date? = null,
+        password: String? = null,
+        provider: AuthProvider? = null,
+        avatarUrl: String? = null,
     ) = User(
         id = id,
         email = email,
         nickname = "player$id",
+        password = password,
+        provider = provider,
         roles = listOf(UserRole.USER),
         enabled = enabled,
         emailConfirmedAt = emailConfirmedAt,
+        avatarUrl = avatarUrl,
+    )
+
+    /** What Google's userinfo endpoint answers for a verified account. */
+    private fun google(picture: String? = null) = GoogleOAuth2UserInfo(
+        buildMap {
+            put("sub", "1234567890")
+            put("name", "Alex Example")
+            put("given_name", "Alex")
+            put("family_name", "Example")
+            put("email", "alex@x.com")
+            put("email_verified", true)
+            picture?.let { put("picture", it) }
+        },
     )
 
     private fun token(
@@ -316,5 +336,109 @@ class UserServiceTest {
 
         assertThat(savedUser().password).isEqualTo("hashed")
         verify(tokenRepository).deleteById(5)
+    }
+
+    // ---- Google linking ----
+
+    @Test
+    fun `updateOauth2User confirms an unconfirmed password account on Google's word`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        val local = user(1, "alex@x.com", password = "hashed", provider = AuthProvider.LOCAL)
+
+        val linked = service.updateOauth2User(local, google())
+
+        // This is the link: the account was unusable (login refuses a null
+        // emailConfirmedAt) and Google's verification is at least as strong as
+        // our own confirmation mail.
+        assertThat(linked.emailConfirmedAt).isNotNull()
+        assertThat(linked).isSameAs(savedUser())
+    }
+
+    @Test
+    fun `updateOauth2User keeps the password and the origin of a confirmed password account`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        // The confirmation link proved the inbox, so whoever set this password
+        // owned the address: it stays, and there is no pending link to retire.
+        val linked = service.updateOauth2User(
+            user(1, "alex@x.com", password = "hashed", provider = AuthProvider.LOCAL, emailConfirmedAt = Date(1_000)),
+            google(),
+        )
+
+        assertThat(linked.password).isEqualTo("hashed")
+        assertThat(linked.provider).isEqualTo(AuthProvider.LOCAL)
+        verify(tokenRepository, never()).deleteByUserIdAndType(1, TokenType.EMAIL_CONFIRM)
+    }
+
+    @Test
+    fun `updateOauth2User drops the password nobody proved they own when it links an unconfirmed account`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        // The pre-account hijack: a stranger signs up on the victim's address
+        // with a password of their choosing and never confirms; the victim then
+        // arrives through Google. Linking confirms the address -- and with the
+        // password kept, the stranger could now sign in to the victim's account.
+        // Nothing proves who set it, so it goes; the owner can set one through
+        // the reset link, which lands in the inbox only they control.
+        val linked = service.updateOauth2User(
+            user(1, "alex@x.com", password = "hashed", provider = AuthProvider.LOCAL, emailConfirmedAt = null),
+            google(),
+        )
+
+        assertThat(linked.password).isNull()
+        assertThat(linked.emailConfirmedAt).isNotNull()
+        assertThat(linked.provider).isEqualTo(AuthProvider.LOCAL)
+    }
+
+    @Test
+    fun `updateOauth2User retires the pending confirmation link when it links an unconfirmed account`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        service.updateOauth2User(
+            user(1, "alex@x.com", password = "hashed", provider = AuthProvider.LOCAL, emailConfirmedAt = null),
+            google(),
+        )
+
+        // Google's word replaced the link, so the link has nothing left to prove.
+        verify(tokenRepository).deleteByUserIdAndType(1, TokenType.EMAIL_CONFIRM)
+    }
+
+    @Test
+    fun `updateOauth2User keeps an existing confirmation timestamp`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        val confirmedAt = Date(1_000)
+
+        val linked = service.updateOauth2User(
+            user(1, "alex@x.com", emailConfirmedAt = confirmedAt, provider = AuthProvider.GOOGLE),
+            google(),
+        )
+
+        assertThat(linked.emailConfirmedAt).isEqualTo(confirmedAt)
+    }
+
+    @Test
+    fun `updateOauth2User takes Google's picture when the player has no avatar`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        val linked = service.updateOauth2User(
+            user(1, "alex@x.com", provider = AuthProvider.LOCAL),
+            google(picture = "https://lh3.googleusercontent.com/a/photo"),
+        )
+
+        assertThat(linked.avatarUrl).isEqualTo("https://lh3.googleusercontent.com/a/photo")
+    }
+
+    @Test
+    fun `updateOauth2User never overwrites an avatar the player chose`() {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+
+        val linked = service.updateOauth2User(
+            user(1, "alex@x.com", provider = AuthProvider.LOCAL, avatarUrl = "https://cdn.playchess2earn.com/a/mine.png"),
+            google(picture = "https://lh3.googleusercontent.com/a/photo"),
+        )
+
+        assertThat(linked.avatarUrl).isEqualTo("https://cdn.playchess2earn.com/a/mine.png")
     }
 }

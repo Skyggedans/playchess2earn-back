@@ -1,23 +1,28 @@
 package com.playchess2earn.chess.shared.security.oauth2
 
 import com.playchess2earn.chess.session.SessionService
-import com.playchess2earn.chess.shared.exception.ApiException
-import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler
 import org.springframework.stereotype.Component
 import org.springframework.web.util.UriComponentsBuilder
-import java.util.Base64
 
 
+/**
+ * Hands a signed-in user back to the app with a fresh token pair on the
+ * query string of the endpoint its `state` names.
+ *
+ * Runs inside the security filter chain, so nothing here throws for a bad
+ * request: a state that resolves to nowhere safe is answered with a 400 on
+ * the response (see [OAuth2RedirectTargetResolver]), which used to be an
+ * `ApiException` and therefore a 500.
+ */
 @Component
 class OAuth2AuthenticationSuccessHandler(
-    private val deviceAuthProps: DeviceAuthProperties,
+    private val redirectTargetResolver: OAuth2RedirectTargetResolver,
     private val jwtProvider: JwtProvider,
     private val sessionService: SessionService,
 ) : SimpleUrlAuthenticationSuccessHandler() {
@@ -26,46 +31,35 @@ class OAuth2AuthenticationSuccessHandler(
         response: HttpServletResponse,
         authentication: Authentication,
     ) {
-        val targetUrl = determineTargetUrl(request, response, authentication)
+        // Resolved before anything is minted, so a refused target leaves no
+        // orphan session row behind.
+        val endpoint = redirectTargetResolver.resolve(request.getParameter("state"))
 
-        if (response.isCommitted) {
+        if (endpoint == null) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, OAuth2RedirectTargetResolver.NOT_ALLOWED)
             return
         }
 
-        clearAuthenticationAttributes(request)
-        redirectStrategy.sendRedirect(request, response, targetUrl)
-    }
+        val userId = (authentication.principal as UserPrincipal).id
 
-    override fun determineTargetUrl(
-        request: HttpServletRequest,
-        response: HttpServletResponse,
-        authentication: Authentication
-    ): String {
+        if (userId == null) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN, "User must be authenticated")
+            return
+        }
+
         // Browser redirect — no X-Device-Name header; the session's device label
         // is derived client-side from the stored User-Agent instead.
-        val userId = (authentication.principal as UserPrincipal).id
-            ?: throw ApiException(HttpStatus.FORBIDDEN, "User must be authenticated")
         val sessionId = sessionService.create(userId, request)
         val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
         val refreshToken = jwtProvider.createRefreshToken(sessionId)
-        val state = request.getParameter("state") ?: ""
 
-        val endpoint = if (state.startsWith(GoogleOAuthResolver.DYNAMIC_PREFIX)) {
-            val decoded = String(Base64.getUrlDecoder().decode(state.removePrefix(GoogleOAuthResolver.DYNAMIC_PREFIX)))
-
-            if (!deviceAuthProps.isAllowedRedirectUri(decoded))
-                throw ApiException(HttpStatus.BAD_REQUEST, "redirect_uri not allowed")
-
-            decoded
-        } else {
-            deviceAuthProps.getRedirectUri(state)?.endpoint
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
-        }
-
-        return UriComponentsBuilder.fromUriString(endpoint)
+        val targetUrl = UriComponentsBuilder.fromUriString(endpoint)
             .queryParam("accessToken", accessToken)
             .queryParam("refreshToken", refreshToken)
             .build()
             .toUriString()
+
+        clearAuthenticationAttributes(request)
+        redirectStrategy.sendRedirect(request, response, targetUrl)
     }
 }
