@@ -255,7 +255,8 @@ if [[ -f "$WEB_CHECKOUT/docker-compose.yml" ]]; then
         log "Web frontend: pull, build, recreate ($WEB_CHECKOUT)"
         run git -C "$WEB_CHECKOUT" pull --ff-only origin master
         run git -C "$WEB_CHECKOUT" submodule update --init --recursive
-        run web_compose build
+        # The web Dockerfile stamps BUILD_ID into the entry files as a cache-buster.
+        BUILD_ID="$(git -C "$WEB_CHECKOUT" rev-parse --short HEAD)" run web_compose build
         run web_compose up -d
     else
         log "Restart the frontend nginx so its pc2e upstream re-resolves to the new replica IPs"
