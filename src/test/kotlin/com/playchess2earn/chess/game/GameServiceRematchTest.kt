@@ -1,0 +1,211 @@
+package com.playchess2earn.chess.game
+
+import com.playchess2earn.chess.game.dto.StompGameInteractionDto
+import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
+import com.playchess2earn.chess.shared.chess.GameSideSelection
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.web.StompErrorCode
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
+import jakarta.persistence.EntityManager
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.springframework.cache.Cache
+import org.springframework.cache.CacheManager
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.redis.core.RedisTemplate
+import java.math.BigDecimal
+import java.util.Date
+
+/**
+ * What a rematch may do to a board, and what the next round starts with.
+ *
+ * Prod game 9je9uqI5 (2026-09-16): round 2 carried round 1's "draw by
+ * agreement" under its moves and reported itself settled for round 1's stake,
+ * and a double-tap on Accept would have opened round 3 over an empty round 2.
+ */
+class GameServiceRematchTest {
+    @Suppress("UNCHECKED_CAST")
+    private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
+
+    private val cacheManager =
+        mock(CacheManager::class.java).also {
+            given(it.getCache(anyString())).willReturn(mock(Cache::class.java))
+        }
+
+    private val service =
+        GameService(
+            cacheManager = cacheManager,
+            entityManager = mock(EntityManager::class.java),
+            gameMapper = mock(GameMapper::class.java),
+            gameMoveMapper = mock(GameMoveMapper::class.java),
+            gameRepository = mock(GameRepository::class.java),
+            gamePresenceService = mock(GamePresenceService::class.java),
+            gameRoundRepository = mock(GameRoundRepository::class.java),
+            lichessMapper = object : LichessMapper() {},
+            eventPublisher = mock(ApplicationEventPublisher::class.java),
+            lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
+            moneyService = mock(com.playchess2earn.chess.money.MoneyService::class.java),
+            maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java),
+            fairPlayRefundRepository = mock(com.playchess2earn.chess.money.FairPlayRefundRepository::class.java),
+            ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
+            redisTemplate = redisTemplate,
+            runningGamesService = mock(RunningGamesService::class.java),
+            userService = mock(com.playchess2earn.chess.user.UserService::class.java),
+            lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
+            self = mock(GameService::class.java),
+            lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
+            reputationPort = mock(ReputationPort::class.java),
+            referralPort = mock(ReferralPort::class.java),
+            trophyPort = mock(TrophyPort::class.java),
+            tournamentPort = mock(TournamentPort::class.java),
+            gameLimits = GameLimitsProperties(),
+            antiCheat = AntiCheatProperties(),
+        )
+
+    private val white = User(id = 1L, email = "u1@example.com", nickname = "u1", roles = listOf(UserRole.USER))
+    private val black = User(id = 2L, email = "u2@example.com", nickname = "u2", roles = listOf(UserRole.USER))
+
+    /** A board that just ended in an agreed draw, settled, with round 1's money on it. */
+    private fun drawnBoard(status: GameStatus = GameStatus.DRAW) =
+        Game(
+            id = "g1",
+            lobby =
+                LobbyGame(
+                    id = "g1",
+                    bet = BigDecimal("10"),
+                    timeLimit = GameTimeLimit.LIMITED,
+                    time = 180_000,
+                    variant = GameVariant.CLASSIC,
+                    recordable = true,
+                    side = GameSideSelection.RANDOM,
+                    creatorNickname = "u1",
+                    type = GameType.PUBLIC,
+                    creator = white,
+                    whitePlayer = white,
+                    blackPlayer = black,
+                ),
+            allMoves = emptyList(),
+            timeLimit = GameTimeLimit.LIMITED,
+            status = status,
+            currentRoundNumber = 1,
+            whitePlayerNickname = "u1",
+            blackPlayerNickname = "u2",
+            conclusionReason = GameConclusionReason.AGREEMENT,
+            concludedBy = "u2",
+            stakeAmount = BigDecimal("10"),
+            rakeAmount = BigDecimal("0.50"),
+            settled = true,
+            settledAt = Date(),
+        )
+
+    private fun offer() = StompGameInteractionDto(interaction = GameInteraction.REMATCH, action = GameAction.OFFER)
+
+    private fun confirm() = StompGameInteractionDto(interaction = GameInteraction.REMATCH, action = GameAction.CONFIRM)
+
+    private fun cancel() = StompGameInteractionDto(interaction = GameInteraction.REMATCH, action = GameAction.CANCEL)
+
+    private fun offered(status: GameStatus = GameStatus.DRAW) = service.rematch(offer(), white, drawnBoard(status))
+
+    private fun refusedWith(
+        code: StompErrorCode,
+        call: () -> Unit,
+    ) = assertThatThrownBy(call)
+        .isInstanceOfSatisfying(GameException::class.java) { assertThat(it.code).isEqualTo(code) }
+
+    @Test
+    fun `a new round starts with nothing left over from the last one`() {
+        val round2 = service.rematch(confirm(), black, offered())
+
+        assertThat(round2.status).isEqualTo(GameStatus.START)
+        assertThat(round2.currentRoundNumber).isEqualTo(2)
+        // The ending line under the move list reads the reason whenever there is
+        // one; round 1's must not sit under round 2's moves.
+        assertThat(round2.conclusionReason).isNull()
+        assertThat(round2.concludedBy).isNull()
+        // Nothing has been settled for a round nobody has played yet.
+        assertThat(round2.stakeAmount).isNull()
+        assertThat(round2.rakeAmount).isNull()
+        assertThat(round2.settled).isNull()
+        assertThat(round2.settledAt).isNull()
+    }
+
+    @ParameterizedTest
+    @EnumSource(GameStatus::class, names = ["FINISH", "TIMEOUT", "DRAW", "RESIGN", "FORFEIT"])
+    fun `every real conclusion can be replayed`(status: GameStatus) {
+        assertThatCode { service.rematch(confirm(), black, offered(status)) }
+            .doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `a rematch cannot be confirmed twice`() {
+        // The client's Accept has no debounce and the frame that would disable
+        // it is still in flight; the second CONFIRM must be a refusal, not round 3.
+        val round2 = service.rematch(confirm(), black, offered())
+
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(confirm(), black, round2) }
+    }
+
+    @Test
+    fun `a rematch cannot be confirmed without a standing offer`() {
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(confirm(), black, drawnBoard()) }
+    }
+
+    @Test
+    fun `the offerer cannot accept their own rematch`() {
+        refusedWith(StompErrorCode.OFFER_SENT_TO_SELF) { service.rematch(confirm(), white, offered()) }
+    }
+
+    @Test
+    fun `a rematch cannot be offered while the board is still being played`() {
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) {
+            service.rematch(offer(), white, drawnBoard(status = GameStatus.PROGRESS))
+        }
+    }
+
+    @Test
+    fun `a rematch cannot be confirmed while the board is still being played`() {
+        // An offer that survived into a live round (or a stale frame) must not
+        // abandon the running board.
+        val live = offered().copy(status = GameStatus.PROGRESS)
+
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(confirm(), black, live) }
+    }
+
+    @Test
+    fun `an aborted board is not replayed`() {
+        // Aborting already refunded both stakes and took the commission; the
+        // client offers 'find a new game' there, not a rematch.
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) {
+            service.rematch(offer(), white, drawnBoard(status = GameStatus.CANCEL))
+        }
+    }
+
+    @Test
+    fun `declining a rematch needs a standing rematch offer`() {
+        // A draw offer on a live board sets offerNickname too; a stray rematch
+        // CANCEL must not eat it.
+        val drawOffered = drawnBoard(status = GameStatus.OFFER_DRAW).copy(rematchOffered = null)
+
+        refusedWith(StompErrorCode.UNABLE_TO_CANCEL_GAME) { service.rematch(cancel(), black, drawOffered) }
+    }
+
+    @Test
+    fun `declining a standing rematch offer clears it`() {
+        val declined = service.rematch(cancel(), black, offered())
+
+        assertThat(declined.rematchOffered).isFalse()
+        assertThat(declined.offerNickname).isNull()
+        assertThat(declined.currentRoundNumber).isEqualTo(1)
+    }
+}

@@ -803,10 +803,16 @@ class GameService(
                     evaluationEngine = null,
                     offerNickname = null,
                     rematchOffered = null,
-                    // A fresh round has not been concluded by anyone yet; leaving
-                    // the previous round's value would attribute the new board's
-                    // ending before it has one.
+                    // A fresh round has not been concluded by anyone yet, nor for
+                    // any reason, nor settled for any stake; leaving the previous
+                    // round's values would put its ending under the new board's
+                    // moves and report a payout nobody has played for.
                     concludedBy = null,
+                    conclusionReason = null,
+                    stakeAmount = null,
+                    rakeAmount = null,
+                    settled = null,
+                    settledAt = null,
                     status = GameStatus.START,
                     currentRoundNumber = processedGame.currentRoundNumber + 1,
                     whitePlayerTime = processedGame.lobby.time,
@@ -1170,10 +1176,9 @@ class GameService(
                 conclusionReason = GameConclusionReason.CHECKMATE,
                 currentSide = null,
                 winnerSide = side,
-            ).also {
-                incrementScoreForWinner(it, side)
-                cleanUp(it)
-            }.let { settleRating(it) }
+            ).let { incrementScoreForWinner(it, side) }
+            .also { cleanUp(it) }
+            .let { settleRating(it) }
 
     /**
      * [proposedBy] names the player whose draw offer was accepted, and is null
@@ -1400,10 +1405,9 @@ class GameService(
                 conclusionReason = GameConclusionReason.RESIGNATION,
                 winnerSide = winner,
                 concludedBy = user.nickname,
-            ).also {
-                incrementScoreForWinner(it, winner)
-                cleanUp(it)
-            }.let { settleRating(it) }
+            ).let { incrementScoreForWinner(it, winner) }
+            .also { cleanUp(it) }
+            .let { settleRating(it) }
     }
 
     private fun incrementScoreForWinner(
@@ -1678,6 +1682,22 @@ class GameService(
         }
 
     /**
+     * A rematch is a question about a finished board. Offering one mid-game, or
+     * confirming an offer that outlived its round, would replace a board people
+     * are still playing — without cleanUp, so its clock deadline would then time
+     * out the new round.
+     */
+    private fun requireFinishedBoard(game: Game) {
+        if (game.status in GameStatus.FINISHED) return
+
+        throw GameException(
+            StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+            "A rematch needs a finished board",
+            game.id,
+        )
+    }
+
+    /**
      * Stops one staked board being replayed without end.
      *
      * Rejected at the offer rather than at the confirm so the player who asks is
@@ -1713,6 +1733,8 @@ class GameService(
     ): Game =
         when (interaction.action) {
             GameAction.OFFER -> {
+                requireFinishedBoard(game)
+
                 if (game.offerNickname != null) {
                     throw GameException(
                         StompErrorCode.OFFER_ALREADY_SENT,
@@ -1730,13 +1752,19 @@ class GameService(
             }
 
             GameAction.CONFIRM -> {
-                if (game.rematchOffered == false) {
+                // `== true`, not `!= false`: starting a round clears the flag to
+                // null, and the client's Accept has no debounce — a second CONFIRM
+                // arriving before the START frame used to open round 3 over an
+                // empty round 2.
+                if (game.rematchOffered != true) {
                     throw GameException(
                         StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
                         "Unable to confirm the offer",
                         game.id,
                     )
                 }
+
+                requireFinishedBoard(game)
 
                 if (game.offerNickname == user.nickname) {
                     throw GameException(
@@ -1753,7 +1781,9 @@ class GameService(
             }
 
             GameAction.CANCEL -> {
-                if (game.offerNickname == null) {
+                // A draw or takeback offer on a live board also sets
+                // offerNickname; declining a rematch must not consume it.
+                if (game.rematchOffered != true || game.offerNickname == null) {
                     throw GameException(
                         StompErrorCode.UNABLE_TO_CANCEL_GAME,
                         "Game can't be canceled",
