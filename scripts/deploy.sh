@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+#
+# Production deploy for the backend stack, as one command.
+#
+# The sequence is the one on the Confluence page "Production Setup — 7.
+# Deploying Updates & Rollback": pull, refresh the submodule, pre-flight the
+# merged compose config, keep a rollback tag, build (never through a pipe),
+# dump the database when the pull brought migrations, raise the maintenance
+# wall (optional), recreate, wait for every replica to report readiness, lower
+# the wall, restart the frontend nginx (it resolves `pc2e` once at start), and
+# verify the release through the public API.
+#
+# Usage, from anywhere:
+#   scripts/deploy.sh                 # update the backend
+#   scripts/deploy.sh --maintenance   # …behind the maintenance wall (needs PC2E_ADMIN_TOKEN)
+#   scripts/deploy.sh --web           # …and rebuild + restart the web frontend as well
+#   scripts/deploy.sh --dry-run       # print what would run; only read-only checks execute
+#   scripts/deploy.sh --rollback <tag>  # put a previous image back (tags are printed by every deploy)
+#
+# Environment / .env keys it reads: COMPOSE_FILE (defaults to the prod file
+# set), API_DOMAIN (default api.playchess2earn.com), BACKUP_DIR (default
+# /var/backups/pc2e), WEB_CHECKOUT (default ../playchess2earn), PC2E_ADMIN_TOKEN
+# (only with --maintenance).
+set -euo pipefail
+
+CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$CHECKOUT"
+
+PROD_FILES="docker-compose.yml:docker-compose.prod.yml"
+DRY_RUN=false
+MAINTENANCE=false
+WEB=false
+FORCE=false
+SKIP_BUILD=false
+ALWAYS_BACKUP=false
+ROLLBACK_TAG=""
+
+usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) DRY_RUN=true ;;
+        --maintenance) MAINTENANCE=true ;;
+        --web) WEB=true ;;
+        --force) FORCE=true ;;
+        --skip-build) SKIP_BUILD=true ;;
+        --always-backup) ALWAYS_BACKUP=true ;;
+        --rollback) shift; ROLLBACK_TAG="${1:?--rollback needs a tag}" ;;
+        -h|--help) usage ;;
+        *) echo "unknown option: $1" >&2; usage 2 ;;
+    esac
+    shift
+done
+
+log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31mABORT:\033[0m %s\n' "$*" >&2; exit 1; }
+run()  { printf '   $ %s\n' "$*"; if ! $DRY_RUN; then "$@"; fi; }
+
+# A key from the host .env, without exporting the whole file.
+env_value() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true; }
+
+# --- The file-set guard --------------------------------------------------------
+# A bare `docker compose` in this directory auto-loads docker-compose.override.yml
+# — the dev merge: SPRING_PROFILES_ACTIVE=dev, Anvil keys, money enforcement on,
+# Postgres and Redis published. COMPOSE_FILE pins the production set; this
+# script refuses to run with anything else.
+if [[ -z "${COMPOSE_FILE:-}" ]]; then
+    COMPOSE_FILE="$(env_value COMPOSE_FILE)"
+fi
+if [[ -z "$COMPOSE_FILE" ]]; then
+    warn "COMPOSE_FILE is not set in .env; using $PROD_FILES for this run. Add it to .env so plain 'docker compose' is safe too."
+    COMPOSE_FILE="$PROD_FILES"
+fi
+export COMPOSE_FILE
+[[ "$COMPOSE_FILE" == *docker-compose.prod.yml* ]] || die "COMPOSE_FILE=$COMPOSE_FILE does not include docker-compose.prod.yml"
+[[ "$COMPOSE_FILE" == *override* ]] && die "COMPOSE_FILE=$COMPOSE_FILE includes the dev override"
+
+API_DOMAIN="${API_DOMAIN:-$(env_value API_DOMAIN)}"
+API_DOMAIN="${API_DOMAIN:-api.playchess2earn.com}"
+BACKUP_DIR="${BACKUP_DIR:-$(env_value BACKUP_DIR)}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/pc2e}"
+WEB_CHECKOUT="${WEB_CHECKOUT:-$(env_value WEB_CHECKOUT)}"
+WEB_CHECKOUT="${WEB_CHECKOUT:-$CHECKOUT/../playchess2earn}"
+PROJECT="$(docker compose config --format json 2>/dev/null | jq -r .name 2>/dev/null || basename "$CHECKOUT")"
+IMAGE_APP="${PROJECT}-pc2e"
+IMAGE_ENGINE="${PROJECT}-analysis-engine"
+
+# --- Readiness of every pc2e replica ---------------------------------------------
+# pc2e has no Docker healthcheck and Traefik routes to a container the moment it
+# runs, so the only trustworthy signal is Boot's readiness group inside each
+# replica. The JRE image is alpine: busybox wget, no curl.
+wait_ready() {
+    local deadline=$((SECONDS + 420)) ids n i
+    while true; do
+        mapfile -t ids < <(docker compose ps -q pc2e)
+        n=${#ids[@]}
+        if [[ $n -gt 0 ]]; then
+            local ok=0
+            for ((i = 1; i <= n; i++)); do
+                if docker compose exec -T --index "$i" pc2e wget -qO- http://127.0.0.1:8080/actuator/health/readiness 2>/dev/null | grep -q '"UP"'; then
+                    ok=$((ok + 1))
+                fi
+            done
+            if [[ $ok -eq $n ]]; then
+                echo "   all $n pc2e replica(s) report readiness UP"
+                return 0
+            fi
+        fi
+        if docker compose logs --since 10m pc2e 2>/dev/null | grep -qE 'APPLICATION FAILED TO START|Application run failed'; then
+            docker compose logs --since 10m pc2e | grep -B2 -A20 -E 'APPLICATION FAILED TO START|Application run failed' | tail -40
+            die "a pc2e replica failed to start — see the log above; roll back with: $0 --rollback <tag>"
+        fi
+        [[ $SECONDS -lt $deadline ]] || die "pc2e not ready after 7 minutes; inspect: docker compose logs -f --tail=200 pc2e"
+        sleep 5
+    done
+}
+
+maintenance() {
+    local action="$1" token="${PC2E_ADMIN_TOKEN:-}" ends_at body
+    [[ -n "$token" ]] || die "--maintenance needs PC2E_ADMIN_TOKEN (mint it BEFORE raising the wall; /auth/login is walled)"
+    if [[ "$action" == raise ]]; then
+        ends_at="$(date -u -d '+20 minutes' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+20M +%Y-%m-%dT%H:%M:%SZ)"
+        body="{\"endsAt\":\"$ends_at\",\"note\":\"Deploying an update\"}"
+        run curl -fsS -X POST "https://$API_DOMAIN/admin/maintenance" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$body" -o /dev/null
+    else
+        run curl -fsS -X DELETE "https://$API_DOMAIN/admin/maintenance" -H "Authorization: Bearer $token" -o /dev/null
+    fi
+}
+
+verify_release() {
+    local body
+    log "Verify through the public API (twice — curl carries no sticky cookie, so both replicas answer)"
+    for _ in 1 2; do
+        if body="$(curl -fsS --max-time 10 "https://$API_DOMAIN/" 2>/dev/null)"; then
+            echo "   $(jq -c '{profiles,buildTime,startedAt}' <<<"$body")"
+            [[ "$(jq -r '.profiles|length' <<<"$body")" == "0" ]] || die "an active Spring profile is set in production — the dev override leaked"
+        else
+            warn "https://$API_DOMAIN/ not reachable from this host; checking a replica directly"
+            docker compose exec -T --index 1 pc2e wget -qO- http://127.0.0.1:8080/ | jq -c '{profiles,buildTime,startedAt}'
+            break
+        fi
+    done
+}
+
+# --- Rollback ---------------------------------------------------------------------
+if [[ -n "$ROLLBACK_TAG" ]]; then
+    log "Rollback to image tag $ROLLBACK_TAG"
+    docker image inspect "$IMAGE_APP:$ROLLBACK_TAG" >/dev/null 2>&1 || die "no image $IMAGE_APP:$ROLLBACK_TAG (docker images $IMAGE_APP)"
+    run docker tag "$IMAGE_APP:$ROLLBACK_TAG" "$IMAGE_APP:latest"
+    if docker image inspect "$IMAGE_ENGINE:$ROLLBACK_TAG" >/dev/null 2>&1; then
+        run docker tag "$IMAGE_ENGINE:$ROLLBACK_TAG" "$IMAGE_ENGINE:latest"
+    fi
+    warn "migrations applied by the newer build stay applied; Flyway ignores future versions but the old code must tolerate the schema"
+    run docker compose up -d --no-build
+    $DRY_RUN || wait_ready
+    $DRY_RUN || verify_release
+    exit 0
+fi
+
+# --- Deploy -----------------------------------------------------------------------
+$DRY_RUN && warn "dry run: only read-only checks execute"
+log "Checkout $CHECKOUT (compose project '$PROJECT', COMPOSE_FILE=$COMPOSE_FILE)"
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    $FORCE || die "the checkout has local modifications (git status); images are built from the working tree. Commit or stash, or --force"
+    warn "deploying with local modifications (--force)"
+fi
+
+OLD_SHA="$(git rev-parse --short HEAD)"
+
+log "Pull main and refresh the scalachess-wrapper submodule"
+run git pull --ff-only origin main
+run git submodule update --init --recursive
+NEW_SHA="$(git rev-parse --short HEAD)"
+test -s scalachess-wrapper/build.sbt || die "scalachess-wrapper submodule is empty — the image build would fail"
+
+log "Pre-flight the merged compose config"
+docker compose config -q || die "docker compose config failed (a :?missing variable or a broken file)"
+RENDERED="$(docker compose config 2>/dev/null)"
+if grep -q 'devkey' <<<"$RENDERED"; then
+    $FORCE || die "LIVEKIT_KEY/LIVEKIT_SECRET are unset — the SFU would use the public dev key pair (set them in .env, or --force)"
+fi
+if grep -qE 'ARTEMIS_PASSWORD: guest|STOMP_RELAY_PASS: guest' <<<"$RENDERED"; then
+    warn "STOMP_RELAY_USER/PASS are the guest/guest defaults"
+fi
+if grep -q 'REQUEST_LOG_LEVEL: DEBUG' <<<"$RENDERED"; then
+    warn "REQUEST_LOG_LEVEL is DEBUG — request bodies (passwords, tokens) go to the container log; set REQUEST_LOG_LEVEL=INFO"
+fi
+if grep -q 'SPRING_PROFILES_ACTIVE' <<<"$RENDERED"; then
+    die "SPRING_PROFILES_ACTIVE reaches pc2e — the dev override is in the file set"
+fi
+
+log "Keep rollback tags for the images currently deployed ($OLD_SHA)"
+for image in "$IMAGE_APP" "$IMAGE_ENGINE"; do
+    if docker image inspect "$image:latest" >/dev/null 2>&1; then
+        run docker tag "$image:latest" "$image:$OLD_SHA"
+    else
+        warn "$image:latest does not exist yet (first deploy?)"
+    fi
+done
+
+if ! $SKIP_BUILD; then
+    log "Build pc2e and analysis-engine (unpiped; a failed build stops here)"
+    run docker compose build pc2e analysis-engine
+fi
+
+MIGRATIONS="$(git diff --name-only "$OLD_SHA" "$NEW_SHA" -- src/main/resources/db/migration src/main/kotlin/db/migration 2>/dev/null || true)"
+if [[ -n "$MIGRATIONS" || "$ALWAYS_BACKUP" == true ]]; then
+    log "Dump the database before recreating (new migration files: ${MIGRATIONS:-none, --always-backup})"
+    [[ -n "$MIGRATIONS" ]] && printf '   %s\n' $MIGRATIONS
+    DUMP="$BACKUP_DIR/chess-$(date +%F-%H%M)-pre-$NEW_SHA.dump"
+    if ! $DRY_RUN; then
+        mkdir -p "$BACKUP_DIR"
+        docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc chess' > "$DUMP"
+        [[ -s "$DUMP" ]] || die "pg_dump produced an empty file"
+        echo "   $DUMP ($(du -h "$DUMP" | cut -f1))"
+    else
+        echo "   would write $DUMP"
+    fi
+else
+    echo "   no new migration files between $OLD_SHA and $NEW_SHA; skipping the dump (use --always-backup to force one)"
+fi
+
+if $MAINTENANCE; then
+    log "Raise the maintenance wall (records a window, so the stale-game sweep does not blame players)"
+    maintenance raise
+fi
+
+log "Recreate changed services (both pc2e replicas restart together)"
+run docker compose up -d
+
+if ! $DRY_RUN; then
+    log "Wait for readiness on every replica"
+    wait_ready
+    echo "   Flyway: $(docker compose logs --since 15m pc2e 2>/dev/null | grep -oE 'Successfully (validated|applied) [0-9]+ migrations?[^,]*|Schema "public" is up to date' | sort -u | tr '\n' ';')"
+fi
+
+if $MAINTENANCE; then
+    log "Lower the maintenance wall"
+    maintenance lower
+fi
+
+if [[ -f "$WEB_CHECKOUT/docker-compose.yml" ]]; then
+    if $WEB; then
+        log "Web frontend: pull, build, recreate ($WEB_CHECKOUT)"
+        run git -C "$WEB_CHECKOUT" pull --ff-only origin master
+        run git -C "$WEB_CHECKOUT" submodule update --init --recursive
+        run docker compose --project-directory "$WEB_CHECKOUT" build
+        run docker compose --project-directory "$WEB_CHECKOUT" up -d
+    else
+        log "Restart the frontend nginx so its pc2e upstream re-resolves to the new replica IPs"
+        run docker compose --project-directory "$WEB_CHECKOUT" restart app
+    fi
+else
+    warn "frontend checkout not found at $WEB_CHECKOUT — restart its nginx by hand: docker compose restart app (set WEB_CHECKOUT in .env)"
+fi
+
+$DRY_RUN || verify_release
+
+log "Deployed $NEW_SHA (was $OLD_SHA). Rollback: $0 --rollback $OLD_SHA"
