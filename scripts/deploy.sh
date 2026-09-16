@@ -247,16 +247,19 @@ if $MAINTENANCE; then
     maintenance lower
 fi
 
+# COMPOSE_FILE is exported above for the backend project; it names files that
+# do not exist in the web checkout, so every web invocation runs without it.
+web_compose() { env -u COMPOSE_FILE docker compose --project-directory "$WEB_CHECKOUT" "$@"; }
 if [[ -f "$WEB_CHECKOUT/docker-compose.yml" ]]; then
     if $WEB; then
         log "Web frontend: pull, build, recreate ($WEB_CHECKOUT)"
         run git -C "$WEB_CHECKOUT" pull --ff-only origin master
         run git -C "$WEB_CHECKOUT" submodule update --init --recursive
-        run docker compose --project-directory "$WEB_CHECKOUT" build
-        run docker compose --project-directory "$WEB_CHECKOUT" up -d
+        run web_compose build
+        run web_compose up -d
     else
         log "Restart the frontend nginx so its pc2e upstream re-resolves to the new replica IPs"
-        run docker compose --project-directory "$WEB_CHECKOUT" restart app
+        run web_compose restart app
     fi
 else
     warn "frontend checkout not found at $WEB_CHECKOUT — restart its nginx by hand: docker compose restart app (set WEB_CHECKOUT in .env)"
