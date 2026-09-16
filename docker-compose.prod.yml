@@ -60,6 +60,12 @@ services:
       # Scoped to loopback + private ranges (nginx reaches Traefik over the host /
       # docker network); the published port is on 0.0.0.0, so don't use insecure=true.
       - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      # Keep the pc2e router while every replica is still `starting` or
+      # unhealthy (a deploy, a double crash). Without this Traefik drops the
+      # whole router and answers 404 — which the web client reads as an
+      # ordinary error; with it the router stays and answers 503, which the
+      # client turns into its maintenance wall.
+      - "--providers.docker.allowEmptyServices=true"
       # --- Optional: let Traefik terminate TLS via Let's Encrypt ---
       # - "--entrypoints.websecure.address=:443"
       # - "--certificatesresolvers.le.acme.email=${TRAEFIK_ACME_EMAIL:-}"
@@ -179,7 +185,14 @@ services:
   analysis-engine-lb:
     logging: *default-logging
 
+  # Without MAXMIND_* credentials the sidecar exits at once and
+  # `restart: unless-stopped` turns that into a permanent crash loop, so it
+  # only joins the project when geo is actually provisioned:
+  # COMPOSE_PROFILES=geo (plus MAXMIND_ACCOUNT_ID / MAXMIND_LICENSE_KEY). The
+  # `geoip` volume still mounts (empty) into pc2e, which is what
+  # geo.enabled=false expects.
   geoipupdate:
+    profiles: [ "geo" ]
     logging: *default-logging
 
   livekit:
