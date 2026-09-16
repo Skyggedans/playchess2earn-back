@@ -12,11 +12,11 @@
 # Put COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml in the host .env so
 # a bare `docker compose up -d` can never merge the dev override instead.
 #
-# Recordings (LiveKit Egress -> MinIO) are behind the `recordings` profile: the
-# platform does not use them yet, and without the profile neither MinIO nor
-# Egress starts, so nothing listens on 9000/9001 and no default credential is
-# reachable. Enable with COMPOSE_PROFILES=recordings (plus real MINIO_ROOT_* and
-# S3_* values) when the feature ships.
+# Recordings are behind profiles: the platform does not use them yet, and
+# without a profile neither Egress nor MinIO starts, so nothing listens on
+# 9000/9001 and no default credential is reachable. When the feature ships:
+#   COMPOSE_PROFILES=recordings        Egress alone — S3_* point at AWS
+#   COMPOSE_PROFILES=recordings,minio  Egress + self-hosted MinIO (real MINIO_ROOT_*)
 
 # Log rotation per container, independent of the host's daemon.json. pc2e alone
 # can write gigabytes (Spring Security logs at DEBUG/TRACE by default, see
@@ -220,7 +220,7 @@ services:
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
 
-  # --- Recordings: off until the feature ships (profile `recordings`) --------
+  # --- Recordings: off until the feature ships (profiles) --------------------
   # Egress joins the room as a WebRTC participant, so under host-network
   # LiveKit it must dial the SFU the way a browser does: the public wss:// URL
   # through the host nginx, and it must reach node_ip's UDP range (hairpin).
@@ -228,6 +228,12 @@ services:
   egress:
     profiles: [ "recordings" ]
     logging: *default-logging
+    # The base file makes Egress wait for minio-init; on the AWS route there is
+    # no MinIO, and Egress only touches the bucket when a recording ends, so
+    # the SFU is the only start-up dependency here.
+    depends_on: !override
+      livekit:
+        condition: service_started
     environment:
       EGRESS_CONFIG_BODY: |
         api_key: "${LIVEKIT_KEY:-devkey}"
@@ -254,7 +260,7 @@ services:
   # by browsers through the host nginx (S3_PUBLIC_ENDPOINT); the console through
   # an SSH tunnel. The dev Traefik route (Host minio.pc2e.localhost) is dropped.
   minio:
-    profiles: [ "recordings" ]
+    profiles: [ "minio" ]
     logging: *default-logging
     # MINIO_ROOT_USER / MINIO_ROOT_PASSWORD come from the base file's
     # interpolation; a `:?` guard here would fail `docker compose config` on
@@ -266,7 +272,7 @@ services:
     labels: !reset []
 
   minio-init:
-    profiles: [ "recordings" ]
+    profiles: [ "minio" ]
     image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
 
   # --- Artemis HA (EG-101): replication pair + ZooKeeper quorum ---------------
