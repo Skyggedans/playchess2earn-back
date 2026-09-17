@@ -23,7 +23,11 @@ class GameMapperShortDtoTest {
     // by the full-DTO mappings, so stubs are enough to construct the impl.
     private val mapper =
         GameMapperImpl(
-            com.playchess2earn.chess.lobby.LobbyMapperImpl(com.playchess2earn.chess.user.UserMapperImpl()),
+            com.playchess2earn.chess.lobby
+                .LobbyMapperImpl(
+                    com.playchess2earn.chess.user
+                        .UserMapperImpl(),
+                ),
             GameMoveMapperImpl(),
         )
 
@@ -41,6 +45,8 @@ class GameMapperShortDtoTest {
             winnerSide = GameSide.BLACK,
             currentRoundNumber = 1,
             rematchOffered = true,
+            whitePlayerScore = 2,
+            blackPlayerScore = 1,
             whiteRatingDelta = -8,
             blackRatingDelta = 8,
             stakeAmount = BigDecimal("10"),
@@ -81,6 +87,17 @@ class GameMapperShortDtoTest {
         assertThat(nulled)
             .`as`("properties MapStruct silently left null — check the name against StompGameDto")
             .isEmpty()
+    }
+
+    @Test
+    fun `the series score travels on the terminal frame`() {
+        // The result card's headline figure; it used to read whatever the
+        // subscribe-time frame had, because the frame that ended the round
+        // carried no score at all.
+        val short = mapper.mapToStompShortDto(fullyPopulated())
+
+        assertThat(short.whitePlayerScore).isEqualTo(2)
+        assertThat(short.blackPlayerScore).isEqualTo(1)
     }
 
     @Test

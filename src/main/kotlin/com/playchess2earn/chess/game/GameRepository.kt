@@ -195,6 +195,37 @@ interface GameRepository : JpaRepository<Game, String> {
     @Query("update Game g set g.durationMs = :durationMs where g.id = :id")
     fun updateDurationMs(id: String, durationMs: Long): Int
 
+    /**
+     * Matches whose series counters disagree with the decisive rounds they hold
+     * — one win per round in [statuses] with a winner. See
+     * [SeriesScoreBackfillRunner] for why any exist.
+     */
+    @Query(
+        """
+        select g from Game g
+        where g.whitePlayerScore <> (
+                select count(r) from GameRound r
+                where r.gameId = g.id and r.status in :statuses
+                  and r.winnerSide = com.playchess2earn.chess.game.GameSide.WHITE
+            )
+           or g.blackPlayerScore <> (
+                select count(r) from GameRound r
+                where r.gameId = g.id and r.status in :statuses
+                  and r.winnerSide = com.playchess2earn.chess.game.GameSide.BLACK
+            )
+        """,
+    )
+    fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<Game>
+
+    /** Sets only the series counters of one game (backfill); see [updateDurationMs] for why targeted. */
+    @Modifying
+    @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")
+    fun updateSeriesScore(
+        id: String,
+        white: Int,
+        black: Int,
+    ): Int
+
     /** Games with one of [statuses] that involve any of [userIds] as a player. */
     @Query(
         """

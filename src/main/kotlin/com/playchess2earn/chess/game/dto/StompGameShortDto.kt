@@ -40,6 +40,13 @@ data class StompGameShortDto(
     val currentRoundNumber: Int? = null,
     @param:JsonProperty("ro")
     val rematchOffered: Boolean? = null,
+    // The series score, one win per decisive round. Carried here because the
+    // frame that ends a round is this one, and the result card's headline
+    // figure used to be whatever the subscribe-time frame had said.
+    @param:JsonProperty("ws")
+    val whitePlayerScore: Int? = null,
+    @param:JsonProperty("bs")
+    val blackPlayerScore: Int? = null,
     @param:JsonProperty("ev")
     val evaluation: PositionEvaluationDto? = null,
     @param:JsonProperty("wrd")
