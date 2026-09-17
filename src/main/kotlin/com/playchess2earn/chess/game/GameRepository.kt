@@ -190,8 +190,20 @@ interface GameRepository : JpaRepository<Game, String> {
      * Sets only [Game.durationMs] for one game (backfill). A targeted bulk update
      * so it doesn't touch the `@UpdateTimestamp` `updatedAt`, which history uses
      * as the game's played-at date.
+     *
+     * Every `update Game` here flushes before and clears after (the
+     * architecture test `GameAggregateWriteBoundaryTest` holds them to it): the
+     * flush lands any entity edits made just before, and the clear leaves no
+     * snapshot in the context that a later merge could write back over the
+     * update. None of them bumps [Game.version] -- a plain `update`, not
+     * `update versioned` -- on purpose: an evaluation lands about a second after
+     * every move, and bumping would refuse the next command a player computed
+     * before it landed. The columns these set are all self-healing (a duration
+     * is recomputed on every terminal save, an evaluation is superseded by the
+     * next move and re-read fresh, series counters are re-raised at boot), so
+     * last-writer-wins on them is acceptable where it would not be on the board.
      */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.durationMs = :durationMs where g.id = :id")
     fun updateDurationMs(id: String, durationMs: Long): Int
 
@@ -255,7 +267,7 @@ interface GameRepository : JpaRepository<Game, String> {
     ): Int
 
     /** Sets only the series counters of one game (backfill); see [updateDurationMs] for why targeted. */
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")
     fun updateSeriesScore(
         id: String,

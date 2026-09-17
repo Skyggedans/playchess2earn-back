@@ -184,11 +184,12 @@ class RecordingService(
             roundRepository.save(round)
         }
 
+        // Managed rows inside this transaction: dirty checking writes the offsets
+        // at commit. The game row itself is GameService.saveGame's to write.
         val game = gameRepository.findById(recording.gameId).orElse(null) ?: return
         game.allMoves
             .filter { it.roundNumber == recording.roundNumber && it.videoOffsetMs == null }
             .forEach { it.videoOffsetMs = (it.time - startedAt.toEpochMilli()).coerceAtLeast(0L) }
-        gameRepository.save(game)
     }
 
     private fun toDto(recording: GameRecording): RecordingDto =
