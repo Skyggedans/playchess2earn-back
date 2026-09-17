@@ -150,6 +150,14 @@ tasks.withType<KotlinCompile> {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // The test worker's heap. Gradle forks it with a 512m default that the
+    // suite outgrew: 32 @DataJpaTest slices each boot a Spring context over
+    // Testcontainers Postgres in the one worker, and past ~30 of them the
+    // run dies with "Java heap space" somewhere in the middle — reported as
+    // a handful of context-load failures that are collateral, not
+    // assertions. Same reason and the same shape as kotlin.daemon.jvmargs in
+    // gradle.properties; only this fork is sized, the Gradle daemon is not.
+    maxHeapSize = "2g"
 }
 
 tasks.register<Test>("generateModulithDocs") {

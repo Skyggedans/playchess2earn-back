@@ -60,7 +60,11 @@ class MaintenanceInterceptor(
             uri.startsWith(ACTUATOR_PREFIX) ||
             // Or the wall could never be lowered from outside the box that is
             // holding it up.
-            uri.startsWith(ADMIN_PATH)
+            uri.startsWith(ADMIN_PATH) ||
+            // A crash behind the wall is still a crash somebody should hear
+            // about. The client itself withholds the kinds the outage explains
+            // (network, realtime); what it does send is the rest.
+            uri == CLIENT_ERRORS_PATH
 
     private companion object {
         const val STATUS_PATH = "/maintenance/status"
@@ -68,5 +72,6 @@ class MaintenanceInterceptor(
         const val ERROR_PATH = "/error"
         const val ACTUATOR_PREFIX = "/actuator"
         const val ADMIN_PATH = "/admin/maintenance"
+        const val CLIENT_ERRORS_PATH = "/client-errors"
     }
 }

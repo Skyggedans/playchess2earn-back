@@ -544,6 +544,23 @@ chat:
     retention: ${CHAT_RETENTION:}
     retention-sweep-rate: ${CHAT_RETENTION_SWEEP_RATE:PT6H}
 
+# Errors the Flutter client reports about itself (POST /client-errors, anonymous
+# by design). Each report is a WARN line, a `pc2e.client.errors` counter tick
+# and a row an admin can page through at /admin/client-errors.
+#
+# Unlike chat, retention is ON by default: a row carries an IP and a User-Agent,
+# and a diagnostics table nobody reads must not grow without bound. Excess over
+# either budget is dropped with the same 204 the client always gets, so a
+# looping client cannot tell and never retries. The per-caller budget is keyed
+# on a spoofable header for anonymous callers; the global one is the ceiling
+# that holds regardless.
+client-errors:
+  enabled: ${CLIENT_ERRORS_ENABLED:true}
+  retention: ${CLIENT_ERRORS_RETENTION:P30D}
+  sweep-rate: ${CLIENT_ERRORS_SWEEP_RATE:PT6H}
+  max-per-minute: ${CLIENT_ERRORS_MAX_PER_MINUTE:60}
+  global-max-per-minute: ${CLIENT_ERRORS_GLOBAL_MAX_PER_MINUTE:600}
+
 anticheat:
   enabled: ${ANTICHEAT_ENABLED:true}
 

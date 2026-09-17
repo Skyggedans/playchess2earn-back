@@ -308,6 +308,21 @@ class WebSecurityConfig(
                         .matcher(HttpMethod.POST, "/admin/sponsors/quizzes/{missionId}/reject"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // The client's own error reports. Anonymous on purpose: a crash
+                // on the sign-in page is the one nobody would otherwise hear
+                // about, and permitAll is also what turns an expired bearer
+                // token into an anonymous report rather than a 401 the client
+                // would react to. Reading them back is admin-only, and once
+                // more /admin/** has no blanket rule, so the second line is the
+                // whole protection.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/client-errors"),
+                    permitAll,
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/client-errors/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)

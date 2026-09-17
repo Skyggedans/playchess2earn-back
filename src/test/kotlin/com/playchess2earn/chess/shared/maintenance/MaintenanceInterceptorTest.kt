@@ -47,7 +47,7 @@ class MaintenanceInterceptorTest {
      * learn WHY it is being refused, which is the whole point of the screen.
      */
     @ParameterizedTest
-    @ValueSource(strings = ["/maintenance/status", "/", "/error", "/actuator/health", "/actuator/prometheus"])
+    @ValueSource(strings = ["/maintenance/status", "/", "/error", "/actuator/health", "/actuator/prometheus", "/client-errors"])
     fun `the paths that must survive an outage still answer`(uri: String) {
         assertThat(interceptor().preHandle(requestTo(uri), response, Any())).isTrue()
     }

@@ -296,6 +296,13 @@ services:
       - CHAT_LIMITS_ENABLED
       - CHAT_RETENTION
       - CHAT_RETENTION_SWEEP_RATE
+      # Client error intake (anonymous POST /client-errors): kill switch,
+      # retention, sweep cadence and the two per-minute budgets.
+      - CLIENT_ERRORS_ENABLED
+      - CLIENT_ERRORS_RETENTION
+      - CLIENT_ERRORS_SWEEP_RATE
+      - CLIENT_ERRORS_MAX_PER_MINUTE
+      - CLIENT_ERRORS_GLOBAL_MAX_PER_MINUTE
       # Sponsor money (both ANDed with money.enforce) and the consent decision.
       - SPONSOR_ENFORCE
       - SPONSOR_FEE_BPS

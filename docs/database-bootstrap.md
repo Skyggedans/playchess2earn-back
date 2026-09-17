@@ -93,12 +93,12 @@ Run them alone with
   `Executing SQL callback: beforeMigrate - bootstrap hibernate owned tables`,
   a burst of `WARN … column "…" already exists, skipping` lines (Postgres
   notices from `ADD COLUMN IF NOT EXISTS`, harmless), then
-  `Successfully applied 117 migrations`. Start **one** replica first
+  `Successfully applied 119 migrations`. Start **one** replica first
   (`--scale pc2e=1`); the second replica's callback blocks on the advisory lock
   and returns.
 - Verification: `SELECT count(*), max(installed_rank) FROM flyway_schema_history`
-  → `117 | 117`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
-  → 89; `SELECT count(*) FROM puzzles` → 220.
+  → `119 | 119`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
+  → 90; `SELECT count(*) FROM puzzles` → 220.
 - A database that was created Hibernate-first with Flyway off (the pre-fix
   workaround) still cannot run the chain from 0: V8 fails on the duplicate
   `games_status_check`. Adopt such a database by verifying its shape by hand
