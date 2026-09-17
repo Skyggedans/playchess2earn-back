@@ -217,6 +217,33 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<Game>
 
+    /**
+     * Sets only the game row's evaluation columns, and only while the game is
+     * still on [roundNumber] — the evaluation arrives asynchronously, after the
+     * round it describes may have been replaced. Targeted for a stronger reason
+     * than [updateDurationMs]: the analysis path used to write the whole row
+     * back from a snapshot loaded a few milliseconds earlier, overwriting any
+     * move, resignation or timeout that had committed in between.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+        """
+        update Game g
+        set g.evaluationCp = :cp, g.evaluationMate = :mate, g.evaluationDepth = :depth,
+            g.evaluationBestMove = :bestMove, g.evaluationEngine = :engine
+        where g.id = :id and g.currentRoundNumber = :roundNumber
+        """,
+    )
+    fun updateEvaluation(
+        id: String,
+        roundNumber: Int,
+        cp: Int?,
+        mate: Int?,
+        depth: Int?,
+        bestMove: String?,
+        engine: String?,
+    ): Int
+
     /** Sets only the series counters of one game (backfill); see [updateDurationMs] for why targeted. */
     @Modifying
     @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")

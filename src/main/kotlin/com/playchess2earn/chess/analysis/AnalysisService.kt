@@ -113,22 +113,34 @@ class AnalysisService(
             roundRepository.save(round)
         }
 
-        val saved = gameRepository.save(
-            game.copy(
-                evaluationCp = response.cp,
-                evaluationMate = response.mate,
-                evaluationDepth = response.depth,
-                evaluationBestMove = response.bestMove,
-                evaluationEngine = engine,
+        // The game row's own evaluation columns — a targeted update, never the
+        // snapshot loaded above written back whole: a move, a resignation or a
+        // timeout committed since would have been overwritten by it. The update
+        // is gated on the round; an evaluation for a round that has since been
+        // replaced by a rematch is not the new board's, and is kept off it and
+        // off the wire. (The update flushes the move and round edits above and
+        // clears the context, so `game` is stale from here on.)
+        val updated =
+            gameRepository.updateEvaluation(
+                event.gameId,
+                event.roundNumber,
+                response.cp,
+                response.mate,
+                response.depth,
+                response.bestMove,
+                engine,
             )
-        )
+
+        if (updated == 0) return
+
+        val fresh = gameRepository.findById(event.gameId).orElse(null) ?: return
 
         cacheManager.getCache(CACHE_GAMES)?.evict(event.gameId)
         eventPublisher.publishEvent(
             StompSendEvent(
                 String.format(TOPIC_GAME_ID, event.gameId),
-                gameMapper.mapToStompShortDto(gameMapper.mapToStompDto(saved)),
-            )
+                gameMapper.mapToStompShortDto(gameMapper.mapToStompDto(fresh)),
+            ),
         )
     }
 
