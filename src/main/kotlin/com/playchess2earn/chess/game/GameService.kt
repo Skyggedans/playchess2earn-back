@@ -162,7 +162,16 @@ class GameService(
 
         // Defense-in-depth: the game may have ended (resign/draw/rematch) between
         // the scan and the claim — never overwrite a finished game with a TIMEOUT.
-        if (!loaded.status.isInProgress) return
+        // And drop the deadline while here: cleanUp normally does, but one that
+        // survived it would be re-claimed every tick, and applied the moment a
+        // rematch put the game back in progress — timing round 2 out before
+        // anyone had moved.
+        if (!loaded.status.isInProgress) {
+            evictGameTimersFromCache(gameId)
+            redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+
+            return
+        }
 
         val winner = timers.side.negate()
 
