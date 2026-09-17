@@ -51,12 +51,13 @@ class ClientErrorServiceTest {
         kind: String = "FLUTTER",
         message: String = "Bad state: no element",
         fingerprint: String? = "deadbeef",
+        source: String = "widgets library",
     ) = ClientErrorReportDto(
         kind = kind,
         message = message,
         errorType = "StateError",
         stackTrace = "#0 main (main.dart:1:1)",
-        source = "widgets library",
+        source = source,
         route = "/game/:id",
         fingerprint = fingerprint,
         occurredAt = 1_700_000_000_000,
@@ -189,6 +190,34 @@ class ClientErrorServiceTest {
         assertThat(recorded("FLUTTER")).isEqualTo(2.0)
         assertThat(recorded("NETWORK")).isEqualTo(1.0)
         assertThat(recorded("PROVIDER")).isZero()
+    }
+
+    @Test
+    fun `a board desync report is counted on its own series`() {
+        // The client's board disagreeing with the server's frame is the one
+        // client error worth an alert on its own: it is the class of defect
+        // that locked up 9je9uqI5. The report comes as REALTIME from the
+        // `game:frames` source; that pair, and only that pair, is the signal.
+        service().record(
+            batch(
+                report(kind = "REALTIME", message = "board desync after short frame, repaired", source = "game:frames"),
+                report(kind = "realtime", message = "board desync after full frame, snapshot requested", source = "game:frames"),
+                report(kind = "REALTIME", message = "closed", source = "stomp"),
+                report(kind = "FLUTTER", message = "board desync", source = "game:frames"),
+            ),
+            context,
+        )
+
+        assertThat(registry.counter("pc2e.game.desync").count()).isEqualTo(2.0)
+        assertThat(recorded("REALTIME")).isEqualTo(3.0)
+    }
+
+    @Test
+    fun `the desync series exists at zero before the first report`() {
+        service()
+
+        assertThat(registry.find("pc2e.game.desync").counter()).isNotNull
+        assertThat(registry.counter("pc2e.game.desync").count()).isZero()
     }
 
     @Test

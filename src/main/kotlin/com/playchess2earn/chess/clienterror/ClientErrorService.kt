@@ -58,6 +58,19 @@ class ClientErrorService(
                 .register(registry)
         }
 
+    /**
+     * The client's board disagreeing with the server's frame — the class of
+     * defect that locked up 9je9uqI5 — reported as REALTIME from the
+     * `game:frames` source. Its own series, because it is the one client
+     * error worth an alert by itself, and `source` cannot join the tag set
+     * of [METER]: it is free text from the client, and a tag is a series.
+     */
+    private val desyncs: Counter =
+        Counter
+            .builder(DESYNC_METER)
+            .description("Client boards found out of step with the server's frame")
+            .register(registry)
+
     @Transactional
     fun record(
         batch: ClientErrorBatchDto,
@@ -99,6 +112,10 @@ class ClientErrorService(
                     oneLine(report.message, LOG_MESSAGE_CHARS),
                 )
                 counter(kind, RECORDED).increment()
+
+                if (kind == REALTIME_KIND && report.source == DESYNC_SOURCE) {
+                    desyncs.increment()
+                }
 
                 toEntity(report, kind, fingerprint, batch, context)
             }
@@ -201,7 +218,12 @@ class ClientErrorService(
 
     companion object {
         const val METER = "pc2e.client.errors"
+        const val DESYNC_METER = "pc2e.game.desync"
         val KINDS = setOf("UNCAUGHT", "FLUTTER", "PROVIDER", "NETWORK", "REALTIME", "LOG")
+        private const val REALTIME_KIND = "REALTIME"
+
+        /** What the client's `CheckBoardAgainstFrameUseCase` reports under. */
+        private const val DESYNC_SOURCE = "game:frames"
         const val OTHER_KIND = "OTHER"
         private const val BATCH_KIND = "batch"
         private const val RECORDED = "recorded"

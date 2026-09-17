@@ -1,0 +1,26 @@
+# Prometheus alerting rules, loaded by both scrape configs (`rule_files`).
+#
+# There is no Alertmanager in the stack yet: a firing rule shows on
+# Prometheus's /alerts page and on the Grafana dashboard's "Board desyncs"
+# panel, which is where the on-call looks today. Routing to a channel is the
+# next step, not a precondition for having the rule.
+groups:
+  - name: pc2e-game
+    rules:
+      # A client board that disagreed with the server's frame — the class of
+      # defect that locked up 9je9uqI5 on 2026-09-16. The client repairs what
+      # it can and reports every case as a REALTIME error from `game:frames`;
+      # the backend counts those on this series. One is worth looking at: the
+      # report's second line carries the round, the ply and both FENs.
+      - alert: GameBoardDesync
+        expr: increase(pc2e_game_desync_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A client board went out of step with the server ({{ $value | printf \"%.0f\" }} in 5m)"
+          description: >-
+            Client boards reported a desync from the server's frame on
+            {{ $labels.instance }}. Look up the reports:
+            GET /admin/client-errors?kind=REALTIME (source game:frames)
+            — the message's second line names the round, the ply and both FENs.

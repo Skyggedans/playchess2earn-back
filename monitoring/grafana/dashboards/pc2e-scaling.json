@@ -81,6 +81,42 @@
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "prometheus" }, "expr": "sum by (kind) (increase(pc2e_client_errors_total{application=\"pc2e\", outcome=\"recorded\"}[5m]))", "legendFormat": "{{kind}}" }
       ]
+    },
+    {
+      "id": 8,
+      "title": "Board desyncs / 5m",
+      "description": "Client boards found out of step with the server's frame (REALTIME reports from game:frames). Zero is the only good number; a report's second line names the round, the ply and both FENs.",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(increase(pc2e_game_desync_total{application=\"pc2e\"}[5m]))",
+          "legendFormat": "desyncs"
+        }
+      ]
     }
   ]
 }

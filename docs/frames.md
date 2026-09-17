@@ -61,3 +61,20 @@ stored move count; a sequence that does not replay is refused rather than
 written with a wrong board. Clocks `wt`/`bt` are the values stored on the move
 (`GameMove.whitePlayerTime/blackPlayerTime`), not the wall-clock-adjusted ones
 the mapper computes for a live board.
+
+## The invariant in production
+
+After every frame the client compares its board (ranks and side to move) with
+the frame's `f` — `CheckBoardAgainstFrameUseCase`, front repo. A disagreement is
+repaired by undoing to the frame's ply and replaying its move (a full frame
+from the start); what still disagrees asks the server for a fresh snapshot by
+retaking the STOMP subscription. Every case is reported through the client's
+diagnostics as a `REALTIME` error from source `game:frames`, the facts on the
+message's second line (`round R ply N client <fen> server <fen>`) so that one
+incident has one fingerprint.
+
+The backend counts those reports on `pc2e_game_desync_total`
+(`ClientErrorService`). The Grafana dashboard's "Board desyncs / 5m" panel shows
+it and the Prometheus rule `GameBoardDesync` (`monitoring/alerts.yml`) fires on
+`increase(pc2e_game_desync_total[5m]) > 0`. Zero is the only good number; the
+reports themselves are at `GET /admin/client-errors?kind=REALTIME`.
