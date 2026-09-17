@@ -1,0 +1,298 @@
+package com.playchess2earn.chess.game
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.scalachesswrapper.LichessGame
+import org.springframework.stereotype.Component
+
+/**
+ * The frames the server would have published to `/topic/game/{id}` for a
+ * stored game, rebuilt through the real mappers — see `docs/frames.md`.
+ *
+ * For a game played before the recorder existed this is the only way to a
+ * fixture; for every game in the base it is the coverage multiplier the
+ * client's replay tests run over. Per round it reproduces the publishers in
+ * `GameService`, `WebSocketEventListener` and `AnalysisService`: the full
+ * snapshot a subscriber gets (round 1's creation frame, a later round's rematch
+ * CONFIRM), a short frame per move — checkmate, stalemate and the automatic
+ * draws *on* that frame — a short evaluation frame repeating the move, a
+ * separate terminal frame only for the endings a player or the clock produce,
+ * and the rematch OFFER between rounds.
+ *
+ * What synthesis does not reproduce: the evaluation's real delay, dropped
+ * frames, reconnects — the client harness permutes a fixture for those.
+ *
+ * Boards are replayed by the same scalachess wrapper that wrote the live `f`,
+ * from the round's own start position by UCI — a Chess960 round starts from
+ * the back rank that was actually played — and a ply that does not replay
+ * refuses the whole sequence: a fixture with a wrong board is worse than none.
+ * Clocks are the values stored on each move, not the wall-clock-adjusted ones
+ * the mapper computes for a live board.
+ */
+@Component
+class FrameSequenceGenerator(
+    private val gameMapper: GameMapper,
+    private val lichessMapper: LichessMapper,
+    private val objectMapper: ObjectMapper,
+) {
+    fun synthesize(
+        game: Game,
+        rounds: List<GameRound>,
+    ): List<RecordedFrame> {
+        val frames = mutableListOf<RecordedFrame>()
+        val ordered = rounds.sortedBy { it.number }
+        var whiteScore = 0
+        var blackScore = 0
+
+        for ((index, round) in ordered.withIndex()) {
+            val sequence = RoundSequence(game, round, whiteScore, blackScore, isLast = index == ordered.lastIndex)
+
+            frames += sequence.frames()
+
+            if (round.status in GameStatus.FINISHED) {
+                when (round.winnerSide) {
+                    GameSide.WHITE -> whiteScore++
+                    GameSide.BLACK -> blackScore++
+                    null -> Unit
+                }
+            }
+
+            if (index < ordered.lastIndex) {
+                frames += sequence.rematchOffer()
+            }
+        }
+
+        return frames
+    }
+
+    /** One round's worth of frames, replaying its moves on a fresh board. */
+    private inner class RoundSequence(
+        private val game: Game,
+        private val round: GameRound,
+        private val whiteScore: Int,
+        private val blackScore: Int,
+        private val isLast: Boolean,
+    ) {
+        private val topic = String.format(TOPIC_GAME_ID, game.id)
+        private val moves = game.allMoves.filter { it.roundNumber == round.number }.sortedBy { it.number }
+        private val earlierMoves = game.allMoves.filter { it.roundNumber < round.number }
+        private val variant = lichessMapper.mapToLichessVariant(game.lobby.variant)
+
+        /** The state the round ended in, once [frames] has run. */
+        private lateinit var ended: Game
+        private var endedAt: Long = 0
+
+        fun frames(): List<RecordedFrame> {
+            val board = round.startFen?.let { LichessGame.create(variant, it) } ?: LichessGame.create(variant)
+            val basePly = board.ply
+            val start = startOfRound(board.fen)
+            val startedAt = round.recordingStartedAt?.toEpochMilli() ?: moves.firstOrNull()?.let { it.time - 1 } ?: roundEndedAt()
+            val out = mutableListOf(full(start, startedAt))
+            val sans = mutableListOf<String>()
+            var current = start
+
+            for ((k, move) in moves.withIndex()) {
+                replay(board, move)
+                check(board.ply == basePly + k + 1) {
+                    "ply ${move.number} (${move.uci}) of round ${round.number} in game ${game.id} did not advance the board"
+                }
+                sans += move.san ?: board.lastMoveSan.orElse("")
+
+                val endsHere = k == moves.lastIndex && round.conclusionReason in ON_MOVE_REASONS
+
+                current =
+                    current
+                        .copy(
+                            allMoves = earlierMoves + moves.take(k + 1),
+                            fen = board.fen,
+                            sans = sans.joinToString(" "),
+                            halfMoves = board.ply,
+                            fullMoves = board.fullMoveNumber,
+                            currentSide = lichessMapper.mapToGameSide(board.currentColor),
+                            status = if (k + 1 >= 2) GameStatus.PROGRESS else GameStatus.START,
+                            whitePlayerTime = move.whitePlayerTime,
+                            blackPlayerTime = move.blackPlayerTime,
+                        ).let { if (endsHere) concluded(it) else it }
+
+                out += short(current, move.time)
+
+                if (move.evaluationCp != null || move.evaluationMate != null) {
+                    current =
+                        current.copy(
+                            evaluationCp = move.evaluationCp,
+                            evaluationMate = move.evaluationMate,
+                            evaluationDepth = move.evaluationDepth,
+                            evaluationBestMove = move.evaluationBestMove,
+                            evaluationEngine = move.evaluationEngine,
+                        )
+                    out += short(current, move.time + EVAL_DELAY_MS)
+                }
+            }
+
+            if (round.conclusionReason in SEPARATE_TERMINAL_REASONS) {
+                current =
+                    concluded(current).copy(
+                        whitePlayerTime = round.whitePlayerTime,
+                        blackPlayerTime = round.blackPlayerTime,
+                    )
+                out += short(current, roundEndedAt())
+            }
+
+            ended = current
+            endedAt = out.last().t
+
+            return out
+        }
+
+        /** The OFFER frame after this round: the finished board with the flag up. */
+        fun rematchOffer(): RecordedFrame =
+            full(
+                // Who offered is not stored; the loser, or black after a draw,
+                // is the synthesis assumption — the harness manifest says who "me" is.
+                ended.copy(
+                    rematchOffered = true,
+                    offerNickname =
+                        when (round.winnerSide) {
+                            GameSide.WHITE -> game.blackPlayerNickname
+                            GameSide.BLACK -> game.whitePlayerNickname
+                            null -> game.blackPlayerNickname
+                        },
+                ),
+                endedAt + 1,
+            )
+
+        private fun startOfRound(fen: String): Game =
+            game.copy(
+                currentRoundNumber = round.number,
+                allMoves = earlierMoves,
+                fen = fen,
+                sans = null,
+                halfMoves = 0,
+                fullMoves = 1,
+                currentSide = GameSide.WHITE,
+                status = GameStatus.START,
+                winnerSide = null,
+                conclusionReason = null,
+                concludedBy = null,
+                offerNickname = null,
+                rematchOffered = null,
+                evaluationCp = null,
+                evaluationMate = null,
+                evaluationDepth = null,
+                evaluationBestMove = null,
+                evaluationEngine = null,
+                whitePlayerTime = game.lobby.time,
+                blackPlayerTime = game.lobby.time,
+                whitePlayerScore = whiteScore,
+                blackPlayerScore = blackScore,
+                whiteRatingDelta = null,
+                blackRatingDelta = null,
+                stakeAmount = null,
+                rakeAmount = null,
+                settled = null,
+                settledAt = null,
+            )
+
+        /** The round's ending stamped onto a state, with what only the last round settles. */
+        private fun concluded(state: Game): Game =
+            state.copy(
+                status = round.status,
+                currentSide = null,
+                winnerSide = round.winnerSide,
+                conclusionReason = round.conclusionReason,
+                concludedBy = round.concludedBy,
+                whitePlayerScore = whiteScore + if (round.winnerSide == GameSide.WHITE) 1 else 0,
+                blackPlayerScore = blackScore + if (round.winnerSide == GameSide.BLACK) 1 else 0,
+                whiteRatingDelta = round.whiteRatingDelta ?: game.whiteRatingDelta.takeIf { isLast },
+                blackRatingDelta = round.blackRatingDelta ?: game.blackRatingDelta.takeIf { isLast },
+                stakeAmount = game.stakeAmount.takeIf { isLast },
+                rakeAmount = game.rakeAmount.takeIf { isLast },
+                settled = game.settled.takeIf { isLast },
+                settledAt = game.settledAt.takeIf { isLast },
+            )
+
+        private fun roundEndedAt(): Long = round.endedAt?.toEpochMilli() ?: (moves.lastOrNull()?.time?.plus(1) ?: 0L)
+
+        private fun replay(
+            board: LichessGame,
+            move: GameMove,
+        ) {
+            val failure =
+                runCatching {
+                    if (move.isDrop == true) {
+                        board.drop(square(move.toSquare), move.piece)
+                    } else {
+                        val promotion = move.uci.getOrNull(4)
+
+                        if (promotion == null) {
+                            board.move(square(move.fromSquare), square(move.toSquare))
+                        } else {
+                            board.move(square(move.fromSquare), square(move.toSquare), promotion)
+                        }
+                    }
+                }.exceptionOrNull()
+
+            if (failure != null) {
+                throw IllegalStateException(
+                    "ply ${move.number} (${move.uci}) of round ${round.number} in game ${game.id} does not replay",
+                    failure,
+                )
+            }
+        }
+
+        private fun square(key: String): Int = LichessGame.getSquareFromKey(key).orElseThrow { IllegalStateException("not a square: $key") }
+
+        private fun full(
+            state: Game,
+            at: Long,
+        ): RecordedFrame = frame(fullDto(state), at)
+
+        private fun short(
+            state: Game,
+            at: Long,
+        ): RecordedFrame = frame(gameMapper.mapToStompShortDto(fullDto(state)), at)
+
+        /** The mapper's frame, with the clocks the record holds rather than the ones it would compute now. */
+        private fun fullDto(state: Game): StompGameDto =
+            gameMapper
+                .mapToStompDto(state)
+                .copy(whitePlayerTime = state.whitePlayerTime, blackPlayerTime = state.blackPlayerTime)
+
+        private fun frame(
+            payload: Any,
+            at: Long,
+        ): RecordedFrame =
+            RecordedFrame(
+                t = at,
+                node = null,
+                dest = topic,
+                frame = objectMapper.writeValueAsString(payload),
+            )
+    }
+
+    private companion object {
+        const val TOPIC_GAME_ID = "/topic/game/%s"
+
+        /** `analysis.move-time-ms`'s default: how long after a move its evaluation lands. */
+        const val EVAL_DELAY_MS = 150L
+
+        /** Endings `persistMove` declares on the move frame itself. */
+        val ON_MOVE_REASONS =
+            setOf(
+                GameConclusionReason.CHECKMATE,
+                GameConclusionReason.STALEMATE,
+                GameConclusionReason.FIFTY_MOVE,
+                GameConclusionReason.INSUFFICIENT_MATERIAL,
+            )
+
+        /** Endings that arrive as a frame of their own — an interaction or the schedule. */
+        val SEPARATE_TERMINAL_REASONS =
+            setOf(
+                GameConclusionReason.RESIGNATION,
+                GameConclusionReason.AGREEMENT,
+                GameConclusionReason.TIMEOUT,
+                GameConclusionReason.DISCONNECT,
+                GameConclusionReason.ABORTED,
+            )
+    }
+}

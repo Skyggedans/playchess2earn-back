@@ -1,0 +1,290 @@
+package com.playchess2earn.chess.game
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.lobby.LobbyMapperImpl
+import com.playchess2earn.chess.shared.chess.GameSideSelection
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.config.JacksonMapper
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserMapperImpl
+import com.playchess2earn.chess.user.UserRole
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import org.springframework.messaging.simp.user.SimpUserRegistry
+import org.springframework.test.util.ReflectionTestUtils
+import java.math.BigDecimal
+import java.time.Instant
+
+/**
+ * The frames the server would have published for a stored game, rebuilt
+ * through the real mappers — the fixture source for games played before the
+ * recorder existed, and the coverage multiplier for every game in the base.
+ *
+ * Mappers are the generated implementations, not mocks: a generator that
+ * mocked them would prove nothing about what reaches the wire.
+ */
+class FrameSequenceGeneratorTest {
+    private val objectMapper = JacksonMapper().mapper()
+
+    private val gameMapper =
+        GameMapperImpl(
+            LobbyMapperImpl(UserMapperImpl()).also {
+                // The entity → STOMP path asks the registry who is online.
+                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
+            },
+            GameMoveMapperImpl(),
+        )
+
+    private val generator =
+        FrameSequenceGenerator(
+            gameMapper = gameMapper,
+            lichessMapper = object : LichessMapper() {},
+            objectMapper = objectMapper,
+        )
+
+    private val white = User(id = 1L, email = "u1@example.com", nickname = "u1", roles = listOf(UserRole.USER))
+    private val black = User(id = 2L, email = "u2@example.com", nickname = "u2", roles = listOf(UserRole.USER))
+
+    private fun lobby(variant: GameVariant = GameVariant.CLASSIC) =
+        LobbyGame(
+            id = "g1",
+            bet = BigDecimal.ZERO,
+            timeLimit = GameTimeLimit.LIMITED,
+            time = 180_000,
+            timeIncrement = 2_000,
+            variant = variant,
+            recordable = false,
+            side = GameSideSelection.RANDOM,
+            creatorNickname = "u1",
+            type = GameType.PUBLIC,
+            creator = white,
+            whitePlayer = white,
+            blackPlayer = black,
+        )
+
+    /** The stored game as the last round left it. */
+    private fun game(
+        variant: GameVariant = GameVariant.CLASSIC,
+        status: GameStatus,
+        winner: GameSide? = null,
+        reason: GameConclusionReason? = null,
+        rounds: Int = 1,
+        whiteScore: Int = 0,
+        blackScore: Int = 0,
+    ) = Game(
+        id = "g1",
+        lobby = lobby(variant),
+        allMoves = emptyList(),
+        timeLimit = GameTimeLimit.LIMITED,
+        status = status,
+        winnerSide = winner,
+        conclusionReason = reason,
+        currentRoundNumber = rounds,
+        whitePlayerNickname = "u1",
+        blackPlayerNickname = "u2",
+        whitePlayerScore = whiteScore,
+        blackPlayerScore = blackScore,
+    )
+
+    /** One ply as the server stores it; times are what the clock read after it. */
+    private fun ply(
+        game: Game,
+        round: Int,
+        number: Int,
+        uci: String,
+        san: String,
+        at: Long,
+        cp: Int? = null,
+    ) = GameMove(
+        gameId = "g1",
+        roundNumber = round,
+        number = number,
+        game = game,
+        fromSquare = uci.substring(0, 2),
+        toSquare = uci.substring(2, 4),
+        piece = 'P',
+        san = san,
+        uci = uci,
+        side = if (number % 2 == 1) GameSide.WHITE else GameSide.BLACK,
+        time = at,
+        whitePlayerTime = 180_000 - number * 1_000,
+        blackPlayerTime = 180_000 - number * 900,
+    ).also { it.evaluationCp = cp }
+
+    private fun round(
+        game: Game,
+        number: Int,
+        status: GameStatus,
+        winner: GameSide? = null,
+        reason: GameConclusionReason? = null,
+        startFen: String? = null,
+        endedAt: String = "2026-09-16T15:40:50Z",
+    ) = GameRound(game = game, number = number, status = status).also {
+        it.winnerSide = winner
+        it.conclusionReason = reason
+        it.startFen = startFen
+        it.endedAt = Instant.parse(endedAt)
+    }
+
+    private fun frames(
+        game: Game,
+        moves: List<GameMove>,
+        rounds: List<GameRound>,
+    ): List<JsonNode> =
+        generator
+            .synthesize(game.copy(allMoves = moves), rounds)
+            .map { objectMapper.readTree(it.frame) }
+
+    private fun JsonNode.isFull() = has("m")
+
+    @Test
+    fun `a resigned round has a start snapshot, a frame per move and the resignation on its own`() {
+        val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION, blackScore = 1)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "e7e5", "e5", at = 2_000),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)))
+
+        assertThat(frames.map { it.isFull() }).containsExactly(true, false, false, false)
+        assertThat(frames.map { it["s"].asText() }).containsExactly("START", "START", "PROGRESS", "RESIGN")
+        assertThat(frames.drop(1).map { it["lm"]["n"].asInt() }).containsExactly(1, 2, 2)
+        // The board is scalachess's, as on the live wire.
+        assertThat(frames[2]["f"].asText()).startsWith("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq")
+        assertThat(frames[3]["w"].asText()).isEqualTo("BLACK")
+        assertThat(frames[3]["cr"].asText()).isEqualTo("RESIGNATION")
+        assertThat(frames[3]["bs"].asInt()).isEqualTo(1)
+        // The clocks are the stored ones, not wall-clock adjusted.
+        assertThat(frames[2]["wt"].asInt()).isEqualTo(178_000)
+        assertThat(frames[2]["bt"].asInt()).isEqualTo(178_200)
+    }
+
+    @Test
+    fun `a checkmate is on the move frame, with no terminal frame after it`() {
+        val game = game(status = GameStatus.FINISH, winner = GameSide.BLACK, reason = GameConclusionReason.CHECKMATE, blackScore = 1)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "f2f3", "f3", at = 1_000),
+                ply(game, 1, 2, "e7e5", "e5", at = 2_000),
+                ply(game, 1, 3, "g2g4", "g4", at = 3_000),
+                ply(game, 1, 4, "d8h4", "Qh4#", at = 4_000),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.FINISH, GameSide.BLACK, GameConclusionReason.CHECKMATE)))
+
+        assertThat(frames).hasSize(5)
+        assertThat(frames.last()["s"].asText()).isEqualTo("FINISH")
+        assertThat(frames.last()["lm"]["s"].asText()).isEqualTo("Qh4#")
+        assertThat(frames.last()["cr"].asText()).isEqualTo("CHECKMATE")
+    }
+
+    @Test
+    fun `an evaluation rides on its own frame, repeating the move`() {
+        val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
+        val moves = listOf(ply(game, 1, 1, "e2e4", "e4", at = 1_000, cp = 31))
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)))
+
+        // start, move, its evaluation, resignation
+        assertThat(frames).hasSize(4)
+        assertThat(frames[1].has("ev")).isFalse()
+        assertThat(frames[2]["lm"]["n"].asInt()).isEqualTo(1)
+        assertThat(frames[2]["ev"]["cp"].asInt()).isEqualTo(31)
+        // The repeat is the whole point: it is what the client must not replay.
+        assertThat(frames[2]["lm"]["s"].asText()).isEqualTo(frames[1]["lm"]["s"].asText())
+    }
+
+    @Test
+    fun `a rematch adds the offer and the confirm, and the next round counts from one`() {
+        val game =
+            game(status = GameStatus.TIMEOUT, winner = GameSide.BLACK, reason = GameConclusionReason.TIMEOUT, rounds = 2, blackScore = 1)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "c7c5", "c5", at = 2_000),
+                ply(game, 2, 1, "e2e4", "e4", at = 10_000),
+            )
+        val rounds =
+            listOf(
+                round(game, 1, GameStatus.DRAW, reason = GameConclusionReason.AGREEMENT, endedAt = "2026-09-16T15:35:43Z"),
+                round(game, 2, GameStatus.TIMEOUT, GameSide.BLACK, GameConclusionReason.TIMEOUT),
+            )
+
+        val frames = frames(game, moves, rounds)
+
+        val statuses = frames.map { it["s"].asText() }
+        assertThat(statuses).containsExactly("START", "START", "PROGRESS", "DRAW", "DRAW", "START", "START", "TIMEOUT")
+        // The offer keeps the finished status and raises the flag.
+        assertThat(frames[4]["ro"].asBoolean()).isTrue()
+        assertThat(frames[4].isFull()).isTrue()
+        // The confirm is a fresh board on the next round.
+        assertThat(frames[5]["rn"].asInt()).isEqualTo(2)
+        assertThat(frames[5]["m"].size()).isEqualTo(0)
+        assertThat(frames[5].has("lm")).isFalse()
+        assertThat(frames[5].has("cr")).isFalse()
+        assertThat(frames[6]["lm"]["n"].asInt()).isEqualTo(1)
+        assertThat(frames[6]["rn"].asInt()).isEqualTo(2)
+    }
+
+    @Test
+    fun `a Chess960 round replays from the board that was actually played`() {
+        val startFen = "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1"
+        val game =
+            game(
+                variant = GameVariant.CHESS_960,
+                status = GameStatus.RESIGN,
+                winner = GameSide.BLACK,
+                reason = GameConclusionReason.RESIGNATION,
+            )
+        val moves = listOf(ply(game, 1, 1, "e2e4", "e4", at = 1_000))
+
+        val frames =
+            frames(
+                game,
+                moves,
+                listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION, startFen = startFen)),
+            )
+
+        assertThat(frames[0]["f"].asText()).startsWith("bbqnnrkr/")
+        assertThat(frames[1]["f"].asText()).startsWith("bbqnnrkr/pppppppp/8/8/4P3/8/PPPP1PPP/BBQNNRKR b")
+    }
+
+    @Test
+    fun `a move that does not replay refuses the whole sequence`() {
+        val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
+        val moves = listOf(ply(game, 1, 1, "e2e5", "e5", at = 1_000))
+
+        assertThatThrownBy {
+            frames(
+                game,
+                moves,
+                listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)),
+            )
+        }.isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("e2e5")
+    }
+
+    @Test
+    fun `every line carries the game topic and a timestamp from the record`() {
+        val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
+        val moves = listOf(ply(game, 1, 1, "e2e4", "e4", at = 1_000))
+
+        val recorded =
+            generator.synthesize(
+                game.copy(allMoves = moves),
+                listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)),
+            )
+
+        assertThat(recorded.map { it.dest }).containsOnly("/topic/game/g1")
+        assertThat(recorded.map { it.node }).containsOnlyNulls()
+        assertThat(recorded.map { it.t }).isSorted()
+        assertThat(recorded[1].t).isEqualTo(1_000)
+    }
+}
