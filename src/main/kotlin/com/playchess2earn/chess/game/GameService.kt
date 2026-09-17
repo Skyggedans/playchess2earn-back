@@ -1049,6 +1049,11 @@ class GameService(
 
         cleanUp(game)
 
+        // Decided before the save: the merge writes the CANCEL copy onto this very
+        // instance and the flush stamps a fresh `updatedAt` on it, so afterwards
+        // the idle window would read as empty and no outage could ever excuse it.
+        val atFault = isPlayerAtFault(game)
+
         // Refund first so the saved row can state what the refund did; the frame
         // published below is the one the result screen reads.
         val refunded = moneyService.cancelReserve(game.lobby.id)
@@ -1065,7 +1070,7 @@ class GameService(
             )
         publishGameState(dto)
 
-        if (isPlayerAtFault(game)) penalizeAbandoner(game)
+        if (atFault) penalizeAbandoner(game)
 
         return AbandonOutcome.ABANDONED
     }

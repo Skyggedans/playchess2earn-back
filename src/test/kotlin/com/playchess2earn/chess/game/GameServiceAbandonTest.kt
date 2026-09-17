@@ -213,6 +213,37 @@ class GameServiceAbandonTest {
         verify(moneyService).cancelReserve("g1")
     }
 
+    /**
+     * The verdict must be reached from the idle time BEFORE the save. In
+     * production `saveGame` merges the CANCEL copy onto the very instance the
+     * sweep loaded and the flush regenerates its `@UpdateTimestamp`, so a
+     * verdict computed afterwards asks "was the platform down between now and
+     * now?" -- never -- and the outage exemption is dead. The stub below does
+     * what the merge does.
+     */
+    @Test
+    fun judgesTheIdleWindowThatEndedBeforeTheSave() {
+        val idleSince = Instant.now().minus(Duration.ofHours(30))
+        val loaded = game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)
+
+        given(gameRepository.findById("g1")).willReturn(Optional.of(loaded))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willAnswer {
+            loaded.updatedAt = Date()
+
+            mock(StompGameDto::class.java)
+        }
+        given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willReturn(true)
+
+        service.abandonStaleGame("g1")
+
+        val from = ArgumentCaptor.forClass(Instant::class.java)
+        verify(maintenanceState).wasDownBetween(nn(from.capture()), nn(any()))
+        assertThat(from.value).isBefore(idleSince.plusSeconds(60))
+        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+    }
+
     /** A history we cannot read must not become a blame we cannot justify. */
     @Test
     fun doesNotBlameAPlayerWhenTheHistoryCannotBeRead() {
