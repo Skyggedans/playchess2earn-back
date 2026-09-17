@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -14,6 +15,8 @@ class GameSchedule(
     @param:Qualifier("asyncExecutor") private val executorService: ThreadPoolTaskExecutor,
     private val redisTemplate: RedisTemplate<String, Any>,
 ) {
+    private val log = LoggerFactory.getLogger(GameSchedule::class.java)
+
     /**
      * Index any timers that predate the KEYS->ZSET switch once the context is
      * up, so games already running at deploy time still time out. Idempotent and
@@ -38,8 +41,8 @@ class GameSchedule(
             .opsForZSet()
             .rangeByScore(GameService.TIMER_DEADLINES, Double.NEGATIVE_INFINITY, now)
             ?.forEach { gameId ->
-                executorService.submit {
-                    gameService.checkGameTimers(gameId as String)
+                executorService.execute {
+                    guarded("timer", gameId as String) { gameService.checkGameTimers(gameId) }
                 }
             }
     }
@@ -59,9 +62,27 @@ class GameSchedule(
             .opsForZSet()
             .rangeByScore(GamePresenceService.DISCONNECT_DEADLINES, Double.NEGATIVE_INFINITY, now)
             ?.forEach { gameId ->
-                executorService.submit {
-                    gameService.checkDisconnectDeadline(gameId as String)
+                executorService.execute {
+                    guarded("disconnect", gameId as String) { gameService.checkDisconnectDeadline(gameId) }
                 }
             }
+    }
+
+    /**
+     * A check that fails is a WARN line, not a lost Future: `submit` kept the
+     * exception inside a Future nobody read, so a sweep that could not save --
+     * an optimistic-lock race with a move, Redis away for a moment -- left no
+     * trace at all. The deadline stays indexed and the next tick retries.
+     */
+    private fun guarded(
+        kind: String,
+        gameId: String,
+        check: () -> Unit,
+    ) {
+        try {
+            check()
+        } catch (e: Exception) {
+            log.warn("{} check for game {} failed; the deadline stays and the next tick retries: {}", kind, gameId, e.toString())
+        }
     }
 }
