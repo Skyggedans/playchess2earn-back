@@ -47,9 +47,7 @@ class SeriesScoreBackfillRepositoryTest : PostgresRepositoryTest() {
         board("m1", 2, winner = null, status = GameStatus.DRAW)
         board("m1", 3, winner = GameSide.BLACK, status = GameStatus.FINISH)
 
-        val found = games.findMiscountedSeriesScore(GameStatus.FINISHED)
-
-        assertThat(found.map { it.id }).containsExactly("m1")
+        assertThat(games.findMiscountedSeriesScore(GameStatus.FINISHED)).containsExactly("m1")
     }
 
     @Test
@@ -58,6 +56,17 @@ class SeriesScoreBackfillRepositoryTest : PostgresRepositoryTest() {
         match("m1", whiteScore = 1, blackScore = 1)
         board("m1", 1, winner = GameSide.WHITE, status = GameStatus.TIMEOUT)
         board("m1", 2, winner = GameSide.BLACK, status = GameStatus.TIMEOUT)
+
+        assertThat(games.findMiscountedSeriesScore(GameStatus.FINISHED)).isEmpty()
+    }
+
+    @Test
+    fun `a match with no round won by resignation or mate is not a candidate`() {
+        // Only those two endings ever undercounted; a match without one has
+        // nothing to repair, however its counters read — the scan skips it
+        // rather than argue with history the rounds do not hold.
+        match("m1", whiteScore = 2, blackScore = 1)
+        board("m1", 1, winner = GameSide.WHITE, status = GameStatus.TIMEOUT)
 
         assertThat(games.findMiscountedSeriesScore(GameStatus.FINISHED)).isEmpty()
     }

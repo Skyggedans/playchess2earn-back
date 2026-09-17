@@ -196,26 +196,36 @@ interface GameRepository : JpaRepository<Game, String> {
     fun updateDurationMs(id: String, durationMs: Long): Int
 
     /**
-     * Matches whose series counters disagree with the decisive rounds they hold
-     * — one win per round in [statuses] with a winner. See
-     * [SeriesScoreBackfillRunner] for why any exist.
+     * Ids of matches whose series counters disagree with the decisive rounds
+     * they hold — one win per round in [statuses] with a winner — among the
+     * matches that could have been undercounted at all: those with a round won
+     * by resignation or checkmate. See [SeriesScoreBackfillRunner]. Ids only:
+     * the caller re-reads what it needs, and a Game brings its whole move list.
      */
     @Query(
         """
-        select g from Game g
-        where g.whitePlayerScore <> (
+        select g.id from Game g
+        where exists (
+                select 1 from GameRound d
+                where d.gameId = g.id and d.winnerSide is not null
+                  and d.status in (com.playchess2earn.chess.game.GameStatus.RESIGN,
+                                   com.playchess2earn.chess.game.GameStatus.FINISH)
+            )
+          and (
+            g.whitePlayerScore <> (
                 select count(r) from GameRound r
                 where r.gameId = g.id and r.status in :statuses
                   and r.winnerSide = com.playchess2earn.chess.game.GameSide.WHITE
             )
-           or g.blackPlayerScore <> (
+            or g.blackPlayerScore <> (
                 select count(r) from GameRound r
                 where r.gameId = g.id and r.status in :statuses
                   and r.winnerSide = com.playchess2earn.chess.game.GameSide.BLACK
             )
+          )
         """,
     )
-    fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<Game>
+    fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<String>
 
     /**
      * Sets only the game row's evaluation columns, and only while the game is

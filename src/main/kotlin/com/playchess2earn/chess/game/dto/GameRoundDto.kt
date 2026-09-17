@@ -29,7 +29,6 @@ data class GameRoundDto(
      */
     @param:JsonProperty("conclusionReason")
     val conclusionReason: GameConclusionReason? = null,
-
     @param:JsonProperty("concludedBy")
     val concludedBy: String? = null,
 

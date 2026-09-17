@@ -68,7 +68,8 @@ class SeriesScoreBackfillRunnerTest {
     fun `each miscounted match gets the wins its decisive rounds show`() {
         val game = game("m1")
 
-        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf(game))
+        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
+        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
         given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
             listOf(
                 round(game, 1, GameStatus.RESIGN, GameSide.WHITE),
@@ -84,6 +85,49 @@ class SeriesScoreBackfillRunnerTest {
 
         verify(gameRepository).updateSeriesScore("m1", white = 2, black = 1)
         verify(gamesCache).evict("m1")
+    }
+
+    @Test
+    fun `a match whose rows undercount it is never lowered`() {
+        // Rounds exist since V2 (2026-05-28); every match from before has one
+        // seeded row carrying its final result. A series stored 2 – 1 with one
+        // row saying WHITE is not miscounted — its record is incomplete. The
+        // bug being repaired only ever undercounted, so a repair never lowers.
+        val game = game("m1").copy(whitePlayerScore = 2, blackPlayerScore = 1)
+
+        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
+        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
+        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
+            listOf(round(game, 1, GameStatus.RESIGN, GameSide.WHITE)),
+        )
+
+        runner.run(DefaultApplicationArguments())
+
+        verify(
+            gameRepository,
+            never(),
+        ).updateSeriesScore(anyString(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt())
+        verify(gamesCache, never()).evict(anyString())
+    }
+
+    @Test
+    fun `a side that already counts higher than its rows keeps its count`() {
+        // Half-recorded history on one side only: raise what the rows prove,
+        // keep what they cannot.
+        val game = game("m1").copy(whitePlayerScore = 3, blackPlayerScore = 0)
+
+        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
+        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
+        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
+            listOf(
+                round(game, 1, GameStatus.RESIGN, GameSide.WHITE),
+                round(game, 2, GameStatus.FINISH, GameSide.BLACK),
+            ),
+        )
+
+        runner.run(DefaultApplicationArguments())
+
+        verify(gameRepository).updateSeriesScore("m1", white = 3, black = 1)
     }
 
     @Test
