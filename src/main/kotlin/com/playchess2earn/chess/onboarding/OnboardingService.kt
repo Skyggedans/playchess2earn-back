@@ -60,14 +60,21 @@ class OnboardingService(
 
             val seed = importedSeed ?: request.selfAssessedLevel?.let { RatingSeedConverter.fromLevel(it) }
 
-            if (seed != null) {
-                val ratingsBySpeed = SEED_SPEEDS.associateWith { seed.bySpeed[it] ?: seed.primary }
+            // The stamp below is a second write of the same user, so it is made
+            // from the user the seed handed back: the principal still carries
+            // the pre-seed rating, and a copy of it would merge that back over
+            // the headline just seeded.
+            val seeded =
+                if (seed != null) {
+                    val ratingsBySpeed = SEED_SPEEDS.associateWith { seed.bySpeed[it] ?: seed.primary }
 
-                ratingService.seed(user, ratingsBySpeed, seed.primary)
-            }
+                    ratingService.seed(user, ratingsBySpeed, seed.primary)
+                } else {
+                    user
+                }
 
             userSettingsService.updateRecordingDefaults(authentication, request.recordCamera, request.recordScreen)
-            userService.markOnboarded(user, Date())
+            userService.markOnboarded(seeded, Date())
         }
 
         return OnboardingStateDto(

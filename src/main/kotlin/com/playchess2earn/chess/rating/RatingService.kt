@@ -97,13 +97,17 @@ class RatingService(
      * — that bounds any sandbagging via a tanked fresh external account. Sets the
      * denormalized headline. The one-shot guard (onboarding not already completed)
      * is the caller's responsibility.
+     *
+     * Returns the user as saved with the headline in place. A caller that writes
+     * the user again in the same flow must write THAT one: the copy it came in
+     * with still carries the old rating, and merging it back would undo the seed.
      */
     @Transactional
     fun seed(
         user: User,
         ratingsBySpeed: Map<Speed, Int>,
         headline: Int,
-    ) {
+    ): User {
         ratingsBySpeed.forEach { (speed, value) ->
             val existing = userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, GameVariant.CLASSIC, speed)
 
@@ -135,7 +139,7 @@ class RatingService(
             userRatingRepository.save(row)
         }
 
-        userService.updateHeadlineRating(user, headline)
+        return userService.updateHeadlineRating(user, headline)
     }
 
     /**

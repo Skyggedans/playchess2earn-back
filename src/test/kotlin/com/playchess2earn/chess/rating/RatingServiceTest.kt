@@ -93,6 +93,19 @@ class RatingServiceTest {
     }
 
     @Test
+    fun seedHandsBackTheUserWithTheHeadlineInPlace() {
+        // A later write in the same flow (the onboarding stamp) must be made
+        // from this user, not from the copy the caller still holds with the
+        // pre-seed rating -- that copy would merge the old rating back.
+        val u = user(1)
+        val seeded = user(1)
+
+        given(userService.updateHeadlineRating(u, 1700)).willReturn(seeded)
+
+        assertThat(service.seed(u, mapOf(Speed.BLITZ to 1700), headline = 1700)).isSameAs(seeded)
+    }
+
+    @Test
     fun seedNeverOverwritesACategoryThePlayerHasAlreadyEarned() {
         val u = user(1)
         val earned =
