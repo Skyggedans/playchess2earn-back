@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
@@ -184,8 +185,14 @@ class RecordingService(
             roundRepository.save(round)
         }
 
-        // Managed rows inside this transaction: dirty checking writes the offsets
-        // at commit. The game row itself is GameService.saveGame's to write.
+        // Managed rows inside the caller's transaction: dirty checking writes the
+        // offsets at commit, and the game row itself is GameService.saveGame's to
+        // write. Without that transaction the edits would be lost without a word,
+        // so refuse out loud instead.
+        check(TransactionSynchronizationManager.isActualTransactionActive()) {
+            "recording start for ${recording.gameId} needs the caller's transaction: the move offsets are written by dirty checking"
+        }
+
         val game = gameRepository.findById(recording.gameId).orElse(null) ?: return
         game.allMoves
             .filter { it.roundNumber == recording.roundNumber && it.videoOffsetMs == null }
