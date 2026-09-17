@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.game.GameConclusionReason
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
@@ -20,6 +21,17 @@ data class GameRoundDto(
 
     @param:JsonProperty("winnerSide")
     val winnerSide: GameSide? = null,
+
+    /**
+     * How this round ended and whose decision it was — the round's own, not the
+     * game's current one, which is what the analysis rail used to label every
+     * earlier round with. Same pair as on [StompGameDto].
+     */
+    @param:JsonProperty("conclusionReason")
+    val conclusionReason: GameConclusionReason? = null,
+
+    @param:JsonProperty("concludedBy")
+    val concludedBy: String? = null,
 
     @param:JsonProperty("moves")
     val moves: List<StompGameMoveDto>,

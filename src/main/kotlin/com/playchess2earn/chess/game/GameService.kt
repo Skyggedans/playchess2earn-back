@@ -1983,6 +1983,8 @@ class GameService(
             status = round.status,
             fen = round.fen,
             winnerSide = round.winnerSide,
+            conclusionReason = round.conclusionReason,
+            concludedBy = round.concludedBy,
             moves =
                 game.allMoves
                     .filter { it.roundNumber == round.number }
