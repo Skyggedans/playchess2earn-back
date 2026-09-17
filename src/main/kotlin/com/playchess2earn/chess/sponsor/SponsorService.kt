@@ -442,8 +442,9 @@ class SponsorService(
     }
 
     private fun requireBillingMember(sponsor: Sponsor) {
-        sponsorMemberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
-            ?: throw ApiException(HttpStatus.CONFLICT, "This brand has nobody to bill")
+        if (sponsorMemberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!) == null) {
+            throw ApiException(HttpStatus.CONFLICT, "This brand has nobody to bill")
+        }
     }
 
     /**

@@ -67,7 +67,9 @@ class RatingBackfillRunner(
                 null -> 0.5
             }
 
-            ratingService.settleAt(white, black, category, scoreWhite, game.id, playedAt)
+            // The settled row is recorded into rating history by settleAt itself;
+            // the runner only counts replays.
+            val _ = ratingService.settleAt(white, black, category, scoreWhite, game.id, playedAt)
             settled++
         }
 

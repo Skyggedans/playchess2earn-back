@@ -27,7 +27,8 @@ class AfterCommitListener(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onCreateLiveKitRoom(event: CreateLiveKitRoomEvent) {
         try {
-            liveKitService.createRoomForGame(event.gameId)
+            // The Room is not needed here: tokens find it by name (== game id).
+            val _ = liveKitService.createRoomForGame(event.gameId)
         } catch (e: Exception) {
             // Fail-soft: a LiveKit outage must not break the game start path.
             // The room can be lazily (re)created when the first participant requests a token.

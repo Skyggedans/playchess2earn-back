@@ -40,7 +40,8 @@ class DeviceService(
     /** Remove a token on sign-out. Idempotent — a no-op if already gone. */
     @Transactional
     fun unregister(authentication: Authentication, token: String) {
-        currentUserId(authentication)
+        // Only the guard is wanted: an anonymous caller is refused before the token is touched.
+        val _ = currentUserId(authentication)
 
         deviceTokenRepository.deleteByToken(token)
     }

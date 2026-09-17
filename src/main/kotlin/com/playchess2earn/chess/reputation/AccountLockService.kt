@@ -32,6 +32,7 @@ class AccountLockService(
      * transaction, so an exception would roll back the case status, the
      * reputation event and the verdict publish along with it.
      */
+    @IgnorableReturnValue
     @Transactional
     fun lock(userId: Long, reason: String, caseId: Long?, until: Date?): AccountLock? {
         val standing = activeLock(userId)
@@ -68,6 +69,7 @@ class AccountLockService(
      * the account stays locked is the worst outcome the appeal flow has, so a
      * failure here must roll the whole overturn back.
      */
+    @IgnorableReturnValue
     @Transactional
     fun lift(caseId: Long, reason: String): AccountLock? {
         val standing = accountLockRepository.findByCaseIdAndLiftedAtIsNull(caseId) ?: return null

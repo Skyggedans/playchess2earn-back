@@ -67,7 +67,8 @@ class ResponsibleService(
 
     @Transactional
     fun cancelPendingRaise(userId: Long, field: String): ResponsibleStatusDto {
-        responsibleLimitsService.cancelPending(userId, field.toLimitField())
+        // false when nothing was queued; the screen re-reads the status either way.
+        val _ = responsibleLimitsService.cancelPending(userId, field.toLimitField())
 
         return status(userId)
     }

@@ -26,6 +26,7 @@ class ChatMuteService(
      * reputation event and the verdict publish along with it. A sanction that
      * fails must cost the platform a sanction, not a verdict.
      */
+    @IgnorableReturnValue
     @Transactional
     fun mute(
         userId: Long,
@@ -57,6 +58,7 @@ class ChatMuteService(
      * row, or null when that case muted nobody. Mirrors `AccountLockService.lift`
      * exactly, because it is the same kind of object.
      */
+    @IgnorableReturnValue
     @Transactional
     fun lift(caseId: Long, reason: String): ChatMute? {
         val standing = chatMuteRepository.findByCaseIdAndLiftedAtIsNull(caseId) ?: return null

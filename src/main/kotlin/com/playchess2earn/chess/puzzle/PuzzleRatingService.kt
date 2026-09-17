@@ -52,6 +52,7 @@ class PuzzleRatingService(
      * nothing is rated for a puzzle this user has attempted before — without that
      * second rule a known position could be farmed for rating by re-solving it.
      */
+    @IgnorableReturnValue
     @Transactional
     fun applyAttempt(
         user: User,

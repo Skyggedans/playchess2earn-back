@@ -25,6 +25,7 @@ class MaintenanceWindowService(
      * Never opens a second window: two overlapping records would make
      * "was the platform down then?" ambiguous, and there is only one platform.
      */
+    @IgnorableReturnValue
     @Transactional
     fun open(endsAt: Instant?, note: String?, openedBy: String?): MaintenanceWindow {
         val existing = current()
@@ -59,6 +60,7 @@ class MaintenanceWindowService(
      * Lowers the wall. Idempotent — nothing open is already the desired state,
      * which matters because this is the call somebody makes in a hurry.
      */
+    @IgnorableReturnValue
     @Transactional
     fun close(): MaintenanceWindow? {
         val existing = current() ?: return null

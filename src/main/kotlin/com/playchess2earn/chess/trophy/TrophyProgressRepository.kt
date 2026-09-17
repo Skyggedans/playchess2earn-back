@@ -16,6 +16,7 @@ interface TrophyProgressRepository : JpaRepository<TrophyProgress, Long> {
      * rather than 19 loaded-and-saved entities: the alternative would put a
      * per-trophy write inside the game transaction.
      */
+    @IgnorableReturnValue
     @Modifying
     @Query("update TrophyProgress t set t.computedAt = null where t.user.id = :userId")
     fun markStale(userId: Long): Int

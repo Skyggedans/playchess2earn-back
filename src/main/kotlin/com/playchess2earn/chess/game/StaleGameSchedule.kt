@@ -18,6 +18,7 @@ class StaleGameSchedule(
     fun runScheduledCleanup() {
         if (!props.enabled) return
 
-        cleanupService.cleanup()
+        // The summary is the admin endpoint's response body; the tick has no one to show it to.
+        val _ = cleanupService.cleanup()
     }
 }

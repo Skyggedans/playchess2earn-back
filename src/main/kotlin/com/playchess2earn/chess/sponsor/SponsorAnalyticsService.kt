@@ -36,8 +36,8 @@ class SponsorAnalyticsService(
         val key = visitorKey(ClientIpUtil.resolve(request), request.getHeader("User-Agent"))
 
         // Two tabs can race the insert; the unique constraint settles it and a
-        // lost race is a visit that was already counted.
-        runCatching {
+        // lost race is a visit that was already counted, so the Result is dropped.
+        val _ = runCatching {
             visitRepository.save(
                 SponsorVisit(
                     sponsorId = sponsor.id!!,

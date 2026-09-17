@@ -154,7 +154,10 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      * Raises the high-water mark, never lowers it. Written as one statement
      * because two nodes tick at once: a read-then-write would let the smaller
      * of two concurrent counts land last and erase the larger.
+     *
+     * Returns the rows touched (0 or 1); 0 means a larger count landed first.
      */
+    @IgnorableReturnValue
     @Modifying
     @Query(
         "update Tournament t set t.peakViewers = :watching " +

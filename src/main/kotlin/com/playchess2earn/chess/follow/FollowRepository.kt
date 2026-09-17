@@ -11,6 +11,7 @@ interface FollowRepository : JpaRepository<Follow, Long> {
     fun existsByFollowerIdAndFolloweeId(followerId: Long, followeeId: Long): Boolean
 
     /** Removes the edge if present; returns the number of rows deleted (0 or 1). */
+    @IgnorableReturnValue
     @Modifying
     @Query("delete from Follow f where f.follower.id = :followerId and f.followee.id = :followeeId")
     fun deleteByFollowerIdAndFolloweeId(followerId: Long, followeeId: Long): Int

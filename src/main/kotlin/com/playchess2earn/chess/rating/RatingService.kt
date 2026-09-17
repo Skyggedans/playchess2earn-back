@@ -257,7 +257,8 @@ class RatingService(
     private fun refreshHeadline(user: User) {
         val headline = userRatingRepository.findAllByUserId(user.id!!).maxByOrNull { it.gamesCount } ?: return
 
-        userService.updateHeadlineRating(user, headline.rating.roundToInt())
+        // The saved User is not needed: nothing after this chains on it.
+        val _ = userService.updateHeadlineRating(user, headline.rating.roundToInt())
     }
 
     private fun UserRating.toGlicko(): Glicko2Rating = Glicko2Rating(rating, rd, volatility)

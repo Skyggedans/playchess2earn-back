@@ -23,7 +23,8 @@ class CryptoMasterSeedService(
 
     init {
         if (cryptoProperties.networks.eth.enabled || cryptoProperties.networks.trx.enabled) {
-            masterKeyPair
+            // The read only forces the lazy build (and its validation) at boot.
+            val _ = masterKeyPair
         }
     }
 

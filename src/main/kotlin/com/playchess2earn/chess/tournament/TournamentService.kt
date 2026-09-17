@@ -203,6 +203,7 @@ class TournamentService(
      * tournament is refused rather than silently accepted -- there is no start
      * left to be reminded of.
      */
+    @IgnorableReturnValue
     @Transactional
     fun remindMe(
         user: User,
@@ -224,6 +225,7 @@ class TournamentService(
     }
 
     /** Drop the reminder. Idempotent for the same reason [remindMe] is. */
+    @IgnorableReturnValue
     @Transactional
     fun forgetMe(
         user: User,
@@ -240,6 +242,7 @@ class TournamentService(
      * Registers [user]. Idempotent — a second join returns the existing seat
      * rather than escrowing a second entry fee.
      */
+    @IgnorableReturnValue
     @Transactional
     fun join(
         user: User,
@@ -310,6 +313,7 @@ class TournamentService(
      * it — so the row survives as [TournamentPlayerStatus.WITHDRAWN] with its
      * points intact and no refund. Games already played happened.
      */
+    @IgnorableReturnValue
     @Transactional
     fun leave(
         user: User,
@@ -342,6 +346,7 @@ class TournamentService(
     }
 
     /** Steps out of the pairing pool without giving up the standing. */
+    @IgnorableReturnValue
     @Transactional
     fun pause(
         user: User,
@@ -349,6 +354,7 @@ class TournamentService(
     ): Tournament = setPoolMembership(user, tournamentId, TournamentPlayerStatus.PAUSED)
 
     /** Rejoins the pairing pool. */
+    @IgnorableReturnValue
     @Transactional
     fun resume(
         user: User,
@@ -359,6 +365,7 @@ class TournamentService(
      * Pulls a tournament that has not started and refunds every escrow under it —
      * the organizer's deposit and every entry fee alike.
      */
+    @IgnorableReturnValue
     @Transactional
     fun cancel(
         user: User,

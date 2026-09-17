@@ -143,8 +143,8 @@ class PuzzleService(
         val attempt = serveNext(player, userId, ordinal = 0)
 
         if (attempt == null) {
-            // Nothing to play means nothing to charge for.
-            moneyService.cancelReserve(MoneyService.REF_PUZZLE_SESSION, session.id)
+            // Nothing to play means nothing to charge for; the caller only sees the 503.
+            val _ = moneyService.cancelReserve(MoneyService.REF_PUZZLE_SESSION, session.id)
             guard.releaseActiveSession(userId)
 
             throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
@@ -937,9 +937,9 @@ class PuzzleService(
     private fun requireUnlocked(user: User) {
         val userId = user.id ?: return
 
-        accountLockProvider.lockFor(userId) ?: return
-
-        throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        if (accountLockProvider.lockFor(userId) != null) {
+            throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        }
     }
 
     /** The gross prize before rake, recorded on the session at start. */

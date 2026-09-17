@@ -32,7 +32,8 @@ class CryptoAutoWithdrawalSchedule(
 
         cryptoAutoWithdrawalService.findAllEnabledIds().forEach { id ->
             try {
-                cryptoAutoWithdrawalService.fileFor(id)
+                // Filed and announced by runFor itself; the tick only drives the loop.
+                val _ = cryptoAutoWithdrawalService.fileFor(id)
             } catch (e: Exception) {
                 log.warn("Auto-withdrawal {} skipped: {}", id, e.message)
             }

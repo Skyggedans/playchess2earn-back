@@ -499,8 +499,10 @@ class GameService(
         }
     }
 
+    /** A cache write that returns its payload for `@CachePut`; callers drop it. */
+    @IgnorableReturnValue
     @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
-    fun getGameTimers(
+    fun putGameTimers(
         gameId: String,
         side: GameSide,
         expiration: Long,
@@ -1455,7 +1457,7 @@ class GameService(
 
         if (timers.side != side) return
 
-        self.getGameTimers(gameId, side, timers.expiration + byMs)
+        self.putGameTimers(gameId, side, timers.expiration + byMs)
         redisTemplate.opsForZSet().incrementScore(TIMER_DEADLINES, gameId, byMs.toDouble())
     }
 
@@ -1965,7 +1967,7 @@ class GameService(
 
         // Write the payload first, then index its deadline — so a due-scan can
         // never observe a deadline whose payload isn't there yet.
-        self.getGameTimers(game.id, side, timeExpiration)
+        self.putGameTimers(game.id, side, timeExpiration)
 
         // Deadline index for cheap O(log N + M) due-scans (replaces KEYS). The
         // ZSET is the durable trigger, so the payload no longer self-expires on a

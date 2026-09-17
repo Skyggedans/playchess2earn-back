@@ -39,7 +39,8 @@ class FriendController(
 
     @PostMapping("/{userId}/accept")
     fun accept(@PathVariable userId: Long, authentication: Authentication) {
-        friendService.accept(userService.getAuthenticatedUser(authentication), userId)
+        // false only when a concurrent accept already resolved it; the endpoint is idempotent.
+        val _ = friendService.accept(userService.getAuthenticatedUser(authentication), userId)
     }
 
     @PostMapping("/{userId}/decline")

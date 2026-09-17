@@ -9,6 +9,8 @@ interface TournamentReminderRepository : JpaRepository<TournamentReminder, Long>
         userId: Long,
     ): Boolean
 
+    /** Rows deleted (0 or 1) — 0 when there was no reminder to drop, which is fine. */
+    @IgnorableReturnValue
     fun deleteByTournamentIdAndUserId(
         tournamentId: String,
         userId: Long,

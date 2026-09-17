@@ -48,6 +48,7 @@ class ResponsibleBreakService(
      * shorter row would simply lose to [activeBreak] and silently do nothing,
      * and answering 400 is more honest than a no-op that reads as success.
      */
+    @IgnorableReturnValue
     @Transactional
     fun startTimeout(userId: Long, days: Int): ResponsibleBreak {
         if (days !in responsibleProperties.timeoutDays) {
@@ -76,6 +77,7 @@ class ResponsibleBreakService(
      * An event rather than a call, so this module never learns what a network
      * or a token is.
      */
+    @IgnorableReturnValue
     @Transactional
     fun startSelfExclusion(userId: Long, months: Int?): ResponsibleBreak {
         if (months != null && months !in responsibleProperties.selfExclusionMonths) {
@@ -114,6 +116,7 @@ class ResponsibleBreakService(
      * end, and only with a further 24 hours' wait on top — never earlier than
      * the term the player chose. A permanent exclusion has no way back.
      */
+    @IgnorableReturnValue
     @Transactional
     fun requestReopen(userId: Long): ResponsibleBreak {
         val now = Instant.now()

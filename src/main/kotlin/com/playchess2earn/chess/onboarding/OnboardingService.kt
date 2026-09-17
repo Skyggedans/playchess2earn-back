@@ -74,7 +74,8 @@ class OnboardingService(
                 }
 
             userSettingsService.updateRecordingDefaults(authentication, request.recordCamera, request.recordScreen)
-            userService.markOnboarded(seeded, Date())
+            // The stamped User is not needed: nothing after this chains on it.
+            val _ = userService.markOnboarded(seeded, Date())
         }
 
         return OnboardingStateDto(

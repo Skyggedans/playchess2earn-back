@@ -499,9 +499,9 @@ class MatchmakingService(
     private fun requireUnlocked(user: User) {
         val userId = user.id ?: return
 
-        accountLockProvider.lockFor(userId) ?: return
-
-        throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        if (accountLockProvider.lockFor(userId) != null) {
+            throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        }
     }
 
     /**

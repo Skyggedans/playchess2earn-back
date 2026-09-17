@@ -66,9 +66,9 @@ class LobbyService(
         // path has no persisted account to lock.
         val userId = user.id ?: return
 
-        accountLockProvider.lockFor(userId) ?: return
-
-        throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        if (accountLockProvider.lockFor(userId) != null) {
+            throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        }
     }
 
     /**
@@ -499,7 +499,8 @@ class LobbyService(
             throw ApiException(HttpStatus.BAD_REQUEST, "Lobby cannot be canceled")
         }
 
-        moneyService.cancelReserve(id)
+        // Whether the escrow moved is only for callers that show a balance; a cancel does not.
+        val _ = moneyService.cancelReserve(id)
 
         lobby
             .copy(
@@ -526,7 +527,7 @@ class LobbyService(
 
         lobbyGames.forEach(
             Consumer { lobby: LobbyGame ->
-                moneyService.cancelReserve(lobby.id)
+                val _ = moneyService.cancelReserve(lobby.id)
 
                 lobby
                     .copy(

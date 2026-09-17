@@ -148,7 +148,8 @@ class LichessLinkService(
 
         val saved = linkedAccountRepository.save(row)
 
-        userService.linkLichess(user, username, account.title)
+        // The saved User is not needed: no later write in this flow chains on it.
+        val _ = userService.linkLichess(user, username, account.title)
 
         return saved.toDto()
     }

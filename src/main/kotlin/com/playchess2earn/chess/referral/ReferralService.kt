@@ -126,6 +126,7 @@ class ReferralService(
         )
     }
 
+    @IgnorableReturnValue
     @Transactional
     fun setLeaderboardPrivacy(
         user: User,
@@ -155,7 +156,7 @@ class ReferralService(
 
         // Two devices can race the existsBy check; the unique constraint settles
         // it and a lost race is simply a visit already counted.
-        runCatching {
+        val _ = runCatching {
             referralVisitRepository.save(ReferralVisit(code = code, visitorKey = visitorKey))
         }
     }

@@ -167,15 +167,17 @@ class NotificationService(
                 // Same path as accepting from the challenges panel: reserves the
                 // accepter's stake, seats them and starts the game. The
                 // GAME_ACCEPTED reply to the challenger is sent by
-                // onLobbyGameAccepted.
-                lobbyService.acceptGame(user, notification.lobbyGame!!.id)
+                // onLobbyGameAccepted. The seated game it returns is what the
+                // challenges panel renders; the bell has nothing to show it in.
+                val _ = lobbyService.acceptGame(user, notification.lobbyGame!!.id)
             }
 
             NotificationType.FRIENDSHIP_REQUESTED -> {
                 // The FRIENDSHIP_ACCEPTED reply to the requester is sent by
                 // onFriendshipRequestAccepted, so accepting from the bell and
                 // from the friends screen notify the requester identically.
-                friendService.accept(user, notification.fromUser!!.id!!)
+                // false only when a concurrent accept already resolved it.
+                val _ = friendService.accept(user, notification.fromUser!!.id!!)
             }
 
             else -> {}

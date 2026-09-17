@@ -23,6 +23,7 @@ interface CryptoAutoWithdrawalRepository : JpaRepository<CryptoAutoWithdrawal, L
      * Returns the number of rows changed (0 or 1) — 0 when the instruction was
      * already off or the user never had one, both fine to ignore.
      */
+    @IgnorableReturnValue
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update CryptoAutoWithdrawal a set a.enabled = false where a.user.id = :userId and a.enabled = true")
     fun disableForUser(

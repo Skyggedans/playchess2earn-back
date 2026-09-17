@@ -200,7 +200,8 @@ class TribunalController(
     fun becomeModerator(authentication: Authentication): TribunalModeratorStatusDto {
         val user = userService.getAuthenticatedUser(authentication)
 
-        tribunalModeratorService.becomeModerator(user.id!!)
+        // The saved User is not needed: the status below is read afresh, so nothing chains off it.
+        val _ = tribunalModeratorService.becomeModerator(user.id!!)
 
         return tribunalQueryService.moderatorStatus(user.id!!)
     }

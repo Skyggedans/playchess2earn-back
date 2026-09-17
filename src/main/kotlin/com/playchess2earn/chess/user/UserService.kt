@@ -774,8 +774,9 @@ class UserService(
         // Only now, with the allocation bounded by the cap above, is decoding
         // the whole bitmap safe — and it is what proves the pixels are intact
         // rather than merely that the header parses.
-        runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
-            ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+        if (runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull() == null) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+        }
     }
 
     /**

@@ -77,7 +77,8 @@ class PuzzleSettlementService(
         players: List<PuzzleSessionPlayer>,
     ) {
         if (session.stake.signum() > 0) {
-            moneyService.cancelReserve(MoneyService.REF_PUZZLE_SESSION, session.id)
+            // The player rows below record REFUNDED either way; a re-run or enforcement off moves nothing.
+            val _ = moneyService.cancelReserve(MoneyService.REF_PUZZLE_SESSION, session.id)
         }
 
         players.forEach { player ->

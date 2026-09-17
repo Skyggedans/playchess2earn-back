@@ -53,6 +53,7 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
     fun markRead(@Param("id") id: Long, @Param("userId") userId: Long): Int
 
     /** Clears the whole badge in one statement rather than N entity saves. */
+    @IgnorableReturnValue
     @Modifying
     @Query("update Notification n set n.read = true where n.toUser.id = :userId and n.read = false")
     fun markAllRead(@Param("userId") userId: Long): Int

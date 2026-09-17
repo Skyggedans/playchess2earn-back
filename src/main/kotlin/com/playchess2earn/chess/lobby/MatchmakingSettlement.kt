@@ -60,7 +60,8 @@ class MatchmakingSettlement(
                 recordable = criteria.recordable,
             )
 
-        moneyService.cancelReserve(MoneyService.REF_MATCHMAKING, pairing.id)
+        // Whether the pairing escrow moved is immaterial: it is re-taken against the game right here.
+        val _ = moneyService.cancelReserve(MoneyService.REF_MATCHMAKING, pairing.id)
         moneyService.reserve(white, lobbyGame.id, criteria.bet)
         moneyService.reserve(black, lobbyGame.id, criteria.bet)
 
@@ -86,7 +87,8 @@ class MatchmakingSettlement(
      */
     @Transactional
     fun unwind(pairing: MatchmakingPairing) {
-        moneyService.cancelReserve(MoneyService.REF_MATCHMAKING, pairing.id)
+        // Nothing here reports a balance, so whether the escrow moved is not needed.
+        val _ = moneyService.cancelReserve(MoneyService.REF_MATCHMAKING, pairing.id)
 
         store.deletePairing(pairing)
         store.setCooldown(pairing.white.userId, pairing.black.userId, properties.declineCooldown)

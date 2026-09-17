@@ -38,6 +38,7 @@ class ChatModerationService(
      * the mute along with it — losing the whole sentence over a failure to tidy
      * up after it.
      */
+    @IgnorableReturnValue
     @Transactional
     fun hideReportedMessages(caseId: Long): Int =
         runCatching {
@@ -70,6 +71,7 @@ class ChatModerationService(
      * the same transaction lifts and which deliberately DOES propagate: a
      * still-hidden message is untidy, a still-locked account is a broken promise.
      */
+    @IgnorableReturnValue
     @Transactional
     fun unhideMessages(caseId: Long): Int =
         runCatching {

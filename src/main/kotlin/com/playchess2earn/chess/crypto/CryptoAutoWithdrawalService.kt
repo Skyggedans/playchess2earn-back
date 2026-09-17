@@ -51,6 +51,7 @@ class CryptoAutoWithdrawalService(
      * the feature off must never be blocked by a destination that has since
      * stopped qualifying.
      */
+    @IgnorableReturnValue
     @Transactional
     fun save(
         user: User,

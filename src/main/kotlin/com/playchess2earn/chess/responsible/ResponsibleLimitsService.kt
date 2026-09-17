@@ -82,6 +82,7 @@ class ResponsibleLimitsService(
      * Returns the change that was written, or null when the value asked for is
      * the one already in force.
      */
+    @IgnorableReturnValue
     @Transactional
     fun request(userId: Long, field: ResponsibleLimitField, capUsd: BigDecimal?): ResponsibleLimitChange? {
         requireOnLadder(field, capUsd)
@@ -89,7 +90,9 @@ class ResponsibleLimitsService(
         val now = Instant.now()
         val at = Date.from(now)
 
-        materializeDue(userId, now)
+        // Tidying before the write: a due raise already counts on read, and
+        // this path announces nothing.
+        val _ = materializeDue(userId, now)
 
         val limits = limitsFor(userId)
         val current = effectiveLimit(limits, pendingFor(userId), field, now)
@@ -99,7 +102,8 @@ class ResponsibleLimitsService(
         // A queued raise is dropped either way: replaced by a fresh one, or
         // called off by a lowering. Leaving it standing would let a raise the
         // player has since thought better of land on top of their new floor.
-        cancelPending(userId, field, at)
+        // Whether there was one to drop makes no difference here.
+        val _ = cancelPending(userId, field, at)
 
         if (isRaise(current.capUsd, capUsd)) {
             // A fresh 24 hours, deliberately. Keeping the earlier clock would

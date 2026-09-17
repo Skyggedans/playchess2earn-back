@@ -21,7 +21,10 @@ interface TournamentVisitRepository : JpaRepository<TournamentVisit, Long> {
      * commit throws after the handler has returned — which is how a second
      * visit to the same page turned an ordinary read into a 409. `ON CONFLICT
      * DO NOTHING` never raises, so there is nothing to swallow.
+     *
+     * Returns the rows inserted (0 or 1); 0 is the already-counted case.
      */
+    @IgnorableReturnValue
     @Modifying
     @Query(
         value =

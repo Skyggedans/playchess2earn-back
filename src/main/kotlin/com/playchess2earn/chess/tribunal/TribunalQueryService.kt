@@ -228,8 +228,9 @@ class TribunalQueryService(
                 .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
 
         if (case.status == CaseStatus.OPEN) {
-            tribunalVoteRepository.findByCaseIdAndReviewerNickname(caseId, viewerNickname)
-                ?: throw ApiException(HttpStatus.FORBIDDEN, "You are not on this case's panel")
+            if (tribunalVoteRepository.findByCaseIdAndReviewerNickname(caseId, viewerNickname) == null) {
+                throw ApiException(HttpStatus.FORBIDDEN, "You are not on this case's panel")
+            }
         }
 
         return fairPlayQueryService.dossier(case.accusedNickname)

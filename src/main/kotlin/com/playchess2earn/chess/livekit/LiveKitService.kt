@@ -127,7 +127,8 @@ class LiveKitService(
         log.info("Deleting LiveKit room for game {}", gameId)
 
         try {
-            executeWithRetry("deleteRoom($gameId)") { roomServiceClient.deleteRoom(gameId) }
+            // The (empty) DeleteRoomResponse carries nothing worth keeping.
+            val _ = executeWithRetry("deleteRoom($gameId)") { roomServiceClient.deleteRoom(gameId) }
         } catch (e: LiveKitException) {
             // Room cleanup is best-effort — LiveKit will GC empty rooms by emptyTimeout anyway.
             log.warn("Failed to delete LiveKit room for game {}: {}", gameId, e.message)
@@ -166,7 +167,8 @@ class LiveKitService(
     }
 
     fun stopRecording(egressId: String) {
-        executeWithRetry("stopEgress($egressId)") {
+        // The returned EgressInfo only echoes the stop; nothing reads it.
+        val _ = executeWithRetry("stopEgress($egressId)") {
             egressServiceClient.stopEgress(egressId)
         }
     }
@@ -196,7 +198,8 @@ class LiveKitService(
 
         active.forEach { egress ->
             try {
-                executeWithRetry("stopEgress(${egress.egressId})") {
+                // The returned EgressInfo only echoes the stop; nothing reads it.
+                val _ = executeWithRetry("stopEgress(${egress.egressId})") {
                     egressServiceClient.stopEgress(egress.egressId)
                 }
 

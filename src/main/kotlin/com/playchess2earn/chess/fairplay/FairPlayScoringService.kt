@@ -50,6 +50,7 @@ class FairPlayScoringService(
      * Idempotent: the round is re-scored from scratch every time, so a replay
      * after a model change simply overwrites with the newer reading.
      */
+    @IgnorableReturnValue
     @Transactional
     fun score(
         gameId: String,

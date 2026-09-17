@@ -126,7 +126,9 @@ class TournamentSettlementService(
         val boost = tournament.sponsorAmount
 
         if (tournament.prizeModel.hasMoney || boost > BigDecimal.ZERO) {
-            moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
+            // Whether the ledger moved: false when enforcement is off or on a
+            // re-run that finds nothing held, and neither changes what follows.
+            val _ = moneyService.cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
         }
 
         tournamentRepository.save(tournament.copy(settledAt = Instant.now()))

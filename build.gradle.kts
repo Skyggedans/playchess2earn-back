@@ -148,6 +148,24 @@ tasks.withType<KotlinCompile> {
     }
 }
 
+// Unused-return-value checker (Kotlin 2.3, experimental). `full` marks every
+// declaration of this module must-use, so a value computed and thrown away is a
+// diagnostic wherever it sits -- including the shape that lost the series score
+// for months, a Game copy dropped inside `also { incrementScoreForWinner(it, side) }`
+// (RETURN_VALUE_NOT_USED_COERCION). Errors on main only: -Werror is off the
+// table (dozens of unrelated UNCHECKED_CAST and deprecation warnings), and the
+// test set is dominated by `verify(mock).f()` chains and assertThatThrownBy
+// lambdas that no annotation can silence.
+tasks.named<KotlinCompile>("compileKotlin") {
+    compilerOptions {
+        freeCompilerArgs.addAll(
+            "-Xreturn-value-checker=full",
+            "-Xwarning-level=RETURN_VALUE_NOT_USED:error",
+            "-Xwarning-level=RETURN_VALUE_NOT_USED_COERCION:error",
+        )
+    }
+}
+
 tasks.withType<Test> {
     useJUnitPlatform()
     // The test worker's heap. Gradle forks it with a 512m default that the

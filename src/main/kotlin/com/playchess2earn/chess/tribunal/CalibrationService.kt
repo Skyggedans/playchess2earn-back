@@ -152,7 +152,7 @@ class CalibrationService(
         // the same session as lapsed at the same moment, and last-write-wins
         // there would either credit a lapsed paper or zero a real one. Zero
         // rows means the other side got there first, so re-read theirs.
-        sessionRepository.close(sessionId, now, score, score >= session.passMark)
+        val _ = sessionRepository.close(sessionId, now, score, score >= session.passMark)
 
         return resultOf(reload(sessionId))
     }
@@ -207,7 +207,8 @@ class CalibrationService(
 
         val sessionId = session.id!!
 
-        sessionRepository.close(sessionId, session.expiresAt, 0, false)
+        // Zero rows means a submission won the race; the re-read below shows whose it is.
+        val _ = sessionRepository.close(sessionId, session.expiresAt, 0, false)
 
         return reload(sessionId)
     }

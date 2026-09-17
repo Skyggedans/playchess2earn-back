@@ -16,6 +16,7 @@ interface UserSettingsRepository : JpaRepository<UserSettings, Long> {
      * doesn't have to rebuild the whole (immutable) settings entity. The row is
      * ensured to exist by the service before this runs.
      */
+    @IgnorableReturnValue
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
         "update UserSettings s set s.recordCameraDefault = :camera, s.recordScreenDefault = :screen where s.userId = :userId",
@@ -38,6 +39,7 @@ interface UserSettingsRepository : JpaRepository<UserSettings, Long> {
      * promises "all emails stop, except payout confirmations", and that is the
      * category the payout confirmation belongs to.
      */
+    @IgnorableReturnValue
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(
         """

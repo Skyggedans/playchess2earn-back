@@ -81,7 +81,8 @@ class OnlinePresenceService(
      * those also start grace windows on live games.
      */
     private fun stampLastSeen(userId: Long) {
-        runCatching { userPresenceRepository.stamp(userId, Instant.now(clock)) }
+        // The Result is dropped on purpose: a failed stamp is swallowed, not reported.
+        val _ = runCatching { userPresenceRepository.stamp(userId, Instant.now(clock)) }
     }
 
     /** The ids of every currently-connected user. */
@@ -97,7 +98,8 @@ class OnlinePresenceService(
      * and must never throw into the message path.
      */
     fun markActive(userId: Long) {
-        runCatching {
+        // The Result is dropped on purpose: a failed stamp is swallowed, not reported.
+        val _ = runCatching {
             redisTemplate.opsForZSet().add(ACTIVITY_KEY, userId.toString(), Instant.now(clock).toEpochMilli().toDouble())
         }
     }
@@ -115,7 +117,8 @@ class OnlinePresenceService(
      * is exactly the moment their last activity matters most.
      */
     fun trimActivityBefore(before: Instant) {
-        runCatching {
+        // The Result is dropped on purpose: a failed trim is swallowed, not reported.
+        val _ = runCatching {
             redisTemplate.opsForZSet().removeRangeByScore(ACTIVITY_KEY, 0.0, before.toEpochMilli().toDouble())
         }
     }

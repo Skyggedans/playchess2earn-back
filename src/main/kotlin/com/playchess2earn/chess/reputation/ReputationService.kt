@@ -17,6 +17,7 @@ class ReputationService(
     private val userRepository: UserRepository,
     private val reputationEventRepository: ReputationEventRepository,
 ) {
+    @IgnorableReturnValue
     @Transactional
     fun applyEvent(
         userId: Long,

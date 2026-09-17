@@ -214,7 +214,8 @@ class MissionService(
 
     @Transactional(readOnly = true)
     fun list(slug: String, userId: Long, campaignId: Long): List<SponsorMissionDto> {
-        guard.require(slug, userId, SponsorCapability.VIEW)
+        // Membership gate only; a listing has no use for the access itself.
+        val _ = guard.require(slug, userId, SponsorCapability.VIEW)
 
         return missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId).map(::toDto)
     }
@@ -375,7 +376,11 @@ class MissionService(
      * pass the state machine and only one wins here. A player who already holds
      * one keeps it rather than taking a second: a retry after a lost response
      * must show the same code, not burn another.
+     *
+     * Returns the code now held; the claim DTO re-reads it, so [claim] has no
+     * use for the echo.
      */
+    @IgnorableReturnValue
     private fun allocateCode(missionId: Long, userId: Long): SponsorPromoCode {
         promoCodeRepository.findByMissionIdAndClaimedByUserId(missionId, userId)?.let { return it }
 

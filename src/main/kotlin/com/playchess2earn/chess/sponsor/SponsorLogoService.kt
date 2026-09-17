@@ -44,6 +44,8 @@ class SponsorLogoService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** Returns the brand as saved; the endpoint re-reads the full view anyway. */
+    @IgnorableReturnValue
     @Transactional
     fun upload(slug: String, userId: Long, file: MultipartFile): Sponsor {
         val access = guard.require(slug, userId, SponsorCapability.EDIT_BRAND)
@@ -106,8 +108,9 @@ class SponsorLogoService(
             throw ApiException(HttpStatus.BAD_REQUEST, "A logo must be at most ${max}x$max")
         }
 
-        runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
-            ?: throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+        if (runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull() == null) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That file could not be read as an image")
+        }
 
         // A wordmark can be wide and an icon can be square, but nothing sane is
         // a hairline — and a 1x20000 image is a rendering hazard, not a logo.

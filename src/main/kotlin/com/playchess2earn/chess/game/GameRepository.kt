@@ -203,6 +203,7 @@ interface GameRepository : JpaRepository<Game, String> {
      * next move and re-read fresh, series counters are re-raised at boot), so
      * last-writer-wins on them is acceptable where it would not be on the board.
      */
+    @IgnorableReturnValue
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.durationMs = :durationMs where g.id = :id")
     fun updateDurationMs(id: String, durationMs: Long): Int
@@ -267,6 +268,7 @@ interface GameRepository : JpaRepository<Game, String> {
     ): Int
 
     /** Sets only the series counters of one game (backfill); see [updateDurationMs] for why targeted. */
+    @IgnorableReturnValue
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")
     fun updateSeriesScore(

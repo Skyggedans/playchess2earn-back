@@ -66,6 +66,7 @@ class FairPlayRefundService(
      *    `uq_fairplay_refunds_case`, which is what actually makes it true under a
      *    concurrent double resolve.
      */
+    @IgnorableReturnValue
     fun refundFromVerdict(
         case: TribunalCase,
         offenderUserId: Long,

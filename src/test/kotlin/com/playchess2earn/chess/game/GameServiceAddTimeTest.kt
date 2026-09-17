@@ -179,7 +179,7 @@ class GameServiceAddTimeTest {
 
         // Moved by exactly what was granted, not recomputed from now.
         verify(zSet).incrementScore(GameService.TIMER_DEADLINES, "g1", 15_000.0)
-        verify(self).getGameTimers("g1", GameSide.BLACK, DEADLINE + 15_000)
+        verify(self).putGameTimers("g1", GameSide.BLACK, DEADLINE + 15_000)
     }
 
     @Test

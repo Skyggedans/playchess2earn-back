@@ -43,9 +43,10 @@ class ChessComLinkService(
             throw ApiException(HttpStatus.BAD_REQUEST, "Username is required")
         }
 
-        // Confirm the account exists (404 => unknown username).
+        // Confirm the account exists (404 => unknown username); the profile
+        // itself is read again at verification.
         try {
-            chessComClient.profile(normalized)
+            val _ = chessComClient.profile(normalized)
         } catch (e: HttpClientErrorException.NotFound) {
             throw ApiException(HttpStatus.NOT_FOUND, "Chess.com user not found")
         }
@@ -136,7 +137,8 @@ class ChessComLinkService(
                 ),
             )
 
-        userService.linkChessDotCom(user, username, profile.title)
+        // The saved User is not needed: no later write in this flow chains on it.
+        val _ = userService.linkChessDotCom(user, username, profile.title)
 
         return ChessComVerifyResponse(verified = true, account = saved.toDto())
     }

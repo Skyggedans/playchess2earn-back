@@ -52,6 +52,7 @@ class TribunalService(
      * clean follow-up is a reported `type` on the complaint). Deduped: one open
      * report-case per accused at a time — returns null when one already stands.
      */
+    @IgnorableReturnValue
     @Transactional
     fun openCaseFromComplaint(
         complaintId: Long,
@@ -118,6 +119,7 @@ class TribunalService(
         )
     }
 
+    @IgnorableReturnValue
     @Transactional
     fun openEngineAssistanceCase(
         gameId: String?,
@@ -270,6 +272,7 @@ class TribunalService(
      * guaranteed by `uq_tribunal_cases_appeal_of`, not by the check here — two
      * submissions racing would both pass this one.
      */
+    @IgnorableReturnValue
     @Transactional
     fun openAppeal(
         caseId: Long,

@@ -56,8 +56,8 @@ class GoogleOAuthResolver(
                 authRequest.state(DYNAMIC_PREFIX + Base64.getUrlEncoder().encodeToString(redirectUri.toByteArray()))
             }
             device != null -> {
-                deviceAuthProps.getRedirectUri(device)
-                    ?: throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
+                if (deviceAuthProps.getRedirectUri(device) == null)
+                    throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
                 authRequest.state(device)
             }
         }

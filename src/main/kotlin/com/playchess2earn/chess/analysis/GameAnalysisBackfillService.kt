@@ -28,6 +28,7 @@ class GameAnalysisBackfillService(
     private val log = LoggerFactory.getLogger(GameAnalysisBackfillService::class.java)
 
     /** Queues at most `sweepBatch` rounds; returns how many it took on. */
+    @IgnorableReturnValue
     fun sweep(): Int {
         if (!antiCheat.enabled || !properties.enabled || !auto.enabled) return 0
 

@@ -21,6 +21,7 @@ interface DirectConversationRepository : JpaRepository<DirectConversation, Long>
      * follow-up read sees a consistent picture; deliberately NOT
      * `clearAutomatically`, which would detach entities the caller still holds.
      */
+    @IgnorableReturnValue
     @Modifying(flushAutomatically = true)
     @Query(
         value = """
