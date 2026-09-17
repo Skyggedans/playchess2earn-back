@@ -4,7 +4,9 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.ApiExceptionDto
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import jakarta.persistence.OptimisticLockException
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.*
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.authentication.DisabledException
@@ -164,6 +166,26 @@ class ControllerAdvice(
             .contentType(MediaType.APPLICATION_JSON)
             .body(apiExceptionDto)
     }
+
+    /**
+     * A row that changed under the request -- a forfeit claim racing the timer
+     * sweep, say -- is a conflict, not a server fault. The game row and the
+     * balance row both carry `@Version`; the first fails as jakarta's exception
+     * (an explicit flush through the shared EntityManager), the second
+     * Spring-translated through the repository proxy, hence both. The message
+     * says nothing about the entity: reload and retry is all the client can do.
+     */
+    @ExceptionHandler(OptimisticLockException::class, OptimisticLockingFailureException::class)
+    fun handleOptimisticLock(exception: Exception): ResponseEntity<Any> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                ApiExceptionDto(
+                    HttpStatus.CONFLICT.value(),
+                    "The record changed while your request was in flight; reload and retry",
+                ),
+            )
 
     /**
      * Publish a refused STOMP command where the exception says it belongs.

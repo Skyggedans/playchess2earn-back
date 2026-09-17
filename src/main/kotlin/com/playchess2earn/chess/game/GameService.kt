@@ -39,6 +39,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.scalachesswrapper.LichessGame
 import jakarta.persistence.EntityManager
+import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceContext
 import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
@@ -46,6 +47,7 @@ import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.http.HttpStatus
@@ -514,7 +516,7 @@ class GameService(
         gameId: String,
         interaction: StompGameInteractionDto,
     ) {
-        val outcome = self.persistInteraction(authentication, gameId, interaction)
+        val outcome = refusingStaleState(gameId) { self.persistInteraction(authentication, gameId, interaction) }
 
         if (interaction.interaction == GameInteraction.REMATCH &&
             interaction.action == GameAction.CONFIRM &&
@@ -590,7 +592,7 @@ class GameService(
         gameId: String,
         gameMoveDto: StompGameMoveDto,
     ) {
-        val outcome = self.persistMove(authentication, gameId, gameMoveDto)
+        val outcome = refusingStaleState(gameId) { self.persistMove(authentication, gameId, gameMoveDto) }
 
         if (outcome.updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
             outcome.updatedGame.status == GameStatus.PROGRESS
@@ -784,6 +786,51 @@ class GameService(
         val lichessGame: LichessGame,
         val nextMoveSide: GameSide,
     )
+
+    /**
+     * Run a command's transaction, and answer a lost optimistic-lock race like
+     * any other refusal.
+     *
+     * [Game] carries `@Version`: a move or interaction computed from a board
+     * another write has since replaced -- the opponent, a timer sweep, the
+     * other replica -- fails in [saveGame] instead of overwriting the newer row.
+     * The transaction has rolled back by the time this catches it, so the
+     * client gets the two things it needs: a named error on the game's error
+     * topic, and the committed frame republished so its board resyncs. Never
+     * retried here: the command was decided against a board that is gone, and
+     * a retry would only turn one refusal into a different one.
+     *
+     * Two exception flavours because two rows are versioned: the games row fails
+     * as jakarta's [OptimisticLockException] (an explicit flush through the
+     * shared EntityManager proxy, which Spring does not translate), while a
+     * `user_balances` conflict inside the same transaction arrives as Spring's
+     * [OptimisticLockingFailureException] through the repository proxy.
+     */
+    private fun <T> refusingStaleState(
+        gameId: String,
+        block: () -> T,
+    ): T =
+        try {
+            block()
+        } catch (e: OptimisticLockException) {
+            throw staleState(gameId, e)
+        } catch (e: OptimisticLockingFailureException) {
+            throw staleState(gameId, e)
+        }
+
+    private fun staleState(
+        gameId: String,
+        cause: Exception,
+    ): GameException {
+        log.info("Game {} changed under a command; refused as stale: {}", gameId, cause.message)
+        publishGameState(gameId)
+
+        return GameException(
+            StompErrorCode.GAME_STATE_STALE,
+            "The game changed before your action was applied",
+            gameId,
+        )
+    }
 
     fun rematch(
         interaction: StompGameInteractionDto,

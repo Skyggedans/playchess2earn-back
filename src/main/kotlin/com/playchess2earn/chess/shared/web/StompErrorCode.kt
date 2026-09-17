@@ -15,6 +15,16 @@ enum class StompErrorCode {
     /** The board has no clock to credit, or the game is already over. */
     UNABLE_TO_ADD_TIME,
 
+    /**
+     * The command was computed from a board another write has since replaced
+     * -- the other player, a timer sweep or the other replica got there first
+     * (an optimistic-lock conflict on the game row). The current frame is
+     * republished on the game topic alongside; the client resyncs and may
+     * resend. Never retried blindly: the command was decided against a board
+     * that is gone.
+     */
+    GAME_STATE_STALE,
+
     // Chat flood control and moderation. The client renders its own copy from
     // the code, so these names are part of the contract.
     CHAT_MESSAGE_EMPTY,

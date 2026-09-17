@@ -6,10 +6,12 @@ import com.playchess2earn.chess.shared.exception.ApiExceptionDto
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import jakarta.persistence.OptimisticLockException
 import org.mockito.Mockito.mock
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.messaging.simp.SimpMessagingTemplate
+import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.authentication.DisabledException
 
@@ -98,5 +100,26 @@ class ControllerAdviceTest {
         assertThat(response.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
         assertThat(body(response).error).isNull()
         assertThat(body(response).message).isEqualTo("Unauthorized")
+    }
+
+    /**
+     * A row that changed under a REST command (a forfeit claim racing the sweep,
+     * say) is a conflict, not a server fault -- it used to fall through to the
+     * ERROR dispatch as a 500.
+     */
+    @Test
+    fun `a lost optimistic-lock race answers 409 without echoing the entity`() {
+        val response = advice.handleOptimisticLock(OptimisticLockException("Row was updated or deleted by another transaction"))
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.CONFLICT)
+        assertThat(body(response).message).doesNotContain("transaction")
+    }
+
+    @Test
+    fun `the Spring-translated flavour is the same conflict`() {
+        val response = advice.handleOptimisticLock(ObjectOptimisticLockingFailureException("UserBalance", 7L))
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.CONFLICT)
+        assertThat(body(response).message).doesNotContain("UserBalance")
     }
 }
