@@ -1665,7 +1665,11 @@ class GameService(
             }
 
             GameAction.CANCEL -> {
-                if (game.offerNickname == null) {
+                // Declining resumes the board the offer was made on. A rematch
+                // offer is declined through its own interaction; this branch
+                // used to special-case one by rewriting the board's status to
+                // FINISH — whatever ending it actually had.
+                if (game.status != gameStatus || game.offerNickname == null) {
                     throw GameException(
                         StompErrorCode.UNABLE_TO_CANCEL_GAME,
                         "Game can't be canceled",
@@ -1675,8 +1679,7 @@ class GameService(
 
                 game.copy(
                     offerNickname = null,
-                    rematchOffered = null,
-                    status = if (game.rematchOffered == true) GameStatus.FINISH else GameStatus.PROGRESS,
+                    status = GameStatus.PROGRESS,
                 )
             }
         }
