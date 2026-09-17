@@ -24,8 +24,6 @@ abstract class GameMapper {
 
     abstract fun mapToStompShortDto(dto: StompGameDto): StompGameShortDto
 
-    abstract fun mapToEntity(dto: StompGameDto): Game
-
     @AfterMapping
     fun calculateRemainingTimes(
         game: Game,

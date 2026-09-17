@@ -12,7 +12,6 @@ import org.mapstruct.ReportingPolicy
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 abstract class GameMoveMapper {
     abstract fun mapToStompDto(gameMove: GameMove): StompGameMoveDto
-    abstract fun mapToEntity(dto: StompGameMoveDto): GameMove
 
     @AfterMapping
     fun mapEvaluation(gameMove: GameMove, @MappingTarget dto: StompGameMoveDto): StompGameMoveDto =

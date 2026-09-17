@@ -3,7 +3,6 @@ package com.playchess2earn.chess.analysis
 import com.playchess2earn.chess.game.GameMapper
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRoundRepository
-import com.playchess2earn.chess.game.copy
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
