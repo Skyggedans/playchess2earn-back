@@ -4,15 +4,22 @@ import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import jakarta.persistence.*
-import org.hibernate.annotations.CacheConcurrencyStrategy
-import org.springframework.cache.annotation.Cacheable
 import java.math.BigDecimal
 import java.util.*
 
+/**
+ * A game as one immutable snapshot: every change is a [copy] merged back whole
+ * by `GameService.saveGame`.
+ *
+ * Deliberately outside Hibernate's second-level cache. That cache is per JVM
+ * (Ehcache, on-heap), production runs two replicas, and a client sticks to one
+ * of them -- so the two players of one game routinely write from different
+ * nodes, and a node's cached copy is stale the moment the other one commits.
+ * Reads that need to be fast come from the Redis `games_cache` DTO; a command
+ * pays one primary-key select for a row it can trust.
+ */
 @Entity
 @Table(name = "games")
-@Cacheable
-@org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class Game(
     @Id
     val id: String = "",

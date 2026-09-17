@@ -2,16 +2,18 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import jakarta.persistence.*
-import org.hibernate.annotations.CacheConcurrencyStrategy
-import org.springframework.cache.annotation.Cacheable
 import java.io.Serializable
 
 
+/**
+ * Not in the second-level cache, like [Game] (see there for the two-replica
+ * reason). Moves have one more: a takeback removes move k and the next move
+ * reuses the same primary key, and a per-node eternal cache went on serving
+ * the taken-back move under it.
+ */
 @Entity
 @Table(name = "moves")
 @IdClass(MoveId::class)
-@Cacheable
-@org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class GameMove(
     @Id
     val gameId: String = "",
