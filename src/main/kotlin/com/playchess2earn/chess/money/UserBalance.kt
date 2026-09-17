@@ -19,9 +19,10 @@ import java.util.*
 
 /**
  * A user's off-chain balance in one currency (only USD today, funded from crypto
- * deposits). This is the one mutable-money row in the system, so it is the only
- * entity carrying an @Version optimistic lock: a deposit credit, a bet reserve
- * and a withdrawal hold can all contend the same row and must not lose an update.
+ * deposits). This is the one mutable-money row in the system, so it carries an
+ * @Version optimistic lock (as does the game row, for the same reason): a
+ * deposit credit, a bet reserve and a withdrawal hold can all contend the same
+ * row and must not lose an update.
  *
  * [availableAmount] is spendable; [pendingAmount] is held (an open bet reserve or
  * an in-flight withdrawal). Their sum is the user's total custody balance — what

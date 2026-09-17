@@ -879,6 +879,20 @@ class GameService(
             }
         }
 
+    /**
+     * The one place a game row is written (the architecture test
+     * `GameAggregateWriteBoundaryTest` holds every other class to that).
+     *
+     * `Game` carries `@Version`, so the merge below is refused with an
+     * `OptimisticLockException` when [game] was copied from a snapshot the
+     * database has moved past -- the STOMP entry points answer that with
+     * [StompErrorCode.GAME_STATE_STALE]. Two consequences for callers: the copy
+     * they passed in keeps the version it was loaded with while the row (and
+     * the loaded instance the copy came from, which the merge writes onto) is
+     * one ahead, so neither object may be saved again in the same transaction;
+     * and anything read from the loaded instance after this call sees the
+     * post-save state, `updatedAt` included.
+     */
     @CachePut(value = [CACHE_GAMES], key = "#game.id")
     @Transactional
     fun saveGame(game: Game): StompGameDto {

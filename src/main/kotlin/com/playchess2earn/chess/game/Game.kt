@@ -9,7 +9,7 @@ import java.util.*
 
 /**
  * A game as one immutable snapshot: every change is a [copy] merged back whole
- * by `GameService.saveGame`.
+ * by `GameService.saveGame`, guarded by [version].
  *
  * Deliberately outside Hibernate's second-level cache. That cache is per JVM
  * (Ehcache, on-heap), production runs two replicas, and a client sticks to one
@@ -143,6 +143,18 @@ class Game(
      */
     @Column(name = "settled_at")
     val settledAt: Date? = null,
+    /**
+     * Optimistic lock, bumped by Hibernate on every UPDATE of this row and
+     * checked on the way back in. A copy taken from a snapshot the database has
+     * moved past is refused (`OptimisticLockException`) instead of overwriting
+     * the newer columns -- the 44b8ce3 shape, and the stale copy the other
+     * replica would otherwise merge back. Carried by [copy], never set by hand.
+     * Default 0 rather than null: Hibernate classifies a null version as
+     * transient and would INSERT the copy (duplicate key).
+     */
+    @Version
+    @Column(nullable = false)
+    val version: Long = 0,
 ) : AbstractEntity() {
     @get:Transient
     val moves: List<GameMove>
@@ -225,6 +237,7 @@ fun Game.copy(
         rakeAmount = rakeAmount,
         settled = settled,
         settledAt = settledAt,
+        version = this.version,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt
