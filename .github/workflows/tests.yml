@@ -1,0 +1,171 @@
+name: Tests
+
+# The whole backend suite (JUnit 5, Testcontainers Postgres, Modulith and
+# ArchUnit rules) on every push to main and every pull request. Until this
+# existed the suite ran only on whichever workstation happened to run it.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'monitoring/**'
+      - 'scripts/**'
+      - 'deploy/**'
+      - 'loadtest/**'
+      - 'artemis/**'
+      - 'pgadmin/**'
+      - 'analysis-engine/**'
+      - 'analysis-lb/**'
+      - '**.md'
+      - 'docker-compose*.yml'
+      - 'Dockerfile'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'monitoring/**'
+      - 'scripts/**'
+      - 'deploy/**'
+      - 'loadtest/**'
+      - 'artemis/**'
+      - 'pgadmin/**'
+      - 'analysis-engine/**'
+      - 'analysis-lb/**'
+      - '**.md'
+      - 'docker-compose*.yml'
+      - 'Dockerfile'
+  workflow_dispatch:
+
+# A newer push to the same ref supersedes the run in flight.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Pinned: ubuntu-latest will roll to the next LTS one day, and a Docker or
+    # glibc change is not something a test run should be the one to discover.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Docker Hub throttles anonymous pulls from the runners' shared IPs;
+      # the official images are mirrored on ECR Public. Ryuk is one more pull
+      # and reaps nothing a throwaway VM would keep.
+      TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: public.ecr.aws/docker/library/
+      TESTCONTAINERS_RYUK_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # ------------------------------------------------------------------
+      # scalachess-wrapper (+ scalalib, scalachess) -> ~/.m2
+      # Gradle resolves these from mavenLocal() only. sbt rebuilds them ONLY
+      # when the submodule commit changes; every other run restores the
+      # published artifacts from the cache and never touches sbt.
+      # ------------------------------------------------------------------
+      - name: Wrapper commit (cache key)
+        id: wrapper
+        run: echo "sha=$(git rev-parse HEAD:scalachess-wrapper)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore published scalachess artifacts
+        id: m2
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.m2/repository/com/playchess2earn
+            ~/.m2/repository/org/lichess
+            ~/.m2/repository/com/github/lichess-org
+          # No restore-keys on purpose: the wrapper's version is a fixed 0.0.1,
+          # so a prefix match would hand Gradle stale jars and skip the publish.
+          key: m2-scalachess-v1-${{ runner.os }}-${{ steps.wrapper.outputs.sha }}
+
+      - name: Restore sbt, coursier and ivy caches (cold path)
+        if: steps.m2.outputs.cache-hit != 'true'
+        id: sbt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.sbt
+            ~/.ivy2/cache
+            ~/.cache/coursier
+          key: sbt-v1-${{ runner.os }}-${{ hashFiles('scalachess-wrapper/*.sbt', 'scalachess-wrapper/project/**') }}
+          restore-keys: sbt-v1-${{ runner.os }}-
+
+      - name: Set up sbt (cold path)
+        if: steps.m2.outputs.cache-hit != 'true'
+        uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: 1.12.11
+
+      - name: Publish scalachess-wrapper, scalachess and scalalib to ~/.m2 (cold path)
+        if: steps.m2.outputs.cache-hit != 'true'
+        working-directory: scalachess-wrapper
+        env:
+          # Scala 3 compiling scalachess from source is memory- and stack-hungry.
+          JAVA_OPTS: -Xmx3g -Xss4m
+        run: sbt -batch publishM2
+
+      # Saved right here, not in a post step: actions/cache only saves on a
+      # green job, and a red test run must not throw away a good publish.
+      - name: Save published scalachess artifacts
+        if: steps.m2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.m2/repository/com/playchess2earn
+            ~/.m2/repository/org/lichess
+            ~/.m2/repository/com/github/lichess-org
+          key: ${{ steps.m2.outputs.cache-primary-key }}
+
+      - name: Save sbt, coursier and ivy caches (cold path)
+        if: steps.m2.outputs.cache-hit != 'true' && steps.sbt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.sbt
+            ~/.ivy2/cache
+            ~/.cache/coursier
+          key: ${{ steps.sbt-cache.outputs.cache-primary-key }}
+
+      # ------------------------------------------------------------------
+      # Gradle: the action caches the Gradle user home (wrapper, dependencies,
+      # build cache) and validates the wrapper jar.
+      # ------------------------------------------------------------------
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          add-job-summary: on-failure
+
+      - name: Test
+        # --build-cache on the command line, not in gradle.properties: a push
+        # that touches only tests then gets the main compile FROM-CACHE, and
+        # local builds keep behaving as before.
+        run: ./gradlew test --build-cache --console=plain
+
+      - name: Annotate test results
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@v6
+        with:
+          report_paths: build/test-results/test/TEST-*.xml
+          annotate_only: true
+          job_summary: true
+          require_tests: false
+          fail_on_parse_error: false
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-reports
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          if-no-files-found: ignore
+          retention-days: 7
