@@ -16,7 +16,7 @@
 // The STOMP framing and the hm-driven move loop follow loadtest/players.js.
 import { WebSocket } from 'k6/websockets';
 import http from 'k6/http';
-import { check, fail } from 'k6';
+import { check, fail, sleep } from 'k6';
 
 const HTTP_URL = (__ENV.HTTP_URL || 'http://localhost:8099').replace(/\/$/, '');
 const WS_URL = __ENV.WS_URL || HTTP_URL.replace(/^http/, 'ws') + '/ws/websocket';
@@ -125,6 +125,19 @@ export default function () {
   if (accepted.status !== 200) cancelIfWaiting();
   must(accepted.status === 200, 'PUT /lobby/{id}/accept', 'HTTP ' + accepted.status + ' ' + accepted.body);
   started = true;
+
+  // The accept commits the lobby; the game row is written by the module
+  // listener that follows, after the commit and on another thread. A client
+  // learns of it from its own topic; here the REST read stands in — and its
+  // latency is the event pipeline's, worth a line in the log.
+  const acceptedAt = Date.now();
+  let gameRes = http.get(HTTP_URL + '/game/' + gameId);
+  for (let i = 0; i < 40 && gameRes.status !== 200; i++) {
+    sleep(0.25);
+    gameRes = http.get(HTTP_URL + '/game/' + gameId);
+  }
+  must(gameRes.status === 200, 'the game exists after the accept', 'HTTP ' + gameRes.status + ' after ' + (Date.now() - acceptedAt) + ' ms');
+  console.log('canary: game ' + gameId + ' created ' + (Date.now() - acceptedAt) + ' ms after the accept');
 
   // --- the game itself, over two STOMP sessions -----------------------------
   const wsW = new WebSocket(WS_URL + '?token=' + white);
