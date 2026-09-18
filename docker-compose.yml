@@ -303,6 +303,9 @@ services:
       - CLIENT_ERRORS_SWEEP_RATE
       - CLIENT_ERRORS_MAX_PER_MINUTE
       - CLIENT_ERRORS_GLOBAL_MAX_PER_MINUTE
+      # The deploy canary's two accounts (`email:password,email:password`),
+      # provisioned at boot; scripts/canary.sh reads the same variable.
+      - SERVICE_ACCOUNTS
       # Sponsor money (both ANDed with money.enforce) and the consent decision.
       - SPONSOR_ENFORCE
       - SPONSOR_FEE_BPS

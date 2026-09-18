@@ -561,6 +561,12 @@ client-errors:
   max-per-minute: ${CLIENT_ERRORS_MAX_PER_MINUTE:60}
   global-max-per-minute: ${CLIENT_ERRORS_GLOBAL_MAX_PER_MINUTE:600}
 
+# Accounts the platform runs for itself — the deploy canary's two players.
+# `email:password` entries, comma-separated; provisioned confirmed, enabled and
+# marked SERVICE at boot (ServiceAccountProvisioner). Empty = none.
+service-accounts:
+  accounts: ${SERVICE_ACCOUNTS:}
+
 anticheat:
   enabled: ${ANTICHEAT_ENABLED:true}
 

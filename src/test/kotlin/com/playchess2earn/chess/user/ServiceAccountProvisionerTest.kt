@@ -1,0 +1,161 @@
+package com.playchess2earn.chess.user
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import org.springframework.boot.DefaultApplicationArguments
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.security.crypto.password.PasswordEncoder
+import java.util.Date
+
+/**
+ * The accounts the platform runs for itself — the deploy canary's two
+ * players — come from one environment variable and exist by the time the
+ * first request is served. Nothing else creates a confirmed account without
+ * a mailbox, and nothing else may.
+ */
+class ServiceAccountProvisionerTest {
+    private val userRepository = mock(UserRepository::class.java)
+
+    private val passwordEncoder =
+        mock(PasswordEncoder::class.java).also {
+            given(it.encode(anyString())).willAnswer { "bcrypt(${it.getArgument<String>(0)})" }
+        }
+
+    private fun provisioner(vararg accounts: String) =
+        ServiceAccountProvisioner(userRepository, passwordEncoder, ServiceAccountsProperties(accounts.toList()))
+
+    private fun saved(): List<User> {
+        @Suppress("UNCHECKED_CAST")
+        val captor = ArgumentCaptor.forClass(User::class.java) as ArgumentCaptor<User>
+
+        verify(userRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture())
+
+        return captor.allValues
+    }
+
+    private fun <T> nn(value: T?): T = value!!
+
+    @Test
+    fun `an account that does not exist is created confirmed, enabled and onboarded`() {
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("canary-white@pc2e.local:Wh1te-Pass-word!").run(DefaultApplicationArguments())
+
+        val user = saved().single()
+
+        assertThat(user.email).isEqualTo("canary-white@pc2e.local")
+        assertThat(user.nickname).isEqualTo("canary-white")
+        assertThat(user.password).isEqualTo("bcrypt(Wh1te-Pass-word!)")
+        assertThat(user.provider).isEqualTo(AuthProvider.LOCAL)
+        assertThat(user.roles).containsExactlyInAnyOrder(UserRole.USER, UserRole.SERVICE)
+        assertThat(user.enabled).isTrue()
+        assertThat(user.emailConfirmedAt).isNotNull()
+        assertThat(user.onboardingCompletedAt).isNotNull()
+    }
+
+    @Test
+    fun `a password with a colon in it is taken whole`() {
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("canary-black@pc2e.local:a:b:c").run(DefaultApplicationArguments())
+
+        assertThat(saved().single().password).isEqualTo("bcrypt(a:b:c)")
+    }
+
+    @Test
+    fun `an existing account gets the new password and the marker, and keeps what it had`() {
+        val existing =
+            User(
+                id = 7L,
+                email = "canary-white@pc2e.local",
+                nickname = "canary-white",
+                password = "bcrypt(old)",
+                provider = AuthProvider.LOCAL,
+                roles = listOf(UserRole.USER),
+                enabled = false,
+                country = "UA",
+                rating = 1700,
+            )
+
+        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(existing)
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("canary-white@pc2e.local:new-pass-word").run(DefaultApplicationArguments())
+
+        val user = saved().single()
+
+        assertThat(user.id).isEqualTo(7L)
+        assertThat(user.password).isEqualTo("bcrypt(new-pass-word)")
+        assertThat(user.roles).containsExactlyInAnyOrder(UserRole.USER, UserRole.SERVICE)
+        assertThat(user.enabled).isTrue()
+        assertThat(user.emailConfirmedAt).isNotNull()
+        assertThat(user.country).isEqualTo("UA")
+        assertThat(user.rating).isEqualTo(1700)
+    }
+
+    @Test
+    fun `an account that is already in order is left alone`() {
+        val inOrder =
+            User(
+                id = 7L,
+                email = "canary-white@pc2e.local",
+                nickname = "canary-white",
+                password = "bcrypt(pass-word)",
+                provider = AuthProvider.LOCAL,
+                roles = listOf(UserRole.USER, UserRole.SERVICE),
+                enabled = true,
+                emailConfirmedAt = Date(),
+                onboardingCompletedAt = Date(),
+            )
+
+        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(inOrder)
+        given(passwordEncoder.matches("pass-word", "bcrypt(pass-word)")).willReturn(true)
+
+        provisioner("canary-white@pc2e.local:pass-word").run(DefaultApplicationArguments())
+
+        verify(userRepository, never()).save(any(User::class.java))
+    }
+
+    @Test
+    fun `nothing configured, nothing touched`() {
+        provisioner().run(DefaultApplicationArguments())
+
+        verify(userRepository, never()).save(any(User::class.java))
+        verify(userRepository, never()).findByEmail(anyString())
+    }
+
+    @Test
+    fun `a nickname somebody else holds is not taken over`() {
+        given(userRepository.findByNickname("canary-white"))
+            .willReturn(User(id = 99L, email = "someone@example.com", nickname = "canary-white", roles = listOf(UserRole.USER)))
+
+        provisioner("canary-white@pc2e.local:pass-word").run(DefaultApplicationArguments())
+
+        verify(userRepository, never()).save(any(User::class.java))
+    }
+
+    @Test
+    fun `a malformed entry is skipped and the rest are provisioned`() {
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("no-colon-here", "canary-black@pc2e.local:pass-word").run(DefaultApplicationArguments())
+
+        assertThat(saved().map { it.email }).containsExactly("canary-black@pc2e.local")
+    }
+
+    @Test
+    fun `losing the race to the other replica is not a failure`() {
+        given(userRepository.save(any(User::class.java))).willThrow(DataIntegrityViolationException("users_email_key"))
+
+        provisioner("canary-white@pc2e.local:pass-word", "canary-black@pc2e.local:pass-word").run(DefaultApplicationArguments())
+
+        verify(userRepository, org.mockito.Mockito.times(2)).save(any(User::class.java))
+    }
+}
