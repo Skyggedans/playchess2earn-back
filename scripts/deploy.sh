@@ -6,21 +6,25 @@
 # Deploying Updates & Rollback": pull, refresh the submodule, pre-flight the
 # merged compose config, keep a rollback tag, build (never through a pipe),
 # dump the database when the pull brought migrations, raise the maintenance
-# wall (optional), recreate, wait for every replica to report readiness, lower
-# the wall, restart the frontend nginx (it resolves `pc2e` once at start), and
-# verify the release through the public API.
+# wall (optional), recreate, wait for every replica to report readiness, play
+# the canary game (scripts/canary.sh — two service accounts, three moves and a
+# resignation over STOMP; a failure rolls the images back), lower the wall,
+# restart the frontend nginx (it resolves `pc2e` once at start), and verify the
+# release through the public API.
 #
 # Usage, from anywhere:
 #   scripts/deploy.sh                 # update the backend
 #   scripts/deploy.sh --maintenance   # …behind the maintenance wall (needs PC2E_ADMIN_TOKEN)
 #   scripts/deploy.sh --web           # …and rebuild + restart the web frontend as well
+#   scripts/deploy.sh --no-canary     # …without the canary game (and without its rollback)
 #   scripts/deploy.sh --dry-run       # print what would run; only read-only checks execute
 #   scripts/deploy.sh --rollback <tag>  # put a previous image back (tags are printed by every deploy)
 #
 # Environment / .env keys it reads: COMPOSE_FILE (defaults to the prod file
 # set), API_DOMAIN (default api.playchess2earn.com), BACKUP_DIR (default
 # /var/backups/pc2e), WEB_CHECKOUT (default ../playchess2earn), PC2E_ADMIN_TOKEN
-# (only with --maintenance).
+# (only with --maintenance), SERVICE_ACCOUNTS (the canary's two accounts; unset
+# = the canary is skipped with a warning).
 set -euo pipefail
 
 CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +37,7 @@ WEB=false
 FORCE=false
 SKIP_BUILD=false
 ALWAYS_BACKUP=false
+CANARY=true
 ROLLBACK_TAG=""
 
 usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -45,6 +50,7 @@ while [[ $# -gt 0 ]]; do
         --force) FORCE=true ;;
         --skip-build) SKIP_BUILD=true ;;
         --always-backup) ALWAYS_BACKUP=true ;;
+        --no-canary) CANARY=false ;;
         --rollback) shift; ROLLBACK_TAG="${1:?--rollback needs a tag}" ;;
         -h|--help) usage ;;
         *) echo "unknown option: $1" >&2; usage 2 ;;
@@ -143,6 +149,52 @@ verify_release() {
     done
 }
 
+# --- Canary --------------------------------------------------------------------
+# The service accounts act behind the maintenance wall, but nobody logs in
+# behind it: the tokens are taken BEFORE the wall goes up, on the build that is
+# still running, and handed to the game AFTER the new one is ready.
+CANARY_TOKEN_A="${CANARY_TOKEN_A:-}"
+CANARY_TOKEN_B="${CANARY_TOKEN_B:-}"
+
+canary_login() {
+    $CANARY || return 0
+    local accounts; accounts="$(env_value SERVICE_ACCOUNTS)"
+    if [[ -z "$accounts" ]]; then
+        warn "SERVICE_ACCOUNTS is not set in .env — no canary game after this deploy (see docs/deploy-canary.md)"
+        CANARY=false
+        return 0
+    fi
+    if $DRY_RUN; then
+        echo "   would log the two service accounts in at https://$API_DOMAIN/auth/login and keep their tokens for the canary"
+        return 0
+    fi
+    local entry email password token n=0
+    IFS=',' read -r -a entries <<<"$accounts"
+    for entry in "${entries[@]}"; do
+        email="${entry%%:*}"; password="${entry#*:}"
+        # The password goes through stdin, not the command line.
+        token="$(curl -fsS --max-time 10 -X POST "https://$API_DOMAIN/auth/login" -H 'Content-Type: application/json'             --data @- <<<"$(jq -cn --arg u "$email" --arg p "$password" '{username:$u,password:$p}')" | jq -r '.accessToken // empty')" || token=""
+        if [[ -z "$token" ]]; then
+            warn "canary account $email cannot log in on the running build (first deploy of the accounts, or a wrong password) — no canary game this time"
+            CANARY=false
+            return 0
+        fi
+        n=$((n + 1))
+        if [[ $n -eq 1 ]]; then CANARY_TOKEN_A="$token"; else CANARY_TOKEN_B="$token"; break; fi
+    done
+    [[ -n "$CANARY_TOKEN_B" ]] || { warn "SERVICE_ACCOUNTS needs two accounts — no canary game this time"; CANARY=false; }
+    export CANARY_TOKEN_A CANARY_TOKEN_B
+}
+
+# Plays the game against the fresh replicas; returns its exit code.
+canary_play() {
+    if $DRY_RUN; then
+        echo "   would play the canary game: scripts/canary.sh --base https://$API_DOMAIN"
+        return 0
+    fi
+    TOKEN_A="$CANARY_TOKEN_A" TOKEN_B="$CANARY_TOKEN_B" scripts/canary.sh --base "https://$API_DOMAIN"
+}
+
 # --- Rollback ---------------------------------------------------------------------
 if [[ -n "$ROLLBACK_TAG" ]]; then
     log "Rollback to image tag $ROLLBACK_TAG"
@@ -154,6 +206,14 @@ if [[ -n "$ROLLBACK_TAG" ]]; then
     warn "migrations applied by the newer build stay applied; Flyway ignores future versions but the old code must tolerate the schema"
     run docker compose up -d --no-build
     $DRY_RUN || wait_ready
+    if [[ -n "$CANARY_TOKEN_A" ]]; then
+        log "Canary game on the rolled-back build (informational)"
+        canary_play || warn "the canary fails on the rolled-back build as well — the problem is not the release"
+    fi
+    if $MAINTENANCE; then
+        log "Lower the maintenance wall"
+        maintenance lower
+    fi
     $DRY_RUN || verify_release
     exit 0
 fi
@@ -228,6 +288,11 @@ else
     echo "   no new migration files between $OLD_SHA and $NEW_SHA; skipping the dump (use --always-backup to force one)"
 fi
 
+if $CANARY; then
+    log "Canary: log the service accounts in on the running build"
+    canary_login
+fi
+
 if $MAINTENANCE; then
     log "Raise the maintenance wall (records a window, so the stale-game sweep does not blame players)"
     maintenance raise
@@ -240,6 +305,16 @@ if ! $DRY_RUN; then
     log "Wait for readiness on every replica"
     wait_ready
     echo "   Flyway: $(docker compose logs --since 15m pc2e 2>/dev/null | grep -oE 'Successfully (validated|applied) [0-9]+ migrations?[^,]*|Schema "public" is up to date' | sort -u | tr '\n' ';')"
+fi
+
+if $CANARY; then
+    log "Canary: play a game on the new build (behind the wall, if one is up)"
+    if ! canary_play; then
+        warn "the canary game failed on $NEW_SHA — rolling back to $OLD_SHA"
+        # The rollback branch runs in a fresh process; the tokens travel in the
+        # environment, the wall flag on the command line so it is lowered after.
+        exec "$0" --rollback "$OLD_SHA" $($MAINTENANCE && echo --maintenance)
+    fi
 fi
 
 if $MAINTENANCE; then
