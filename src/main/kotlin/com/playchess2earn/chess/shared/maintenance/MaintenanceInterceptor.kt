@@ -2,9 +2,13 @@ package com.playchess2earn.chess.shared.maintenance
 
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.isService
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.http.HttpStatus
+import org.springframework.security.core.Authentication
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.web.servlet.HandlerInterceptor
 
@@ -40,6 +44,10 @@ class MaintenanceInterceptor(
 
         if (isExempt(request.requestURI)) return true
 
+        // The deploy canary plays its game behind the wall, before real
+        // players are let back in — that is what makes it a canary.
+        if (isServiceAccount(SecurityContextHolder.getContext().authentication)) return true
+
         throw CodedApiException(
             HttpStatus.SERVICE_UNAVAILABLE,
             ApiErrorCode.MAINTENANCE,
@@ -65,6 +73,9 @@ class MaintenanceInterceptor(
             // about. The client itself withholds the kinds the outage explains
             // (network, realtime); what it does send is the rest.
             uri == CLIENT_ERRORS_PATH
+
+    private fun isServiceAccount(authentication: Authentication?): Boolean =
+        (authentication?.principal as? UserPrincipal)?.user?.isService == true
 
     private companion object {
         const val STATUS_PATH = "/maintenance/status"

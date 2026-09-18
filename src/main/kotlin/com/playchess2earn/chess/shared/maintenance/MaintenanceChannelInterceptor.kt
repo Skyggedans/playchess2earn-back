@@ -1,11 +1,14 @@
 package com.playchess2earn.chess.shared.maintenance
 
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.isService
 import org.springframework.messaging.Message
 import org.springframework.messaging.MessageChannel
 import org.springframework.messaging.MessageDeliveryException
 import org.springframework.messaging.simp.stomp.StompCommand
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
 import org.springframework.messaging.support.ChannelInterceptor
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.stereotype.Component
 
 
@@ -28,11 +31,19 @@ class MaintenanceChannelInterceptor(
     private val policy: MaintenancePolicy,
 ) : ChannelInterceptor {
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*> {
-        val command = StompHeaderAccessor.wrap(message).command
+        val accessor = StompHeaderAccessor.wrap(message)
+        val command = accessor.command
 
         if (command != StompCommand.CONNECT && command != StompCommand.SEND) return message
 
         if (!policy.isUnderMaintenance()) return message
+
+        // The deploy canary plays behind the wall. The session's principal is
+        // the authentication token the handshake set, as UserActivityInterceptor
+        // unwraps it.
+        val principal = (accessor.user as? UsernamePasswordAuthenticationToken)?.principal
+
+        if ((principal as? UserPrincipal)?.user?.isService == true) return message
 
         // A STOMP ERROR frame carrying the same code the REST side uses, so the
         // client branches on one value however it found out.

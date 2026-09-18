@@ -2,16 +2,22 @@ package com.playchess2earn.chess.shared.maintenance
 
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.http.HttpStatus
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 
 
 class MaintenanceInterceptorTest {
@@ -57,5 +63,35 @@ class MaintenanceInterceptorTest {
     fun `a lookalike path is still refused`() {
         assertThatThrownBy { interceptor().preHandle(requestTo("/maintenance/status/x"), response, Any()) }
             .isInstanceOf(CodedApiException::class.java)
+    }
+
+    /**
+     * The deploy canary plays its game behind the wall, before real players
+     * are let back in — that is the point of a canary. Its accounts carry
+     * SERVICE; a plain USER behind the wall is still refused.
+     */
+    @Test
+    fun `a service account passes the wall`() {
+        signedInAs(UserRole.USER, UserRole.SERVICE)
+
+        assertThat(interceptor().preHandle(requestTo("/lobby"), response, Any())).isTrue()
+    }
+
+    @Test
+    fun `a signed-in player does not`() {
+        signedInAs(UserRole.USER)
+
+        assertThatThrownBy { interceptor().preHandle(requestTo("/lobby"), response, Any()) }
+            .isInstanceOf(CodedApiException::class.java)
+    }
+
+    @AfterEach
+    fun signOut() = SecurityContextHolder.clearContext()
+
+    private fun signedInAs(vararg roles: UserRole) {
+        val principal = UserPrincipal(User(id = 1L, email = "c@pc2e.local", nickname = "canary", roles = roles.toList()))
+
+        SecurityContextHolder.getContext().authentication =
+            UsernamePasswordAuthenticationToken(principal, "", principal.authorities)
     }
 }
