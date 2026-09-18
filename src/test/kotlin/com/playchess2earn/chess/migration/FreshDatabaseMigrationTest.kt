@@ -66,7 +66,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..120).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..121).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -136,6 +136,7 @@ class FreshDatabaseMigrationTest {
         // with FORFEIT; V66 puts MODERATOR into user_roles_roles_check. A
         // bootstrap that carried games_status_check itself would have failed
         // V8 — this pins that the chain, not the bootstrap, owns those lists.
+        // V121 adds SERVICE to user_roles_roles_check the same way.
         fun definition(name: String): String =
             jdbc.queryForObject(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?",
@@ -145,7 +146,7 @@ class FreshDatabaseMigrationTest {
 
         assertThat(definition("games_status_check")).contains("FORFEIT")
         assertThat(definition("game_rounds_status_check")).contains("FORFEIT")
-        assertThat(definition("user_roles_roles_check")).contains("MODERATOR")
+        assertThat(definition("user_roles_roles_check")).contains("MODERATOR", "SERVICE")
         assertThat(definition("notifications_type_check")).contains("KYC_REJECTED")
         assertThat(definition("lobby_type_check")).contains("TOURNAMENT")
     }
