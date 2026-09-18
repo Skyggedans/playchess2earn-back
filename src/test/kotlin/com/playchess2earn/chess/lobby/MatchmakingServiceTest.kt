@@ -123,6 +123,19 @@ class MatchmakingServiceTest {
     // ---------- searching ----------
 
     @Test
+    fun `a service account never enters the queue`() {
+        // The deploy canary's players are hidden from every public list; a
+        // pairing with a real player would be a game that player cannot find.
+        val canary = User(id = 9L, email = "canary-white@pc2e.local", nickname = "canary-white", roles = listOf(UserRole.USER, UserRole.SERVICE))
+
+        assertThatThrownBy { service.startSearch(canary, search(bet = BigDecimal.ZERO)) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Service accounts play only each other")
+
+        assertThat(store.seekOfUser(9L)).isNull()
+    }
+
+    @Test
     fun `an empty pool leaves the seeker searching and moves no money`() {
         val state = service.startSearch(alice, search())
 

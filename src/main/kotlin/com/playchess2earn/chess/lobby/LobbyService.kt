@@ -17,6 +17,7 @@ import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.user.isService
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
@@ -68,6 +69,36 @@ class LobbyService(
 
         if (accountLockProvider.lockFor(userId) != null) {
             throw ApiException(HttpStatus.LOCKED, "Your account is locked")
+        }
+    }
+
+    /**
+     * A service account — the deploy canary's player — plays only the other
+     * service account, for nothing, by private challenge. Their games are
+     * hidden from every public list, and a hidden game against a real player
+     * would be one that player cannot find again; a stake would move money
+     * for a game nobody is watching.
+     */
+    private fun requireServicePairing(
+        user: User,
+        createDto: LobbyGameCreateDto,
+    ) {
+        if (!user.isService) return
+
+        val opponent = createDto.nicknameToChallenge?.let { userRepository.findByNickname(it) }
+
+        if (createDto.type != GameType.CHALLENGE || createDto.bet.signum() != 0 || opponent?.isService != true) {
+            throw ApiException(HttpStatus.BAD_REQUEST, SERVICE_ACCOUNTS_ONLY)
+        }
+    }
+
+    /** The other half of [requireServicePairing]: a service account's board seats only service accounts. */
+    private fun requireServicePairing(
+        user: User,
+        lobby: LobbyGame,
+    ) {
+        if (user.isService != lobby.creator.isService) {
+            throw ApiException(HttpStatus.BAD_REQUEST, SERVICE_ACCOUNTS_ONLY)
         }
     }
 
@@ -194,6 +225,7 @@ class LobbyService(
         createDto: LobbyGameCreateDto,
     ): LobbyGameDto {
         requireUnlocked(user)
+        requireServicePairing(user, createDto)
 
         geoGuard.requireStakesAllowed(createDto.bet)
         responsibleGuard.requireStakeAllowed(user.id, createDto.bet)
@@ -293,6 +325,8 @@ class LobbyService(
         if (lobby.type == GameType.CHALLENGE && lobby.nicknameToChallenge != user.nickname) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Unable to accept game")
         }
+
+        requireServicePairing(user, lobby)
 
         // The one that gets forgotten. Joining somebody else's staked board is the
         // same act as posting one, and it is the path a blocked visitor reaches
@@ -657,6 +691,7 @@ class LobbyService(
     }
 
     companion object {
+        const val SERVICE_ACCOUNTS_ONLY = "Service accounts play only each other"
         private const val TOPIC_LOBBY = "/topic/lobby"
         private const val TOPIC_LOBBY_FILTER_ID = "/topic/lobby/filter/%s"
         private const val CACHE_FILTER_NAME = "filters"

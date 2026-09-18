@@ -100,6 +100,10 @@ class User(
     val onboardingCompletedAt: Date? = null,
 ) : AbstractEntity()
 
+/** Whether this is an account the platform runs for itself — see [UserRole.SERVICE]. */
+val User.isService: Boolean
+    get() = UserRole.SERVICE in roles
+
 fun User.copy(
     email: String = this.email,
     nickname: String = this.nickname,
