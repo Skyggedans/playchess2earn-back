@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.rating.PlayerTitle
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import jakarta.persistence.criteria.Predicate
 import org.springframework.data.domain.Sort
 import org.springframework.data.jpa.domain.Specification
@@ -31,6 +32,8 @@ object PlayerSpecifications {
             val predicates = mutableListOf<Predicate>()
 
             predicates += cb.isTrue(root.get<Boolean>("enabled"))
+            // The platform's own service accounts (the deploy canary) are not players.
+            predicates += cb.isNotMember(UserRole.SERVICE, root.get<Collection<UserRole>>("roles"))
 
             filter.ratingMin?.let {
                 predicates += cb.greaterThanOrEqualTo(root.get<Int>("rating"), it)

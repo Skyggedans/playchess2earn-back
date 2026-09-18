@@ -144,7 +144,7 @@ class PlayerService(
 
     /** Headline counts for the leaderboard hero: total active players and how many are connected right now. */
     fun getStats(): PlayersStatsDto = PlayersStatsDto(
-        total = userRepository.countByEnabledTrue(),
+        total = userRepository.countVisible(),
         online = onlinePresenceService.onlineUserIds().size,
     )
 

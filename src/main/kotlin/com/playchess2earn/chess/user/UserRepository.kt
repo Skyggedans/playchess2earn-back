@@ -20,12 +20,29 @@ interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<U
 
     fun existsByNicknameIgnoreCase(nickname: String): Boolean
 
-    /** Active players — the leaderboard "players total". */
-    fun countByEnabledTrue(): Long
+    /**
+     * Active players — the leaderboard "players total". Enabled, and not an
+     * account the platform runs for itself ([UserRole.SERVICE]).
+     */
+    @Query(
+        """
+        select count(u) from User u
+        where u.enabled = true
+          and not exists (select 1 from User s join s.roles r where s = u and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+        """,
+    )
+    fun countVisible(): Long
 
-    /** Nicknames of enabled users, highest-rated first — paginated for the SEO sitemap. */
-    @Query("select u.nickname from User u where u.enabled = true order by u.rating desc")
-    fun findEnabledNicknames(pageable: Pageable): List<String>
+    /** Nicknames of visible users, highest-rated first — paginated for the SEO sitemap. */
+    @Query(
+        """
+        select u.nickname from User u
+        where u.enabled = true
+          and not exists (select 1 from User s join s.roles r where s = u and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+        order by u.rating desc
+        """,
+    )
+    fun findVisibleNicknames(pageable: Pageable): List<String>
 
     /** Nicknames of users holding [role] — the Tribunal reviewer pool for MODERATOR. */
     @Query("select u.nickname from User u join u.roles r where r = :role")

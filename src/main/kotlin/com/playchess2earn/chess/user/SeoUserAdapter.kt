@@ -33,7 +33,7 @@ class SeoUserAdapter(
     }
 
     override fun enabledNicknames(page: Int, size: Int): List<String> =
-        userRepository.findEnabledNicknames(PageRequest.of(page, size))
+        userRepository.findVisibleNicknames(PageRequest.of(page, size))
 
-    override fun countEnabled(): Long = userRepository.countByEnabledTrue()
+    override fun countEnabled(): Long = userRepository.countVisible()
 }

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.user.UserRole
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
@@ -51,10 +52,16 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findStaleInProgressIds(statuses: List<GameStatus>, threshold: Date): List<String>
 
+    /**
+     * The live feed. A board of the platform's own service accounts — the
+     * deploy canary — is not one to watch; see [UserRole.SERVICE].
+     */
     @Query(
         """
         select g from Game g
         where g.status in :statuses
+          and not exists (select 1 from User u join u.roles r where u = g.lobby.whitePlayer and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+          and not exists (select 1 from User u join u.roles r where u = g.lobby.blackPlayer and r = com.playchess2earn.chess.user.UserRole.SERVICE)
         order by (g.lobby.bet + g.lobby.commission) desc, g.updatedAt desc
         """
     )
@@ -118,7 +125,14 @@ interface GameRepository : JpaRepository<Game, String> {
      * different filter would describe a different platform than the one on
      * screen.
      */
-    @Query("select count(g) from Game g where g.status in :statuses")
+    @Query(
+        """
+        select count(g) from Game g
+        where g.status in :statuses
+          and not exists (select 1 from User u join u.roles r where u = g.lobby.whitePlayer and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+          and not exists (select 1 from User u join u.roles r where u = g.lobby.blackPlayer and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+        """
+    )
     fun countRunning(statuses: List<GameStatus>): Long
 
     fun findAllByLobbyCreatorIdAndStatusInOrderByUpdatedAtDesc(
@@ -302,10 +316,12 @@ interface GameRepository : JpaRepository<Game, String> {
             select l.white_player_id as "userId", g.id as "gameId"
             from lobby l join games g on g.id = l.id
             where g.status in (:statuses) and l.white_player_id is not null
+              and not exists (select 1 from user_roles ur where ur.user_id = l.white_player_id and ur.roles = 'SERVICE')
             union all
             select l.black_player_id as "userId", g.id as "gameId"
             from lobby l join games g on g.id = l.id
             where g.status in (:statuses) and l.black_player_id is not null
+              and not exists (select 1 from user_roles ur where ur.user_id = l.black_player_id and ur.roles = 'SERVICE')
         """,
     )
     fun findPlayingSeats(statuses: Collection<String>): List<PlayingSeatRow>
