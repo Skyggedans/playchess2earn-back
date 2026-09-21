@@ -346,6 +346,15 @@ services:
       - KYC_PURGE_CRON
       - PUZZLE_IMPORT_ENABLED
       - PUZZLE_IMPORT_SOURCE
+      # Boot-time repairs: APPLY (default), DRY_RUN or OFF, for all or for one
+      # (BACKFILL_RUNNERS_<NAME>); every run is journalled in backfill_runs.
+      - BACKFILL_MODE
+      - BACKFILL_JOURNAL_LIMIT
+      - BACKFILL_RUNNERS_GAMEDURATION
+      - BACKFILL_RUNNERS_SERIESSCORE
+      - BACKFILL_RUNNERS_RATINGHISTORY
+      - BACKFILL_RUNNERS_SERVICEACCOUNTS
+      - BACKFILL_RUNNERS_PUZZLEIMPORT
     # Readiness, not liveness: Boot reports ACCEPTING_TRAFFIC only after
     # Flyway, Hibernate's schema update and every startup runner are done.
     # Traefik's docker provider skips a container that is not healthy, which is

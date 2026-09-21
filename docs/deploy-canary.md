@@ -90,3 +90,11 @@ deploy), the canary is skipped with a warning rather than failing the deploy.
    the running build yet) and the new build provisions them at boot; check the
    log line `Provisioned service account canary-white (…)`.
 3. `scripts/canary.sh` by hand once — green means the next deploy is covered.
+
+## After the deploy: what the new build changed in the data
+
+Every boot-time repair (backfills, the service-account provisioning, the puzzle
+import) journals its run in `backfill_runs` — `GET /admin/backfills` as ADMIN,
+or the SQL in `docs/backfills.md`. A deploy that ships a changed repair is
+worth a look before it writes: `BACKFILL_MODE=DRY_RUN` on the first replica, or
+`POST /admin/backfills/<name>/dry-run` on the running one, then `APPLY`.
