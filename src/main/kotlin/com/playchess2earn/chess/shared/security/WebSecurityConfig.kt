@@ -85,6 +85,9 @@ class WebSecurityConfig(
                 // exempt from the wall itself — otherwise the switch would be on
                 // the inside of the door it locks.
                 authorize("/admin/maintenance", hasAuthority(UserRole.ADMIN.name))
+                // The journal of boot-time repairs and a dry run on demand: what a
+                // deploy changed in the data, and what the next one would.
+                authorize("/admin/backfills/**", hasAuthority(UserRole.ADMIN.name))
                 // The jurisdiction wall is the first thing a blocked visitor sees,
                 // before any account exists.
                 authorize("/geo/status", permitAll)
