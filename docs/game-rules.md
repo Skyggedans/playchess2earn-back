@@ -48,6 +48,7 @@ frozen client, not a rule of the game).
 | GR-CLOCK-02 | Only the side to move is on the clock, counting down from the value the frame carried, measured from when the frame landed. | — | clock_start_test.dart · `once both have moved, the side to move is on the clock` |
 | GR-CLOCK-03 | Giving time (+15 s) credits the opponent's clock, never your own. | GameServiceAddTimeTest#credits the opponent's clock and never your own | — |
 | GR-CLOCK-04 | A timer deadline settles nothing on a board that is no longer in progress; it is dropped, never carried into the next round. | GameServiceStaleDeadlineTest#a deadline that outlived its game is dropped, not kept for the next round | — |
+| GR-CLOCK-05 | Giving time is additive: every delivered gift counts, at most five per player per round, and the client asks once per answer. | GameCommandIdempotencyTest#a second gift of time is a second gift, and the sixth is nothing | game_controls_test.dart · `+15 asks once per answer` |
 
 ## Rounds
 
@@ -98,6 +99,8 @@ frozen client, not a rule of the game).
 | GR-INTER-05 | An accepted draw ends the game by agreement and names who proposed it. | GameServiceCancelTest#an accepted draw offer is named an agreement, and names who offered it | — |
 | GR-INTER-06 | A draw decline needs a standing offer and cannot touch a finished board. | GameServiceDrawOfferTest#a draw decline cannot touch a finished board | — |
 | GR-INTER-07 | A spectator is never asked to answer an offer. | — | draw_offer_test.dart · `a spectator has no offer to answer` |
+| GR-INTER-08 | An interaction delivered twice is applied once: the second delivery is refused before it writes anything. | GameCommandIdempotencyTest#a second delivery of an interaction is refused before it writes | — |
+| GR-INTER-09 | A move delivered twice is applied once: the second delivery is refused before it writes anything. | GameCommandIdempotencyTest#a second delivery of a move is refused before it writes | — |
 
 ## Presence
 
@@ -122,12 +125,12 @@ task; when its test lands, it joins the table above.
   GR-CLOCK-01/02 have no backend test.
 - A rematch resets both clocks and the board to the lobby's base time and the
   start position.
-- A second offer while one stands is refused as OFFER_ALREADY_SENT — GR-INTER-04
-  has no backend test.
 - A loss on time credits the winner with the round; a draw credits neither side
   (both repositories).
 - The series score survives a round change (both repositories).
-- Takeback (REVERT_MOVE) is untested anywhere.
+- Takeback (REVERT_MOVE): the server's offer, grant and decline — and their
+  second deliveries — are pinned by GameCommandIdempotencyTest; the client's undo
+  branch (a REVERT_MOVE frame taking the last ply off the board) is not.
 - What the server sends on SUBSCRIBE; that the client's `requestSnapshot`
   actually retakes the subscription.
 - Presence is cleared on every ending, not only a forfeit; `POST
