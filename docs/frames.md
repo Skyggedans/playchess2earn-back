@@ -78,3 +78,24 @@ The backend counts those reports on `pc2e_game_desync_total`
 it and the Prometheus rule `GameBoardDesync` (`monitoring/alerts.yml`) fires on
 `increase(pc2e_game_desync_total[5m]) > 0`. Zero is the only good number; the
 reports themselves are at `GET /admin/client-errors?kind=REALTIME`.
+
+## The frozen client
+
+The desync check sees a board that disagrees with the server; it does not see
+a board that agrees and a client that has gone silent — which is what 9je9uqI5
+looked like from the server: white had ~154 s, made no move, lost on time, and
+the sweep called it a timeout like any other.
+
+The timeout sweep (`GameService.checkGameTimers`) now hands
+`GameTimeoutMetrics` the facts of every loss on the clock — whose clock, how
+much was on it when the deadline was armed, how long they had been silent,
+whether their session was up — and `pc2e_game_timeouts_total{kind}` tells three
+cases apart: `clock` (less than `GAME_TIMEOUT_FROZEN_CLOCK`, default 60 s, left:
+time trouble), `frozen` (that much or more, session alive, no move: the client
+froze — also a WARN line naming the game), `offline` (plenty of time, no
+session: the disconnect forfeit should have settled it first, so a count here
+is the two paths disagreeing). The dashboard's "Frozen clients / 5m" and
+"Timeouts / 5m by kind" panels show them; the rule `GameFrozenClient` fires on
+`increase(pc2e_game_timeouts_total{kind="frozen"}[5m]) > 0`. With
+`GAME_DISCONNECT_ENABLED=false` no grace window is ever armed, and every
+timeout with a live-looking session counts as `frozen`.
