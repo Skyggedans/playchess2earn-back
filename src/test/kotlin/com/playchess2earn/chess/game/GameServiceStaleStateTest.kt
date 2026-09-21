@@ -22,6 +22,7 @@ import org.mockito.Mockito.verify
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.security.core.Authentication
@@ -126,6 +127,23 @@ class GameServiceStaleStateTest {
             .isInstanceOf(GameException::class.java)
             .extracting("code")
             .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+    }
+
+    @Test
+    fun `a move whose row collided with a concurrent one is refused as stale`() {
+        // Two deliveries of one move in flight: both compute the same (game,
+        // round, number) for their row, and the one that inserts second hits the
+        // primary key before the games row's version is ever compared.
+        given(self.persistMove(nn(any()), anyString(), nn(any())))
+            .willThrow(DataIntegrityViolationException("duplicate key value violates unique constraint \"game_moves_pkey\""))
+        given(self.getGame("g1")).willReturn(currentFrame)
+
+        assertThatThrownBy { service.move(authentication, "g1", move) }
+            .isInstanceOf(GameException::class.java)
+            .extracting("code")
+            .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+
+        assertThat(publishedTo("/topic/game/g1")).contains(currentFrame)
     }
 
     @Test

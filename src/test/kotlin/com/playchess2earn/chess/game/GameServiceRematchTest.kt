@@ -208,6 +208,20 @@ class GameServiceRematchTest {
     }
 
     @Test
+    @GameRule("GR-INTER-13")
+    fun `a board that ended with a draw offer standing can still be rematched`() {
+        // The flag fell while a draw offer was on the table: the offer's name is
+        // still on the row. A finished board carries only a rematch offer, so
+        // that leftover must not read as one already standing.
+        val leftover = drawnBoard(status = GameStatus.TIMEOUT).copy(offerNickname = "u2", rematchOffered = null)
+
+        val offered = service.rematch(offer(), white, leftover)
+
+        assertThat(offered.rematchOffered).isTrue()
+        assertThat(offered.offerNickname).isEqualTo("u1")
+    }
+
+    @Test
     fun `declining a standing rematch offer clears it`() {
         val declined = service.rematch(cancel(), black, offered())
 

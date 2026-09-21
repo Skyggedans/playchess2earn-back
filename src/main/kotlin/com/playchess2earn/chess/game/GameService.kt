@@ -48,6 +48,7 @@ import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ScanOptions
@@ -858,7 +859,9 @@ class GameService(
      * as jakarta's [OptimisticLockException] (an explicit flush through the
      * shared EntityManager proxy, which Spring does not translate), while a
      * `user_balances` conflict inside the same transaction arrives as Spring's
-     * [OptimisticLockingFailureException] through the repository proxy.
+     * [OptimisticLockingFailureException] through the repository proxy. A third,
+     * [DataIntegrityViolationException], is the same race seen from the
+     * `game_moves` primary key when the two writers are two copies of one move.
      */
     private fun <T> refusingStaleState(
         gameId: String,
@@ -869,6 +872,11 @@ class GameService(
         } catch (e: OptimisticLockException) {
             throw staleState(gameId, e)
         } catch (e: OptimisticLockingFailureException) {
+            throw staleState(gameId, e)
+        } catch (e: DataIntegrityViolationException) {
+            // Two deliveries of one move in flight both compute the same
+            // (game, round, number) for their row; the second insert hits the
+            // primary key before the games row's version is ever compared.
             throw staleState(gameId, e)
         }
 
@@ -1867,7 +1875,11 @@ class GameService(
             GameAction.OFFER -> {
                 requireFinishedBoard(game)
 
-                if (game.offerNickname != null) {
+                // `rematchOffered`, not `offerNickname`: a finished board carries
+                // only a rematch offer, and a draw or takeback offer that was on
+                // the table when the game ended leaves its name on the row —
+                // read as an offer already standing, it made a rematch impossible.
+                if (game.rematchOffered == true) {
                     throw GameException(
                         StompErrorCode.OFFER_ALREADY_SENT,
                         "Offer has been sent",

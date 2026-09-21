@@ -104,6 +104,7 @@ frozen client, not a rule of the game).
 | GR-INTER-10 | Only the player whose turn it is may move. | GameServiceMoveGuardsTest#only the player whose turn it is may move | — |
 | GR-INTER-11 | A move names its ply; a move for a ply the board is not at is refused. | GameServiceMoveGuardsTest#a move names its ply, and a ply the board is not at is refused | game_command_repository_test.dart · `a move names its ply` |
 | GR-INTER-12 | A move made over a standing offer declines it. | GameServiceMoveGuardsTest#a move made over a standing offer declines it | — |
+| GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | — |
 
 ## Presence
 
