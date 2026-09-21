@@ -425,6 +425,18 @@ logging:
     org.springframework.security: DEBUG
     org.springframework.security.oauth2: TRACE
 
+# Boot-time repairs of data — the game-duration and series-score backfills, the
+# rating-history replay, the service-account provisioning, the puzzle import.
+# APPLY writes as they always did and journals every change in backfill_runs;
+# DRY_RUN plans, journals the plan and writes nothing; OFF does not even plan.
+# One repair at a time: BACKFILL_RUNNERS_<NAME>=DRY_RUN (seriesscore,
+# gameduration, ratinghistory, serviceaccounts, puzzleimport).
+backfill:
+  mode: ${BACKFILL_MODE:APPLY}
+  runners: {}
+  # Changes stored per run; the count on the row stays exact past it.
+  journal-limit: ${BACKFILL_JOURNAL_LIMIT:1000}
+
 game:
   stale:
     abandon-after: PT24H

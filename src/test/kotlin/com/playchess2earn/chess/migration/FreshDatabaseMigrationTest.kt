@@ -66,7 +66,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..121).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..122).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -112,9 +112,9 @@ class FreshDatabaseMigrationTest {
                 """.trimIndent(),
             )
 
-        assertThat(sequences).hasSize(71)
+        assertThat(sequences).hasSize(72)
         assertThat(sequences).allSatisfy { assertThat(it["increment_by"]).isEqualTo(50L) }
-        assertThat(sequences.map { it["sequencename"] }).contains("users_seq", "notifications_seq", "tokens_seq", "complaints_seq")
+        assertThat(sequences.map { it["sequencename"] }).contains("users_seq", "notifications_seq", "tokens_seq", "complaints_seq", "backfill_runs_seq")
     }
 
     @Test

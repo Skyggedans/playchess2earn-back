@@ -3,6 +3,7 @@ package com.playchess2earn.chess
 import com.playchess2earn.chess.analysis.AnalysisAutoProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
+import com.playchess2earn.chess.backfill.BackfillProperties
 import com.playchess2earn.chess.chat.ChatLimitsProperties
 import com.playchess2earn.chess.clienterror.ClientErrorProperties
 import com.playchess2earn.chess.collusion.CollusionProperties
@@ -58,6 +59,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     AnalysisAutoProperties::class,
     AnalysisProperties::class,
     AntiCheatProperties::class,
+    BackfillProperties::class,
     ChatLimitsProperties::class,
     ClientErrorProperties::class,
     CollusionProperties::class,

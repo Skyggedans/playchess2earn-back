@@ -118,7 +118,7 @@ class MigrateFromEmptyDatabaseRawTest {
         // a production container with `restart: always` looped on it forever.
         flyway().migrate()
 
-        assertThat(appliedVersions()).isEqualTo((1..121).map { it.toString() })
+        assertThat(appliedVersions()).isEqualTo((1..122).map { it.toString() })
     }
 
     @Test
@@ -142,7 +142,7 @@ class MigrateFromEmptyDatabaseRawTest {
         // The quiet failure this guards against. 27 migrations are guarded on
         // the Hibernate-owned tables and skip without a word when the table is
         // not there yet; a database that ran Flyway before Hibernate reports
-        // V1..V121 applied and lacks idx_games_settled_at, the lobby indexes,
+        // V1..V122 applied and lacks idx_games_settled_at, the lobby indexes,
         // the chat-message indexes and the CHECK rewrites. Only the names
         // themselves tell the two apart.
         flyway().migrate()
@@ -169,16 +169,16 @@ class MigrateFromEmptyDatabaseRawTest {
     }
 
     @Test
-    fun `a replica that lost the race finds the tables and still reaches V121`() {
+    fun `a replica that lost the race finds the tables and still reaches V122`() {
         // Two replicas boot together in production. The one that took the
         // advisory lock second finds `users` already there, returns, and runs
-        // (or finds applied) the same V1..V121 — with no baseline row, because
+        // (or finds applied) the same V1..V122 — with no baseline row, because
         // the history table was created before either callback fired.
         bootstrapByHand()
 
         flyway().migrate()
 
-        assertThat(appliedVersions()).isEqualTo((1..121).map { it.toString() })
+        assertThat(appliedVersions()).isEqualTo((1..122).map { it.toString() })
         assertThat(history().map { it.second }).doesNotContain("BASELINE")
     }
 
@@ -189,7 +189,7 @@ class MigrateFromEmptyDatabaseRawTest {
         // to a production database it must never touch.
         val resolved = flyway().info().all().map { it.version.version }
 
-        assertThat(resolved).isEqualTo((1..121).map { it.toString() })
+        assertThat(resolved).isEqualTo((1..122).map { it.toString() })
     }
 
     companion object {
