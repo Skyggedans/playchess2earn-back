@@ -226,7 +226,7 @@ interface GameRepository : JpaRepository<Game, String> {
      * Ids of matches whose series counters disagree with the decisive rounds
      * they hold — one win per round in [statuses] with a winner — among the
      * matches that could have been undercounted at all: those with a round won
-     * by resignation or checkmate. See [SeriesScoreBackfillRunner]. Ids only:
+     * by resignation or checkmate. See [SeriesScoreBackfill]. Ids only:
      * the caller re-reads what it needs, and a Game brings its whole move list.
      */
     @Query(

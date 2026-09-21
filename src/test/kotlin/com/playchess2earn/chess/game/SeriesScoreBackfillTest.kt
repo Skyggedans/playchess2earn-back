@@ -1,38 +1,41 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.backfill.Change
+import com.playchess2earn.chess.backfill.Plan
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.User
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
-import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import java.math.BigDecimal
+import java.util.Optional
 
 /**
- * What the boot-time backfill does with what the repository hands it: one
- * targeted counter write per miscounted match, and the cached frame of that
- * match dropped so the next SUBSCRIBE reads the corrected score.
+ * What the series-score backfill plans from what the repository hands it —
+ * one raise per miscounted match, never a lowering — and what applying the
+ * plan writes: the targeted counter update and the cached frame dropped so
+ * the next SUBSCRIBE reads the corrected score.
  */
-class SeriesScoreBackfillRunnerTest {
+class SeriesScoreBackfillTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val gameRoundRepository = mock(GameRoundRepository::class.java)
     private val gamesCache = mock(Cache::class.java)
-
     private val cacheManager =
         mock(CacheManager::class.java).also {
             given(it.getCache(anyString())).willReturn(gamesCache)
         }
-
-    private val runner = SeriesScoreBackfillRunner(gameRepository, gameRoundRepository, cacheManager)
+    private val backfill = SeriesScoreBackfill(gameRepository, gameRoundRepository, cacheManager)
 
     private fun game(id: String): Game {
         val creator = mock(User::class.java)
@@ -64,13 +67,21 @@ class SeriesScoreBackfillRunnerTest {
         winner: GameSide?,
     ) = GameRound(game = game, number = number, status = status).also { it.winnerSide = winner }
 
+    private fun candidate(
+        game: Game,
+        rounds: List<GameRound>,
+    ) {
+        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf(game.id))
+        given(gameRepository.findById(game.id)).willReturn(Optional.of(game))
+        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc(game.id)).willReturn(rounds)
+    }
+
     @Test
-    fun `each miscounted match gets the wins its decisive rounds show`() {
+    fun `each miscounted match is planned the wins its decisive rounds show`() {
         val game = game("m1")
 
-        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
-        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
-        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
+        candidate(
+            game,
             listOf(
                 round(game, 1, GameStatus.RESIGN, GameSide.WHITE),
                 round(game, 2, GameStatus.DRAW, null),
@@ -81,8 +92,20 @@ class SeriesScoreBackfillRunnerTest {
             ),
         )
 
-        runner.run(DefaultApplicationArguments())
+        val plan = backfill.plan()
 
+        assertThat(plan.examined).isEqualTo(1)
+        assertThat(plan.changes).containsExactly(Change("m1", mapOf("white" to 0, "black" to 0), mapOf("white" to 2, "black" to 1)))
+        verify(gameRepository, never()).updateSeriesScore(anyString(), anyInt(), anyInt())
+    }
+
+    @Test
+    fun `applying the plan writes the counters and drops the cached frame`() {
+        val plan = Plan(listOf(Change("m1", mapOf("white" to 0, "black" to 0), mapOf("white" to 2, "black" to 1))), 1)
+
+        val applied = backfill.apply(plan)
+
+        assertThat(applied).isEqualTo(plan.changes)
         verify(gameRepository).updateSeriesScore("m1", white = 2, black = 1)
         verify(gamesCache).evict("m1")
     }
@@ -95,19 +118,12 @@ class SeriesScoreBackfillRunnerTest {
         // bug being repaired only ever undercounted, so a repair never lowers.
         val game = game("m1").copy(whitePlayerScore = 2, blackPlayerScore = 1)
 
-        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
-        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
-        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
-            listOf(round(game, 1, GameStatus.RESIGN, GameSide.WHITE)),
-        )
+        candidate(game, listOf(round(game, 1, GameStatus.RESIGN, GameSide.WHITE)))
 
-        runner.run(DefaultApplicationArguments())
+        val plan = backfill.plan()
 
-        verify(
-            gameRepository,
-            never(),
-        ).updateSeriesScore(anyString(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt())
-        verify(gamesCache, never()).evict(anyString())
+        assertThat(plan.changes).isEmpty()
+        assertThat(plan.examined).isEqualTo(1)
     }
 
     @Test
@@ -116,30 +132,23 @@ class SeriesScoreBackfillRunnerTest {
         // keep what they cannot.
         val game = game("m1").copy(whitePlayerScore = 3, blackPlayerScore = 0)
 
-        given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(listOf("m1"))
-        given(gameRepository.findById("m1")).willReturn(java.util.Optional.of(game))
-        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("m1")).willReturn(
+        candidate(
+            game,
             listOf(
                 round(game, 1, GameStatus.RESIGN, GameSide.WHITE),
                 round(game, 2, GameStatus.FINISH, GameSide.BLACK),
             ),
         )
 
-        runner.run(DefaultApplicationArguments())
-
-        verify(gameRepository).updateSeriesScore("m1", white = 3, black = 1)
+        assertThat(
+            backfill.plan().changes,
+        ).containsExactly(Change("m1", mapOf("white" to 3, "black" to 0), mapOf("white" to 3, "black" to 1)))
     }
 
     @Test
-    fun `nothing to fix writes nothing`() {
+    fun `nothing to fix plans nothing`() {
         given(gameRepository.findMiscountedSeriesScore(GameStatus.FINISHED)).willReturn(emptyList())
 
-        runner.run(DefaultApplicationArguments())
-
-        verify(
-            gameRepository,
-            never(),
-        ).updateSeriesScore(anyString(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt())
-        verify(gamesCache, never()).evict(anyString())
+        assertThat(backfill.plan()).isEqualTo(Plan.NOTHING)
     }
 }

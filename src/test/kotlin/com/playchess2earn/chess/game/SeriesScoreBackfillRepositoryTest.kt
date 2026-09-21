@@ -18,7 +18,7 @@ import java.math.BigDecimal
 import java.time.Instant
 
 /**
- * The read and the write behind [SeriesScoreBackfillRunner], against Postgres.
+ * The read and the write behind [SeriesScoreBackfill], against Postgres.
  *
  * A resignation or a checkmate never credited its winner (f8fc216 → b2cf112),
  * so every match decided that way reads fewer wins than its rounds show. The
