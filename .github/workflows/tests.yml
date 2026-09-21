@@ -6,33 +6,41 @@ name: Tests
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'monitoring/**'
-      - 'scripts/**'
-      - 'deploy/**'
-      - 'loadtest/**'
-      - 'artemis/**'
-      - 'pgadmin/**'
-      - 'analysis-engine/**'
-      - 'analysis-lb/**'
-      - '**.md'
-      - 'docker-compose*.yml'
-      - 'Dockerfile'
+    # `paths`, not `paths-ignore`: the contract test reads docs/game-rules.md, so an edit to
+    # that one document must run the suite while the rest of docs/ still does not.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!monitoring/**'
+      - '!scripts/**'
+      - '!deploy/**'
+      - '!loadtest/**'
+      - '!artemis/**'
+      - '!pgadmin/**'
+      - '!analysis-engine/**'
+      - '!analysis-lb/**'
+      - '!**.md'
+      - '!docker-compose*.yml'
+      - '!Dockerfile'
+      - 'docs/game-rules.md'
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - 'monitoring/**'
-      - 'scripts/**'
-      - 'deploy/**'
-      - 'loadtest/**'
-      - 'artemis/**'
-      - 'pgadmin/**'
-      - 'analysis-engine/**'
-      - 'analysis-lb/**'
-      - '**.md'
-      - 'docker-compose*.yml'
-      - 'Dockerfile'
+    # `paths`, not `paths-ignore`: the contract test reads docs/game-rules.md, so an edit to
+    # that one document must run the suite while the rest of docs/ still does not.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!monitoring/**'
+      - '!scripts/**'
+      - '!deploy/**'
+      - '!loadtest/**'
+      - '!artemis/**'
+      - '!pgadmin/**'
+      - '!analysis-engine/**'
+      - '!analysis-lb/**'
+      - '!**.md'
+      - '!docker-compose*.yml'
+      - '!Dockerfile'
+      - 'docs/game-rules.md'
   workflow_dispatch:
 
 # A newer push to the same ref supersedes the run in flight.
@@ -142,6 +150,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           add-job-summary: on-failure
+
+      # The game-rules contract on its own line: docs/game-rules.md and the
+      # tests it names, in seconds, before the whole suite. The compile is
+      # shared with `test` through the build cache, so this costs the tests
+      # alone; a redesign that deleted or moved a contract test fails here by
+      # the rule's id.
+      - name: Game rules contract
+        run: ./gradlew gameRulesTest --build-cache --console=plain
 
       - name: Test
         # --build-cache on the command line, not in gradle.properties: a push
