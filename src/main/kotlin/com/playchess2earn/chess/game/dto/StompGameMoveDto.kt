@@ -30,8 +30,13 @@ data class StompGameMoveDto(
     @param:JsonProperty("d")
     val isDrop: Boolean? = null,
 
+    /**
+     * The ply the client is playing, 1-based within the round; the server refuses
+     * a move naming another ply. Zero — the default, and what a client that sends
+     * no `n` (or `"n": null`) arrives as — is not checked.
+     */
     @param:JsonProperty("n")
-    val number: Int,
+    val number: Int = 0,
 
     /** Offset from recording start in ms. Null for non-recordable games. */
     @param:JsonProperty("vo")

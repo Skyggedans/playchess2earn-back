@@ -42,12 +42,14 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceContext
+import jakarta.persistence.PersistenceException
 import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
+import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
@@ -859,9 +861,10 @@ class GameService(
      * as jakarta's [OptimisticLockException] (an explicit flush through the
      * shared EntityManager proxy, which Spring does not translate), while a
      * `user_balances` conflict inside the same transaction arrives as Spring's
-     * [OptimisticLockingFailureException] through the repository proxy. A third,
-     * [DataIntegrityViolationException], is the same race seen from the
-     * `game_moves` primary key when the two writers are two copies of one move.
+     * [OptimisticLockingFailureException] through the repository proxy. The third
+     * flavour is the same race seen from the `moves` primary key when the two
+     * writers are two copies of one move — recognised by the constraint's name
+     * ([isCollidingMoveRow]), so that every other integrity failure stays what it is.
      */
     private fun <T> refusingStaleState(
         gameId: String,
@@ -873,11 +876,10 @@ class GameService(
             throw staleState(gameId, e)
         } catch (e: OptimisticLockingFailureException) {
             throw staleState(gameId, e)
+        } catch (e: PersistenceException) {
+            throw if (e.isCollidingMoveRow()) staleState(gameId, e) else e
         } catch (e: DataIntegrityViolationException) {
-            // Two deliveries of one move in flight both compute the same
-            // (game, round, number) for their row; the second insert hits the
-            // primary key before the games row's version is ever compared.
-            throw staleState(gameId, e)
+            throw if (e.isCollidingMoveRow()) staleState(gameId, e) else e
         }
 
     private fun staleState(
@@ -1975,6 +1977,10 @@ class GameService(
                         fen = lichessGame.fen,
                         halfMoves = lichessGame.ply,
                         fullMoves = lichessGame.fullMoveNumber,
+                        // The row must rebuild the board on its own once the
+                        // cache is cold; a record one ply ahead of the moves
+                        // put the wrong side on move after a takeback.
+                        sans = lichessGame.sans.joinToString(" ").ifEmpty { null },
                         allMoves =
                             processedGame.allMoves.filterNot {
                                 it.roundNumber == processedGame.currentRoundNumber &&
@@ -2227,3 +2233,21 @@ class GameService(
         const val TIMER_DEADLINES = "game_timer_deadlines"
     }
 }
+
+/**
+ * Two copies of one move in flight both compute the same (game, round, number)
+ * for their row, and the second insert hits the `moves` primary key — Postgres
+ * names it `moves_pkey` — before the games row's version is ever compared. The
+ * flush that raises it is the EntityManager's own, so it arrives as Hibernate's
+ * [ConstraintViolationException] under a [PersistenceException]; through a
+ * repository proxy it would come Spring-translated instead. Either way the
+ * constraint's name is the tell.
+ */
+internal fun Throwable.isCollidingMoveRow(): Boolean =
+    generateSequence(this) { it.cause }
+        .take(MAX_CAUSE_DEPTH)
+        .filterIsInstance<ConstraintViolationException>()
+        .any { it.constraintName?.contains(MOVES_TABLE) == true }
+
+private const val MOVES_TABLE = "moves"
+private const val MAX_CAUSE_DEPTH = 10

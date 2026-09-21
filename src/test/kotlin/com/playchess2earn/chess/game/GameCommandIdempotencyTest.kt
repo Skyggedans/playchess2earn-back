@@ -31,6 +31,8 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.cache.Cache
@@ -115,9 +117,9 @@ class GameCommandIdempotencyTest {
             antiCheat = AntiCheatProperties(),
         )
 
-    /** Everything a refused second delivery must leave untouched. */
+    /** Everything a refused second delivery must leave untouched; the cache is read on the way in, so its writes are checked apart. */
     private val effects: Array<Any> =
-        arrayOf(self, moneyService, ratingService, reputationPort, eventPublisher, gamePresenceService, zSet)
+        arrayOf(self, moneyService, ratingService, reputationPort, eventPublisher, gamePresenceService, zSet, valueOps)
 
     @BeforeEach
     fun stubInfrastructure() {
@@ -147,11 +149,14 @@ class GameCommandIdempotencyTest {
     @Test
     @GameRule("GR-CLOCK-05")
     fun `a second gift of time is a second gift, and the sixth is nothing`() {
-        // Black is on the clock; alice (white) gives. The per-round counter is
-        // Redis's INCR: 1 and 2 are gifts, 6 is past the cap of five.
+        // Black is on the clock; alice (white) gives, five times, then once more.
+        // The per-round counter is Redis's INCR: what it returns is what the cap
+        // is judged on, so the counter is fed 1..6 and the key it was fed under
+        // is read back — the game, the round and the giver, or the cap would
+        // span rounds or be shared by both players.
         given(cache.get(nn(any()), nn(eq(GameTimers::class.java))))
             .willReturn(GameTimers(GameSide.BLACK, System.currentTimeMillis() + 60_000))
-        given(valueOps.increment(anyString())).willReturn(1L, 2L, 6L)
+        given(valueOps.increment(anyString())).willReturn(1L, 2L, 3L, 4L, 5L, 6L)
         val command = Command.Interaction(GameAction.OFFER, GameInteraction.ADD_TIME)
 
         val first = deliver(alice, command, clockedBoard())
@@ -161,8 +166,15 @@ class GameCommandIdempotencyTest {
         assertThat(second.blackPlayerTime).isEqualTo(230_000)
         assertThat(second.whitePlayerTime).isEqualTo(300_000)
 
-        val sixth = deliver(alice, command, second)
-        assertThat(sixth.blackPlayerTime).isEqualTo(230_000)
+        val fifth = deliver(alice, command, deliver(alice, command, deliver(alice, command, second)))
+        assertThat(fifth.blackPlayerTime).isEqualTo(275_000)
+
+        val sixth = deliver(alice, command, fifth)
+        assertThat(sixth.blackPlayerTime).isEqualTo(275_000)
+
+        val key = ArgumentCaptor.forClass(String::class.java)
+        verify(valueOps, times(6)).increment(nn(key.capture()))
+        assertThat(key.allValues).allSatisfy { assertThat(it).contains(GAME, "::1::", GameSide.WHITE.name) }
     }
 
     private fun deliveredTwice(scenario: Scenario) {
@@ -173,11 +185,15 @@ class GameCommandIdempotencyTest {
 
         given(gameRepository.findById(GAME)).willReturn(Optional.of(afterFirst))
 
+        clearInvocations(cache)
+
         assertThatThrownBy { scenario.command.deliver(service, authentication) }
             .isInstanceOfSatisfying(GameException::class.java) {
                 assertThat(it.code).isEqualTo(scenario.secondRefusal)
             }
         verifyNoInteractions(*effects)
+        verify(cache, never()).put(nn(any()), any())
+        verify(cache, never()).evict(nn(any()))
     }
 
     /** Plays [command] by [sender] on [board] for real and returns what the service saved. */

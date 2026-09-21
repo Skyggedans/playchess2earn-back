@@ -87,6 +87,7 @@ frozen client, not a rule of the game).
 | GR-FRAME-06 | A short frame never wipes the fields it omits. | GameMapperShortDtoTest#every field the short frame declares survives the mapping | merge_game_state_update_test.dart · `the grace window and rake rate survive a frame that omits them` |
 | GR-FRAME-07 | A round starts from the position the server drew, and only a board that has not moved takes it. | FrameSequenceGeneratorTest#a Chess960 round replays from the board that was actually played | apply_move_or_undo_test.dart · `leaves a board that already holds a move alone` |
 | GR-FRAME-08 | A status this build does not know does not drop the frame: the last known status stays and the rest of the frame is applied. | — | merge_game_state_update_test.dart · `a frame without a status keeps the last one` |
+| GR-FRAME-09 | The game row alone rebuilds the board: a takeback rewinds the recorded moves as well as the position. | GameServiceTakebackTest#a granted takeback rewinds the record as well as the board | — |
 
 ## Interactions
 
@@ -102,9 +103,9 @@ frozen client, not a rule of the game).
 | GR-INTER-08 | An interaction delivered twice is applied once: the second delivery is refused before it writes anything. | GameCommandIdempotencyTest#a second delivery of an interaction is refused before it writes | — |
 | GR-INTER-09 | A move delivered twice is applied once: the second delivery is refused before it writes anything. | GameCommandIdempotencyTest#a second delivery of a move is refused before it writes | — |
 | GR-INTER-10 | Only the player whose turn it is may move. | GameServiceMoveGuardsTest#only the player whose turn it is may move | — |
-| GR-INTER-11 | A move names its ply; a move for a ply the board is not at is refused. | GameServiceMoveGuardsTest#a move names its ply, and a ply the board is not at is refused | game_command_repository_test.dart · `a move names its ply` |
+| GR-INTER-11 | A move names its ply; a move for a ply the board is not at is refused. | GameServiceMoveGuardsTest#a move names its ply, and a ply the board is not at is refused | game_command_ply_test.dart · `a move names its ply` |
 | GR-INTER-12 | A move made over a standing offer declines it. | GameServiceMoveGuardsTest#a move made over a standing offer declines it | — |
-| GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | — |
+| GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | result_popup_test.dart · `a finished board that kept my draw offer's name still offers a rematch` |
 
 ## Presence
 

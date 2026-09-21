@@ -21,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
@@ -141,10 +143,21 @@ class GameServiceMoveGuardsTest {
     }
 
     @Test
+    fun `a replayed frame is out of order before it is a missing piece`() {
+        // A duplicate of white's first move lands after 1.e4 e5: e2 is empty, but
+        // the ply says what it is, and "resync" is what the client must hear —
+        // not "illegal move".
+        stub(alice, board(GameStatus.PROGRESS, plies = listOf(e4, e5)))
+
+        refusedWith(StompErrorCode.MOVE_OUT_OF_ORDER) { move("e2", "e4", number = 1) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(GameStatus::class, names = ["OFFER_DRAW", "OFFER_REVERT_MOVE"])
     @GameRule("GR-INTER-12")
-    fun `a move made over a standing offer declines it`() {
-        // Bob offered a draw; alice answers by moving instead.
-        stub(alice, board(GameStatus.OFFER_DRAW, offerNickname = "bob"))
+    fun `a move made over a standing offer declines it`(offer: GameStatus) {
+        // Bob asked — for a draw, or for his move back; alice answers by moving.
+        stub(alice, board(offer, offerNickname = "bob"))
 
         move("e2", "e4", number = 1)
 

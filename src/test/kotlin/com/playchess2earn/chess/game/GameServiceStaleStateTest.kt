@@ -9,8 +9,10 @@ import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
+import jakarta.persistence.PersistenceException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hibernate.exception.ConstraintViolationException
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
@@ -26,6 +28,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.security.core.Authentication
+import java.sql.SQLException
 
 /**
  * A command that lost an optimistic-lock race on the game row.
@@ -133,9 +136,10 @@ class GameServiceStaleStateTest {
     fun `a move whose row collided with a concurrent one is refused as stale`() {
         // Two deliveries of one move in flight: both compute the same (game,
         // round, number) for their row, and the one that inserts second hits the
-        // primary key before the games row's version is ever compared.
-        given(self.persistMove(nn(any()), anyString(), nn(any())))
-            .willThrow(DataIntegrityViolationException("duplicate key value violates unique constraint \"game_moves_pkey\""))
+        // moves primary key before the games row's version is ever compared. The
+        // flush is the EntityManager's own, so it arrives as Hibernate's exception
+        // under a PersistenceException — GameMoveKeyRepositoryTest pins the shape.
+        given(self.persistMove(nn(any()), anyString(), nn(any()))).willThrow(collidingMoveRow())
         given(self.getGame("g1")).willReturn(currentFrame)
 
         assertThatThrownBy { service.move(authentication, "g1", move) }
@@ -145,6 +149,41 @@ class GameServiceStaleStateTest {
 
         assertThat(publishedTo("/topic/game/g1")).contains(currentFrame)
     }
+
+    @Test
+    fun `the same collision seen through a repository proxy is the same refusal`() {
+        given(self.persistMove(nn(any()), anyString(), nn(any())))
+            .willThrow(DataIntegrityViolationException("could not execute statement", collidingMoveRow().cause))
+        given(self.getGame("g1")).willReturn(currentFrame)
+
+        assertThatThrownBy { service.move(authentication, "g1", move) }
+            .isInstanceOf(GameException::class.java)
+            .extracting("code")
+            .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+    }
+
+    @Test
+    fun `a constraint that is not the move row's still propagates untouched`() {
+        // A settlement or round row failing a constraint is a bug, not a lost
+        // race; telling the player "the game changed, resend" would hide it.
+        val elsewhere =
+            PersistenceException(
+                ConstraintViolationException("could not execute statement", SQLException("duplicate key"), "user_balances_user_id_key"),
+            )
+
+        given(self.persistMove(nn(any()), anyString(), nn(any()))).willThrow(elsewhere)
+
+        assertThatThrownBy { service.move(authentication, "g1", move) }.isSameAs(elsewhere)
+    }
+
+    private fun collidingMoveRow() =
+        PersistenceException(
+            ConstraintViolationException(
+                "could not execute statement",
+                SQLException("duplicate key value violates unique constraint \"moves_pkey\""),
+                "moves_pkey",
+            ),
+        )
 
     @Test
     fun `any other failure still propagates untouched`() {
