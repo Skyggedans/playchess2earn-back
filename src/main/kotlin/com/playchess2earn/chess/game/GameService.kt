@@ -38,6 +38,7 @@ import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.scalachesswrapper.LichessGame
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceContext
@@ -108,6 +109,9 @@ class GameService(
     private val gameLimits: GameLimitsProperties,
     private val antiCheat: AntiCheatProperties,
     private val tournamentPort: TournamentPort,
+    // Defaulted so the tests that build this service by hand need not know
+    // about it; Spring injects the bean when there is one, which is always.
+    private val timeoutMetrics: GameTimeoutMetrics = GameTimeoutMetrics(SimpleMeterRegistry(), GameTimeoutProperties()),
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -177,6 +181,19 @@ class GameService(
 
         val winner = timers.side.negate()
 
+        // What the metric is told, read now: cleanUp() below clears the game's
+        // presence, and the loser's clock is the one on the last ply — which a
+        // player who never moved never spent.
+        val timeout =
+            GameTimeout(
+                gameId = gameId,
+                roundNumber = loaded.currentRoundNumber,
+                loserSide = timers.side,
+                loserClockMs = if (timers.side == GameSide.WHITE) loaded.whitePlayerTime else loaded.blackPlayerTime,
+                silentMs = loaded.lastMove?.let { System.currentTimeMillis() - it.time } ?: 0L,
+                isLoserConnected = timers.side !in gamePresenceService.offlineDeadlines(gameId).keys,
+            )
+
         val game =
             loaded
                 .copy(
@@ -203,6 +220,10 @@ class GameService(
         cleanUp(game)
 
         val gameDto = self.saveGame(game)
+
+        // Once the timeout is on record: a save that fails is retried by the
+        // next tick, and must not have been counted already.
+        timeoutMetrics.record(timeout)
 
         publishGameState(gameMapper.mapToStompShortDto(gameDto))
         runningGamesService.updateCachesAndSend(game)
