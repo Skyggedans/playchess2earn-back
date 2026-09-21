@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -131,6 +132,7 @@ class LobbyServiceServiceAccountTest {
     }
 
     @Test
+    @GameRule("GR-PRES-08")
     fun `a player cannot accept a service account's game`() {
         given(lobbyRepository.findById("g1")).willReturn(Optional.of(waiting(canaryWhite, challenged = "winged004")))
 

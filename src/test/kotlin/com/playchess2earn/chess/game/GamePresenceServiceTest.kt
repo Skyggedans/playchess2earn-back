@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGamePresenceDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -131,6 +132,7 @@ class GamePresenceServiceTest {
     }
 
     @Test
+    @GameRule("GR-PRES-01")
     fun `arms a grace window in every live game the player is in`() {
         playing(game("g1"), game("g2"))
         val service = service(grace = Duration.ofSeconds(30))
@@ -155,6 +157,7 @@ class GamePresenceServiceTest {
     }
 
     @Test
+    @GameRule("GR-PRES-02")
     fun `disarms the window when the player comes back`() {
         playing(game("g1"))
         val service = service()

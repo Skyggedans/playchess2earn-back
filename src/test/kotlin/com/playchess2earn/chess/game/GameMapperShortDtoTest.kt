@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import org.assertj.core.api.Assertions.assertThat
@@ -75,6 +76,7 @@ class GameMapperShortDtoTest {
         )
 
     @Test
+    @GameRule("GR-FRAME-06")
     fun `every field the short frame declares survives the mapping`() {
         val short = mapper.mapToStompShortDto(fullyPopulated())
 
@@ -90,6 +92,7 @@ class GameMapperShortDtoTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-02")
     fun `the series score travels on the terminal frame`() {
         // The result card's headline figure; it used to read whatever the
         // subscribe-time frame had, because the frame that ended the round

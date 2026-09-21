@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -149,6 +150,7 @@ class GameServiceForfeitTest {
     }
 
     @Test
+    @GameRule("GR-PRES-04")
     fun `settles the game against the side whose grace window expired`() {
         val expired = System.currentTimeMillis() - 1_000
         given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to expired))
@@ -212,6 +214,7 @@ class GameServiceForfeitTest {
     }
 
     @Test
+    @GameRule("GR-PRES-05")
     fun `never overwrites a game that already ended`() {
         val expired = System.currentTimeMillis() - 1_000
         given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to expired))
@@ -250,6 +253,7 @@ class GameServiceForfeitTest {
     }
 
     @Test
+    @GameRule("GR-PRES-06")
     fun `somebody who is not in the game cannot settle it`() {
         val authentication = mock(Authentication::class.java)
         val stranger = User(id = 9L, email = "s@example.com", nickname = "stranger", roles = listOf(UserRole.USER))

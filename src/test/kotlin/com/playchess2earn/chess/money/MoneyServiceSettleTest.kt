@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.money
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -59,6 +60,7 @@ class MoneyServiceSettleTest {
     private fun pending(userId: Long) = balances.getValue(userId).pendingAmount
 
     @Test
+    @GameRule("GR-SCORE-03")
     fun `decisive game pays the pot to the winner minus rake and consumes the loser's stake`() {
         val white = user(1L)
         val black = user(2L)
@@ -89,6 +91,7 @@ class MoneyServiceSettleTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-04")
     fun `a draw refunds both stakes`() {
         val white = user(1L)
         val black = user(2L)
@@ -199,6 +202,7 @@ class MoneyServiceSettleTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-05")
     fun `settling twice does not double-pay`() {
         val white = user(1L)
         val black = user(2L)

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -89,6 +90,7 @@ class GameServiceRoundsTest {
         )
 
     @Test
+    @GameRule("GR-ROUND-06")
     fun `each round carries its own ending`() {
         val game = game()
 

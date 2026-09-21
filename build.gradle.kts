@@ -178,6 +178,20 @@ tasks.withType<Test> {
     maxHeapSize = "2g"
 }
 
+tasks.register<Test>("gameRulesTest") {
+    description = "The game-rules contract: the tests docs/game-rules.md names, and the test that keeps the two in step."
+    group = "verification"
+
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+
+    // The same tests also run inside `test`; this task is the named, seconds-long
+    // step a redesign is measured against on its own line of the CI log.
+    useJUnitPlatform {
+        includeTags("game-rules")
+    }
+}
+
 tasks.register<Test>("generateModulithDocs") {
     description = "Generates Spring Modulith AsciiDoc and PlantUML documentation."
     group = "documentation"

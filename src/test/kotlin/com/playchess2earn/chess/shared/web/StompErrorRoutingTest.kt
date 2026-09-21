@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.chat.ChatException
 import com.playchess2earn.chess.game.GameException
 import org.assertj.core.api.Assertions.assertThat
@@ -43,6 +44,7 @@ class StompErrorRoutingTest {
     }
 
     @Test
+    @GameRule("GR-INTER-02")
     fun `a game error lands on the topic the client subscribes to`() {
         val destination = publish(GameException(StompErrorCode.MOVE_NOT_VALID, "no", "g-1"))
 

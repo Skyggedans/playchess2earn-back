@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.lobby.dto.LobbyCommissionDto
 import com.playchess2earn.chess.lobby.dto.LobbyGameCreateDto
 import com.playchess2earn.chess.money.MoneyService
@@ -105,6 +106,7 @@ class LobbyServiceLockTest {
     }
 
     @Test
+    @GameRule("GR-PRES-09")
     fun `a locked account cannot accept a game`() {
         givenLocked()
 

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
@@ -87,6 +88,7 @@ class GameServiceStaleStateTest {
     private val currentFrame = mock(StompGameDto::class.java)
 
     @Test
+    @GameRule("GR-INTER-01")
     fun `a move that lost the race is refused as stale and the current frame is republished`() {
         given(self.persistMove(nn(any()), anyString(), nn(any()))).willThrow(OptimisticLockException("games row moved"))
         given(self.getGame("g1")).willReturn(currentFrame)

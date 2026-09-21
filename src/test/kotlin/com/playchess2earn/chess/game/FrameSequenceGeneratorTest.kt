@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -186,6 +187,7 @@ class FrameSequenceGeneratorTest {
     }
 
     @Test
+    @GameRule("GR-FRAME-01")
     fun `an evaluation rides on its own frame, repeating the move`() {
         val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
         val moves = listOf(ply(game, 1, 1, "e2e4", "e4", at = 1_000, cp = 31))
@@ -234,6 +236,7 @@ class FrameSequenceGeneratorTest {
     }
 
     @Test
+    @GameRule("GR-FRAME-07")
     fun `a Chess960 round replays from the board that was actually played`() {
         val startFen = "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w KQkq - 0 1"
         val game =

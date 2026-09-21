@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.clienterror.dto.ClientErrorBatchDto
 import com.playchess2earn.chess.clienterror.dto.ClientErrorReportDto
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -193,6 +194,7 @@ class ClientErrorServiceTest {
     }
 
     @Test
+    @GameRule("GR-FRAME-02")
     fun `a board desync report is counted on its own series`() {
         // The client's board disagreeing with the server's frame is the one
         // client error worth an alert on its own: it is the class of defect

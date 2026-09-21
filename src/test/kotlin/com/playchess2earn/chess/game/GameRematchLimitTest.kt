@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -107,6 +108,7 @@ class GameRematchLimitTest {
     }
 
     @Test
+    @GameRule("GR-ROUND-08")
     fun `a staked board at the ceiling refuses a further rematch`() {
         assertThatThrownBy { offerRematch(game(round = limits.maxStakedRounds)) }
             .isInstanceOf(GameException::class.java)

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.FairPlayRefundRepository
@@ -198,6 +199,7 @@ class GameServiceAbandonTest {
      * Docking their reputation would blame players for our own downtime.
      */
     @Test
+    @GameRule("GR-PRES-07")
     fun doesNotBlameAPlayerForAnOutage() {
         given(gameRepository.findById("g1"))
             .willReturn(Optional.of(game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)))

@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -124,6 +125,7 @@ class GameServiceRematchTest {
         .isInstanceOfSatisfying(GameException::class.java) { assertThat(it.code).isEqualTo(code) }
 
     @Test
+    @GameRule("GR-ROUND-05")
     fun `a new round starts with nothing left over from the last one`() {
         val round2 = service.rematch(confirm(), black, offered())
 
@@ -142,12 +144,14 @@ class GameServiceRematchTest {
 
     @ParameterizedTest
     @EnumSource(GameStatus::class, names = ["FINISH", "TIMEOUT", "DRAW", "RESIGN", "FORFEIT"])
+    @GameRule("GR-ROUND-03")
     fun `every real conclusion can be replayed`(status: GameStatus) {
         assertThatCode { service.rematch(confirm(), black, offered(status)) }
             .doesNotThrowAnyException()
     }
 
     @Test
+    @GameRule("GR-ROUND-04")
     fun `a rematch cannot be confirmed twice`() {
         // The client's Accept has no debounce and the frame that would disable
         // it is still in flight; the second CONFIRM must be a refusal, not round 3.
@@ -162,11 +166,13 @@ class GameServiceRematchTest {
     }
 
     @Test
+    @GameRule("GR-INTER-03")
     fun `the offerer cannot accept their own rematch`() {
         refusedWith(StompErrorCode.OFFER_SENT_TO_SELF) { service.rematch(confirm(), white, offered()) }
     }
 
     @Test
+    @GameRule("GR-ROUND-01")
     fun `a rematch cannot be offered while the board is still being played`() {
         refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) {
             service.rematch(offer(), white, drawnBoard(status = GameStatus.PROGRESS))
@@ -183,6 +189,7 @@ class GameServiceRematchTest {
     }
 
     @Test
+    @GameRule("GR-ROUND-02")
     fun `an aborted board is not replayed`() {
         // Aborting already refunded both stakes and took the commission; the
         // client offers 'find a new game' there, not a rematch.

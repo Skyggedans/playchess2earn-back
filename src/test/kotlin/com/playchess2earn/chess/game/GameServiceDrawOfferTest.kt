@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -154,6 +155,7 @@ class GameServiceDrawOfferTest {
     }
 
     @Test
+    @GameRule("GR-INTER-06")
     fun `a draw decline cannot touch a finished board`() {
         // A drawn board with a rematch offer standing: declining a draw here is
         // meaningless, and used to rewrite the ending to FINISH.

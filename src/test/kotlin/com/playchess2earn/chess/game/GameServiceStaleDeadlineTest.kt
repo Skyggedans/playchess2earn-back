@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -126,6 +127,7 @@ class GameServiceStaleDeadlineTest {
     }
 
     @Test
+    @GameRule("GR-CLOCK-04")
     fun `a deadline that outlived its game is dropped, not kept for the next round`() {
         stubExpiredDeadline(GameStatus.DRAW)
 

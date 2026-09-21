@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -161,6 +162,7 @@ class GameServiceAddTimeTest {
     }
 
     @Test
+    @GameRule("GR-CLOCK-03")
     fun `credits the opponent's clock and never your own`() {
         stubInfrastructure()
 

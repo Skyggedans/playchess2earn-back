@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -159,6 +160,7 @@ class GameServiceCancelTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-06")
     fun `stamps the refund so the result card can state it`() {
         stubInfrastructure()
 
@@ -225,6 +227,7 @@ class GameServiceCancelTest {
     }
 
     @Test
+    @GameRule("GR-INTER-05")
     fun `an accepted draw offer is named an agreement, and names who offered it`() {
         given(userService.getAuthenticatedUser(authentication)).willReturn(alice)
         given(gameRepository.findById("g1"))

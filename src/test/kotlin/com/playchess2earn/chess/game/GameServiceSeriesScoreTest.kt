@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
@@ -152,6 +153,7 @@ class GameServiceSeriesScoreTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-01")
     fun `a checkmate credits the side that delivered it`() {
         // 1.f3 e5 2.g4 — and black mates with Qh4#.
         stubInfrastructure(player("bob"), game(sans = "f3 e5 g4"))

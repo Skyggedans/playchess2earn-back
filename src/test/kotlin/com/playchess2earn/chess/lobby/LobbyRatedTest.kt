@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.lobby
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -45,6 +46,7 @@ class LobbyRatedTest {
     }
 
     @Test
+    @GameRule("GR-SCORE-07")
     fun `a free tournament game is rated too — the tournament holds the money`() {
         assertThat(lobby("0", GameType.TOURNAMENT).isRated).isTrue()
     }
