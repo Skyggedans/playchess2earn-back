@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.user
 
+import com.playchess2earn.chess.backfill.Plan
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -9,7 +10,6 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
-import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import java.util.Date
@@ -42,11 +42,16 @@ class ServiceAccountProvisionerTest {
 
     private fun <T> nn(value: T?): T = value!!
 
+    /** Plan, then apply the plan — what the backfill orchestrator does at boot. */
+    private fun ServiceAccountProvisioner.provision() {
+        apply(plan())
+    }
+
     @Test
     fun `an account that does not exist is created confirmed, enabled and onboarded`() {
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
-        provisioner("canary-white@pc2e.local:Wh1te-Pass-word!").run(DefaultApplicationArguments())
+        provisioner("canary-white@pc2e.local:Wh1te-Pass-word!").provision()
 
         val user = saved().single()
 
@@ -64,7 +69,7 @@ class ServiceAccountProvisionerTest {
     fun `a password with a colon in it is taken whole`() {
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
-        provisioner("canary-black@pc2e.local:a:b:c").run(DefaultApplicationArguments())
+        provisioner("canary-black@pc2e.local:a:b:c").provision()
 
         assertThat(saved().single().password).isEqualTo("bcrypt(a:b:c)")
     }
@@ -87,7 +92,7 @@ class ServiceAccountProvisionerTest {
         given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(existing)
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
-        provisioner("canary-white@pc2e.local:new-pass-word").run(DefaultApplicationArguments())
+        provisioner("canary-white@pc2e.local:new-pass-word").provision()
 
         val user = saved().single()
 
@@ -118,14 +123,14 @@ class ServiceAccountProvisionerTest {
         given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(inOrder)
         given(passwordEncoder.matches("pass-word", "bcrypt(pass-word)")).willReturn(true)
 
-        provisioner("canary-white@pc2e.local:pass-word").run(DefaultApplicationArguments())
+        provisioner("canary-white@pc2e.local:pass-word").provision()
 
         verify(userRepository, never()).save(any(User::class.java))
     }
 
     @Test
     fun `nothing configured, nothing touched`() {
-        provisioner().run(DefaultApplicationArguments())
+        provisioner().provision()
 
         verify(userRepository, never()).save(any(User::class.java))
         verify(userRepository, never()).findByEmail(anyString())
@@ -136,7 +141,7 @@ class ServiceAccountProvisionerTest {
         given(userRepository.findByNickname("canary-white"))
             .willReturn(User(id = 99L, email = "someone@example.com", nickname = "canary-white", roles = listOf(UserRole.USER)))
 
-        provisioner("canary-white@pc2e.local:pass-word").run(DefaultApplicationArguments())
+        provisioner("canary-white@pc2e.local:pass-word").provision()
 
         verify(userRepository, never()).save(any(User::class.java))
     }
@@ -145,7 +150,7 @@ class ServiceAccountProvisionerTest {
     fun `a malformed entry is skipped and the rest are provisioned`() {
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
-        provisioner("no-colon-here", "canary-black@pc2e.local:pass-word").run(DefaultApplicationArguments())
+        provisioner("no-colon-here", "canary-black@pc2e.local:pass-word").provision()
 
         assertThat(saved().map { it.email }).containsExactly("canary-black@pc2e.local")
     }
@@ -154,8 +159,67 @@ class ServiceAccountProvisionerTest {
     fun `losing the race to the other replica is not a failure`() {
         given(userRepository.save(any(User::class.java))).willThrow(DataIntegrityViolationException("users_email_key"))
 
-        provisioner("canary-white@pc2e.local:pass-word", "canary-black@pc2e.local:pass-word").run(DefaultApplicationArguments())
+        provisioner("canary-white@pc2e.local:pass-word", "canary-black@pc2e.local:pass-word").provision()
 
         verify(userRepository, org.mockito.Mockito.times(2)).save(any(User::class.java))
+    }
+
+    @Test
+    fun `the plan names the facts of the account and never the password`() {
+        val existing =
+            User(
+                id = 7L,
+                email = "canary-white@pc2e.local",
+                nickname = "canary-white",
+                password = "bcrypt(old)",
+                provider = AuthProvider.LOCAL,
+                roles = listOf(UserRole.USER),
+                enabled = false,
+            )
+
+        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(existing)
+
+        val plan = provisioner("canary-white@pc2e.local:new-pass-word", "canary-black@pc2e.local:Bl4ck-Pass-word!").plan()
+
+        assertThat(plan.examined).isEqualTo(2)
+        assertThat(plan.changes.map { it.key }).containsExactly("canary-white@pc2e.local", "canary-black@pc2e.local")
+        assertThat(plan.changes[0].before).containsEntry("exists", true).containsEntry("enabled", false).containsEntry("password", "other")
+        assertThat(plan.changes[0].after).containsEntry("enabled", true).containsEntry("password", "rotated")
+        assertThat(plan.changes[1].before).containsEntry("exists", false)
+        assertThat(plan.changes[1].after).containsEntry("password", "set")
+
+        val everything = plan.changes.flatMap { it.before.values + it.after.values }.map { it.toString() }
+        assertThat(everything).noneMatch { it.contains("pass-word", ignoreCase = true) || it.contains("bcrypt") }
+        verify(userRepository, never()).save(any(User::class.java))
+    }
+
+    @Test
+    fun `an account already in order is not in the plan`() {
+        val inOrder =
+            User(
+                id = 7L,
+                email = "canary-white@pc2e.local",
+                nickname = "canary-white",
+                password = "bcrypt(pass-word)",
+                provider = AuthProvider.LOCAL,
+                roles = listOf(UserRole.USER, UserRole.SERVICE),
+                enabled = true,
+                emailConfirmedAt = Date(),
+                onboardingCompletedAt = Date(),
+            )
+
+        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(inOrder)
+        given(passwordEncoder.matches("pass-word", "bcrypt(pass-word)")).willReturn(true)
+
+        val plan = provisioner("canary-white@pc2e.local:pass-word").plan()
+
+        assertThat(plan.changes).isEmpty()
+        assertThat(plan.examined).isEqualTo(1)
+    }
+
+    @Test
+    fun `nothing configured plans nothing`() {
+        assertThat(provisioner().plan()).isEqualTo(Plan.NOTHING)
+        verify(userRepository, never()).findByEmail(anyString())
     }
 }

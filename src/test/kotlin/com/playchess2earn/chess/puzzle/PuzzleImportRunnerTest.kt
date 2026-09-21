@@ -1,16 +1,73 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.backfill.BackfillJournal
+import com.playchess2earn.chess.backfill.BackfillMode
+import com.playchess2earn.chess.backfill.BackfillProperties
+import com.playchess2earn.chess.backfill.BackfillRunStatus
+import com.playchess2earn.chess.backfill.Change
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyList
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.isNull
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
+import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.jdbc.core.JdbcTemplate
+import java.nio.file.Path
 
 class PuzzleImportRunnerTest {
     private val jdbcTemplate = mock(JdbcTemplate::class.java)
+    private val journal = mock(BackfillJournal::class.java)
     private val properties = PuzzleProperties()
-    private val runner = PuzzleImportRunner(jdbcTemplate, PuzzleValidator(), properties)
+    private val runner = PuzzleImportRunner(jdbcTemplate, PuzzleValidator(), properties, BackfillProperties(), journal)
 
     private val config = properties.import
+
+    /** A runner pointed at a one-row CSV, in [mode]. */
+    private fun importing(
+        mode: BackfillMode,
+        tempDir: Path,
+    ): PuzzleImportRunner {
+        val csv = tempDir.resolve("lichess_db_puzzle.csv").toFile()
+
+        csv.writeText("PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags\n$goodLine\n")
+
+        return PuzzleImportRunner(
+            jdbcTemplate,
+            PuzzleValidator(),
+            PuzzleProperties(import = PuzzleImportProperties(enabled = true, source = csv.path)),
+            BackfillProperties(runners = mapOf("puzzleimport" to mode)),
+            journal,
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
+
+    /** The one change the import journals, after checking the run's mode, status and the rows read. */
+    private fun journalled(
+        mode: BackfillMode,
+        status: BackfillRunStatus,
+    ): Change {
+        @Suppress("UNCHECKED_CAST")
+        val changes = ArgumentCaptor.forClass(List::class.java) as ArgumentCaptor<List<Change>>
+
+        verify(
+            journal,
+        ).record(eq("puzzleimport"), eq(mode), eq(status), nn(any()), org.mockito.ArgumentMatchers.eq(1), nn(changes.capture()), isNull())
+
+        return changes.value.single()
+    }
+
+    /** Mockito's `eq` returns null for the matcher; a Kotlin parameter that is not nullable needs it cast through. */
+    private fun <T> eq(value: T): T = nn(org.mockito.ArgumentMatchers.eq(value))
 
     /**
      * A real row: the CSV FEN is black to move, `f2g3` is the opponent's setup
@@ -86,5 +143,45 @@ class PuzzleImportRunnerTest {
         val key = requireNotNull(runner.parse(goodLine, config))[11] as Double
 
         assertThat(key).isBetween(0.0, 1.0)
+    }
+
+    @Test
+    fun `a dry run counts what it would insert and inserts nothing`(
+        @TempDir tempDir: Path,
+    ) {
+        given(jdbcTemplate.queryForObject(anyString(), eq(Long::class.java))).willReturn(220L)
+
+        importing(BackfillMode.DRY_RUN, tempDir).run(DefaultApplicationArguments())
+
+        verify(jdbcTemplate, never()).batchUpdate(anyString(), anyList())
+        val change = journalled(BackfillMode.DRY_RUN, BackfillRunStatus.PLANNED)
+        assertThat(change.key).isEqualTo("puzzles")
+        assertThat(change.before).containsEntry("count", 220L)
+        assertThat(change.after).containsEntry("count", 221L).containsEntry("read", 1).containsEntry("skipped", 0)
+    }
+
+    @Test
+    fun `an apply inserts and journals the count it reached`(
+        @TempDir tempDir: Path,
+    ) {
+        given(jdbcTemplate.queryForObject(anyString(), eq(Long::class.java))).willReturn(220L)
+        given(jdbcTemplate.batchUpdate(anyString(), anyList())).willReturn(intArrayOf(1))
+
+        importing(BackfillMode.APPLY, tempDir).run(DefaultApplicationArguments())
+
+        verify(jdbcTemplate).batchUpdate(anyString(), anyList())
+        val change = journalled(BackfillMode.APPLY, BackfillRunStatus.APPLIED)
+        assertThat(change.key).isEqualTo("puzzles")
+        assertThat(change.before).containsEntry("count", 220L)
+        assertThat(change.after).containsEntry("count", 221L).containsEntry("read", 1).containsEntry("skipped", 0)
+    }
+
+    @Test
+    fun `switched off, the import does not even read the file`(
+        @TempDir tempDir: Path,
+    ) {
+        importing(BackfillMode.OFF, tempDir).run(DefaultApplicationArguments())
+
+        verifyNoInteractions(jdbcTemplate, journal)
     }
 }

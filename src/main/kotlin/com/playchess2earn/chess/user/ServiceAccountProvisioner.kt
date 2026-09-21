@@ -1,8 +1,9 @@
 package com.playchess2earn.chess.user
 
+import com.playchess2earn.chess.backfill.Backfill
+import com.playchess2earn.chess.backfill.Change
+import com.playchess2earn.chess.backfill.Plan
 import org.slf4j.LoggerFactory
-import org.springframework.boot.ApplicationArguments
-import org.springframework.boot.ApplicationRunner
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Component
@@ -19,6 +20,10 @@ import java.util.Date
  * login needs; one already in order is not written at all. Everything else
  * on the row — country, rating, avatar — is left as it is.
  *
+ * A [Backfill]: the plan names each account that needs creating or repairing
+ * (facts only — never the password), and applying it writes exactly those. A
+ * dry run therefore shows what a rotated SERVICE_ACCOUNTS would do.
+ *
  * Nothing here sends an e-mail or publishes an event: these accounts have no
  * mailbox and no owner to welcome. A nickname held by somebody else is
  * refused, not taken over. Two replicas booting together race on the create;
@@ -31,23 +36,89 @@ class ServiceAccountProvisioner(
     private val userRepository: UserRepository,
     private val passwordEncoder: PasswordEncoder,
     private val properties: ServiceAccountsProperties,
-) : ApplicationRunner {
-    override fun run(args: ApplicationArguments) {
+) : Backfill {
+    override val name = "serviceaccounts"
+
+    /**
+     * What each configured account needs: nothing, a creation, or a repair. The
+     * plan carries the facts of the row — roles, switches, whether the password
+     * is the configured one — never the password itself.
+     */
+    override fun plan(): Plan {
+        val accounts = configured()
+        val changes = accounts.mapNotNull(::changeFor)
+
+        return Plan(changes, accounts.size)
+    }
+
+    override fun apply(plan: Plan): List<Change> {
+        val wanted = plan.changes.map { it.key }.toSet()
+
+        configured().filter { it.email in wanted }.forEach(::provision)
+
+        return plan.changes
+    }
+
+    private fun configured(): List<Account> =
         properties.accounts
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .forEach(::provision)
-    }
+            .mapNotNull { entry ->
+                parse(entry).also { if (it == null) log.error("Service account entry is not email:password; skipped") }
+            }
 
-    private fun provision(entry: String) {
-        val account = parse(entry)
+    private fun changeFor(account: Account): Change? {
+        val existing = userRepository.findByEmail(account.email)
 
-        if (account == null) {
-            log.error("Service account entry is not email:password; skipped")
+        if (existing == null) {
+            if (userRepository.findByNickname(account.nickname) != null) return null
 
-            return
+            return Change(
+                key = account.email,
+                before = mapOf(EXISTS to false),
+                after = inOrder(password = "set"),
+            )
         }
 
+        val hasPassword = existing.hasPassword(account)
+
+        if (existing.isInOrder(hasPassword)) return null
+
+        return Change(
+            key = account.email,
+            before =
+                mapOf(
+                    EXISTS to true,
+                    ROLES to existing.roles.map { it.name },
+                    ENABLED to existing.enabled,
+                    CONFIRMED to (existing.emailConfirmedAt != null),
+                    ONBOARDED to (existing.onboardingCompletedAt != null),
+                    PASSWORD to if (hasPassword) "configured" else "other",
+                ),
+            after = inOrder(password = if (hasPassword) "kept" else "rotated"),
+        )
+    }
+
+    private fun inOrder(password: String): Map<String, Any?> =
+        mapOf(
+            EXISTS to true,
+            ROLES to listOf(UserRole.USER.name, UserRole.SERVICE.name),
+            ENABLED to true,
+            CONFIRMED to true,
+            ONBOARDED to true,
+            PASSWORD to password,
+        )
+
+    private fun User.hasPassword(account: Account) = password?.let { passwordEncoder.matches(account.password, it) } == true
+
+    private fun User.isInOrder(hasPassword: Boolean): Boolean =
+        hasPassword &&
+            (roles + listOf(UserRole.USER, UserRole.SERVICE)).distinct().size == roles.size &&
+            enabled &&
+            emailConfirmedAt != null &&
+            onboardingCompletedAt != null
+
+    private fun provision(account: Account) {
         val existing = userRepository.findByEmail(account.email)
 
         try {
@@ -98,17 +169,10 @@ class ServiceAccountProvisioner(
         user: User,
         account: Account,
     ) {
-        val hasPassword = user.password?.let { passwordEncoder.matches(account.password, it) } == true
+        val hasPassword = user.hasPassword(account)
         val roles = (user.roles + listOf(UserRole.USER, UserRole.SERVICE)).distinct()
 
-        val isInOrder =
-            hasPassword &&
-                roles.size == user.roles.size &&
-                user.enabled &&
-                user.emailConfirmedAt != null &&
-                user.onboardingCompletedAt != null
-
-        if (isInOrder) return
+        if (user.isInOrder(hasPassword)) return
 
         val saved =
             userRepository.save(
@@ -146,5 +210,11 @@ class ServiceAccountProvisioner(
 
     private companion object {
         private val log = LoggerFactory.getLogger(ServiceAccountProvisioner::class.java)
+        const val EXISTS = "exists"
+        const val ROLES = "roles"
+        const val ENABLED = "enabled"
+        const val CONFIRMED = "confirmed"
+        const val ONBOARDED = "onboarded"
+        const val PASSWORD = "password"
     }
 }

@@ -1,11 +1,17 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.backfill.BackfillJournal
+import com.playchess2earn.chess.backfill.BackfillMode
+import com.playchess2earn.chess.backfill.BackfillProperties
+import com.playchess2earn.chess.backfill.BackfillRunStatus
+import com.playchess2earn.chess.backfill.Change
 import org.slf4j.LoggerFactory
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.ThreadLocalRandom
 
 /**
@@ -33,13 +39,19 @@ class PuzzleImportRunner(
     private val jdbcTemplate: JdbcTemplate,
     private val validator: PuzzleValidator,
     private val properties: PuzzleProperties,
+    private val backfillProperties: BackfillProperties,
+    private val journal: BackfillJournal,
 ) : ApplicationRunner {
     override fun run(args: ApplicationArguments) {
         val config = properties.import
+        val mode = backfillProperties.modeFor(NAME)
 
-        if (!config.enabled) {
+        if (!config.enabled || mode == BackfillMode.OFF) {
             return
         }
+
+        val startedAt = Instant.now()
+        val isDryRun = mode == BackfillMode.DRY_RUN
 
         val source = File(config.source)
 
@@ -49,8 +61,9 @@ class PuzzleImportRunner(
             return
         }
 
-        log.info("Importing puzzles from {}", source.absolutePath)
+        log.info("Importing puzzles from {}{}", source.absolutePath, if (isDryRun) " (dry run: counting, not inserting)" else "")
 
+        val before = jdbcTemplate.queryForObject(COUNT, Long::class.java) ?: 0L
         val counters = Counters()
         val batch = ArrayList<Array<Any?>>(config.batchSize)
 
@@ -67,19 +80,40 @@ class PuzzleImportRunner(
                 }
 
                 if (batch.size >= config.batchSize) {
-                    counters.inserted += flush(batch)
+                    counters.inserted += flush(batch, isDryRun)
                     log.info("Puzzle import: {} read, {} inserted, {} skipped", counters.read, counters.inserted, counters.skipped)
                 }
             }
         }
 
-        counters.inserted += flush(batch)
+        counters.inserted += flush(batch, isDryRun)
 
         log.info(
-            "Puzzle import finished: {} read, {} inserted, {} skipped",
+            "Puzzle import finished: {} read, {} {}, {} skipped",
             counters.read,
             counters.inserted,
+            if (isDryRun) "would be inserted" else "inserted",
             counters.skipped,
+        )
+        journal.record(
+            runner = NAME,
+            mode = mode,
+            status = if (isDryRun) BackfillRunStatus.PLANNED else BackfillRunStatus.APPLIED,
+            startedAt = startedAt,
+            examined = counters.read.toInt(),
+            changes =
+                listOf(
+                    Change(
+                        key = "puzzles",
+                        before = mapOf("count" to before),
+                        after =
+                            mapOf(
+                                "count" to before + counters.inserted,
+                                "read" to counters.read.toInt(),
+                                "skipped" to counters.skipped.toInt(),
+                            ),
+                    ),
+                ),
         )
     }
 
@@ -146,12 +180,16 @@ class PuzzleImportRunner(
             )
         }.getOrNull()
 
-    private fun flush(batch: MutableList<Array<Any?>>): Int {
+    /** Inserts the batch — or, on a dry run, only counts what it would have inserted. */
+    private fun flush(
+        batch: MutableList<Array<Any?>>,
+        isDryRun: Boolean,
+    ): Int {
         if (batch.isEmpty()) {
             return 0
         }
 
-        val applied = jdbcTemplate.batchUpdate(INSERT, batch).sum()
+        val applied = if (isDryRun) batch.size else jdbcTemplate.batchUpdate(INSERT, batch).sum()
 
         batch.clear()
 
@@ -171,6 +209,10 @@ class PuzzleImportRunner(
         private const val SOLUTION_MAX = 255
         private const val THEMES_MAX = 512
         private const val OPENING_TAGS_MAX = 255
+
+        const val NAME = "puzzleimport"
+
+        const val COUNT = "SELECT count(*) FROM puzzles"
 
         private const val INSERT = """
             INSERT INTO puzzles
