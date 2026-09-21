@@ -149,6 +149,23 @@ jobs:
         # local builds keep behaving as before.
         run: ./gradlew test --build-cache --console=plain
 
+      # The jar the e2e job boots. Its own step, so "the suite is red" and "the
+      # jar does not build" are two different lines in the log.
+      - name: Build the boot jar
+        run: ./gradlew bootJar --build-cache --console=plain
+
+      # ~200 MB of already-deflated zip entries: level 0 skips a pointless
+      # second compression pass. The glob leaves the -plain.jar out (it does
+      # not end in -SNAPSHOT.jar). One day: a handoff, not a release.
+      - name: Upload the boot jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: bootjar
+          path: build/libs/playchess2earn-back-*-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
       - name: Annotate test results
         if: ${{ !cancelled() }}
         uses: mikepenz/action-junit-report@v6
@@ -167,5 +184,170 @@ jobs:
           path: |
             build/reports/tests/test
             build/test-results/test
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ------------------------------------------------------------------------
+  # The protocol, end to end: the tested jar booted on the runner with a real
+  # Postgres and Redis, two service accounts provisioned at boot, and one
+  # scripted board — a resignation, a rematch, a second round, a clock running
+  # out — played over REST and raw STOMP by k6 (e2e/rematch.js). What `test`
+  # cannot reach: a whole application context, the WebSocket handshake, the
+  # broker, the @Scheduled timer sweep, and the frames as a client receives
+  # them. A red run names the step it was waiting for and tails the log.
+  # ------------------------------------------------------------------------
+  e2e:
+    name: e2e (rematch, round 2, timeout)
+    needs: test
+    runs-on: ubuntu-24.04
+    # Boot is budgeted at 180 s and the scenario at 90 s; twenty minutes is the
+    # wall for a runner having a bad day, not an expectation.
+    timeout-minutes: 20
+    services:
+      # public.ecr.aws for the reason TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX exists
+      # in `test`: Docker Hub throttles anonymous pulls from the runners' shared
+      # addresses. Major tags, as docker-compose.yml runs them.
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18-alpine
+        env:
+          POSTGRES_DB: chess
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chess"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: public.ecr.aws/docker/library/redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      HTTP_URL: http://localhost:8080
+      # ServiceAccountProvisioner creates these at boot. Throwaway — the
+      # database dies with the runner — so they live here, not in secrets.
+      SERVICE_ACCOUNTS: e2e-white@ci.invalid:ci-white-9f2c1a7b,e2e-black@ci.invalid:ci-black-4d8e3f60
+      # One lobby clock governs both rounds: long enough that round 1's three
+      # moves and the resignation never come near it, short enough that round 2
+      # runs out inside the job.
+      CLOCK_MS: '4000'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download the boot jar
+        uses: actions/download-artifact@v8
+        with:
+          name: bootjar
+          path: /tmp/pc2e
+
+      # The context refuses to start without a signing key and a parseable
+      # Google service-account file; both are generated here, not stored.
+      - name: Generate the boot secrets
+        run: |
+          set -euo pipefail
+          umask 077
+          # jjwt wants 32+ bytes of key material; hex 32 is 64 ASCII bytes.
+          echo "JWT_SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          # spring-cloud-gcp parses this at context refresh and never calls
+          # Google; genpkey emits PKCS#8, the one form the parser accepts.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /tmp/pc2e/gcp-key.pem 2>/dev/null
+          jq -n --arg key "$(cat /tmp/pc2e/gcp-key.pem)" '{
+              type: "service_account",
+              project_id: "pc2e-e2e",
+              private_key_id: "e2e0000000000000000000000000000000000000",
+              private_key: $key,
+              client_email: "e2e@pc2e-e2e.iam.gserviceaccount.com",
+              client_id: "000000000000000000000",
+              token_uri: "https://oauth2.googleapis.com/token"
+            }' > /tmp/pc2e/gcp.json
+
+      - name: Boot the jar
+        # Not the checkout: spring.config.import loads a ./.env from the JVM's
+        # working directory, and this one must have none.
+        working-directory: /tmp/pc2e
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/chess
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: postgres
+          SPRING_DATA_REDIS_HOST: localhost
+          SPRING_DATA_REDIS_PORT: '6379'
+          # What the context will not start without (JWT_SECRET_KEY came from
+          # the step above). LiveKit is never dialled — a blank URL is fatal,
+          # an unreachable one is not; the client wants an http(s) scheme.
+          SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID: e2e-client-id.apps.googleusercontent.com
+          LIVEKIT_URL: http://127.0.0.1:7880
+          LIVEKIT_KEY: e2e
+          LIVEKIT_SECRET: e2e
+          GCP_CREDENTIALS_LOCATION: file:/tmp/pc2e/gcp.json
+          # Everything this job does not want running.
+          STOMP_RELAY_ENABLED: 'false'
+          ANALYSIS_ENABLED: 'false'
+          GEO_ENABLED: 'false'
+          GORUSH_URL: ''
+          SPRING_MAIL_HOST: ''
+          CORS_SUBDOMAINS: http://localhost:8080
+          MANAGEMENT_ENDPOINTS: health,info
+        run: |
+          set -euo pipefail
+          JAR="$(ls playchess2earn-back-*-SNAPSHOT.jar)"
+          echo "booting $JAR"
+          nohup java -jar "$JAR" > app.log 2>&1 &
+          echo "APP_PID=$!" >> "$GITHUB_ENV"
+
+      - name: Wait for readiness
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 180); do
+            if curl -fsS -m 2 http://localhost:8080/actuator/health/readiness | grep -q '"status":"UP"'; then
+              echo "ready after ${i}s"
+              exit 0
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "::error::the application exited before it was ready"
+              tail -n 200 /tmp/pc2e/app.log
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "::error::not ready after 180s"
+          tail -n 200 /tmp/pc2e/app.log
+          exit 1
+
+      - uses: grafana/setup-k6-action@v1
+        with:
+          # The tag scripts/canary.sh runs in Docker; move the two together.
+          # Unpinned, the action takes k6's latest, which is a major nothing
+          # here has run.
+          k6-version: '1.8.1'
+
+      - name: Play the scenario
+        run: k6 run --quiet e2e/rematch.js
+
+      - name: Application log
+        if: failure()
+        run: tail -n 400 /tmp/pc2e/app.log
+
+      - name: Stop the application
+        if: always()
+        run: kill "$APP_PID" 2>/dev/null || true
+
+      - name: Upload the application log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-app-log
+          path: /tmp/pc2e/app.log
           if-no-files-found: ignore
           retention-days: 7
