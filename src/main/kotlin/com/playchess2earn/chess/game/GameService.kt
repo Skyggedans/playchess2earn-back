@@ -681,6 +681,33 @@ class GameService(
         }
 
         val lichessGame = getLichessGame(gameId)
+        val currentMoveSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
+
+        // Whose move it is comes from the board; who is sending comes from the
+        // session. Membership alone let either player move for the other.
+        if (getSideByNickname(game, authenticatedUser) != currentMoveSide) {
+            throw GameException(
+                StompErrorCode.NOT_YOUR_TURN,
+                "It is not your move",
+                game.id,
+            )
+        }
+
+        // The ply the client thinks it is playing, against the plies the row
+        // holds — not the board, which is a cache that can lag the commit by a
+        // moment. A duplicate landing in that moment, or a frame replayed from
+        // an earlier position, names a ply the game has moved past. Zero is a
+        // client that sends none: not checked.
+        val expectedNumber = game.moves.size + 1
+
+        if (gameMoveDto.number > 0 && gameMoveDto.number != expectedNumber) {
+            throw GameException(
+                StompErrorCode.MOVE_OUT_OF_ORDER,
+                "Move ${gameMoveDto.number} on a board at ply ${game.moves.size}",
+                game.id,
+            )
+        }
+
         val fromSquare = gameMoveDto.fromSquare
         val toSquare = gameMoveDto.toSquare
         val lichessFromSquare = LichessGame.getSquareFromKey(fromSquare).asInt
@@ -694,7 +721,6 @@ class GameService(
                 )
             }
 
-        val currentMoveSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
         val promotion = gameMoveDto.promotion
 
         if (promotion != null) {
@@ -754,8 +780,13 @@ class GameService(
                             GameStatus.REVERT_MOVE,
                         )
                     ) {
+                        // A move over a standing offer is the implicit decline —
+                        // and must take the offer with it, or the board reads
+                        // PROGRESS while every later offer is refused as
+                        // OFFER_ALREADY_SENT by a name nobody can see.
                         it.copy(
                             status = GameStatus.PROGRESS,
+                            offerNickname = null,
                         )
                     } else {
                         it

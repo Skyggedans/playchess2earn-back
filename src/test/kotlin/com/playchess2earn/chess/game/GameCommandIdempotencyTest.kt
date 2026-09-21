@@ -464,7 +464,7 @@ class GameCommandIdempotencyTest {
                     board(GameStatus.START),
                     Command.Move("e2", "e4", number = 1),
                     GameStatus.START,
-                    StompErrorCode.NO_PIECE_AT_SQUARE,
+                    StompErrorCode.NOT_YOUR_TURN,
                 ),
                 scenario(
                     "the mating move twice",

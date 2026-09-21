@@ -5,6 +5,12 @@ enum class StompErrorCode {
     GAME_NOT_STARTED,
     MOVE_NOT_VALID,
     NO_PIECE_AT_SQUARE,
+
+    /** The move was sent by the player whose turn it is not. */
+    NOT_YOUR_TURN,
+
+    /** The move names a ply the board is not at — a replayed or duplicated frame. */
+    MOVE_OUT_OF_ORDER,
     OFFER_ALREADY_SENT,
     OFFER_SENT_TO_SELF,
     USER_NOT_IN_GAME,

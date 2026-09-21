@@ -88,8 +88,48 @@ class GameServiceSeriesScoreTest {
             given(it.nickname).willReturn(nickname)
         }
 
-    /** A live casual board: alice is white, bob is black. */
-    private fun game(sans: String? = null) =
+    /** A ply as the row keeps it: from, to, piece, SAN. */
+    private data class Ply(
+        val from: String,
+        val to: String,
+        val piece: Char,
+        val san: String,
+    )
+
+    /** 1.f3 e5 2.g4 — black mates next with Qh4#. */
+    private val foolsMate =
+        listOf(
+            Ply("f2", "f3", 'P', "f3"),
+            Ply("e7", "e5", 'P', "e5"),
+            Ply("g2", "g4", 'P', "g4"),
+        )
+
+    /** A live casual board: alice is white, bob is black, [plies] already played. */
+    private fun game(plies: List<Ply> = emptyList()) =
+        board(plies).let { game ->
+            game.copy(
+                allMoves =
+                    plies.mapIndexed { index, ply ->
+                        GameMove(
+                            gameId = "g1",
+                            roundNumber = 1,
+                            number = index + 1,
+                            game = game,
+                            fromSquare = ply.from,
+                            toSquare = ply.to,
+                            piece = ply.piece,
+                            san = ply.san,
+                            uci = ply.from + ply.to,
+                            side = if (index % 2 == 0) GameSide.WHITE else GameSide.BLACK,
+                            time = 0L,
+                            whitePlayerTime = 0,
+                            blackPlayerTime = 0,
+                        )
+                    },
+            )
+        }
+
+    private fun board(plies: List<Ply>) =
         Game(
             id = "g1",
             lobby =
@@ -107,7 +147,8 @@ class GameServiceSeriesScoreTest {
             allMoves = emptyList(),
             timeLimit = GameTimeLimit.UNLIMITED,
             status = GameStatus.PROGRESS,
-            sans = sans,
+            sans = plies.joinToString(" ") { it.san }.ifEmpty { null },
+            halfMoves = plies.size,
             whitePlayerNickname = "alice",
             blackPlayerNickname = "bob",
         )
@@ -156,7 +197,7 @@ class GameServiceSeriesScoreTest {
     @GameRule("GR-SCORE-01")
     fun `a checkmate credits the side that delivered it`() {
         // 1.f3 e5 2.g4 — and black mates with Qh4#.
-        stubInfrastructure(player("bob"), game(sans = "f3 e5 g4"))
+        stubInfrastructure(player("bob"), game(plies = foolsMate))
 
         service.persistMove(
             authentication,
