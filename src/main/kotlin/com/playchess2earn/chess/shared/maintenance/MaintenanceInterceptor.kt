@@ -12,7 +12,6 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.web.servlet.HandlerInterceptor
 
-
 /**
  * Refuses every request with 503 while maintenance is on.
  *
@@ -69,6 +68,10 @@ class MaintenanceInterceptor(
             // Or the wall could never be lowered from outside the box that is
             // holding it up.
             uri.startsWith(ADMIN_PATH) ||
+            // The journal of boot-time repairs and the dry run on demand: the
+            // look an operator takes behind the wall, before letting players
+            // back in. Read-only, ADMIN-only.
+            uri.startsWith(BACKFILLS_PATH) ||
             // A crash behind the wall is still a crash somebody should hear
             // about. The client itself withholds the kinds the outage explains
             // (network, realtime); what it does send is the rest.
@@ -83,6 +86,7 @@ class MaintenanceInterceptor(
         const val ERROR_PATH = "/error"
         const val ACTUATOR_PREFIX = "/actuator"
         const val ADMIN_PATH = "/admin/maintenance"
+        const val BACKFILLS_PATH = "/admin/backfills"
         const val CLIENT_ERRORS_PATH = "/client-errors"
     }
 }

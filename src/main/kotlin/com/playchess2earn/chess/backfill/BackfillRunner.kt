@@ -32,6 +32,14 @@ class BackfillRunner(
     private val writing = TransactionTemplate(transactionManager)
 
     override fun run(args: ApplicationArguments) {
+        val overrides = backfills.map { it.name }.filter { properties.modeFor(it) != BackfillMode.APPLY }
+
+        if (properties.mode != BackfillMode.APPLY || overrides.isNotEmpty()) {
+            // Left on a production box by mistake, this also means no service
+            // accounts provisioned and no puzzle import — worth one loud line.
+            log.warn("Backfills do not all APPLY: default {}, not applying {}", properties.mode, overrides)
+        }
+
         backfills.forEach(::run)
     }
 
@@ -56,7 +64,7 @@ class BackfillRunner(
 
         if (mode == BackfillMode.DRY_RUN) {
             logDiff(name, "would change", plan.changes)
-            journal.record(name, mode, BackfillRunStatus.PLANNED, startedAt, plan.examined, plan.changes)
+            val _ = record(name, mode, BackfillRunStatus.PLANNED, startedAt, plan.examined, plan.changes)
 
             return
         }
@@ -65,14 +73,39 @@ class BackfillRunner(
             try {
                 requireNotNull(writing.execute { backfill.apply(plan) }) { "$name applied nothing at all" }
             } catch (e: Exception) {
-                journal.record(name, mode, BackfillRunStatus.FAILED, startedAt, plan.examined, plan.changes, e.toString())
+                record(name, mode, BackfillRunStatus.FAILED, startedAt, plan.examined, plan.changes, e.toString())?.let(e::addSuppressed)
 
                 throw e
             }
 
         logDiff(name, "changed", applied)
-        journal.record(name, mode, BackfillRunStatus.APPLIED, startedAt, plan.examined, applied)
+        val _ = record(name, mode, BackfillRunStatus.APPLIED, startedAt, plan.examined, applied)
     }
+
+    /**
+     * Writes the journal row; a failure to write it is logged and returned, never
+     * thrown. The row is the record of the repair, not the repair: a journal that
+     * cannot be written must not fail a boot whose data write already committed,
+     * and must not replace the exception of a repair that just failed.
+     */
+    private fun record(
+        name: String,
+        mode: BackfillMode,
+        status: BackfillRunStatus,
+        startedAt: Instant,
+        examined: Int,
+        changes: List<Change>,
+        error: String? = null,
+    ): Exception? =
+        try {
+            journal.record(name, mode, status, startedAt, examined, changes, error)
+
+            null
+        } catch (e: Exception) {
+            log.error("Backfill {}: the journal could not be written ({})", name, status, e)
+
+            e
+        }
 
     private fun logDiff(
         name: String,

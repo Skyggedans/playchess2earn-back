@@ -53,6 +53,10 @@ class RatingBackfill(
     }
 
     override fun apply(plan: Plan): List<Change> {
+        // The plan was read in another transaction; a replica that booted in
+        // between has replayed already. Checked again where the write happens.
+        if (ratingHistoryRepository.count() > 0L) return emptyList()
+
         val games = replayable()
         val players = games.flatMap { listOfNotNull(it.lobby.whitePlayer, it.lobby.blackPlayer) }.associateBy { keyOf(it) }
 

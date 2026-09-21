@@ -7,6 +7,9 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Component
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.Date
 
 /**
@@ -36,7 +39,17 @@ class ServiceAccountProvisioner(
     private val userRepository: UserRepository,
     private val passwordEncoder: PasswordEncoder,
     private val properties: ServiceAccountsProperties,
+    transactionManager: PlatformTransactionManager,
 ) : Backfill {
+    /**
+     * One account, one transaction. The orchestrator applies a plan in a single
+     * transaction; here that would let one replica's lost race poison the whole
+     * write, so each account commits on its own — the violation the loser gets
+     * is the expected outcome, caught per account.
+     */
+    private val ownTransaction =
+        TransactionTemplate(transactionManager).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
+
     override val name = "serviceaccounts"
 
     /**
@@ -52,9 +65,11 @@ class ServiceAccountProvisioner(
     }
 
     override fun apply(plan: Plan): List<Change> {
-        val wanted = plan.changes.map { it.key }.toSet()
+        val configured = configured().associateBy { it.email }
 
-        configured().filter { it.email in wanted }.forEach(::provision)
+        plan.changes.forEach { change ->
+            configured[change.key]?.let { provision(it, isNew = change.before[EXISTS] == false) }
+        }
 
         return plan.changes
     }
@@ -71,7 +86,13 @@ class ServiceAccountProvisioner(
         val existing = userRepository.findByEmail(account.email)
 
         if (existing == null) {
-            if (userRepository.findByNickname(account.nickname) != null) return null
+            val holder = userRepository.findByNickname(account.nickname)
+
+            if (holder != null) {
+                log.error("Service account {} not created: nickname {} belongs to user {}", account.email, account.nickname, holder.id)
+
+                return null
+            }
 
             return Change(
                 key = account.email,
@@ -118,14 +139,18 @@ class ServiceAccountProvisioner(
             emailConfirmedAt != null &&
             onboardingCompletedAt != null
 
-    private fun provision(account: Account) {
-        val existing = userRepository.findByEmail(account.email)
-
+    /** Writes what the plan said — a creation, or a repair of the row as it is now. */
+    private fun provision(
+        account: Account,
+        isNew: Boolean,
+    ) {
         try {
-            if (existing == null) {
-                create(account)
-            } else {
-                bringInOrder(existing, account)
+            ownTransaction.executeWithoutResult {
+                if (isNew) {
+                    create(account)
+                } else {
+                    userRepository.findByEmail(account.email)?.let { bringInOrder(it, account) }
+                }
             }
         } catch (e: DataIntegrityViolationException) {
             // The other replica got there first; the row it wrote is the one we wanted.

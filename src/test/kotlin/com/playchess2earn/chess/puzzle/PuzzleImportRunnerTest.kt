@@ -154,10 +154,14 @@ class PuzzleImportRunnerTest {
         importing(BackfillMode.DRY_RUN, tempDir).run(DefaultApplicationArguments())
 
         verify(jdbcTemplate, never()).batchUpdate(anyString(), anyList())
+        // Offered, not inserted: the INSERT skips ids already in the bank, so a
+        // dry run cannot know how many would land — it says how many it would try.
         val change = journalled(BackfillMode.DRY_RUN, BackfillRunStatus.PLANNED)
         assertThat(change.key).isEqualTo("puzzles")
         assertThat(change.before).containsEntry("count", 220L)
-        assertThat(change.after).containsEntry("count", 221L).containsEntry("read", 1).containsEntry("skipped", 0)
+        assertThat(
+            change.after,
+        ).containsEntry("count", 220L).containsEntry("offered", 1).containsEntry("inserted", 0).containsEntry("read", 1)
     }
 
     @Test
@@ -173,7 +177,21 @@ class PuzzleImportRunnerTest {
         val change = journalled(BackfillMode.APPLY, BackfillRunStatus.APPLIED)
         assertThat(change.key).isEqualTo("puzzles")
         assertThat(change.before).containsEntry("count", 220L)
-        assertThat(change.after).containsEntry("count", 221L).containsEntry("read", 1).containsEntry("skipped", 0)
+        assertThat(
+            change.after,
+        ).containsEntry("count", 221L).containsEntry("offered", 1).containsEntry("inserted", 1).containsEntry("skipped", 0)
+    }
+
+    @Test
+    fun `a file the bank already holds changes nothing and leaves no row`(
+        @TempDir tempDir: Path,
+    ) {
+        given(jdbcTemplate.queryForObject(anyString(), eq(Long::class.java))).willReturn(220L)
+        given(jdbcTemplate.batchUpdate(anyString(), anyList())).willReturn(intArrayOf(0))
+
+        importing(BackfillMode.APPLY, tempDir).run(DefaultApplicationArguments())
+
+        verifyNoInteractions(journal)
     }
 
     @Test

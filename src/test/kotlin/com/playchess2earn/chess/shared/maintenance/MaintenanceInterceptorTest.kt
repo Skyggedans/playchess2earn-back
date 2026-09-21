@@ -19,9 +19,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 
-
 class MaintenanceInterceptorTest {
-
     private val response = mock(HttpServletResponse::class.java)
 
     /** No window open, so the config flag alone decides — as it did before. */
@@ -53,7 +51,13 @@ class MaintenanceInterceptorTest {
      * learn WHY it is being refused, which is the whole point of the screen.
      */
     @ParameterizedTest
-    @ValueSource(strings = ["/maintenance/status", "/", "/error", "/actuator/health", "/actuator/prometheus", "/client-errors"])
+    @ValueSource(
+        strings = [
+            "/maintenance/status", "/", "/error", "/actuator/health", "/actuator/prometheus", "/client-errors",
+            // The operator's look at the boot-time repairs, taken behind the wall.
+            "/admin/backfills", "/admin/backfills/42", "/admin/backfills/seriesscore/dry-run",
+        ],
+    )
     fun `the paths that must survive an outage still answer`(uri: String) {
         assertThat(interceptor().preHandle(requestTo(uri), response, Any())).isTrue()
     }

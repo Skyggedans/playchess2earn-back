@@ -26,10 +26,20 @@ boot in a mode, in a transaction, and journals the result.
 `BACKFILL_MODE` sets the default for all; `BACKFILL_RUNNERS_<NAME>` overrides
 one — the names are single lowercase words on purpose, so they survive the
 environment: `gameduration`, `seriesscore`, `ratinghistory`, `serviceaccounts`,
-`puzzleimport`. A repair with nothing to change leaves no journal row, only a
-log line. A repair that fails is journalled as `FAILED` with its error — in its
-own transaction, so the row survives the rollback — and then fails the boot,
-as it always did.
+`puzzleimport`. An empty override is ignored. A boot that does not apply
+everything says so with one WARN line — `DRY_RUN` and `OFF` also stop the
+service-account provisioning and the puzzle import, so on a fresh host the
+canary would find no accounts. A repair with nothing to change leaves no
+journal row, only a log line. A repair that fails is journalled as `FAILED`
+with its error — in its own transaction, so the row survives the rollback —
+and then fails the boot, as it always did; a journal that cannot be written
+is logged and never replaces the repair's own error, nor fails a boot whose
+repair already committed.
+
+The service-account provisioning writes each account in a transaction of its
+own inside the run, so two replicas booting together still race harmlessly:
+the loser's unique-key violation costs it neither that account (the winner
+wrote it) nor the others in its plan.
 
 The log carries the diff too: `Backfill seriesscore | m1 | white: 1 → 2, black:
 0 → 0`, fifty rows and a count of the rest.
@@ -55,7 +65,14 @@ Over HTTP, ADMIN only:
 - `GET /admin/backfills/{id}` — one run, changes included;
 - `POST /admin/backfills/{name}/dry-run` — the repair's plan against the live
   database, right now, written nowhere (not to the rows, not to the journal).
-  This is the look to take before a deploy that ships a changed repair.
+  This is the look to take before a deploy that ships a changed repair. It
+  covers the four `Backfill` repairs; the puzzle import is a stream, not a
+  plan, and is dry-run only at boot (`BACKFILL_RUNNERS_PUZZLEIMPORT=DRY_RUN`).
+  `ratinghistory`'s plan reads every finished staked game — cheap only while
+  the history is empty, which is the only time it plans anything.
+
+These paths are exempt from the maintenance wall, like `/admin/maintenance`:
+the look is meant to be taken behind it.
 
 The `before` of every change is the row as it was read before anything was
 written; a wrong repair is reverted from it.
@@ -71,8 +88,10 @@ you expect, the next boot in `APPLY` writes it and journals what it wrote.
 The service-account plan never carries a password: it says whether the row
 exists, its roles and switches, and whether the password is the configured one
 (`configured` / `other` before, `kept` / `rotated` / `set` after). The puzzle
-import journals counts — rows read, skipped, and the bank's size before and
-after — not six million rows.
+import journals counts — rows read, skipped, offered to the insert, inserted,
+and the bank's size before and after — not six million rows; a dry run can
+only say how many it would offer, since the insert skips ids already in the
+bank.
 
 ## Adding a repair
 

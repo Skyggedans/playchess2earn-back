@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS backfill_runs (
 
 CREATE SEQUENCE IF NOT EXISTS backfill_runs_seq START WITH 1 INCREMENT BY 50;
 
--- The operator's two questions: "what ran last?" and "what did this repair do over time?".
+-- The operator's two questions: "what ran last?" (the latest runs, newest
+-- first) and "what did this repair do over time?" (one runner's history).
+CREATE INDEX IF NOT EXISTS idx_backfill_runs_started
+    ON backfill_runs (started_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_backfill_runs_runner_started
     ON backfill_runs (runner, started_at DESC);

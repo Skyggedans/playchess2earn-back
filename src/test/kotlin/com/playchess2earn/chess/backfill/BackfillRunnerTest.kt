@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.backfill
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
@@ -8,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
@@ -21,6 +23,7 @@ import org.mockito.Mockito.verifyNoInteractions
 import org.slf4j.LoggerFactory
 import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.TransactionStatus
 
 /**
@@ -133,6 +136,53 @@ class BackfillRunnerTest {
         )
         // Two transactions: the read-only one the plan ran in, and the write.
         verify(transactionManager, times(2)).commit(nn(any()))
+    }
+
+    @Test
+    fun `the plan is read in a read-only transaction, the write in one that is not`() {
+        run(runner(FakeBackfill("seriesscore", Plan(listOf(change("g1")), 1))))
+
+        val definitions = ArgumentCaptor.forClass(TransactionDefinition::class.java)
+        verify(transactionManager, times(2)).getTransaction(definitions.capture())
+        assertThat(definitions.allValues.map { it.isReadOnly }).containsExactly(true, false)
+    }
+
+    @Test
+    fun `a journal that cannot be written does not replace the repair's own failure`() {
+        // The most likely reason a repair just failed is the database; the
+        // journal fails the same way, and the operator must still see the cause.
+        val repair = FakeBackfill("seriesscore", Plan(listOf(change("g1")), 1), failure = IllegalStateException("counter went backwards"))
+        val journalDown = IllegalStateException("journal: connection is closed")
+
+        given(journal.record(anyString(), nn(any()), nn(any()), nn(any()), anyInt(), nn(any()), nn(any()))).willThrow(journalDown)
+
+        assertThatThrownBy { run(runner(repair)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("counter went backwards")
+            .satisfies({ assertThat(it.suppressed).containsExactly(journalDown) })
+    }
+
+    @Test
+    fun `a journal that cannot be written does not fail a boot whose repair committed`() {
+        val repair = FakeBackfill("seriesscore", Plan(listOf(change("g1")), 1))
+
+        given(journal.record(anyString(), nn(any()), nn(any()), nn(any()), anyInt(), nn(any()), isNull()))
+            .willThrow(IllegalStateException("journal: connection is closed"))
+
+        run(runner(repair))
+
+        assertThat(repair.applied).isNotNull()
+        assertThat(appender.list.map { it.formattedMessage }).anySatisfy { assertThat(it).contains("journal could not be written") }
+    }
+
+    @Test
+    fun `a boot that does not apply every repair says so once`() {
+        run(runner(FakeBackfill("seriesscore", Plan.NOTHING), overrides = mapOf("seriesscore" to BackfillMode.OFF)))
+
+        assertThat(appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage })
+            .singleElement()
+            .asString()
+            .contains("APPLY", "seriesscore")
     }
 
     @Test

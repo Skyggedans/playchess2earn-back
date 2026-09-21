@@ -12,6 +12,9 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.TransactionStatus
 import java.util.Date
 
 /**
@@ -28,8 +31,13 @@ class ServiceAccountProvisionerTest {
             given(it.encode(anyString())).willAnswer { "bcrypt(${it.getArgument<String>(0)})" }
         }
 
+    private val transactionManager =
+        mock(PlatformTransactionManager::class.java).also {
+            given(it.getTransaction(any())).willReturn(mock(TransactionStatus::class.java))
+        }
+
     private fun provisioner(vararg accounts: String) =
-        ServiceAccountProvisioner(userRepository, passwordEncoder, ServiceAccountsProperties(accounts.toList()))
+        ServiceAccountProvisioner(userRepository, passwordEncoder, ServiceAccountsProperties(accounts.toList()), transactionManager)
 
     private fun saved(): List<User> {
         @Suppress("UNCHECKED_CAST")
@@ -215,6 +223,19 @@ class ServiceAccountProvisionerTest {
 
         assertThat(plan.changes).isEmpty()
         assertThat(plan.examined).isEqualTo(1)
+    }
+
+    @Test
+    fun `each account is written in a transaction of its own`() {
+        // The orchestrator applies a plan in one transaction; a lost race on
+        // one account must not poison the others, so each commits alone.
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("canary-white@pc2e.local:Wh1te-Pass-word!", "canary-black@pc2e.local:Bl4ck-Pass-word!").provision()
+
+        val definitions = ArgumentCaptor.forClass(TransactionDefinition::class.java)
+        verify(transactionManager, org.mockito.Mockito.times(2)).getTransaction(definitions.capture())
+        assertThat(definitions.allValues.map { it.propagationBehavior }).containsOnly(TransactionDefinition.PROPAGATION_REQUIRES_NEW)
     }
 
     @Test

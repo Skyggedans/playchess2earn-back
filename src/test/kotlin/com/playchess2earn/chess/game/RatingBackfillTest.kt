@@ -21,6 +21,7 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyDouble
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -143,6 +144,24 @@ class RatingBackfillTest {
             Change("user:1", mapOf("CLASSIC/BLITZ" to 1500), mapOf("CLASSIC/BLITZ" to 1516)),
             Change("user:2", mapOf("CLASSIC/BLITZ" to 1640), mapOf("CLASSIC/BLITZ" to 1624)),
         )
+        // The "after" is read after the replay, or it would be the "before" again.
+        val order = inOrder(ratingService, userRatingRepository)
+        order.verify(ratingService).settleAt(nn(any()), nn(any()), nn(any()), anyDouble(), anyString(), nn(any()))
+        order.verify(userRatingRepository).findAllByUserId(1L)
+    }
+
+    @Test
+    fun `a history that appeared since the plan is not replayed over`() {
+        // Two replicas boot together: both planned the replay on an empty
+        // history, one wrote it; the other checks again where it writes.
+        given(ratingHistoryRepository.count()).willReturn(0L, 3L)
+        given(gameRepository.findRatedFinishedChronological(GameStatus.FINISHED)).willReturn(listOf(stakedGame()))
+        given(userRatingRepository.findAllByUserId(1L)).willReturn(listOf(rating(alice, 1500.0)))
+        given(userRatingRepository.findAllByUserId(2L)).willReturn(listOf(rating(bob, 1640.4)))
+        val plan = backfill.plan()
+
+        assertThat(backfill.apply(plan)).isEmpty()
+        verify(ratingService, never()).settleAt(nn(any()), nn(any()), nn(any()), anyDouble(), anyString(), nn(any()))
     }
 
     @Test

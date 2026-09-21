@@ -33,7 +33,7 @@ class SeriesScoreBackfillTest {
     private val gamesCache = mock(Cache::class.java)
     private val cacheManager =
         mock(CacheManager::class.java).also {
-            given(it.getCache(anyString())).willReturn(gamesCache)
+            given(it.getCache("games_cache")).willReturn(gamesCache)
         }
     private val backfill = SeriesScoreBackfill(gameRepository, gameRoundRepository, cacheManager)
 

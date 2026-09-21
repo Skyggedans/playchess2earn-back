@@ -80,21 +80,28 @@ class PuzzleImportRunner(
                 }
 
                 if (batch.size >= config.batchSize) {
+                    counters.offered += batch.size
                     counters.inserted += flush(batch, isDryRun)
                     log.info("Puzzle import: {} read, {} inserted, {} skipped", counters.read, counters.inserted, counters.skipped)
                 }
             }
         }
 
+        counters.offered += batch.size
         counters.inserted += flush(batch, isDryRun)
 
         log.info(
-            "Puzzle import finished: {} read, {} {}, {} skipped",
+            "Puzzle import finished: {} read, {} offered to the insert, {} inserted, {} skipped{}",
             counters.read,
+            counters.offered,
             counters.inserted,
-            if (isDryRun) "would be inserted" else "inserted",
             counters.skipped,
+            if (isDryRun) " (dry run: the insert skips ids already in the bank, so fewer may land)" else "",
         )
+
+        // Nothing offered, nothing changed: no row, like every other repair.
+        if (counters.offered == 0 || (!isDryRun && counters.inserted == 0)) return
+
         journal.record(
             runner = NAME,
             mode = mode,
@@ -109,6 +116,8 @@ class PuzzleImportRunner(
                         after =
                             mapOf(
                                 "count" to before + counters.inserted,
+                                "offered" to counters.offered,
+                                "inserted" to counters.inserted,
                                 "read" to counters.read.toInt(),
                                 "skipped" to counters.skipped.toInt(),
                             ),
@@ -180,7 +189,11 @@ class PuzzleImportRunner(
             )
         }.getOrNull()
 
-    /** Inserts the batch — or, on a dry run, only counts what it would have inserted. */
+    /**
+     * Inserts the batch and returns what Postgres actually wrote — the INSERT
+     * skips ids already in the bank. On a dry run nothing is written and nothing
+     * counts as inserted; what was offered is counted by the caller.
+     */
     private fun flush(
         batch: MutableList<Array<Any?>>,
         isDryRun: Boolean,
@@ -189,7 +202,7 @@ class PuzzleImportRunner(
             return 0
         }
 
-        val applied = if (isDryRun) batch.size else jdbcTemplate.batchUpdate(INSERT, batch).sum()
+        val applied = if (isDryRun) 0 else jdbcTemplate.batchUpdate(INSERT, batch).sum()
 
         batch.clear()
 
@@ -198,6 +211,7 @@ class PuzzleImportRunner(
 
     private class Counters(
         var read: Long = 0,
+        var offered: Int = 0,
         var inserted: Int = 0,
         var skipped: Long = 0,
     )
