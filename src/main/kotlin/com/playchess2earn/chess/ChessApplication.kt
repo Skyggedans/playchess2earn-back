@@ -11,6 +11,7 @@ import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.fairplay.FairPlayProperties
 import com.playchess2earn.chess.game.GameDisconnectProperties
 import com.playchess2earn.chess.game.GameLimitsProperties
+import com.playchess2earn.chess.game.GameTimeoutProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.lobby.LobbyLimitsProperties
@@ -66,6 +67,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     FairPlayProperties::class,
     GameDisconnectProperties::class,
     GameLimitsProperties::class,
+    GameTimeoutProperties::class,
     LobbyLimitsProperties::class,
     GeminiProperties::class,
     GeoProperties::class,

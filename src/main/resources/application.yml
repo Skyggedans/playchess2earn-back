@@ -433,6 +433,10 @@ game:
   disconnect:
     grace: ${GAME_DISCONNECT_GRACE:PT60S}
     enabled: ${GAME_DISCONNECT_ENABLED:true}
+  # With this much clock or more left, a loss on time is a silent client, not
+  # time trouble: counted as pc2e_game_timeouts_total{kind="frozen"} and logged.
+  timeout:
+    frozen-clock: ${GAME_TIMEOUT_FROZEN_CLOCK:PT60S}
   # Confirming a rematch increments the round on the same lobby row, and until
   # now nothing capped that. An unlimited chain on a staked board is an unmetered
   # channel between two accounts — and it also hides inside a single `games` row,
