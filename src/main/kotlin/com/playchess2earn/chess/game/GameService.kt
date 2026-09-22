@@ -9,14 +9,13 @@ import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
-import com.playchess2earn.chess.lobby.isRated
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
+import com.playchess2earn.chess.lobby.isRated
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
-import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -34,6 +33,7 @@ import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.YourMoveEvent
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
@@ -43,13 +43,13 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceContext
 import jakarta.persistence.PersistenceException
+import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
 import org.springframework.cache.annotation.CachePut
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
-import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
@@ -1084,9 +1084,25 @@ class GameService(
         eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
+    /**
+     * The snapshot a SUBSCRIBE gets also names where the round started: a board
+     * built from the variant alone starts where the variant says (Chess960, a
+     * back rank of its own), and a client joining mid-round could not replay one
+     * ply without it. A round at its start is its own start; otherwise the
+     * round row has it — one lookup per subscription, none per move, which is
+     * why it is added here rather than in the mapper the cache is filled from.
+     */
+    private fun StompGameDto.namingTheStart(): StompGameDto {
+        if (halfMoves == 0) return copy(startFen = fen)
+
+        val round = currentRoundNumber ?: return this
+
+        return copy(startFen = gameRoundRepository.findByGameIdAndNumber(id, round)?.startFen)
+    }
+
     fun publishGameState(gameId: String) {
         try {
-            val gameDto = self.getGame(gameId)
+            val gameDto = self.getGame(gameId).namingTheStart()
 
             eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameId), gameDto))
         } catch (e: GameException) {
@@ -1324,6 +1340,7 @@ class GameService(
      * for a draw the rules produced on their own — stalemate, threefold, the
      * fifty-move rule. That is the only thing separating the two afterwards.
      */
+
     /**
      * Which rule fired, for a draw the engine declared on its own.
      *

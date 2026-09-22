@@ -257,6 +257,20 @@ class FrameSequenceGeneratorTest {
 
         assertThat(frames[0]["f"].asText()).startsWith("bbqnnrkr/")
         assertThat(frames[1]["f"].asText()).startsWith("bbqnnrkr/pppppppp/8/8/4P3/8/PPPP1PPP/BBQNNRKR b")
+        // The full frame names the start too, so a client joining mid-round can
+        // rebuild the board the round is actually played on.
+        assertThat(frames[0]["sf"].asText()).isEqualTo(startFen)
+        assertThat(frames[1].has("sf")).isFalse()
+    }
+
+    @Test
+    fun `a classic round's start snapshot names the standard start`() {
+        val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
+        val moves = listOf(ply(game, 1, 1, "e2e4", "e4", at = 1_000))
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)))
+
+        assertThat(frames[0]["sf"].asText()).startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w")
     }
 
     @Test

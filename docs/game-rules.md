@@ -88,6 +88,7 @@ frozen client, not a rule of the game).
 | GR-FRAME-07 | A round starts from the position the server drew, and only a board that has not moved takes it. | FrameSequenceGeneratorTest#a Chess960 round replays from the board that was actually played | apply_move_or_undo_test.dart · `leaves a board that already holds a move alone` |
 | GR-FRAME-08 | A status this build does not know does not drop the frame: the last known status stays and the rest of the frame is applied. | — | merge_game_state_update_test.dart · `a frame without a status keeps the last one` |
 | GR-FRAME-09 | The game row alone rebuilds the board: a takeback rewinds the recorded moves as well as the position. | GameServiceTakebackTest#a granted takeback rewinds the record as well as the board | — |
+| GR-FRAME-10 | A snapshot names the position the round started from, so a board joining mid-round can be rebuilt on the rank the server drew. | GameServiceSnapshotTest#a mid-round snapshot names the position the round started from | board_desync_test.dart · `a mid-round snapshot seeds the board from the start position it names` |
 
 ## Interactions
 

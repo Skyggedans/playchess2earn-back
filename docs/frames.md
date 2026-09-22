@@ -99,3 +99,14 @@ is the two paths disagreeing). The dashboard's "Frozen clients / 5m" and
 `increase(pc2e_game_timeouts_total{kind="frozen"}[5m]) > 0`. With
 `GAME_DISCONNECT_ENABLED=false` no grace window is ever armed, and every
 timeout with a live-looking session counts as `frozen`.
+
+## The start position on a snapshot
+
+A full frame served on SUBSCRIBE carries `sf`, the position the round started
+from (`GameRound.startFen`), next to the current `f`. A board built from the
+variant alone starts where the variant says — for Chess960, a back rank of its
+own — while the round is played on the one the server drew; a client joining
+mid-round seeds its board from `sf` and replays `m` on it. A round at its start
+is its own start (`sf` = `f`); a round from before the start was recorded has
+no `sf`, and the client falls back to the variant's start, as it always did.
+`FrameSequenceGenerator` writes `sf` on every full frame it synthesizes.

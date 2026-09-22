@@ -21,6 +21,14 @@ data class StompGameDto(
     val id: String,
     @param:JsonProperty("f")
     val fen: String? = null,
+    /**
+     * The position the round started from — on a snapshot only. A board built
+     * from the variant alone starts where the variant says (for Chess960, a
+     * back rank of its own), so a client joining mid-round could not replay
+     * the move list without it. Null on a round from before it was recorded.
+     */
+    @param:JsonProperty("sf")
+    val startFen: String? = null,
     @param:JsonProperty("wt")
     val whitePlayerTime: Int? = null,
     @param:JsonProperty("bt")

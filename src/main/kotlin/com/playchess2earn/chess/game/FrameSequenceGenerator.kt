@@ -78,6 +78,9 @@ class FrameSequenceGenerator(
         private val earlierMoves = game.allMoves.filter { it.roundNumber < round.number }
         private val variant = lichessMapper.mapToLichessVariant(game.lobby.variant)
 
+        /** Where this round's board started — the row's record, else the variant's own start. */
+        private val startFen = (round.startFen?.let { LichessGame.create(variant, it) } ?: LichessGame.create(variant)).fen
+
         /** The state the round ended in, once [frames] has run. */
         private lateinit var ended: Game
         private var endedAt: Long = 0
@@ -256,7 +259,7 @@ class FrameSequenceGenerator(
         private fun fullDto(state: Game): StompGameDto =
             gameMapper
                 .mapToStompDto(state)
-                .copy(whitePlayerTime = state.whitePlayerTime, blackPlayerTime = state.blackPlayerTime)
+                .copy(whitePlayerTime = state.whitePlayerTime, blackPlayerTime = state.blackPlayerTime, startFen = startFen)
 
         private fun frame(
             payload: Any,

@@ -88,8 +88,13 @@ class GameServiceStaleStateTest {
     private val move = StompGameMoveDto(fromSquare = "e2", toSquare = "e4", uci = "e2e4", time = 1L, number = 1)
     private val resign = StompGameInteractionDto(action = GameAction.OFFER, interaction = GameInteraction.RESIGN)
 
-    /** What the client is told to read instead: the committed frame, from games_cache. */
-    private val currentFrame = mock(StompGameDto::class.java)
+    /**
+     * What the client is told to read instead: the committed frame, from
+     * games_cache. A real frame, mid-round: the republish names the round's
+     * start (none recorded here), which a mock's `copy` could not.
+     */
+    private val currentFrame =
+        StompGameDto(id = "g1", fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", halfMoves = 2, currentRoundNumber = 1)
 
     @Test
     @GameRule("GR-INTER-01")
