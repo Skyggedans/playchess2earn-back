@@ -1544,7 +1544,11 @@ class GameService(
         user: User,
         game: Game,
     ): Game {
-        if (game.status != GameStatus.PROGRESS) {
+        // Any board under way, not PROGRESS alone: demanding PROGRESS refused
+        // a player with an offer on the table, or one whose takeback had just
+        // been granted, as GAME_NOT_STARTED — the wrong name for a game both
+        // had been playing.
+        if (game.status !in GameStatus.RESIGNABLE) {
             throw GameException(
                 StompErrorCode.GAME_NOT_STARTED,
                 "Game not in progress",
@@ -1558,6 +1562,8 @@ class GameService(
         return game
             .copy(
                 status = GameStatus.RESIGN,
+                // The offer falls with the board it was made on.
+                offerNickname = null,
                 conclusionReason = GameConclusionReason.RESIGNATION,
                 winnerSide = winner,
                 concludedBy = user.nickname,

@@ -89,6 +89,7 @@ frozen client, not a rule of the game).
 | GR-FRAME-08 | A status this build does not know does not drop the frame: the last known status stays and the rest of the frame is applied. | — | merge_game_state_update_test.dart · `a frame without a status keeps the last one` |
 | GR-FRAME-09 | The game row alone rebuilds the board: a takeback rewinds the recorded moves as well as the position. | GameServiceTakebackTest#a granted takeback rewinds the record as well as the board | — |
 | GR-FRAME-10 | A snapshot names the position the round started from, so a board joining mid-round can be rebuilt on the rank the server drew. | GameServiceSnapshotTest#a mid-round snapshot names the position the round started from | board_desync_test.dart · `a mid-round snapshot seeds the board from the start position it names` |
+| GR-FRAME-11 | A granted takeback takes exactly the last ply off the board: the REVERT_MOVE frame undoes one move, and the snapshot that repeats it undoes nothing more. | — | takeback_test.dart · `a takeback frame takes exactly the last ply off the board` |
 
 ## Interactions
 
@@ -107,6 +108,7 @@ frozen client, not a rule of the game).
 | GR-INTER-11 | A move names its ply; a move for a ply the board is not at is refused. | GameServiceMoveGuardsTest#a move names its ply, and a ply the board is not at is refused | game_command_ply_test.dart · `a move names its ply` |
 | GR-INTER-12 | A move made over a standing offer declines it. | GameServiceMoveGuardsTest#a move made over a standing offer declines it | — |
 | GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | result_popup_test.dart · `a finished board that kept my draw offer's name still offers a rematch` |
+| GR-INTER-14 | A resignation is accepted on any board under way — over a standing draw or takeback offer, and after a takeback — and the offer falls with it; a board still at START is aborted, not resigned. | GameServiceResignTest#a resignation over a standing offer ends the game and drops the offer | game_controls_test.dart · `the flag stays offered while an offer stands` |
 
 ## Presence
 
@@ -134,14 +136,9 @@ task; when its test lands, it joins the table above.
 - A loss on time credits the winner with the round; a draw credits neither side
   (both repositories).
 - The series score survives a round change (both repositories).
-- Takeback (REVERT_MOVE): the server's offer, grant and decline — and their
-  second deliveries — are pinned by GameCommandIdempotencyTest; the client's undo
-  branch (a REVERT_MOVE frame taking the last ply off the board) is not.
 - What the server sends on SUBSCRIBE; that the client's `requestSnapshot`
   actually retakes the subscription.
 - Presence is cleared on every ending, not only a forfeit; `POST
   /games/{id}/claim-forfeit` at the controller; the client's "Claim win" tap.
-- Resign, and the client's OFFER / CONFIRM / CANCEL REMATCH wire, are untested
-  on the client.
 - The committed `9je9uqI5.jsonl` fixture is not replayed by any client test
   (the frame-replay harness is a separate piece of work).

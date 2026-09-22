@@ -33,6 +33,14 @@ enum class GameStatus(
         /** Terminal games that had an opponent: concluded plus aborted-after-start. */
         val ENDED = FINISHED + CANCEL
 
+        /**
+         * Boards a player may resign: every live state but START, which is
+         * aborted instead. A draw offer, a takeback request (one its sender
+         * cannot withdraw) or a takeback just granted must not hold a player
+         * who wants out.
+         */
+        val RESIGNABLE = listOf(PROGRESS, OFFER_DRAW, OFFER_REVERT_MOVE, REVERT_MOVE)
+
         fun getStatus(
             action: GameAction,
             interaction: GameInteraction,
