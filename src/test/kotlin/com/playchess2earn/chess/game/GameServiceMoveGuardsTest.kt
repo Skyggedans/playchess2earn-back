@@ -156,14 +156,38 @@ class GameServiceMoveGuardsTest {
     @EnumSource(GameStatus::class, names = ["OFFER_DRAW", "OFFER_REVERT_MOVE"])
     @GameRule("GR-INTER-12")
     fun `a move made over a standing offer declines it`(offer: GameStatus) {
-        // Bob asked — for a draw, or for his move back; alice answers by moving.
-        stub(alice, board(offer, offerNickname = "bob"))
+        // After 1.e4 e5 bob asked — for a draw, or for his move back; alice
+        // answers with 2.Nf3.
+        stub(alice, board(offer, offerNickname = "bob", plies = listOf(e4, e5)))
 
-        move("e2", "e4", number = 1)
+        move("g1", "f3", number = 3)
 
         val saved = savedGame()
         assertThat(saved.status).isEqualTo(GameStatus.PROGRESS)
         assertThat(saved.offerNickname).isNull()
+    }
+
+    @Test
+    @GameRule("GR-CLOCK-01")
+    fun `a board taken back to nothing stays at START until black's first move`() {
+        // 1.e4 taken back: REVERT_MOVE with no ply on the board. White's 1.d4
+        // was coerced to PROGRESS like any move over a standing offer — and
+        // PROGRESS is the status move() starts the clock on, so black's clock
+        // ran before black had moved.
+        stub(alice, board(GameStatus.REVERT_MOVE))
+
+        move("d2", "d4", 1)
+
+        assertThat(savedGame().status).isEqualTo(GameStatus.START)
+    }
+
+    @Test
+    fun `black's first move is what starts the game`() {
+        stub(bob, board(GameStatus.START, plies = listOf(e4)))
+
+        move("e7", "e5", 2)
+
+        assertThat(savedGame().status).isEqualTo(GameStatus.PROGRESS)
     }
 
     private fun stub(

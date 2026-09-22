@@ -786,9 +786,13 @@ class GameService(
                         // A move over a standing offer is the implicit decline —
                         // and must take the offer with it, or the board reads
                         // PROGRESS while every later offer is refused as
-                        // OFFER_ALREADY_SENT by a name nobody can see.
+                        // OFFER_ALREADY_SENT by a name nobody can see. Back to
+                        // where the board is, though: with fewer than two plies
+                        // on it (a takeback to nothing, then white's move) that
+                        // is START — PROGRESS is the status the clock starts on,
+                        // and black has not moved yet.
                         it.copy(
-                            status = GameStatus.PROGRESS,
+                            status = if (it.moves.size >= 2) GameStatus.PROGRESS else GameStatus.START,
                             offerNickname = null,
                         )
                     } else {

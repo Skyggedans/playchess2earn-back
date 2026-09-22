@@ -44,7 +44,7 @@ frozen client, not a rule of the game).
 
 | ID | Rule | Backend test | Frontend test |
 |---|---|---|---|
-| GR-CLOCK-01 | No clock runs until both sides have made their first move. | — | clock_start_test.dart · `black's clock waits for black's own first move too` |
+| GR-CLOCK-01 | No clock runs until both sides have made their first move. | GameServiceMoveGuardsTest#a board taken back to nothing stays at START until black's first move | clock_start_test.dart · `black's clock waits for black's own first move too` |
 | GR-CLOCK-02 | Only the side to move is on the clock, counting down from the value the frame carried, measured from when the frame landed. | — | clock_start_test.dart · `once both have moved, the side to move is on the clock` |
 | GR-CLOCK-03 | Giving time (+15 s) credits the opponent's clock, never your own. | GameServiceAddTimeTest#credits the opponent's clock and never your own | — |
 | GR-CLOCK-04 | A timer deadline settles nothing on a board that is no longer in progress; it is dropped, never carried into the next round. | GameServiceStaleDeadlineTest#a deadline that outlived its game is dropped, not kept for the next round | — |
@@ -130,8 +130,9 @@ frozen client, not a rule of the game).
 Rules the September inventory found in the code and in no test. Each is a
 task; when its test lands, it joins the table above.
 
-- The live START → PROGRESS transition on black's first move (`GameService.move`) —
-  GR-CLOCK-01/02 have no backend test.
+- GR-CLOCK-02 (the side on the clock, and the value the frame carries) has no
+  backend test; the START → PROGRESS transition itself is pinned in
+  GameServiceMoveGuardsTest.
 - A rematch resets both clocks and the board to the lobby's base time and the
   start position.
 - A loss on time credits the winner with the round; a draw credits neither side
