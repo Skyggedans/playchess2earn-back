@@ -11,10 +11,12 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
@@ -22,6 +24,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
@@ -121,6 +124,37 @@ class GameServiceCancelTest {
         given(moneyService.cancelReserve(anyString())).willReturn(true)
     }
 
+    /** [game] with [plies] of 1.e4 e5 played this round, as the row keeps them. */
+    private fun played(
+        game: Game,
+        plies: Int,
+    ): Game {
+        val moves = listOf(Triple("e2", "e4", "e4"), Triple("e7", "e5", "e5")).take(plies)
+
+        return game.copy(
+            allMoves =
+                moves.mapIndexed { index, (from, to, san) ->
+                    GameMove(
+                        gameId = "g1",
+                        roundNumber = 1,
+                        number = index + 1,
+                        game = game,
+                        fromSquare = from,
+                        toSquare = to,
+                        piece = 'P',
+                        san = san,
+                        uci = from + to,
+                        side = if (index % 2 == 0) GameSide.WHITE else GameSide.BLACK,
+                        time = 0L,
+                        whitePlayerTime = 0,
+                        blackPlayerTime = 0,
+                    )
+                },
+            sans = moves.joinToString(" ") { it.third }.ifEmpty { null },
+            halfMoves = plies,
+        )
+    }
+
     private fun cancel() =
         service.persistInteraction(
             authentication,
@@ -198,6 +232,39 @@ class GameServiceCancelTest {
         val saved = savedGame()
         assertThat(saved.stakeAmount).isEqualByComparingTo("10")
         assertThat(saved.settled).isFalse()
+    }
+
+    @Test
+    @GameRule("GR-INTER-15")
+    fun `a takeback does not reopen the abort on a board both have moved on`() {
+        // 1.e4 e5 2.Nf3, bob's knight taken back: the board says REVERT_MOVE
+        // with both first moves still on it. The status alone used to let
+        // either player abort here — stakes back, no result — so a losing
+        // player on a staked board could ask for a takeback and, once it
+        // was granted, void the game instead of losing it.
+        stubInfrastructure()
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(played(game().copy(status = GameStatus.REVERT_MOVE), plies = 2)))
+
+        assertThatThrownBy { cancel() }
+            .isInstanceOfSatisfying(GameException::class.java) {
+                assertThat(it.code).isEqualTo(StompErrorCode.UNABLE_TO_CANCEL_GAME)
+            }
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verify(moneyService, never()).cancelReserve(anyString())
+    }
+
+    @Test
+    fun `a takeback to before the first moves does reopen the abort`() {
+        // 1.e4 e5, then e5 taken back: black has not moved, the board is
+        // where an abort belongs.
+        stubInfrastructure()
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(played(game().copy(status = GameStatus.REVERT_MOVE), plies = 1)))
+
+        cancel()
+
+        assertThat(savedGame().status).isEqualTo(GameStatus.CANCEL)
     }
 
     @Test

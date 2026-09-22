@@ -1245,7 +1245,12 @@ class GameService(
         user: User,
         game: Game,
     ): Game {
-        if (game.status !in listOf(GameStatus.START, GameStatus.REVERT_MOVE)) {
+        // Only before both sides have moved — counted on the board, not read
+        // off the status. REVERT_MOVE alone used to qualify, so a takeback
+        // granted at any ply reopened the abort: a losing player on a staked
+        // board could ask for one and, once it was granted, void the game
+        // instead of losing it.
+        if (!game.status.isInProgress || game.moves.size >= 2) {
             throw GameException(
                 StompErrorCode.UNABLE_TO_CANCEL_GAME,
                 "Cannot cancel a game in progress",

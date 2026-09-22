@@ -109,6 +109,7 @@ frozen client, not a rule of the game).
 | GR-INTER-12 | A move made over a standing offer declines it. | GameServiceMoveGuardsTest#a move made over a standing offer declines it | — |
 | GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | result_popup_test.dart · `a finished board that kept my draw offer's name still offers a rematch` |
 | GR-INTER-14 | A resignation is accepted on any board under way — over a standing draw or takeback offer, and after a takeback — and the offer falls with it; a board still at START is aborted, not resigned. | GameServiceResignTest#a resignation over a standing offer ends the game and drops the offer | game_controls_test.dart · `the flag stays offered while an offer stands` |
+| GR-INTER-15 | A board can be aborted only while fewer than two plies are on it; a takeback that leaves more does not reopen the abort. | GameServiceCancelTest#a takeback does not reopen the abort on a board both have moved on | game_controls_test.dart · `the abort is not offered once both have moved, takeback or not` |
 
 ## Presence
 
