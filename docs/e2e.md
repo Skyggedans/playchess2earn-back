@@ -110,6 +110,88 @@ back: the last ending on the result card again, the board swapped for the
 old round's. The client now drops a frame whose round is behind the one it
 holds (front `b0a9438a`).
 
+## Driving the web client (Patrol pilot)
+
+The front repo's Patrol test drives the real Flutter web client as white;
+three pieces here give it a backend and an opponent. None of them changes the
+backend, and none of them uses `SERVICE_ACCOUNTS` — a service account plays
+only other service accounts, so the client could never sit down against one.
+
+`scripts/e2e-stack.sh up|down|status` — the CI boot above as one command, on
+ports of its own so it runs beside the dev stack: `pc2e-e2e-pg` and
+`pc2e-e2e-redis` containers, fresh secrets, the jar booted from an empty
+directory under `env -i` (nothing from the calling shell reaches it), the
+readiness wait with the log tail on failure. `up` is idempotent (a running
+stack is kept), `down` kills the JVM it started and removes both containers.
+
+| variable | default | |
+|---|---|---|
+| `E2E_HTTP_PORT` / `E2E_PG_PORT` / `E2E_REDIS_PORT` | 18080 / 15432 / 16379 | |
+| `E2E_STATE_DIR` | `/tmp/pc2e-e2e` | `app.pid`, `app.log`, `run/` (the JVM's working directory) |
+| `E2E_CONTAINERS` | 1 | 0: use whatever listens on the two ports (Actions service containers) |
+| `E2E_READY_TIMEOUT` | 180 | seconds |
+| `JAR` | the one `build/libs/playchess2earn-back-*-SNAPSHOT.jar` that is not `-plain` | |
+| `CORS_SUBDOMAINS` | `http://localhost:8090` | where `patrol test --web-port 8090` serves the app |
+
+`scripts/e2e-accounts.sh` — two ordinary players through the public API:
+`POST /auth/signup`, the `EMAIL_CONFIRM` token read from the `tokens` table
+(the mail goes nowhere), `GET /user/confirm`, `POST /auth/login`,
+`POST /user/@me/onboarding/complete`, then `GET /user/@me` to see
+`onboardingCompletedAt` set (what the client's router gates on). An e-mail
+already registered is confirmed if a token is still waiting and signed in, so
+it can run any number of times. It prints `export` lines for `eval`, or
+appends to `$GITHUB_ENV` when that is set: `E2E_WHITE`, `E2E_BLACK`
+(`email:password`), `E2E_WHITE_NICKNAME`, `E2E_BLACK_NICKNAME`. Any other
+answer fails with its status and body.
+
+| variable | default |
+|---|---|
+| `HTTP_URL` | `http://localhost:18080` |
+| `PSQL` | `docker exec -i pc2e-e2e-pg psql -U postgres -d chess -tA` (in Actions: `psql -h localhost -U postgres -d chess -tA` with `PGPASSWORD`) |
+| `E2E_WHITE_EMAIL` / `E2E_WHITE_NICKNAME` | `e2e-white@ci.invalid` / `e2eWhite` |
+| `E2E_BLACK_EMAIL` / `E2E_BLACK_NICKNAME` | `e2e-black@ci.invalid` / `e2eBlack` |
+| `E2E_PASSWORD` | `E2e-Play-9f2c1a7b` (the policy: 8+, both cases, a digit or a symbol) |
+
+`e2e/black.js` (k6 1.8.1) — the opponent. It deletes its own waiting lobbies
+from an earlier run, posts a public free game with the black seat taken
+(`{bet: 0, time: CLOCK_MS, timeIncrement: 0, timeLimit: LIMITED, variant:
+CLASSIC, recordable: false, side: BLACK, type: PUBLIC}`, so whoever joins is
+white and a free game needs no recording), prints `E2E_LOBBY_ID=<id>`, keeps
+a STOMP session open (the lobby row shows it online) and polls the lobby
+until it is accepted. Then it subscribes to the game and answers white from a
+script — e2e4 → e7e5, g1f3 → b8c6, f1c4 → g8f6 — and expects white to resign:
+`RESIGN`, black wins by `RESIGNATION`, six plies, also on `GET /game/{id}`.
+Exit 0 then, non-zero on anything else: an unscripted white move (named, with
+its ply), another ending, an error frame, nobody in the white seat within
+`ACCEPT_TIMEOUT_MS`, or the whole run outliving `TIMEOUT_MS` (it says which
+step it was waiting for). A lobby nobody accepted is deleted on the way out;
+a board that failed mid-game is resigned (or aborted before ply 2) from
+black's side. Every step is logged with a timestamp.
+
+| variable | default | |
+|---|---|---|
+| `HTTP_URL` / `WS_URL` | `http://localhost:18080` / `HTTP_URL` as ws + `/ws/websocket` | |
+| `E2E_BLACK` | — (required) | `email:password` |
+| `E2E_WHITE_NICKNAME` | — | when set, the player who sits down must be them |
+| `CLOCK_MS` | 900000 | the lobby clock; long, so nothing times out while the client compiles and plays |
+| `ACCEPT_TIMEOUT_MS` | 900000 | a first debug compile of the web app can take ten minutes |
+| `TIMEOUT_MS` | 1200000 | the whole run |
+| `POLL_MS` | 1000 | how often the lobby is asked whether it was accepted |
+
+By hand (the stack came up in ~14 s from nothing, the accounts in under a
+second, a scripted game against a k6 white in ~4 s):
+
+```bash
+scripts/e2e-stack.sh up
+eval "$(scripts/e2e-accounts.sh)"
+docker run --rm -i --network host -e HTTP_URL=http://localhost:18080 \
+  -e E2E_BLACK -e E2E_WHITE_NICKNAME grafana/k6:1.8.1 run --quiet - < e2e/black.js &
+BLACK_PID=$!
+# … run the Patrol test as $E2E_WHITE against http://localhost:18080 …
+wait "$BLACK_PID"         # black's exit code is the verdict on the backend's side
+scripts/e2e-stack.sh down
+```
+
 ## Related
 
 `scripts/canary.sh` plays the first half of this scenario against production
