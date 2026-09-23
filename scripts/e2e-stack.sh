@@ -22,7 +22,8 @@
 #                   already listens on E2E_PG_PORT/E2E_REDIS_PORT (CI service containers)
 #   E2E_READY_TIMEOUT  seconds to wait for /actuator/health/readiness, default 180
 #   JAR             the boot jar, default build/libs/playchess2earn-back-*-SNAPSHOT.jar
-#   CORS_SUBDOMAINS origins allowed to call the API, default http://localhost:8090
+#   CORS_SUBDOMAINS origins allowed to call the API, default http://localhost:18090
+#                   (the Patrol web app's port, clear of the dev proxy on :8090)
 #   PG_IMAGE, REDIS_IMAGE  default the public.ecr.aws mirrors of postgres:18-alpine, redis:8-alpine
 set -euo pipefail
 
@@ -36,7 +37,7 @@ REDIS_PORT="${E2E_REDIS_PORT:-16379}"
 STATE_DIR="$(realpath -m -- "${E2E_STATE_DIR:-/tmp/pc2e-e2e}")"
 CONTAINERS="${E2E_CONTAINERS:-1}"
 READY_TIMEOUT="${E2E_READY_TIMEOUT:-180}"
-CORS="${CORS_SUBDOMAINS:-http://localhost:8090}"
+CORS="${CORS_SUBDOMAINS:-http://localhost:18090}"
 PG_IMAGE="${PG_IMAGE:-public.ecr.aws/docker/library/postgres:18-alpine}"
 REDIS_IMAGE="${REDIS_IMAGE:-public.ecr.aws/docker/library/redis:8-alpine}"
 

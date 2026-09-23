@@ -131,7 +131,7 @@ stack is kept), `down` kills the JVM it started and removes both containers.
 | `E2E_CONTAINERS` | 1 | 0: use whatever listens on the two ports (Actions service containers) |
 | `E2E_READY_TIMEOUT` | 180 | seconds |
 | `JAR` | the one `build/libs/playchess2earn-back-*-SNAPSHOT.jar` that is not `-plain` | |
-| `CORS_SUBDOMAINS` | `http://localhost:8090` | where `patrol test --web-port 8090` serves the app |
+| `CORS_SUBDOMAINS` | `http://localhost:18090` | where `patrol test --web-port 18090` serves the app |
 
 `scripts/e2e-accounts.sh` — two ordinary players through the public API:
 `POST /auth/signup`, the `EMAIL_CONFIRM` token read from the `tokens` table
