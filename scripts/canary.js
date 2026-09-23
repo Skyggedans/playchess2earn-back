@@ -14,6 +14,8 @@
 // TIMEOUT_MS (default 45000).
 //
 // The STOMP framing and the hm-driven move loop follow loadtest/players.js.
+// e2e/rematch.js and e2e/black.js carry copies of the framing and the login
+// helpers (self-contained on purpose); keep them in step by hand.
 import { WebSocket } from 'k6/websockets';
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';

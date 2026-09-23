@@ -17,7 +17,8 @@
 //
 // Self-contained on purpose: the STOMP framing and the login/lobby helpers are
 // the ones in scripts/canary.js, and a shared module would tie this file to the
-// deploy gate's Docker invocation. Keep the two in step by hand.
+// deploy gate's Docker invocation. e2e/black.js carries a third copy of the
+// framing and the login/parse/must/expect helpers; keep all three in step by hand.
 import { WebSocket } from 'k6/websockets';
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
