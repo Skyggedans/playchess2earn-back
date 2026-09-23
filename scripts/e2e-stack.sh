@@ -98,7 +98,17 @@ start_container() {
     local name="$1" port="$2" inner="$3" image="$4"
     shift 4
     case "$(container_state "$name")" in
-        running) log "$name already running"; return ;;
+        running)
+            # Reused only when it is the one this script would have started:
+            # same name on another port means someone else's container, and
+            # the backend would boot against a port where nothing listens.
+            local published
+            published="$(docker port "$name" "$inner/tcp" 2> /dev/null | head -n 1)"
+            [[ "$published" == "127.0.0.1:$port" ]] \
+                || die "$name is running but publishes ${published:-nothing} for $inner, not 127.0.0.1:$port; remove it (docker rm -f $name) or run with its port"
+            log "$name already running on :$port"
+            return
+            ;;
         "") ;;
         *) log "$name exists but is not running; recreating"; docker rm -f -v "$name" > /dev/null ;;
     esac

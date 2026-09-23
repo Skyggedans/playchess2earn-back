@@ -66,13 +66,15 @@ docker run --rm -i --network host \
   grafana/k6:1.8.1 run --quiet - < e2e/rematch.js
 ```
 
-The CI boot, reproduced (an empty run directory matters: `spring.config.import`
-loads a `./.env` from the JVM's working directory):
+The CI boot, reproduced by hand (`scripts/e2e-stack.sh up` below does the same in one
+command; the container names here differ from its `pc2e-e2e-*` so the two never
+collide). An empty run directory matters: `spring.config.import`
+loads a `./.env` from the JVM's working directory:
 
 ```bash
-docker run -d --name pc2e-e2e-pg -p 55432:5432 -e POSTGRES_DB=chess \
+docker run -d --name pc2e-ci-pg -p 55432:5432 -e POSTGRES_DB=chess \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres public.ecr.aws/docker/library/postgres:18-alpine
-docker run -d --name pc2e-e2e-redis -p 56379:6379 public.ecr.aws/docker/library/redis:8-alpine
+docker run -d --name pc2e-ci-redis -p 56379:6379 public.ecr.aws/docker/library/redis:8-alpine
 ./gradlew bootJar
 mkdir -p /tmp/pc2e-local && cd /tmp/pc2e-local && cp <checkout>/build/libs/playchess2earn-back-*-SNAPSHOT.jar .
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out gcp-key.pem

@@ -23,6 +23,9 @@ on:
       - '!docker-compose*.yml'
       - '!Dockerfile'
       - 'docs/game-rules.md'
+      # The front's web E2E checks out scripts/ at the newest green run's
+      # commit, so a fix to the E2E stack or players has to make one.
+      - 'scripts/e2e-*.sh'
   pull_request:
     # `paths`, not `paths-ignore`: the contract test reads docs/game-rules.md, so an edit to
     # that one document must run the suite while the rest of docs/ still does not.
@@ -41,6 +44,9 @@ on:
       - '!docker-compose*.yml'
       - '!Dockerfile'
       - 'docs/game-rules.md'
+      # The front's web E2E checks out scripts/ at the newest green run's
+      # commit, so a fix to the E2E stack or players has to make one.
+      - 'scripts/e2e-*.sh'
   workflow_dispatch:
 
 # A newer push to the same ref supersedes the run in flight.
