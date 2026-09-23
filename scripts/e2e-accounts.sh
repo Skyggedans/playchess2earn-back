@@ -30,6 +30,9 @@
 #                        (the policy: 8+, both cases, a digit or a symbol)
 #   GITHUB_ENV           set by Actions; the variables go there instead of stdout
 set -euo pipefail
+# ensure_player runs inside $(...): without this, a die in a nested
+# substitution (psql failing) ends only that subshell and the run carries on.
+shopt -s inherit_errexit
 
 HTTP_URL="${HTTP_URL:-http://localhost:18080}"
 HTTP_URL="${HTTP_URL%/}"
@@ -92,7 +95,8 @@ ensure_player() {
         *) unexpected "POST /auth/signup $email" "$status" ;;
     esac
 
-    token="$(confirm_token "$email" | tr -d '[:space:]')"
+    token="$(confirm_token "$email")" || exit 1
+    token="${token//[[:space:]]/}"
     if [[ -n "$token" ]]; then
         status="$(request GET "/user/confirm?token=$token")"
         [[ "$status" == 200 ]] || unexpected "GET /user/confirm ($email)" "$status"

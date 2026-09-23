@@ -31,7 +31,9 @@ CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HTTP_PORT="${E2E_HTTP_PORT:-18080}"
 PG_PORT="${E2E_PG_PORT:-15432}"
 REDIS_PORT="${E2E_REDIS_PORT:-16379}"
-STATE_DIR="${E2E_STATE_DIR:-/tmp/pc2e-e2e}"
+# Absolute and symlink-free: app_pid compares it with /proc/<pid>/cwd, which
+# always is, so a relative E2E_STATE_DIR would never recognise its own JVM.
+STATE_DIR="$(realpath -m -- "${E2E_STATE_DIR:-/tmp/pc2e-e2e}")"
 CONTAINERS="${E2E_CONTAINERS:-1}"
 READY_TIMEOUT="${E2E_READY_TIMEOUT:-180}"
 CORS="${CORS_SUBDOMAINS:-http://localhost:8090}"
@@ -43,6 +45,7 @@ REDIS_IMAGE="${REDIS_IMAGE:-public.ecr.aws/docker/library/redis:8-alpine}"
 PG_NAME=pc2e-e2e-pg
 REDIS_NAME=pc2e-e2e-redis
 
+[[ "$STATE_DIR" != / ]] || { echo "[e2e-stack] error: E2E_STATE_DIR must not be /" >&2; exit 1; }
 RUN_DIR="$STATE_DIR/run"
 PID_FILE="$STATE_DIR/app.pid"
 LOG_FILE="$STATE_DIR/app.log"
