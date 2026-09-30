@@ -327,6 +327,39 @@ class FrameSequenceGeneratorTest {
     }
 
     @Test
+    @GameRule("GR-DROP-04")
+    fun `every frame after a drop repeats it under the drop's own ply number`() {
+        val game =
+            game(
+                variant = GameVariant.CRAZY_HOUSE,
+                status = GameStatus.RESIGN,
+                winner = GameSide.BLACK,
+                reason = GameConclusionReason.RESIGNATION,
+                blackScore = 1,
+            )
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "d7d5", "d5", at = 2_000),
+                ply(game, 1, 3, "e4d5", "exd5", at = 3_000),
+                ply(game, 1, 4, "d8d5", "Qxd5", at = 4_000),
+                drop(game, 1, 5, "P@e3", at = 5_000, cp = -40),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)))
+
+        // The drop's own frame, its evaluation and the resignation: each says
+        // which ply it repeats, so a board that holds it plays nothing more.
+        val carryingTheDrop = frames.filter { it["lm"]?.get("n")?.asInt() == 5 }
+
+        assertThat(carryingTheDrop).hasSize(3)
+        assertThat(carryingTheDrop.map { it["lm"]["u"].asText() }).containsOnly("P@e3")
+        assertThat(carryingTheDrop.map { it["lm"]["d"].asBoolean() }).containsOnly(true)
+        assertThat(carryingTheDrop.map { it["lm"].has("f") }).containsOnly(false)
+        assertThat(carryingTheDrop[1]["ev"]["cp"].asInt()).isEqualTo(-40)
+    }
+
+    @Test
     fun `a move that does not replay refuses the whole sequence`() {
         val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
         val moves = listOf(ply(game, 1, 1, "e2e5", "e5", at = 1_000))

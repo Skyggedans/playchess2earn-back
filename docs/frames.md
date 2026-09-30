@@ -152,3 +152,8 @@ The round's start is `…/RNBQKBNR/ w KQkq - 0 1`: an empty hand, and the slash
 all the same. A piece that was a pawn carries `~` (`Q~`); captured, it
 goes into the hand as a pawn. The client holds its hands to this segment the
 way it holds its ranks to the rest of the FEN (GR-DROP-06).
+
+`CrazyhouseDropsFixtureTest` synthesizes the client's fixture of a series with
+drops — both sides dropping, a promoted queen taken back into the hand as a
+pawn, a check answered by a drop, a rematch won by a mate by drop — and writes
+it to `build/frames/zhDrops1.jsonl`.
