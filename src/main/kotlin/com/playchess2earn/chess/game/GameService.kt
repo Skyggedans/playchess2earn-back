@@ -1324,14 +1324,14 @@ class GameService(
      * records its window after reading the player's live games. Either one
      * that raced the end of a round survives it, and the rematch that puts the
      * board back in progress would let it time out or forfeit the new round.
-     * The timer and deadline removals are deferred to the commit, like
-     * cleanUp's; the presence hash is cleared at once, since only a board that
-     * is already finished holds one here.
+     * The deadline and the presence removals are deferred to the commit, like
+     * cleanUp's: a rematch that rolls back leaves the finished board as it
+     * was.
      */
     private fun clearLastRoundTriggers(gameId: String) {
         evictGameTimersFromCache(gameId)
         removeTimerDeadlineAfterCommit(gameId)
-        gamePresenceService.clear(gameId)
+        afterCommit { gamePresenceService.clear(gameId) }
     }
 
     private fun cleanUp(game: Game) {
@@ -1346,7 +1346,10 @@ class GameService(
 
         // A finished game cannot be forfeited: drop any grace window still armed
         // against a disconnected player, whichever way the game actually ended.
-        gamePresenceService.clear(game.id)
+        // Once the end commits, not before: cleared ahead of a save that rolls
+        // back (an optimistic-lock conflict, EG-450), a forfeit lost the window
+        // that would retry it and a live game lost its grace window (EG-456).
+        afterCommit { gamePresenceService.clear(game.id) }
     }
 
     /**
@@ -1357,17 +1360,27 @@ class GameService(
      * Removing it immediately would lose the timeout on rollback -> stuck game.
      */
     private fun removeTimerDeadlineAfterCommit(gameId: String) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                object : TransactionSynchronization {
-                    override fun afterCommit() {
-                        redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
-                    }
-                },
-            )
-        } else {
-            redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+        afterCommit { redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId) }
+    }
+
+    /**
+     * Runs [action] once the surrounding transaction commits, and never if it
+     * rolls back: the Redis side of a game (its deadline, its grace windows) must
+     * not run ahead of the row it describes. Outside a transaction there is
+     * nothing to wait for, so it runs at once.
+     */
+    private fun afterCommit(action: () -> Unit) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action()
+
+            return
         }
+
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCommit() = action()
+            },
+        )
     }
 
     private fun declareCheckmate(

@@ -37,6 +37,8 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.security.core.Authentication
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
 import java.time.Duration
 import java.util.Optional
@@ -230,6 +232,58 @@ class GameServiceForfeitTest {
         service.checkDisconnectDeadline("g1")
 
         verify(eventPublisher, never()).publishEvent(nn(any(GameStakeSettledEvent::class.java)))
+    }
+
+    /** Runs [block] with transaction synchronization on, the way a real forfeit transaction has it. */
+    private fun inTransaction(block: () -> Unit) {
+        TransactionSynchronizationManager.initSynchronization()
+
+        try {
+            block()
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization()
+        }
+    }
+
+    private fun forfeitDue() {
+        val expired = System.currentTimeMillis() - 1_000
+
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        stubInfrastructure()
+    }
+
+    @Test
+    fun `the grace windows are cleared when the forfeit commits, not before`() {
+        // Cleared ahead of the save, a forfeit whose save rolled back (an
+        // optimistic-lock conflict, EG-450) had already lost the window that
+        // would retry it: the loss waited for the stale-game sweep (EG-456).
+        forfeitDue()
+
+        inTransaction {
+            service.checkDisconnectDeadline("g1")
+
+            verify(gamePresenceService, never()).clear("g1")
+
+            TransactionSynchronizationManager.getSynchronizations().forEach { it.afterCommit() }
+
+            verify(gamePresenceService).clear("g1")
+        }
+    }
+
+    @Test
+    fun `a forfeit that rolls back keeps the grace window that retries it`() {
+        forfeitDue()
+
+        inTransaction {
+            service.checkDisconnectDeadline("g1")
+
+            TransactionSynchronizationManager.getSynchronizations().forEach {
+                it.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK)
+            }
+
+            verify(gamePresenceService, never()).clear("g1")
+        }
     }
 
     @Test
