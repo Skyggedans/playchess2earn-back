@@ -31,6 +31,20 @@ enum class StompErrorCode {
      */
     GAME_STATE_STALE,
 
+    /**
+     * The player who sent the command may not stake what a staked rematch
+     * asks of them right now: their balance, a play limit they set, a lock.
+     * Sent to that player alone (GR-INTER-16), with the reason in the message.
+     */
+    STAKE_REFUSED,
+
+    /**
+     * The other player may not stake what a staked rematch asks. Sent to the
+     * player who sent the command, and says only that — the opponent's balance
+     * and limits are not theirs to learn.
+     */
+    OPPONENT_STAKE_REFUSED,
+
     // Chat flood control and moderation. The client renders its own copy from
     // the code, so these names are part of the contract.
     CHAT_MESSAGE_EMPTY,

@@ -43,6 +43,7 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceContext
 import jakarta.persistence.PersistenceException
+import jakarta.persistence.PessimisticLockException
 import org.hibernate.exception.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.cache.CacheManager
@@ -52,6 +53,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.http.HttpStatus
@@ -878,6 +880,10 @@ class GameService(
      * flavour is the same race seen from the `moves` primary key when the two
      * writers are two copies of one move — recognised by the constraint's name
      * ([isCollidingMoveRow]), so that every other integrity failure stays what it is.
+     * A deadlock is the fourth: a staked rematch writes two balance rows in one
+     * transaction, and another transaction over the same pair can lose to it —
+     * Spring's [PessimisticLockingFailureException] through a repository, jakarta's
+     * [PessimisticLockException] through the EntityManager.
      */
     private fun <T> refusingStaleState(
         gameId: String,
@@ -888,6 +894,10 @@ class GameService(
         } catch (e: OptimisticLockException) {
             throw staleState(gameId, e)
         } catch (e: OptimisticLockingFailureException) {
+            throw staleState(gameId, e)
+        } catch (e: PessimisticLockingFailureException) {
+            throw staleState(gameId, e)
+        } catch (e: PessimisticLockException) {
             throw staleState(gameId, e)
         } catch (e: PersistenceException) {
             throw if (e.isCollidingMoveRow()) staleState(gameId, e) else e
@@ -1918,16 +1928,113 @@ class GameService(
         if (game.lobby.bet <= BigDecimal.ZERO) return
         if (game.currentRoundNumber < gameLimits.maxStakedRounds) return
 
-        // Reuses an existing code deliberately: the Flutter client's
-        // `StompErrorCode.fromCode` throws on anything it does not know, so a
-        // new enum value would break every already-released client until it
-        // caught up. The message carries the actual reason, which is what the
-        // player is shown.
+        // An existing code, chosen when the Flutter client's
+        // `StompErrorCode.fromCode` still threw on codes it did not know. It
+        // falls back to `unknown` now (bee41cff), so a new code is safe; this
+        // one stays, since the message carries the reason.
         throw GameException(
             StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
             "This board has reached its rematch limit — start a new game",
             game.id,
         )
+    }
+
+    /**
+     * Escrows both stakes of a staked board for the round a rematch opens
+     * (EG-434, GR-SCORE-08). A rematch used to open the next round without
+     * escrowing anything: the round was rated, its result card showed a payout
+     * and no money moved — an abort of it even charged the cancel penalty
+     * against an empty escrow.
+     *
+     * Both players are cleared to stake before either stake is taken (the one
+     * who accepted first, so their own refusal is the one named), the last
+     * round's escrow must be gone, and the stakes are then taken lowest user id
+     * first, so two transactions over the same pair of balances lock them in
+     * one order. Everything here runs inside [persistInteraction]'s transaction:
+     * a refusal after the first reserve rolls it back with the rest.
+     */
+    private fun escrowStakes(
+        game: Game,
+        actor: User,
+    ) {
+        val bet = game.lobby.bet
+
+        if (bet <= BigDecimal.ZERO) return
+
+        val seats = listOfNotNull(game.lobby.whitePlayer, game.lobby.blackPlayer).sortedBy { it.id }
+
+        requireMayStake(game, actor, seats.sortedByDescending { it.id == actor.id })
+
+        // A platform fault, not the player's: settle() would book the leftover
+        // as commission in the next round. Refused to the table, and loudly.
+        if (moneyService.holdsEscrow(game.lobby.id)) {
+            log.error("Game {} still holds escrow from an earlier round; staked rematch refused", game.id)
+
+            throw GameException(
+                StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+                "This board still holds a stake from an earlier round",
+                game.id,
+            )
+        }
+
+        seats.forEach { seat ->
+            refusingStake(game, actor, seat) { moneyService.reserve(seat, game.lobby.id, bet) }
+        }
+    }
+
+    /**
+     * Refuses a staked rematch that one of [players] may not stake on — the
+     * checks a join runs ([LobbyService.requireMayStake]). Nothing on a free
+     * board.
+     */
+    private fun requireMayStake(
+        game: Game,
+        actor: User,
+        players: List<User>,
+    ) {
+        val bet = game.lobby.bet
+
+        if (bet <= BigDecimal.ZERO) return
+
+        players.forEach { player ->
+            refusingStake(game, actor, player) { lobbyService.requireMayStake(player, bet) }
+        }
+    }
+
+    /**
+     * Turns a stake refusal into the rematch's refusal, for [actor] alone
+     * (GR-INTER-16): their own reason when the stake is theirs, only "your
+     * opponent cannot" when it is the other player's — whose balance and play
+     * limits are not the actor's to learn. Only [ApiException]s: a stale write
+     * or a deadlock is [refusingStaleState]'s.
+     */
+    private inline fun refusingStake(
+        game: Game,
+        actor: User,
+        player: User,
+        block: () -> Unit,
+    ) {
+        try {
+            block()
+        } catch (e: ApiException) {
+            log.info("Staked rematch on game {} refused for user {}: {}", game.id, player.id, e.reason)
+
+            throw if (player.id == actor.id) {
+                GameException(
+                    StompErrorCode.STAKE_REFUSED,
+                    e.reason ?: "You cannot stake on this rematch right now",
+                    game.id,
+                    actor.id,
+                )
+            } else {
+                GameException(
+                    StompErrorCode.OPPONENT_STAKE_REFUSED,
+                    "Your opponent cannot stake on this rematch right now",
+                    game.id,
+                    actor.id,
+                )
+            }
+        }
     }
 
     private fun processRematchOffer(
@@ -1952,6 +2059,11 @@ class GameService(
                 }
 
                 requireRematchAllowance(game)
+
+                // Asked at the offer, like the rematch cap, so the player who
+                // asks is the one who hears it. Only the offerer: the other
+                // player is asked when they answer.
+                requireMayStake(game, actor = user, players = listOf(user))
 
                 game.copy(
                     offerNickname = user.nickname,
@@ -1981,6 +2093,10 @@ class GameService(
                         game.id,
                     )
                 }
+
+                // After every refusal a second delivery could meet: a repeated
+                // CONFIRM is refused above without touching money (GR-INTER-08).
+                escrowStakes(game, actor = user)
 
                 game.copy(
                     offerNickname = null,

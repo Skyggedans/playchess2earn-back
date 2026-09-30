@@ -155,6 +155,21 @@ class MoneyService(
         if (held > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, held)
     }
 
+    /**
+     * Whether anything is still escrowed under [lobbyGameId].
+     *
+     * A staked rematch escrows both stakes again under the board's one key
+     * (`GameService`, GR-SCORE-08), so the last round's escrow must be gone
+     * first: [settle] books whatever a player holds beyond the stake as
+     * commission, and a leftover would quietly become house revenue in the
+     * next round. Always false with enforcement off — nothing is ever held.
+     */
+    fun holdsEscrow(lobbyGameId: String): Boolean {
+        if (!moneyProperties.enforce) return false
+
+        return heldByUser(REF_LOBBY_GAME, lobbyGameId).values.any { it > BigDecimal.ZERO }
+    }
+
     fun takeCommission(user: User) {
         if (!moneyProperties.enforce) return
 

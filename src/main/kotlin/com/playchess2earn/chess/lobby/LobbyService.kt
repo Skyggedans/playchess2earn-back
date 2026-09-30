@@ -356,6 +356,30 @@ class LobbyService(
     }
 
     /**
+     * What joining a staked board checks, for a stake taken on a board already
+     * played: a staked rematch escrows both stakes again (`GameService`,
+     * GR-SCORE-08), which makes every further round a new wager. A player who
+     * could not join a new board for [bet] — locked, over a loss limit,
+     * self-excluded, short of the money — cannot play another round of this
+     * one either. Throws what a join throws.
+     *
+     * The region is asked too, for symmetry with a join, but a rematch arrives
+     * over STOMP and [GeoGuard] answers ALLOWED off a request — see its KDoc.
+     */
+    fun requireMayStake(
+        user: User,
+        bet: BigDecimal,
+    ) {
+        requireUnlocked(user)
+        geoGuard.requireStakesAllowed(bet)
+        responsibleGuard.requireStakeAllowed(user.id, bet)
+
+        if (!moneyService.hasMoneyOnBalance(user, bet)) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
+        }
+    }
+
+    /**
      * Opens a game the arena decided on.
      *
      * Deliberately a lobby game rather than a `Game` built directly: everything

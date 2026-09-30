@@ -10,6 +10,7 @@ import com.playchess2earn.chess.shared.web.StompErrorCode
 import jakarta.persistence.EntityManager
 import jakarta.persistence.OptimisticLockException
 import jakarta.persistence.PersistenceException
+import jakarta.persistence.PessimisticLockException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hibernate.exception.ConstraintViolationException
@@ -24,6 +25,7 @@ import org.mockito.Mockito.verify
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.dao.CannotAcquireLockException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.orm.ObjectOptimisticLockingFailureException
@@ -132,6 +134,34 @@ class GameServiceStaleStateTest {
         given(self.getGame("g1")).willReturn(currentFrame)
 
         assertThatThrownBy { service.move(authentication, "g1", move) }
+            .isInstanceOf(GameException::class.java)
+            .extracting("code")
+            .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+    }
+
+    @Test
+    fun `a deadlock on the balances is refused as stale, not lost`() {
+        // A staked rematch escrows two balances in one transaction; another
+        // transaction over the same pair (a second board between the same two
+        // players) can deadlock it. Postgres picks a loser, Spring translates it
+        // to a pessimistic-locking failure — which is as stale as a version clash.
+        given(self.persistInteraction(nn(any()), anyString(), nn(any())))
+            .willThrow(CannotAcquireLockException("deadlock detected"))
+        given(self.getGame("g1")).willReturn(currentFrame)
+
+        assertThatThrownBy { service.processInteraction(authentication, "g1", resign) }
+            .isInstanceOf(GameException::class.java)
+            .extracting("code")
+            .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+    }
+
+    @Test
+    fun `the same deadlock seen through the entity manager is the same refusal`() {
+        given(self.persistInteraction(nn(any()), anyString(), nn(any())))
+            .willThrow(PessimisticLockException("deadlock detected"))
+        given(self.getGame("g1")).willReturn(currentFrame)
+
+        assertThatThrownBy { service.processInteraction(authentication, "g1", resign) }
             .isInstanceOf(GameException::class.java)
             .extracting("code")
             .isEqualTo(StompErrorCode.GAME_STATE_STALE)

@@ -282,19 +282,24 @@ class GameCommandIdempotencyTest {
         private val alice = User(id = 1L, email = "alice@example.com", nickname = "alice", roles = listOf(UserRole.USER))
         private val bob = User(id = 2L, email = "bob@example.com", nickname = "bob", roles = listOf(UserRole.USER))
 
-        private fun lobby(timeLimit: GameTimeLimit) =
-            LobbyGame(
-                id = GAME,
-                bet = BigDecimal.ZERO,
-                timeLimit = timeLimit,
-                time = CLOCK,
-                variant = GameVariant.CLASSIC,
-                recordable = false,
-                side = GameSideSelection.RANDOM,
-                creatorNickname = "alice",
-                type = GameType.PUBLIC,
-                creator = alice,
-            )
+        /** The lobby behind every board here; [staked] puts $10 on it and both players in their seats. */
+        private fun lobby(
+            timeLimit: GameTimeLimit,
+            staked: Boolean = false,
+        ) = LobbyGame(
+            id = GAME,
+            bet = if (staked) BigDecimal("10") else BigDecimal.ZERO,
+            timeLimit = timeLimit,
+            time = CLOCK,
+            variant = GameVariant.CLASSIC,
+            recordable = false,
+            side = GameSideSelection.RANDOM,
+            creatorNickname = "alice",
+            type = GameType.PUBLIC,
+            creator = alice,
+            whitePlayer = alice.takeIf { staked },
+            blackPlayer = bob.takeIf { staked },
+        )
 
         /** A casual untimed board — nothing to settle — alice white, bob black, with [plies] already played. */
         private fun board(
@@ -339,6 +344,18 @@ class GameCommandIdempotencyTest {
                     },
             )
         }
+
+        /**
+         * A finished staked board with both seats on the lobby — what a staked
+         * rematch escrows against: alice white, bob black, $10 each.
+         */
+        private fun stakedBoard(
+            status: GameStatus,
+            offerNickname: String? = null,
+            rematchOffered: Boolean? = null,
+        ): Game =
+            board(status, offerNickname = offerNickname, rematchOffered = rematchOffered)
+                .copy(lobby = lobby(GameTimeLimit.UNLIMITED, staked = true))
 
         /** A live clocked board for the gift of time: alice white with 300 s, bob black with 200 s. */
         private fun clockedBoard() =
@@ -457,6 +474,14 @@ class GameCommandIdempotencyTest {
                     "accepting a rematch twice",
                     alice,
                     board(GameStatus.RESIGN, offerNickname = "bob", rematchOffered = true),
+                    interaction(GameAction.CONFIRM, GameInteraction.REMATCH),
+                    GameStatus.START,
+                    StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+                ),
+                scenario(
+                    "accepting a staked rematch twice",
+                    alice,
+                    stakedBoard(GameStatus.RESIGN, offerNickname = "bob", rematchOffered = true),
                     interaction(GameAction.CONFIRM, GameInteraction.REMATCH),
                     GameStatus.START,
                     StompErrorCode.UNABLE_TO_CONFIRM_OFFER,

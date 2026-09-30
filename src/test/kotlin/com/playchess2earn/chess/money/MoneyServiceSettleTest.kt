@@ -262,4 +262,111 @@ class MoneyServiceSettleTest {
 
         assertThat(unenforced.cancelReserve("lobby-1")).isFalse()
     }
+
+    // --------------------------------------------- a staked series, round by round
+    //
+    // A staked rematch escrows both stakes again under the board's one key
+    // (GameService, GR-SCORE-08). These pin what the ledger does with that:
+    // it needed no change, and must not grow one by accident.
+
+    @Test
+    fun `each round of a series pays once, on the escrow its own rematch put up`() {
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        // Round 1: escrowed at the join, white wins.
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+        service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+
+        // Round 2: the rematch escrows both again under the same key, black wins.
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+        val round2 = service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 2L)
+
+        assertThat(round2.settled).isTrue()
+        assertThat(available(1L)).isEqualByComparingTo("99.50")
+        assertThat(available(2L)).isEqualByComparingTo("99.50")
+        assertThat(pending(1L)).isEqualByComparingTo("0")
+        assertThat(pending(2L)).isEqualByComparingTo("0")
+
+        // A second settlement of round 2 finds nothing held and moves nothing.
+        val again = service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 2L)
+
+        assertThat(again.settled).isFalse()
+        assertThat(available(2L)).isEqualByComparingTo("99.50")
+    }
+
+    @Test
+    fun `aborting a later round refunds exactly that round's stakes`() {
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+        service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+
+        assertThat(service.cancelReserve("lobby-1")).isTrue()
+
+        // Round 1's result stands; round 2's stakes are back where they were.
+        assertThat(available(1L)).isEqualByComparingTo("109.50")
+        assertThat(available(2L)).isEqualByComparingTo("90")
+        assertThat(pending(1L)).isEqualByComparingTo("0")
+        assertThat(pending(2L)).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a priority bid is taken once, in the round it was placed for`() {
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(white, "lobby-1", BigDecimal("5"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+        service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+        service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = null)
+
+        assertThat(txRows.count { it.type == BalanceTxType.COMMISSION }).isEqualTo(1)
+        assertThat(available(1L)).isEqualByComparingTo("104.50")
+    }
+
+    @Test
+    fun `escrow under a board is seen while it is held and not once it is settled`() {
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        assertThat(service.holdsEscrow("lobby-1")).isFalse()
+
+        service.reserve(white, "lobby-1", BigDecimal("10"))
+        service.reserve(black, "lobby-1", BigDecimal("10"))
+
+        assertThat(service.holdsEscrow("lobby-1")).isTrue()
+
+        service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+
+        assertThat(service.holdsEscrow("lobby-1")).isFalse()
+    }
+
+    @Test
+    fun `with enforcement off nothing is ever held`() {
+        val service = MoneyService(userBalanceRepository, balanceTransactionRepository, MoneyProperties(enforce = false))
+
+        assertThat(service.holdsEscrow("lobby-1")).isFalse()
+    }
 }

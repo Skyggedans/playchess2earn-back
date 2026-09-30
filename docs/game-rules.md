@@ -75,6 +75,7 @@ frozen client, not a rule of the game).
 | GR-SCORE-05 | What a round settled for is final: a second settlement pays nothing, a later frame wipes nothing. | MoneyServiceSettleTest#settling twice does not double-pay | merge_game_state_update_test.dart · `a later frame cannot wipe what the game settled for` |
 | GR-SCORE-06 | An aborted game refunds both stakes in full, takes no rake, and says so. | GameServiceCancelTest#stamps the refund so the result card can state it | payout_breakdown_test.dart · `an aborted game still says where the stake went` |
 | GR-SCORE-07 | A game is rated when money is on it or a tournament holds the money; the client reads the server's flag, never `stake > 0`. | LobbyRatedTest#a free tournament game is rated too — the tournament holds the money | features/user/recent_game_mapper_test.dart · `a free tournament game is rated, because the server said so` |
+| GR-SCORE-08 | Every round of a staked series is played for its stake: a rematch escrows both stakes before the board opens, after the checks a join runs for both players, and is refused — to the player it is about — when either may not stake. | GameServiceStakedRematchTest#a confirmed staked rematch escrows both stakes before the board opens | — |
 | GR-SCORE-09 | Each round keeps what it settled for: the rematch that opens the next round clears the game's settlement, never the round's, and a verdict refunds the round that settled. | GameServiceRoundSettlementTest#a round that settles keeps what it settled for | — |
 
 ## Frames
