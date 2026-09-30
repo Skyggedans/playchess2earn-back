@@ -12,6 +12,11 @@
 //   takeback: e2e4/e7e5, white plays g1f3 and asks for it back, black grants
 //     it; white plays d2d4 instead and black answers d7d5; white offers a
 //     draw, black leaves it standing, and white resigns over it.
+//   crazyhouse: a crazyhouse game (EG-464). e2e4/d7d5, e4d5/d8d5 -- each side
+//     now holds the pawn it took -- then white drops P@e3 and black answers
+//     with its own drop, P@e4; both hands are empty again and black resigns.
+//     Each drop's frame must carry it as scalachess writes it (u and s P@e3,
+//     d true, no f) and the board with both hands in its FEN.
 //
 // Any other white move, any other ending, an error frame, nobody taking the
 // seat within ACCEPT_TIMEOUT_MS or the whole run outliving TIMEOUT_MS exits
@@ -29,7 +34,7 @@
 //
 // Environment: HTTP_URL (default http://localhost:18080), WS_URL (default:
 // HTTP_URL as ws(s) + /ws/websocket), E2E_BLACK (`email:password`, required),
-// E2E_SCENARIO (first-game, rematch or takeback), E2E_WHITE_NICKNAME
+// E2E_SCENARIO (first-game, rematch, takeback or crazyhouse), E2E_WHITE_NICKNAME
 // (optional: when set, the player who sits down must be them), CLOCK_MS (the
 // lobby clock, default 900000 — nothing may run out while the client compiles
 // and plays), ACCEPT_TIMEOUT_MS (how long the lobby waits for white, default
@@ -54,7 +59,9 @@ const ACCEPT_TIMEOUT_MS = parseInt(__ENV.ACCEPT_TIMEOUT_MS || '900000');
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '1200000');
 const POLL_MS = parseInt(__ENV.POLL_MS || '1000');
 
-const SCENARIOS = ['first-game', 'rematch', 'takeback'];
+const SCENARIOS = ['first-game', 'rematch', 'takeback', 'crazyhouse'];
+/** The variant black posts: the scenario's own, else a classic board. */
+const VARIANTS = { crazyhouse: 'CRAZY_HOUSE' };
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w';
 const TERMINAL = ['FINISH', 'TIMEOUT', 'DRAW', 'RESIGN', 'FORFEIT', 'CANCEL'];
 
@@ -177,6 +184,7 @@ const OUTCOMES = {
   'first-game': { rn: 1, hm: 6, w: 'BLACK', ws: 0, bs: 1, rounds: [['RESIGN', 'BLACK', 6]] },
   rematch: { rn: 3, hm: 2, w: 'BLACK', ws: 1, bs: 2, rounds: [['RESIGN', 'BLACK', 6], ['RESIGN', 'WHITE', 4], ['RESIGN', 'BLACK', 2]] },
   takeback: { rn: 1, hm: 4, w: 'BLACK', ws: 0, bs: 1, rounds: [['RESIGN', 'BLACK', 4]], offerGone: true },
+  crazyhouse: { rn: 1, hm: 6, w: 'WHITE', ws: 1, bs: 0, rounds: [['RESIGN', 'WHITE', 6]] },
 };
 
 export default function () {
@@ -192,13 +200,13 @@ export default function () {
 
   const created = http.post(HTTP_URL + '/lobby', JSON.stringify({
     bet: 0, time: CLOCK_MS, timeIncrement: 0, timeLimit: 'LIMITED',
-    ratingRangeMin: -750, ratingRangeMax: 750, variant: 'CLASSIC',
+    ratingRangeMin: -750, ratingRangeMax: 750, variant: VARIANTS[SCENARIO] || 'CLASSIC',
     recordable: false, side: 'BLACK', type: 'PUBLIC',
   }), authed(token));
   must(created.status === 200 || created.status === 201, 'POST /lobby (public, black)', 'HTTP ' + created.status + ' ' + created.body);
   const gameId = created.json('id');
   must(!!gameId, 'lobby has an id');
-  say('lobby ' + gameId + ' posted: public, bet 0, ' + (CLOCK_MS / 60000) + '+0 min, black ' + me +
+  say('lobby ' + gameId + ' posted: public, ' + (VARIANTS[SCENARIO] || 'CLASSIC') + ', bet 0, ' + (CLOCK_MS / 60000) + '+0 min, black ' + me +
     '; waiting up to ' + (ACCEPT_TIMEOUT_MS / 1000) + ' s for white' + (WHITE_NICKNAME ? ' (' + WHITE_NICKNAME + ')' : ''));
   console.log('E2E_LOBBY_ID=' + gameId);
 
@@ -220,8 +228,13 @@ export default function () {
     ws.send(frame('SEND', { destination, 'content-type': 'application/json' }, JSON.stringify(body)));
   }
 
+  /** A move by its squares; a drop (`P@e4`) by its UCI alone, with no square to come from. */
   function move(uci, n) {
-    send('/app/game/' + gameId + '/move', { f: uci.substring(0, 2), t: uci.substring(2, 4), u: '', tm: 0, n });
+    if (uci.indexOf('@') > 0) {
+      send('/app/game/' + gameId + '/move', { t: uci.substring(2), u: uci, tm: 0, n });
+    } else {
+      send('/app/game/' + gameId + '/move', { f: uci.substring(0, 2), t: uci.substring(2, 4), u: '', tm: 0, n });
+    }
   }
 
   function interaction(a, i) {
@@ -448,6 +461,32 @@ export default function () {
     };
   }
 
+  /**
+   * A drop's frame at [ply] of round [rn]: [uci] as scalachess writes it -- u
+   * and s alike, d true, no f, t its square -- and the board, both hands
+   * included, [fen]. [then] follows it.
+   */
+  function dropLanded(rn, ply, uci, fen, then) {
+    return {
+      name: 'the drop ' + uci + ' at ply ' + ply + ' of round ' + rn,
+      when: (f) => f.rn === rn && (f.hm >= ply || isTerminal(f)),
+      run: (f) => {
+        if (isTerminal(f)) {
+          return 'the game ended (' + ending(f) + ') while black waited for the drop ' + uci;
+        }
+        if (f.hm !== ply || lastUci(f) !== uci) {
+          return lastUci(f) + ' was played at ply ' + f.hm + '; the script expects the drop ' + uci + ' at ply ' + ply;
+        }
+        const lm = f.lm || {};
+        expect(lm.s === uci && lm.d === true && lm.f === undefined && lm.t === uci.substring(2),
+          'drop ' + uci + ': framed as scalachess writes it (u and s ' + uci + ', d true, no f), got ' + JSON.stringify(lm));
+        expect(f.f === fen, 'drop ' + uci + ': the board and both hands are ' + fen + ', got ' + f.f);
+        then();
+        return null;
+      },
+    };
+  }
+
   const firstGame = [
     snapshot(),
     whiteMove(1, 1, 'e2e4', 'e7e5'),
@@ -481,6 +520,20 @@ export default function () {
       whiteMove(1, 3, 'd2d4', 'd7d5'),
       drawOffered(4),
       whiteResigns(1, 4, 0, 1, null, true),
+    ],
+    crazyhouse: () => [
+      snapshot(),
+      whiteMove(1, 1, 'e2e4', 'd7d5'),
+      whiteMove(1, 3, 'e4d5', 'd8d5'),
+      dropLanded(1, 5, 'P@e3', 'rnb1kbnr/ppp1pppp/8/3q4/8/4P3/PPPP1PPP/RNBQKBNR/p b KQkq - 0 3', () => {
+        say('white dropped P@e3; black answers with its own pawn, P@e4');
+        move('P@e4', 6);
+      }),
+      dropLanded(1, 6, 'P@e4', 'rnb1kbnr/ppp1pppp/8/3q4/4p3/4P3/PPPP1PPP/RNBQKBNR/ w KQkq - 0 4', () => {
+        say('black\'s drop landed, both hands empty; black resigns');
+        interaction('OFFER', 'RESIGN');
+      }),
+      blackResigned(1, 6, 1, 0, () => finish()),
     ],
   };
 

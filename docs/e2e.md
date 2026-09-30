@@ -170,6 +170,7 @@ board that ends where a move was expected fails by name):
 | `first-game` (default) | answers e2e4 → e7e5, g1f3 → b8c6, f1c4 → g8f6 | white resigns: `RESIGN`, black by `RESIGNATION`, six plies |
 | `rematch` | the first game; accepts white's rematch (`CONFIRM REMATCH` on the full frame with `ro`, `on=<white>`); round 2: answers e2e4 and g1f3, then resigns; offers the next rematch; round 3: answers e2e4 | round 2 and 3 open as full `START` frames with no moves, the start position, nothing of the last ending and the score carried (0–1, 1–1); round 2 ends `RESIGN`/white; round 3 ends `RESIGN`/black, score 1–2; three rounds on record |
 | `takeback` | answers e2e4, leaves g1f3 unanswered, grants white's takeback (`CONFIRM REVERT_MOVE` on `OFFER_REVERT_MOVE`), answers d2d4 → d7d5, leaves white's draw offer standing | the `REVERT_MOVE` frame is back at ply 2 after e7e5 with white to move; white resigns over the offer: `RESIGN`, black, four plies, no offer left on the row |
+| `crazyhouse` | posts a crazyhouse game; answers e2e4 → d7d5 and e4d5 → d8d5, then white's drop P@e3 with its own, P@e4 (`{"t":"e4","u":"P@e4","n":6}`), and resigns once it lands | each drop's frame carries it as scalachess writes it — `u` and `s` `P@e3`, `d` true, no `f`, `t` its square — and the FEN with both hands after the eighth rank; the game ends `RESIGN`, white, six plies, score 1-0 |
 
 Each scenario ends by checking `GET /game/{id}` (round, plies, ending, score)
 and `GET /game/{id}/rounds` (each round's status, winner and move count).
@@ -186,7 +187,7 @@ black's side. Every step is logged with a timestamp. The front repo's
 |---|---|---|
 | `HTTP_URL` / `WS_URL` | `http://localhost:18080` / `HTTP_URL` as ws + `/ws/websocket` | |
 | `E2E_BLACK` | — (required) | `email:password` |
-| `E2E_SCENARIO` | `first-game` | `first-game`, `rematch` or `takeback` |
+| `E2E_SCENARIO` | `first-game` | `first-game`, `rematch`, `takeback` or `crazyhouse` |
 | `E2E_WHITE_NICKNAME` | — | when set, the player who sits down must be them |
 | `CLOCK_MS` | 900000 | the lobby clock; long, so nothing times out while the client compiles and plays |
 | `ACCEPT_TIMEOUT_MS` | 900000 | a first debug compile of the web app can take ten minutes |

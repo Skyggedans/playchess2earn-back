@@ -139,13 +139,14 @@ scalachess writes it; see `docs/frames.md`, *Drops*.
 
 | ID | Rule | Backend test | Frontend test |
 |---|---|---|---|
-| GR-DROP-01 | A drop is played only on a Crazyhouse board; on any other it is refused before anything is written. | GameServiceDropTest#a drop on a board that is not crazyhouse is refused before anything is written | — |
-| GR-DROP-02 | A drop needs the piece in the dropper's hand and an empty square, never puts a pawn on the first or last rank, and must answer a check like any move; anything else is refused before anything is written. | GameServiceDropTest#a drop the rules do not allow is refused before anything is written | — |
-| GR-DROP-03 | A drop travels as scalachess writes it — `u` and `s` are `P@e4`, `t` is its square, `d` is true and there is no `f` — and the round's own record plays it again. | GameServiceDropTest#a drop is played, recorded and framed the way scalachess writes it | — |
-| GR-DROP-04 | Every frame after a drop repeats it under the drop's own ply number, and a board that already holds that ply drops nothing more. | FrameSequenceGeneratorTest#every frame after a drop repeats it under the drop's own ply number | — |
-| GR-DROP-05 | A capture puts the piece in the capturer's hand; a captured promoted piece goes back as a pawn. | GameServiceDropTest#a captured piece changes hands, and a promoted one comes back as a pawn | — |
-| GR-DROP-07 | A drop that mates ends the round as checkmate; a side left with only drops to play is neither stalemated nor out of moves. | GameServiceDropTest#a drop that mates ends the round as checkmate | — |
-| GR-DROP-08 | A granted takeback of a drop puts the piece back in the hand. | GameServiceDropTest#a granted takeback of a drop puts the piece back in the hand | — |
+| GR-DROP-01 | A drop is played only on a Crazyhouse board; on any other it is refused before anything is written. | GameServiceDropTest#a drop on a board that is not crazyhouse is refused before anything is written | board_pocket_test.dart · `a board that is not crazyhouse has no hand to drop from` |
+| GR-DROP-02 | A drop needs the piece in the dropper's hand and an empty square, never puts a pawn on the first or last rank, and must answer a check like any move; anything else is refused before anything is written. | GameServiceDropTest#a drop the rules do not allow is refused before anything is written | bishop_move_maps_test.dart · `the board offers a drop only where the rules allow one` |
+| GR-DROP-03 | A drop travels as scalachess writes it — `u` and `s` are `P@e4`, `t` is its square, `d` is true and there is no `f` — and the round's own record plays it again. | GameServiceDropTest#a drop is played, recorded and framed the way scalachess writes it | game_command_wire_test.dart · `a drop goes out the way scalachess writes it` |
+| GR-DROP-04 | Every frame after a drop repeats it under the drop's own ply number, and a board that already holds that ply drops nothing more. | FrameSequenceGeneratorTest#every frame after a drop repeats it under the drop's own ply number | frame_replay_test.dart · `a crazyhouse series whose every drop is repeated replays each drop once` |
+| GR-DROP-05 | A capture puts the piece in the capturer's hand; a captured promoted piece goes back as a pawn. | GameServiceDropTest#a captured piece changes hands, and a promoted one comes back as a pawn | bishop_move_maps_test.dart · `a capture puts the piece in the capturer's hand, and a promoted one goes back as a pawn` |
+| GR-DROP-06 | The hands are part of the board the client is held to: hands that disagree with the frame's FEN are a desync, repaired and reported like the ranks. | — | board_desync_test.dart · `whose hands disagree with the frame is out of sync` |
+| GR-DROP-07 | A drop that mates ends the round as checkmate; a side left with only drops to play is neither stalemated nor out of moves. | GameServiceDropTest#a drop that mates ends the round as checkmate | raw_board_drops_test.dart · `a side with only drops to play drops a piece from the hand` |
+| GR-DROP-08 | A granted takeback of a drop puts the piece back in the hand. | GameServiceDropTest#a granted takeback of a drop puts the piece back in the hand | takeback_test.dart · `a takeback of a drop puts the piece back in the hand` |
 
 ## Gaps
 
