@@ -160,20 +160,33 @@ from an earlier run, posts a public free game with the black seat taken
 CLASSIC, recordable: false, side: BLACK, type: PUBLIC}`, so whoever joins is
 white and a free game needs no recording), prints `E2E_LOBBY_ID=<id>`, keeps
 a STOMP session open (the lobby row shows it online) and polls the lobby
-until it is accepted. Then it subscribes to the game and answers white from a
-script — e2e4 → e7e5, g1f3 → b8c6, f1c4 → g8f6 — and expects white to resign:
-`RESIGN`, black wins by `RESIGNATION`, six plies, also on `GET /game/{id}`.
+until it is accepted. Then it subscribes to the game and plays the scenario
+`E2E_SCENARIO` names, one step per frame as in `e2e/rematch.js` (a frame the
+head step does not want is ignored; every step lets an ending through, so a
+board that ends where a move was expected fails by name):
+
+| scenario | what black does | what it expects |
+|---|---|---|
+| `first-game` (default) | answers e2e4 → e7e5, g1f3 → b8c6, f1c4 → g8f6 | white resigns: `RESIGN`, black by `RESIGNATION`, six plies |
+| `rematch` | the first game; accepts white's rematch (`CONFIRM REMATCH` on the full frame with `ro`, `on=<white>`); round 2: answers e2e4 and g1f3, then resigns; offers the next rematch; round 3: answers e2e4 | round 2 and 3 open as full `START` frames with no moves, the start position, nothing of the last ending and the score carried (0–1, 1–1); round 2 ends `RESIGN`/white; round 3 ends `RESIGN`/black, score 1–2; three rounds on record |
+| `takeback` | answers e2e4, leaves g1f3 unanswered, grants white's takeback (`CONFIRM REVERT_MOVE` on `OFFER_REVERT_MOVE`), answers d2d4 → d7d5, leaves white's draw offer standing | the `REVERT_MOVE` frame is back at ply 2 after e7e5 with white to move; white resigns over the offer: `RESIGN`, black, four plies, no offer left on the row |
+
+Each scenario ends by checking `GET /game/{id}` (round, plies, ending, score)
+and `GET /game/{id}/rounds` (each round's status, winner and move count).
 Exit 0 then, non-zero on anything else: an unscripted white move (named, with
 its ply), another ending, an error frame, nobody in the white seat within
 `ACCEPT_TIMEOUT_MS`, or the whole run outliving `TIMEOUT_MS` (it says which
 step it was waiting for). A lobby nobody accepted is deleted on the way out;
 a board that failed mid-game is resigned (or aborted before ply 2) from
-black's side. Every step is logged with a timestamp.
+black's side. Every step is logged with a timestamp. The front repo's
+`tool/e2e_web.sh` picks the scenario from the test file's marker line
+(`// e2e-needs: black rematch`).
 
 | variable | default | |
 |---|---|---|
 | `HTTP_URL` / `WS_URL` | `http://localhost:18080` / `HTTP_URL` as ws + `/ws/websocket` | |
 | `E2E_BLACK` | — (required) | `email:password` |
+| `E2E_SCENARIO` | `first-game` | `first-game`, `rematch` or `takeback` |
 | `E2E_WHITE_NICKNAME` | — | when set, the player who sits down must be them |
 | `CLOCK_MS` | 900000 | the lobby clock; long, so nothing times out while the client compiles and plays |
 | `ACCEPT_TIMEOUT_MS` | 900000 | a first debug compile of the web app can take ten minutes |
