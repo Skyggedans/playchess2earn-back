@@ -22,4 +22,11 @@ abstract class StompException(
      */
     open val errorDestination: String
         get() = "$destination/errors"
+
+    /**
+     * Where the refusal of a command sent by [senderId] is published, or null
+     * when there is nobody to tell. [errorDestination] unless a subclass knows
+     * better: a game refusal is the sender's business alone (`GameException`).
+     */
+    open fun errorDestinationFor(senderId: Long?): String? = errorDestination
 }

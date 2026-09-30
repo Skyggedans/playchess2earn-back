@@ -111,6 +111,13 @@ function nicknameOf(token) {
   return res.json('nickname');
 }
 
+/** The account's id: its private error topic is /topic/user/{id}/game/errors. */
+function idOf(token) {
+  const res = http.get(HTTP_URL + '/user/@me', authed(token));
+  must(res.status === 200, 'GET /user/@me (id)', 'HTTP ' + res.status);
+  return res.json('id');
+}
+
 /** Parses one STOMP frame: command, headers, JSON body (or the raw text). */
 function parse(raw) {
   const sep = raw.indexOf('\n\n');
@@ -178,6 +185,7 @@ export default function () {
   const startedAt = Date.now();
   const token = login(ACCOUNT);
   const me = nicknameOf(token);
+  const myId = idOf(token);
   say('signed in as ' + me + ' at ' + HTTP_URL + '; scenario ' + SCENARIO);
 
   sweepWaiting(token);
@@ -519,6 +527,9 @@ export default function () {
   function subscribe() {
     ws.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId }));
     ws.send(frame('SUBSCRIBE', { id: 'e', destination: '/topic/game/' + gameId + '/errors' }));
+    // A refused command reaches only its sender, here (GR-INTER-02); the game's
+    // own error topic is kept so a refusal published anywhere still fails the run.
+    ws.send(frame('SUBSCRIBE', { id: 'u', destination: '/topic/user/' + myId + '/game/errors' }));
     say('subscribed to /topic/game/' + gameId);
   }
 

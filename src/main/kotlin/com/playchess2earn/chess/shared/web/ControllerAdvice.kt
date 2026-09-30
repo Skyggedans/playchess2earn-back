@@ -4,11 +4,14 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.ApiExceptionDto
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.security.UserPrincipal
 import jakarta.persistence.OptimisticLockException
+import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.*
 import org.springframework.security.authentication.BadCredentialsException
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.authentication.DisabledException
 import org.springframework.security.core.AuthenticationException
 import org.springframework.messaging.Message
@@ -26,6 +29,8 @@ import java.util.function.Consumer
 class ControllerAdvice(
     private val socket: SimpMessagingTemplate,
 ) : ResponseEntityExceptionHandler() {
+    private val log = LoggerFactory.getLogger(ControllerAdvice::class.java)
+
     override fun handleMethodArgumentNotValid(
         ex: MethodArgumentNotValidException,
         headers: HttpHeaders,
@@ -193,9 +198,10 @@ class ControllerAdvice(
      * The suffix used to be appended here, on top of subclasses that had
      * already baked it into their destination, so every error landed one
      * segment deeper than any client subscribes and none was ever delivered.
-     * The topic is now the exception's to decide — see
-     * [StompException.errorDestination] — which is also what lets a chat
-     * refusal go to one sender rather than to a whole room.
+     * The topic is now the exception's to decide, given who sent the command —
+     * see [StompException.errorDestinationFor] — which is what lets a chat
+     * refusal go to one sender rather than to a whole room, and every game
+     * refusal to the player who sent the command (EG-430).
      */
     @MessageExceptionHandler
     fun handleMessageException(
@@ -203,11 +209,20 @@ class ControllerAdvice(
         headerAccessor: SimpMessageHeaderAccessor,
         source: Message<*>,
     ) {
-        socket.convertAndSend(
-            exception.errorDestination,
-            StompExceptionDto(exception.code.name, exception.message),
-        )
+        val destination = exception.errorDestinationFor(senderIdOf(headerAccessor))
+
+        if (destination == null) {
+            log.warn("A {} refusal had nobody to be sent to: {}", exception.code, exception.message)
+
+            return
+        }
+
+        socket.convertAndSend(destination, StompExceptionDto(exception.code.name, exception.message))
     }
+
+    /** The signed-in user behind the command's session, or null. */
+    private fun senderIdOf(headers: SimpMessageHeaderAccessor): Long? =
+        ((headers.user as? UsernamePasswordAuthenticationToken)?.principal as? UserPrincipal)?.id
 
 //    @MessageExceptionHandler
 //    fun handleMessageException(

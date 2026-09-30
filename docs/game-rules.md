@@ -100,7 +100,7 @@ frozen client, not a rule of the game).
 | ID | Rule | Backend test | Frontend test |
 |---|---|---|---|
 | GR-INTER-01 | A command whose write lost the race is refused as GAME_STATE_STALE and the current frame is republished. | GameServiceStaleStateTest#a move that lost the race is refused as stale and the current frame is republished | features/chat/chat_error_test.dart · `a command refused as stale has a name` |
-| GR-INTER-02 | A refused command lands on `/topic/game/{id}/errors` (a refusal about one player's stake on their own topic, GR-INTER-16) and does not kill the frame feed. | StompErrorRoutingTest#a game error lands on the topic the client subscribes to | game_state_feed_test.dart · `a move frame after a refused command is still applied` |
+| GR-INTER-02 | A refused command reaches only the player who sent it, on their own `/topic/user/{id}/game/errors` — never the opponent or the spectators — and does not kill the frame feed. | StompErrorRoutingTest#a refused game command reaches only the player who sent it | game_state_feed_test.dart · `a move frame after a refused command is still applied` |
 | GR-INTER-03 | The sender of an offer cannot accept it; they may withdraw it. | GameServiceRematchTest#the offerer cannot accept their own rematch | info_bar_rematch_control_test.dart · `my own offer turns the button into Withdraw` |
 | GR-INTER-04 | While an offer stands, no second one can be sent. | — | draw_offer_test.dart · `the half button is locked while an offer is on the table` |
 | GR-INTER-05 | An accepted draw ends the game by agreement and names who proposed it. | GameServiceCancelTest#an accepted draw offer is named an agreement, and names who offered it | — |

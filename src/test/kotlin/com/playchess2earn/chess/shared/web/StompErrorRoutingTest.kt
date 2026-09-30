@@ -3,15 +3,21 @@ package com.playchess2earn.chess.shared.web
 import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.chat.ChatException
 import com.playchess2earn.chess.game.GameException
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.messaging.Message
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor
 import org.springframework.messaging.simp.SimpMessagingTemplate
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 
 /**
  * Where a refused STOMP command is published.
@@ -29,10 +35,24 @@ class StompErrorRoutingTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
-    private fun publish(exception: StompException): String {
+    /** The headers of a command sent by user [id] over an authenticated session, or by nobody known. */
+    private fun sentBy(id: Long?): SimpMessageHeaderAccessor =
+        SimpMessageHeaderAccessor.create().apply {
+            if (id != null) {
+                val principal =
+                    UserPrincipal(User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER)))
+
+                user = UsernamePasswordAuthenticationToken(principal, "", principal.authorities)
+            }
+        }
+
+    private fun publish(
+        exception: StompException,
+        senderId: Long? = null,
+    ): String {
         advice.handleMessageException(
             exception,
-            SimpMessageHeaderAccessor.create(),
+            sentBy(senderId),
             mock(Message::class.java),
         )
 
@@ -45,11 +65,33 @@ class StompErrorRoutingTest {
 
     @Test
     @GameRule("GR-INTER-02")
-    fun `a game error lands on the topic the client subscribes to`() {
-        val destination = publish(GameException(StompErrorCode.MOVE_NOT_VALID, "no", "g-1"))
+    fun `a refused game command reaches only the player who sent it`() {
+        // It went to the game's error topic, which the opponent and every
+        // spectator read: one player's refused move or offer was the whole
+        // room's business (EG-430).
+        val destination = publish(GameException(StompErrorCode.MOVE_NOT_VALID, "no", "g-1"), senderId = 5L)
 
-        assertThat(destination).isEqualTo("/topic/game/g-1/errors")
+        assertThat(destination).isEqualTo("/topic/user/5/game/errors")
         assertThat(destination).doesNotContain("errors/errors")
+    }
+
+    @Test
+    fun `a game refusal nobody can be told about is published nowhere`() {
+        advice.handleMessageException(
+            GameException(StompErrorCode.GAME_NOT_FOUND, "gone", "g-1"),
+            sentBy(null),
+            mock(Message::class.java),
+        )
+
+        verify(socket, never()).convertAndSend(anyString(), nn(any(StompExceptionDto::class.java)))
+    }
+
+    @Test
+    fun `a refusal naming its player goes to that player, whoever the session is`() {
+        val destination =
+            publish(GameException(StompErrorCode.STAKE_REFUSED, "no", "g-1", userId = 7L), senderId = 5L)
+
+        assertThat(destination).isEqualTo("/topic/user/7/game/errors")
     }
 
     @Test

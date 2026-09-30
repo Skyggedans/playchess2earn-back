@@ -78,6 +78,13 @@ function nicknameOf(token) {
   return res.json('nickname');
 }
 
+/** The account's id: its private error topic is /topic/user/{id}/game/errors. */
+function idOf(token) {
+  const res = http.get(HTTP_URL + '/user/@me', authed(token));
+  must(res.status === 200, 'GET /user/@me (id)', 'HTTP ' + res.status);
+  return res.json('id');
+}
+
 /** Parses one STOMP frame: command, headers, JSON body (or null). */
 function parse(raw) {
   const sep = raw.indexOf('\n\n');
@@ -105,6 +112,8 @@ export default function () {
   const [white, black] = tokens;
   const blackNickname = nicknameOf(black);
   const whiteNickname = nicknameOf(white);
+  const blackId = idOf(black);
+  const whiteId = idOf(white);
 
   // A private, unstaked challenge: the only game a service account may post.
   const created = http.post(HTTP_URL + '/lobby', JSON.stringify({
@@ -202,6 +211,11 @@ export default function () {
       if (f.command === 'CONNECTED') {
         sock.send(frame('SUBSCRIBE', { id: 'g', destination: '/topic/game/' + gameId }));
         sock.send(frame('SUBSCRIBE', { id: 'e', destination: '/topic/game/' + gameId + '/errors' }));
+        // A refused command reaches only its sender (GR-INTER-02).
+        sock.send(frame('SUBSCRIBE', {
+          id: 'u',
+          destination: '/topic/user/' + (name === 'white' ? whiteId : blackId) + '/game/errors',
+        }));
         connected++;
       } else if (f.command === 'MESSAGE') {
         if ((f.headers.destination || '').endsWith('/errors')) {
