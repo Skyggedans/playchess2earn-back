@@ -37,6 +37,34 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findSettledParties(gameId: String): SettledGameParties?
 
+    /**
+     * The rounds of [gameId] that settled a result in [statuses], latest first
+     * — read from each round's own record, not from the `games` row, which
+     * holds only the current round's and is cleared when a rematch opens the
+     * next one (EG-434). Only rounds whose ledger moved (`settled = true`); an
+     * aborted round is left out by its status, so a refunded round 2 does not
+     * hide the round 1 a cheat won. The winner is the round's, too: during
+     * round 2 the row has none.
+     */
+    @Query(
+        """
+        select new com.playchess2earn.chess.game.SettledGameParties(
+            g.id, g.whitePlayerNickname, g.blackPlayerNickname, r.winnerSide,
+            r.stakeAmount, r.rakeAmount, r.settled
+        )
+        from GameRound r join r.game g
+        where g.id = :gameId
+          and r.settled = true
+          and r.status in :statuses
+        order by r.number desc
+        """,
+    )
+    fun findSettledRounds(
+        gameId: String,
+        statuses: List<GameStatus>,
+        pageable: Pageable,
+    ): List<SettledGameParties>
+
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
 
     /**

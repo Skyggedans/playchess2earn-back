@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.game.SettledGameParties
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.FairPlayRefund
@@ -29,6 +30,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.domain.Pageable
 import java.math.BigDecimal
 import java.util.Date
 import java.util.Optional
@@ -161,6 +163,26 @@ class FairPlayRefundServiceTest {
      * auto-detector opens cases with `gameId = null`, so until a case can carry
      * the games it was opened over, there is nobody to identify.
      */
+    @Test
+    fun `a verdict delivered while the next round is played refunds the round that settled`() {
+        // The rematch cleared the games row for round 2; the round's own record
+        // is what still says who won what, and for how much (EG-434).
+        given(gameRepository.findSettledParties("g1"))
+            .willReturn(parties(winnerSide = null, stake = null, rake = null, settled = null))
+        given(
+            gameRepository.findSettledRounds(
+                nn(eq("g1")),
+                nn(eq(GameStatus.FINISHED)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(parties()))
+
+        refund()
+
+        assertThat(savedRefund().stakeAmount).isEqualByComparingTo("10.00")
+        assertThat(savedRefund().feeAmount).isEqualByComparingTo("0.50")
+    }
+
     @Test
     fun `a case with no game id refunds nothing`() {
         service.refundFromVerdict(case(gameId = null), offenderUserId = 9L, now = now)

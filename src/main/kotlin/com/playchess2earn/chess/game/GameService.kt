@@ -2179,6 +2179,17 @@ class GameService(
         round.concludedBy = game.concludedBy
         round.conclusionReason = game.conclusionReason
 
+        // What the round settled for, copied when it settles and never cleared:
+        // the rematch that opens the next round empties the game's columns, and
+        // this round's record has to outlive that (GR-SCORE-09). A save with
+        // nothing settled — a later sweep, a cleared offer — leaves it as it is.
+        if (game.settledAt != null) {
+            round.stakeAmount = game.stakeAmount
+            round.rakeAmount = game.rakeAmount
+            round.settled = game.settled
+            round.settledAt = game.settledAt
+        }
+
         if (!game.status.isInProgress) {
             round.endedAt = round.endedAt ?: Instant.now()
         }

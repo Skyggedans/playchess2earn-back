@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.FairPlayRefund
 import com.playchess2earn.chess.money.FairPlayRefundRepository
@@ -13,6 +14,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.util.Date
@@ -79,7 +81,15 @@ class FairPlayRefundService(
 
         if (fairPlayRefundRepository.existsByCaseId(caseId)) return null
 
-        val parties = gameRepository.findSettledParties(gameId) ?: return null
+        // The round's own record first: the games row holds only the current
+        // round's settlement, and a rematch clears it — a verdict delivered
+        // while the next round is played would otherwise find nothing (EG-434).
+        // The row stays the fallback for rounds settled before the rounds kept
+        // theirs.
+        val parties =
+            gameRepository.findSettledRounds(gameId, GameStatus.FINISHED, LATEST).firstOrNull()
+                ?: gameRepository.findSettledParties(gameId)
+                ?: return null
 
         if (parties.settled != true) return null
 
@@ -210,5 +220,10 @@ class FairPlayRefundService(
             points = points,
             reasonGameId = "fairplay-restore-$caseId",
         )
+    }
+
+    private companion object {
+        /** The one latest round a verdict refunds. */
+        val LATEST: PageRequest = PageRequest.of(0, 1)
     }
 }

@@ -12,7 +12,9 @@ import jakarta.persistence.MapsId
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
 import java.io.Serializable
+import java.math.BigDecimal
 import java.time.Instant
+import java.util.Date
 
 /**
  * Immutable identity and persisted final/current state of one board played
@@ -104,6 +106,28 @@ class GameRound(
     var whiteRatingAfter: Int? = null,
     @Column(name = "black_rating_after")
     var blackRatingAfter: Int? = null,
+    /**
+     * What this round settled for: the stake, the rake, whether the money
+     * ledger moved, and when — the round's own copy of the `Game` columns of
+     * the same names.
+     *
+     * `Game` holds them only while its round is current: the rematch that
+     * opens the next round clears them there, so the new round's result card
+     * shows nothing it has not played for. The round keeps them. Copied when
+     * the round settles (`GameService.syncCurrentRound`) and never cleared.
+     *
+     * Null for a casual round, for a round not settled yet, and for every round
+     * settled before V123 except the one each game was on then — the backfill
+     * gives a record only to the round the `games` row could still vouch for.
+     */
+    @Column(name = "stake_amount")
+    var stakeAmount: BigDecimal? = null,
+    @Column(name = "rake_amount")
+    var rakeAmount: BigDecimal? = null,
+    @Column(name = "settled")
+    var settled: Boolean? = null,
+    @Column(name = "settled_at")
+    var settledAt: Date? = null,
 ) : AbstractEntity()
 
 data class GameRoundId(
