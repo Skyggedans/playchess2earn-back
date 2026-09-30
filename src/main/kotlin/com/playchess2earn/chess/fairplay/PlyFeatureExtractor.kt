@@ -4,6 +4,7 @@ import com.playchess2earn.chess.analysis.GameMoveAnalysis
 import com.playchess2earn.chess.game.GameMove
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.LichessMapper
+import com.playchess2earn.chess.game.play
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.scalachesswrapper.LichessGame
@@ -50,7 +51,7 @@ class PlyFeatureExtractor(
                 val isCapture = game.getPieceAt(squareOf(move.toSquare)).isPresent
                 val isSoleRecapture = isCapture && isSoleRecaptureOf(game, moves.getOrNull(index - 1), move)
 
-                apply(game, move)
+                game.play(move)
 
                 featuresFor(
                     ply = ply,
@@ -161,33 +162,10 @@ class PlyFeatureExtractor(
         return capturesHere == 1
     }
 
-    private fun apply(
-        game: LichessGame,
-        move: GameMove,
-    ) {
-        val dropAt = move.uci.indexOf('@')
+    private fun squareOf(key: String): Int {
+        val square = LichessGame.getSquareFromKey(key)
 
-        if (dropAt > 0) {
-            game.drop(squareOf(move.uci.substring(dropAt + 1)), move.uci[0])
-
-            return
-        }
-
-        val promotion = move.uci.getOrNull(4)
-        val from = squareOf(move.fromSquare)
-        val to = squareOf(move.toSquare)
-
-        if (promotion == null) {
-            game.move(from, to)
-        } else {
-            game.move(from, to, promotion.lowercaseChar())
-        }
-    }
-
-    private fun squareOf(key: String?): Int {
-        val square = key?.let { LichessGame.getSquareFromKey(it) }
-
-        require(square != null && square.isPresent) { "Unknown square '$key'" }
+        require(square.isPresent) { "Unknown square '$key'" }
 
         return square.asInt
     }

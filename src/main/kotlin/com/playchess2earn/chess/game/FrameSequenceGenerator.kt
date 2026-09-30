@@ -220,20 +220,7 @@ class FrameSequenceGenerator(
             board: LichessGame,
             move: GameMove,
         ) {
-            val failure =
-                runCatching {
-                    if (move.isDrop == true) {
-                        board.drop(square(move.toSquare), move.piece)
-                    } else {
-                        val promotion = move.uci.getOrNull(4)
-
-                        if (promotion == null) {
-                            board.move(square(move.fromSquare), square(move.toSquare))
-                        } else {
-                            board.move(square(move.fromSquare), square(move.toSquare), promotion)
-                        }
-                    }
-                }.exceptionOrNull()
+            val failure = runCatching { board.play(move) }.exceptionOrNull()
 
             if (failure != null) {
                 throw IllegalStateException(
@@ -242,10 +229,6 @@ class FrameSequenceGenerator(
                 )
             }
         }
-
-        private fun square(key: String?): Int =
-            key?.let { LichessGame.getSquareFromKey(it) }?.takeIf { it.isPresent }?.asInt
-                ?: throw IllegalStateException("not a square: $key")
 
         private fun full(
             state: Game,

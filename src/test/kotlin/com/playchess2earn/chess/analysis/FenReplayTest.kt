@@ -22,16 +22,25 @@ class FenReplayTest {
     private val replay = FenReplay(mapper)
     private val gameStub: Game = mock(Game::class.java)
 
+    /** Rows as the move channel stores them; a drop (`P@e3`) has no square it came from. */
     private fun moves(ucis: List<String>): List<GameMove> =
         ucis.mapIndexed { index, uci ->
+            val isDrop = uci[1] == '@'
+
             GameMove(
                 gameId = "g",
                 roundNumber = 1,
                 number = index + 1,
                 game = gameStub,
-                fromSquare = uci.substring(0, 2),
-                toSquare = uci.substring(2, 4),
-                piece = 'P',
+                fromSquare = if (isDrop) null else uci.substring(0, 2),
+                toSquare = if (isDrop) uci.substring(2) else uci.substring(2, 4),
+                piece =
+                    when {
+                        !isDrop -> 'P'
+                        index % 2 == 0 -> uci[0]
+                        else -> uci[0].lowercaseChar()
+                    },
+                isDrop = if (isDrop) true else null,
                 side = if (index % 2 == 0) GameSide.WHITE else GameSide.BLACK,
                 time = index.toLong(),
                 whitePlayerTime = 0,
@@ -41,7 +50,10 @@ class FenReplayTest {
         }
 
     /** The FEN after each SAN prefix, straight from the engine. */
-    private fun expectedFens(sans: List<String>): List<String> = sans.indices.map { LichessGame.create("standard", sans.take(it + 1)).fen }
+    private fun expectedFens(
+        sans: List<String>,
+        variant: String = "standard",
+    ): List<String> = sans.indices.map { LichessGame.create(variant, sans.take(it + 1)).fen }
 
     @Test
     fun `every ply position matches the same game built from its move text`() {
@@ -64,6 +76,19 @@ class FenReplayTest {
 
         assertThat(fens).isEqualTo(expectedFens(sans))
         assertThat(fens?.last()).startsWith("rnbqkbrQ/")
+    }
+
+    @Test
+    fun `a crazyhouse drop is played from the hand, whichever side drops it`() {
+        // The EG-464 line, then black's own pawn back on the board: each
+        // position must carry the hands, or the engine sees a different game.
+        val sans = listOf("e4", "d5", "exd5", "Qxd5", "P@e3", "P@e4")
+        val ucis = listOf("e2e4", "d7d5", "e4d5", "d8d5", "P@e3", "P@e4")
+
+        val fens = replay.fensAfterEachPly(GameVariant.CRAZY_HOUSE, moves(ucis))
+
+        assertThat(fens).isEqualTo(expectedFens(sans, variant = "crazyhouse"))
+        assertThat(fens?.get(4)).isEqualTo("rnb1kbnr/ppp1pppp/8/3q4/8/4P3/PPPP1PPP/RNBQKBNR/p b KQkq - 0 3")
     }
 
     @Test

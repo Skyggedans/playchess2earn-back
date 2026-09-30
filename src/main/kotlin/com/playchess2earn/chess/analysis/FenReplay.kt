@@ -2,6 +2,7 @@ package com.playchess2earn.chess.analysis
 
 import com.playchess2earn.chess.game.GameMove
 import com.playchess2earn.chess.game.LichessMapper
+import com.playchess2earn.chess.game.play
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.scalachesswrapper.LichessGame
 import org.slf4j.LoggerFactory
@@ -46,7 +47,7 @@ class FenReplay(
             val game = LichessGame.create(lichessMapper.mapToLichessVariant(variant))
 
             moves.map { move ->
-                apply(game, move)
+                game.play(move)
                 game.fen
             }
         } catch (e: Exception) {
@@ -59,45 +60,5 @@ class FenReplay(
 
             null
         }
-    }
-
-    private fun apply(
-        game: LichessGame,
-        move: GameMove,
-    ) {
-        // Crazyhouse drops are written as "P@e4". `GameMove.isDrop` is not a
-        // reliable discriminator — nothing on the move path ever sets it.
-        val dropAt = move.uci.indexOf(DROP_MARKER)
-
-        if (dropAt > 0) {
-            game.drop(squareOf(move.uci.substring(dropAt + 1)), move.uci[0])
-
-            return
-        }
-
-        // A promotion is the 5th character of the uci; the move row has no column
-        // of its own for it.
-        val promotion = move.uci.getOrNull(PROMOTION_INDEX)
-        val from = squareOf(move.fromSquare)
-        val to = squareOf(move.toSquare)
-
-        if (promotion == null) {
-            game.move(from, to)
-        } else {
-            game.move(from, to, promotion.lowercaseChar())
-        }
-    }
-
-    private fun squareOf(key: String?): Int {
-        val square = key?.let { LichessGame.getSquareFromKey(it) }
-
-        require(square != null && square.isPresent) { "Unknown square '$key'" }
-
-        return square.asInt
-    }
-
-    private companion object {
-        private const val DROP_MARKER = '@'
-        private const val PROMOTION_INDEX = 4
     }
 }

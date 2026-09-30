@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.FairPlayRefundRepository
@@ -221,6 +222,39 @@ class GameServiceDropTest {
     }
 
     @Test
+    @GameRule("GR-DROP-08")
+    fun `a granted takeback of a drop puts the piece back in the hand`() {
+        // Alice dropped her pawn on e3 and asks for it back; bob grants it.
+        stub(BOB, board(plies = EG_464 + pawnDropE3, takebackAskedBy = "alice"))
+
+        service.persistInteraction(
+            authentication,
+            GAME,
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.REVERT_MOVE),
+        )
+
+        val saved = savedGame()
+
+        assertThat(saved.fen).isEqualTo("rnb1kbnr/ppp1pppp/8/3q4/8/8/PPPP1PPP/RNBQKBNR/Pp w KQkq - 0 3")
+        assertThat(saved.sans).isEqualTo("e4 d5 exd5 Qxd5")
+        assertThat(saved.moves).hasSize(4)
+        assertThat(saved.currentSide).isEqualTo(GameSide.WHITE)
+    }
+
+    @Test
+    @GameRule("GR-DROP-05")
+    fun `a captured piece changes hands, and a promoted one comes back as a pawn`() {
+        // 3.P@d7+ Kd8 4.dxc8=Q+: the dropped pawn takes the bishop and becomes
+        // a queen. 4…Kxc8 takes the queen — into black's hand as a pawn, next
+        // to the one black took on d5; white holds the bishop.
+        stub(BOB, board(plies = EG_464 + listOf(pawnDropD7, kd8, dxc8q)))
+
+        move("d8", "c8", number = 8)
+
+        assertThat(savedGame().fen).isEqualTo("rnk2bnr/ppp1pppp/8/3q4/8/8/PPPP1PPP/RNBQKBNR/Bpp w KQ - 0 5")
+    }
+
+    @Test
     fun `a drop is on the clock like any move`() {
         // A timed board after the fourth ply, the last of it ten seconds ago:
         // white's clock pays for those ten seconds and earns the increment.
@@ -308,6 +342,7 @@ class GameServiceDropTest {
         variant: GameVariant = GameVariant.CRAZY_HOUSE,
         timed: Boolean = false,
         lastPlyAgoMs: Long = 0,
+        takebackAskedBy: String? = null,
     ): Game {
         val timeLimit = if (timed) GameTimeLimit.LIMITED else GameTimeLimit.UNLIMITED
         val lastPlyAt = System.currentTimeMillis() - lastPlyAgoMs
@@ -330,7 +365,13 @@ class GameServiceDropTest {
                     ),
                 allMoves = emptyList(),
                 timeLimit = timeLimit,
-                status = if (plies.size >= 2) GameStatus.PROGRESS else GameStatus.START,
+                status =
+                    when {
+                        takebackAskedBy != null -> GameStatus.OFFER_REVERT_MOVE
+                        plies.size >= 2 -> GameStatus.PROGRESS
+                        else -> GameStatus.START
+                    },
+                offerNickname = takebackAskedBy,
                 sans = plies.joinToString(" ") { it.san }.ifEmpty { null },
                 halfMoves = plies.size,
                 whitePlayerTime = if (timed) 60_000 else 0,
@@ -380,6 +421,11 @@ class GameServiceDropTest {
         private val a6 = Ply("a7", "a6", 'p', "a6")
         private val bc4 = Ply("f1", "c4", 'B', "Bc4")
         private val b6 = Ply("b7", "b6", 'p', "b6")
+
+        private val pawnDropE3 = listOf(Ply(null, "e3", 'P', "P@e3", uci = "P@e3"))
+        private val pawnDropD7 = Ply(null, "d7", 'P', "P@d7+", uci = "P@d7")
+        private val kd8 = Ply("e8", "d8", 'k', "Kd8")
+        private val dxc8q = Ply("d7", "c8", 'P', "dxc8=Q+", uci = "d7c8q")
 
         /** After 2…Qxd5: white holds a pawn, and so does black. */
         private val EG_464 = listOf(e4, d5, exd5, qxd5)

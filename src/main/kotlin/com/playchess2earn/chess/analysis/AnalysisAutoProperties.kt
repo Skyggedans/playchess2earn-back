@@ -29,11 +29,11 @@ data class AnalysisAutoProperties(
      * Variants whose positions may be rebuilt by replay rather than read from
      * `position_evaluations`.
      *
-     * Deliberately narrower than [variants]: CHESS_960 starts from a shuffled
-     * back rank that a fresh `LichessGame` would not reproduce, and crazyhouse
-     * drops depend on a pocket the move rows do not record.
+     * CHESS_960 is left out: it starts from a shuffled back rank that a fresh
+     * `LichessGame` would not reproduce. Crazyhouse is in: the hands follow
+     * from the moves, and the replay puts every drop back from its UCI.
      */
-    val replayVariants: List<GameVariant> = listOf(GameVariant.CLASSIC),
+    val replayVariants: List<GameVariant> = listOf(GameVariant.CLASSIC, GameVariant.CRAZY_HOUSE),
     /** Stop retrying a round that keeps failing. */
     val maxAttempts: Int = 3,
     /** How long a FAILED round waits before the sweep tries it again. */

@@ -118,6 +118,32 @@ class FrameSequenceGeneratorTest {
         evaluationCp = cp,
     )
 
+    /** A drop as the move channel stores it: no square it came from, the role in the mover's case. */
+    private fun drop(
+        game: Game,
+        round: Int,
+        number: Int,
+        uci: String,
+        at: Long,
+        cp: Int? = null,
+    ) = GameMove(
+        gameId = "g1",
+        roundNumber = round,
+        number = number,
+        game = game,
+        fromSquare = null,
+        toSquare = uci.substringAfter('@'),
+        piece = if (number % 2 == 1) uci[0] else uci[0].lowercaseChar(),
+        isDrop = true,
+        san = uci,
+        uci = uci,
+        side = if (number % 2 == 1) GameSide.WHITE else GameSide.BLACK,
+        time = at,
+        whitePlayerTime = 180_000 - number * 1_000,
+        blackPlayerTime = 180_000 - number * 900,
+        evaluationCp = cp,
+    )
+
     private fun round(
         game: Game,
         number: Int,
@@ -272,6 +298,32 @@ class FrameSequenceGeneratorTest {
         val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION)))
 
         assertThat(frames[0]["sf"].asText()).startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w")
+    }
+
+    @Test
+    fun `a crazyhouse round replays its drops, white's and black's`() {
+        val game =
+            game(
+                variant = GameVariant.CRAZY_HOUSE,
+                status = GameStatus.RESIGN,
+                winner = GameSide.WHITE,
+                reason = GameConclusionReason.RESIGNATION,
+            )
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "d7d5", "d5", at = 2_000),
+                ply(game, 1, 3, "e4d5", "exd5", at = 3_000),
+                ply(game, 1, 4, "d8d5", "Qxd5", at = 4_000),
+                drop(game, 1, 5, "P@e3", at = 5_000),
+                drop(game, 1, 6, "P@e4", at = 6_000),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.RESIGN, GameSide.WHITE, GameConclusionReason.RESIGNATION)))
+
+        // Both hands empty again: each side's pawn is back on the board.
+        assertThat(frames[6]["f"].asText()).isEqualTo("rnb1kbnr/ppp1pppp/8/3q4/4p3/4P3/PPPP1PPP/RNBQKBNR/ w KQkq - 0 4")
+        assertThat(frames[5]["f"].asText()).isEqualTo("rnb1kbnr/ppp1pppp/8/3q4/8/4P3/PPPP1PPP/RNBQKBNR/p b KQkq - 0 3")
     }
 
     @Test

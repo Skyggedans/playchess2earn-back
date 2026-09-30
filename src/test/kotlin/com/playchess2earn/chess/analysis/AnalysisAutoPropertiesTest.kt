@@ -24,13 +24,13 @@ class AnalysisAutoPropertiesTest {
     }
 
     @Test
-    fun `only classic positions may be rebuilt by replay`() {
+    fun `classic and crazyhouse positions may be rebuilt by replay, chess960 ones may not`() {
         // CHESS_960 starts from a shuffled back rank a fresh board would not
-        // reproduce, and crazyhouse drops depend on a pocket the move rows do not
-        // record. Widening this without handling either would silently analyse
-        // the wrong positions.
-        assertThat(props.replayVariants).containsExactly(GameVariant.CLASSIC)
-        assertThat(props.replayVariants).doesNotContain(GameVariant.CHESS_960, GameVariant.CRAZY_HOUSE)
+        // reproduce; widening this without handling it would silently analyse
+        // the wrong positions. Crazyhouse replays its drops from their UCI, and
+        // the hands follow from the moves (FenReplayTest, GameAnalysisInputsTest).
+        assertThat(props.replayVariants).containsExactlyInAnyOrder(GameVariant.CLASSIC, GameVariant.CRAZY_HOUSE)
+        assertThat(props.replayVariants).doesNotContain(GameVariant.CHESS_960)
     }
 
     @Test

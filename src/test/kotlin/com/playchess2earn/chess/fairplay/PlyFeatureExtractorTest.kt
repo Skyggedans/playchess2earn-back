@@ -23,14 +23,19 @@ class PlyFeatureExtractorTest {
         times: List<Long> = ucis.indices.map { 1_000L + it * 1_000L },
         clocks: List<Int> = ucis.indices.map { 180_000 - it * 1_000 },
     ) = ucis.mapIndexed { index, uci ->
+        // A drop (`P@e3`) is stored as the move channel stores it: no square
+        // it came from, the square it went to.
+        val isDrop = uci[1] == '@'
+
         GameMove(
             gameId = "g",
             roundNumber = 1,
             number = index + 1,
             game = gameStub,
-            fromSquare = uci.substring(0, 2),
-            toSquare = uci.substring(2, 4),
+            fromSquare = if (isDrop) null else uci.substring(0, 2),
+            toSquare = if (isDrop) uci.substring(2) else uci.substring(2, 4),
             piece = 'P',
+            isDrop = if (isDrop) true else null,
             side = if (index % 2 == 0) GameSide.WHITE else GameSide.BLACK,
             time = times[index],
             whitePlayerTime = clocks[index],
@@ -58,7 +63,8 @@ class PlyFeatureExtractorTest {
         moves: List<GameMove> = moves(),
         analyses: List<GameMoveAnalysis> = analyses(),
         timeLimit: GameTimeLimit = GameTimeLimit.LIMITED,
-    ) = extractor.extract(GameVariant.CLASSIC, timeLimit, moves, analyses)
+        variant: GameVariant = GameVariant.CLASSIC,
+    ) = extractor.extract(variant, timeLimit, moves, analyses)
 
     @Test
     fun `one feature row per ply, in order`() {
@@ -149,6 +155,23 @@ class PlyFeatureExtractorTest {
         val broken = moves(ucis = listOf("e2e4", "e2e4"))
 
         assertThat(extract(moves = broken, analyses = analyses(count = 2))).isNull()
+    }
+
+    @Test
+    fun `a crazyhouse round is described ply by ply, its drops included`() {
+        // e4 d5 exd5 Qxd5, then each side puts the pawn it took back on the
+        // board. A drop captures nothing, whatever square it lands on.
+        val drops = listOf("e2e4", "d7d5", "e4d5", "d8d5", "P@e3", "P@e4")
+
+        val features =
+            extract(
+                moves = moves(ucis = drops),
+                analyses = analyses(count = drops.size),
+                variant = GameVariant.CRAZY_HOUSE,
+            )!!
+
+        assertThat(features.map { it.ply }).isEqualTo((1..drops.size).toList())
+        assertThat(features.map { it.isCapture }).containsExactly(false, false, true, true, false, false)
     }
 
     @Test
