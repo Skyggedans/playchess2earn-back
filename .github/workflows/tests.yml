@@ -323,6 +323,10 @@ jobs:
           SPRING_MAIL_HOST: ''
           CORS_SUBDOMAINS: http://localhost:8080
           MANAGEMENT_ENDPOINTS: health,info
+          # Real money, for the staked series below. The rematch scenario plays
+          # a free board between service accounts, which never reaches the
+          # ledger (settleRating returns before any money on an unrated board).
+          MONEY_ENFORCE: 'true'
         run: |
           set -euo pipefail
           JAR="$(ls playchess2earn-back-*-SNAPSHOT.jar)"
@@ -358,6 +362,22 @@ jobs:
 
       - name: Play the scenario
         run: k6 run --quiet e2e/rematch.js
+
+      - name: Play the staked series
+        # Two ordinary players — the service accounts play only each other and
+        # never for money — funded on the database, a $10 board for three
+        # rounds and a refused fourth, then each round's settlement and the
+        # escrow rows checked on the database (docs/e2e.md). Their own e-mails:
+        # the service accounts already hold the e2e-* ones.
+        env:
+          HTTP_URL: http://localhost:8080
+          PSQL: psql -h localhost -U postgres -d chess -tA
+          PGPASSWORD: postgres
+          E2E_WHITE_EMAIL: staked-white@ci.invalid
+          E2E_WHITE_NICKNAME: stakedWhite
+          E2E_BLACK_EMAIL: staked-black@ci.invalid
+          E2E_BLACK_NICKNAME: stakedBlack
+        run: scripts/e2e-staked-series.sh --no-stack
 
       - name: Application log
         if: failure()

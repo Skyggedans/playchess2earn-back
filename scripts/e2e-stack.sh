@@ -25,6 +25,8 @@
 #   CORS_SUBDOMAINS origins allowed to call the API, default http://localhost:18090
 #                   (the Patrol web app's port, clear of the dev proxy on :8090)
 #   PG_IMAGE, REDIS_IMAGE  default the mirror.gcr.io copies of postgres:18-alpine, redis:8-alpine
+#   E2E_MONEY_ENFORCE  true moves real money (MONEY_ENFORCE) — for a scenario that
+#                   stakes it, like scripts/e2e-staked-series.sh; default false
 set -euo pipefail
 
 CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -197,6 +199,7 @@ boot_jar() {
             SPRING_MAIL_HOST= \
             CORS_SUBDOMAINS="$CORS" \
             MANAGEMENT_ENDPOINTS=health,info \
+            MONEY_ENFORCE="${E2E_MONEY_ENFORCE:-false}" \
             "$java" -jar "$jar" > "$LOG_FILE" 2>&1 < /dev/null
     ) &
     echo "$!" > "$PID_FILE"

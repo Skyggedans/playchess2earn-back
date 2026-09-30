@@ -207,6 +207,56 @@ wait "$BLACK_PID"         # black's exit code is the verdict on the backend's si
 scripts/e2e-stack.sh down
 ```
 
+## The staked series (money on, both sides in k6)
+
+`e2e/staked-rematch.js` plays both sides of a $10 board between two ordinary
+players with `MONEY_ENFORCE=true`: three rounds, each escrowed by its own
+rematch and settled on it, then a fourth the short player cannot cover. It is
+the one check that runs the staked rematch (EG-434, GR-SCORE-08) through the
+real broker, the real transaction and the real ledger. White starts with $20,
+black with $100; the balances (available / pending) are checked after every
+step:
+
+| step | white | black |
+|---|---|---|
+| start | 20.00 / 0 | 100.00 / 0 |
+| white posts the challenge, black joins | 10.00 / 10 | 90.00 / 10 |
+| round 1: white resigns | 10.00 / 0 | 109.50 / 0 |
+| black offers, white accepts: round 2 escrowed | 0.00 / 10 | 99.50 / 10 |
+| round 2: black resigns | 19.50 / 0 | 99.50 / 0 |
+| white offers, black accepts: round 3 escrowed | 9.50 / 10 | 89.50 / 10 |
+| round 3: white resigns | 9.50 / 0 | 109.00 / 0 |
+| black offers, white accepts: refused | 9.50 / 0 | 109.00 / 0 |
+
+The last accept is refused with `STAKE_REFUSED` on white's own
+`/topic/user/{id}/game/errors` (GR-INTER-16); any error on the game's topic or
+on black's fails the run. Afterwards the wrapper checks the database: each
+round's row keeps what it settled for (GR-SCORE-09 — stake 10.00, rake 0.50,
+settled), and the ledger holds two `GAME_RESERVE` rows per round under the
+board and no `COMMISSION`.
+
+One command, on the throwaway stack:
+
+```bash
+scripts/e2e-staked-series.sh --build   # bootJar, stack with E2E_MONEY_ENFORCE=true, players, funding, k6, checks, down
+```
+
+`--keep` leaves the stack up; `--no-stack` runs against a backend already
+booted with `MONEY_ENFORCE=true` at `HTTP_URL`, with `PSQL` pointing at its
+database — which is how the CI `e2e` job runs it, after the rematch scenario,
+on the same boot. The job enforces money for both: the rematch scenario's free
+board between service accounts never reaches the ledger (`settleRating` returns
+before any money on an unrated board). Its players get their own e-mails
+(`staked-white@ci.invalid`, `staked-black@ci.invalid`), since the service
+accounts hold the `e2e-*` ones.
+
+`scripts/e2e-fund.sh <nickname>=<amount> ...` puts the money there: the stack
+has no deposit chain and no `dev` profile (`/dev/wallet/credit`), so it writes
+what that endpoint would — the balance row and one `ADJUSTMENT` ledger row
+referenced `E2eSeed`, ids from Hibernate's pooled `<table>_seq` sequences. It
+refuses a database with more than ten users. `scripts/e2e-stack.sh` passes
+`E2E_MONEY_ENFORCE` (default `false`) through as `MONEY_ENFORCE`.
+
 ## Related
 
 `scripts/canary.sh` plays the first half of this scenario against production
