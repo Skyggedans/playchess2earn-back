@@ -131,6 +131,19 @@ frozen client, not a rule of the game).
 | GR-PRES-09 | A locked account cannot sit at a board. | LobbyServiceLockTest#a locked account cannot accept a game | app/router/lock_gate_test.dart · `every route is covered, including the catch-all game route` |
 | GR-PRES-10 | A finished game is live for neither seat: the grace windows and the running-games list see only the games a player is still playing. | GamePlayerGamesRepositoryTest#a finished game is live for neither seat | — |
 
+## Drops
+
+Crazyhouse, where a captured piece changes sides and can be put back on the
+board from the hand (EG-464). A drop travels on the move channel as
+scalachess writes it; see `docs/frames.md`, *Drops*.
+
+| ID | Rule | Backend test | Frontend test |
+|---|---|---|---|
+| GR-DROP-01 | A drop is played only on a Crazyhouse board; on any other it is refused before anything is written. | GameServiceDropTest#a drop on a board that is not crazyhouse is refused before anything is written | — |
+| GR-DROP-02 | A drop needs the piece in the dropper's hand and an empty square, never puts a pawn on the first or last rank, and must answer a check like any move; anything else is refused before anything is written. | GameServiceDropTest#a drop the rules do not allow is refused before anything is written | — |
+| GR-DROP-03 | A drop travels as scalachess writes it — `u` and `s` are `P@e4`, `t` is its square, `d` is true and there is no `f` — and the round's own record plays it again. | GameServiceDropTest#a drop is played, recorded and framed the way scalachess writes it | — |
+| GR-DROP-07 | A drop that mates ends the round as checkmate; a side left with only drops to play is neither stalemated nor out of moves. | GameServiceDropTest#a drop that mates ends the round as checkmate | — |
+
 ## Gaps
 
 Rules the September inventory found in the code and in no test. Each is a

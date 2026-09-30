@@ -243,7 +243,9 @@ class FrameSequenceGenerator(
             }
         }
 
-        private fun square(key: String): Int = LichessGame.getSquareFromKey(key).orElseThrow { IllegalStateException("not a square: $key") }
+        private fun square(key: String?): Int =
+            key?.let { LichessGame.getSquareFromKey(it) }?.takeIf { it.isPresent }?.asInt
+                ?: throw IllegalStateException("not a square: $key")
 
         private fun full(
             state: Game,

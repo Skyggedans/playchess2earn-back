@@ -21,6 +21,7 @@ import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
+import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
@@ -736,35 +737,15 @@ class GameService(
             )
         }
 
-        val fromSquare = gameMoveDto.fromSquare
-        val toSquare = gameMoveDto.toSquare
-        val lichessFromSquare = LichessGame.getSquareFromKey(fromSquare).asInt
-        val lichessToSquare = LichessGame.getSquareFromKey(toSquare).asInt
-        val piece =
-            lichessGame.getPieceAt(lichessFromSquare).orElseThrow {
-                GameException(
-                    StompErrorCode.NO_PIECE_AT_SQUARE,
-                    "No piece at specified square",
-                    game.id,
-                )
+        // A drop names itself by its UCI — scalachess's `P@e3`, a shape no move
+        // has ever been sent in — and never by `d`, which clients have set on
+        // every move made by dragging a piece.
+        val played =
+            if (gameMoveDto.uci.contains(DROP_MARKER)) {
+                playDrop(game, lichessGame, gameMoveDto, currentMoveSide)
+            } else {
+                playMove(game, lichessGame, gameMoveDto)
             }
-
-        val promotion = gameMoveDto.promotion
-
-        if (promotion != null) {
-            validateMove(
-                game,
-                lichessGame,
-                lichessFromSquare,
-                lichessToSquare,
-                promotion.lowercaseChar(),
-            )
-
-            lichessGame.move(lichessFromSquare, lichessToSquare, promotion.lowercaseChar())
-        } else {
-            validateMove(game, lichessGame, lichessFromSquare, lichessToSquare)
-            lichessGame.move(lichessFromSquare, lichessToSquare)
-        }
 
         val san = lichessGame.lastMoveSan.orElse(null)
         val uci = lichessGame.lastMoveUci.orElse(null)
@@ -778,9 +759,10 @@ class GameService(
                     val lastMove =
                         GameMove(
                             game = it,
-                            fromSquare = fromSquare,
-                            toSquare = toSquare,
-                            piece = piece,
+                            fromSquare = played.fromSquare,
+                            toSquare = played.toSquare,
+                            piece = played.piece,
+                            isDrop = played.isDrop,
                             side = currentMoveSide,
                             time = currentTime,
                             whitePlayerTime = it.whitePlayerTime,
@@ -872,6 +854,111 @@ class GameService(
         val lichessGame: LichessGame,
         val nextMoveSide: GameSide,
     )
+
+    /** What the board took from a ply, for its row: a drop has no square it came from. */
+    private data class PlayedPly(
+        val fromSquare: String?,
+        val toSquare: String,
+        val piece: Char,
+        val isDrop: Boolean?,
+    )
+
+    private fun playMove(
+        game: Game,
+        lichessGame: LichessGame,
+        gameMoveDto: StompGameMoveDto,
+    ): PlayedPly {
+        val fromSquare =
+            gameMoveDto.fromSquare ?: throw GameException(
+                StompErrorCode.MOVE_NOT_VALID,
+                "A move names the square it is made from",
+                game.id,
+            )
+        val toSquare = gameMoveDto.toSquare
+        val lichessFromSquare = LichessGame.getSquareFromKey(fromSquare).asInt
+        val lichessToSquare = LichessGame.getSquareFromKey(toSquare).asInt
+        val piece =
+            lichessGame.getPieceAt(lichessFromSquare).orElseThrow {
+                GameException(
+                    StompErrorCode.NO_PIECE_AT_SQUARE,
+                    "No piece at specified square",
+                    game.id,
+                )
+            }
+
+        val promotion = gameMoveDto.promotion
+
+        if (promotion != null) {
+            validateMove(
+                game,
+                lichessGame,
+                lichessFromSquare,
+                lichessToSquare,
+                promotion.lowercaseChar(),
+            )
+
+            lichessGame.move(lichessFromSquare, lichessToSquare, promotion.lowercaseChar())
+        } else {
+            validateMove(game, lichessGame, lichessFromSquare, lichessToSquare)
+            lichessGame.move(lichessFromSquare, lichessToSquare)
+        }
+
+        return PlayedPly(fromSquare, toSquare, piece, isDrop = null)
+    }
+
+    /**
+     * A crazyhouse drop: a piece from the mover's hand put on an empty square.
+     *
+     * The rules are scalachess's — the piece must be in hand, the square
+     * empty, a pawn off the first and last ranks, and a check answered like
+     * any move — so everything the board refuses is refused here, as an
+     * illegal move. The wrapper takes the role in lower case only; the UCI
+     * spells it in upper case whichever side drops.
+     */
+    private fun playDrop(
+        game: Game,
+        lichessGame: LichessGame,
+        gameMoveDto: StompGameMoveDto,
+        side: GameSide,
+    ): PlayedPly {
+        val drop = DROP_UCI.matchEntire(gameMoveDto.uci)
+        val square = drop?.groupValues?.get(2)
+
+        if (drop == null || square != gameMoveDto.toSquare) {
+            throw GameException(
+                StompErrorCode.MOVE_NOT_VALID,
+                "Not a drop: ${gameMoveDto.uci} to ${gameMoveDto.toSquare}",
+                game.id,
+            )
+        }
+
+        if (game.lobby.variant != GameVariant.CRAZY_HOUSE) {
+            throw GameException(
+                StompErrorCode.MOVE_NOT_VALID,
+                "Pieces are dropped in crazyhouse only",
+                game.id,
+            )
+        }
+
+        val role = drop.groupValues[1].single()
+
+        try {
+            lichessGame.drop(LichessGame.getSquareFromKey(square).asInt, role.lowercaseChar())
+        } catch (e: RuntimeException) {
+            throw GameException(
+                StompErrorCode.MOVE_NOT_VALID,
+                "Drop ${gameMoveDto.uci} is illegal: ${e.message}",
+                game.id,
+            )
+        }
+
+        return PlayedPly(
+            fromSquare = null,
+            toSquare = square,
+            piece = if (side == GameSide.WHITE) role else role.lowercaseChar(),
+            isDrop = true,
+        )
+    }
 
     /**
      * Run a command's transaction, and answer a lost optimistic-lock race like
@@ -2460,6 +2547,12 @@ class GameService(
 
         /** Half-moves without a capture or a pawn move that make a draw automatic. */
         private const val FIFTY_MOVE_PLIES = 100
+
+        /** What a drop's UCI has and a move's never does. */
+        private const val DROP_MARKER = '@'
+
+        /** A drop as scalachess writes it: the role in upper case, `@`, the square. */
+        private val DROP_UCI = Regex("([PNBRQ])@([a-h][1-8])")
 
         private const val MILLIS_PER_SECOND = 1_000L
 

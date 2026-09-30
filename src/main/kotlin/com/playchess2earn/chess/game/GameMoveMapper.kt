@@ -13,9 +13,20 @@ import org.mapstruct.ReportingPolicy
 abstract class GameMoveMapper {
     abstract fun mapToStompDto(gameMove: GameMove): StompGameMoveDto
 
+    /**
+     * What the constructor mapping leaves out: the evaluation, and `isDrop`,
+     * which MapStruct does not see — a Kotlin `is` getter on a boxed Boolean
+     * is no property to it, and every drop went out without its `d`. Both
+     * here, in the one after-mapping: a second one would be generated and
+     * never called.
+     */
     @AfterMapping
-    fun mapEvaluation(gameMove: GameMove, @MappingTarget dto: StompGameMoveDto): StompGameMoveDto =
+    fun mapEvaluationAndDrop(
+        gameMove: GameMove,
+        @MappingTarget dto: StompGameMoveDto,
+    ): StompGameMoveDto =
         dto.copy(
+            isDrop = gameMove.isDrop,
             evaluation = positionEvaluationDto(
                 cp = gameMove.evaluationCp,
                 mate = gameMove.evaluationMate,

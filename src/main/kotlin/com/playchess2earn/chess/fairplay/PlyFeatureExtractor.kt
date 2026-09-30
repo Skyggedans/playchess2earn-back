@@ -184,10 +184,10 @@ class PlyFeatureExtractor(
         }
     }
 
-    private fun squareOf(key: String): Int {
-        val square = LichessGame.getSquareFromKey(key)
+    private fun squareOf(key: String?): Int {
+        val square = key?.let { LichessGame.getSquareFromKey(it) }
 
-        require(square.isPresent) { "Unknown square '$key'" }
+        require(square != null && square.isPresent) { "Unknown square '$key'" }
 
         return square.asInt
     }

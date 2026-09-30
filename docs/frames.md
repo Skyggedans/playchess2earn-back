@@ -110,3 +110,45 @@ mid-round seeds its board from `sf` and replays `m` on it. A round at its start
 is its own start (`sf` = `f`); a round from before the start was recorded has
 no `sf`, and the client falls back to the variant's start, as it always did.
 `FrameSequenceGenerator` writes `sf` on every full frame it synthesizes.
+
+## Drops
+
+Crazyhouse (EG-464). A drop goes over the move channel,
+`/app/game/{id}/move`, like any move, in the shape scalachess writes it:
+
+```json
+{"t":"e3","u":"P@e3","n":5}
+```
+
+- `u` is the drop's UCI: the role in upper case whichever side drops
+  (`P N B R Q`), `@`, the square. It is the one thing that makes a drop a
+  drop. `d` is not read: clients have set it on every move made by dragging
+  a piece. A `u` with an `@` in any other shape (`K@e4`, `p@e3`) is refused
+  as `MOVE_NOT_VALID`, and so is a `t` that is not the square `u` names.
+- `f` is absent, or null: a dropped piece comes from the hand.
+- The rules are scalachess's — the piece in hand, an empty square, no pawn on
+  the first or last rank, a check answered. What it refuses is
+  `MOVE_NOT_VALID`; outside Crazyhouse every drop is.
+
+The move row keeps `from_square` NULL, `is_drop` true, `piece` the role in
+the mover's letter case (`P`/`p`), and `uci`/`san` as scalachess wrote them
+(`P@e3`, `R@e8#`). Every frame that carries the drop — `lm`, a snapshot's
+`m` — carries
+
+```json
+{"t":"e3","u":"P@e3","s":"P@e3","d":true,"n":5,"tm":1790000000000}
+```
+
+with no `f`, so a client that reads `f` as a square finds nothing to misread.
+
+A crazyhouse FEN carries both hands as a ninth `/` segment, white's pieces in
+upper case first — after the drop above, black holds a pawn and white nothing:
+
+```
+rnb1kbnr/ppp1pppp/8/3q4/8/4P3/PPPP1PPP/RNBQKBNR/p b KQkq - 0 3
+```
+
+The round's start is `…/RNBQKBNR/ w KQkq - 0 1`: an empty hand, and the slash
+all the same. A piece that was a pawn carries `~` (`Q~`); captured, it
+goes into the hand as a pawn. The client holds its hands to this segment the
+way it holds its ranks to the rest of the FEN (GR-DROP-06).

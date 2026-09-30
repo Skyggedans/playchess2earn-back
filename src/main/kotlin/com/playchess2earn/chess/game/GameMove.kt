@@ -36,8 +36,9 @@ class GameMove(
     )
     val round: GameRound? = null,
 
+    /** Null for a crazyhouse drop, which comes from the hand. */
     @Column
-    val fromSquare: String,
+    val fromSquare: String?,
 
     @Column
     val toSquare: String,

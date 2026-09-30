@@ -9,8 +9,9 @@ import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
 @JsonTypeName("StompGameMoveDto")
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class StompGameMoveDto(
+    /** Null for a drop: the piece comes from the hand, which is no square. */
     @param:JsonProperty("f")
-    val fromSquare: String,
+    val fromSquare: String? = null,
 
     @param:JsonProperty("t")
     val toSquare: String,
