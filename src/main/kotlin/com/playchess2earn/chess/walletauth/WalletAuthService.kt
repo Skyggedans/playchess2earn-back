@@ -130,7 +130,7 @@ class WalletAuthService(
         val user =
             userService.createWalletUser(
                 email = "$address@${properties.syntheticEmailDomain}",
-                nickname = availableNickname(address),
+                nickname = userService.availableNickname(nicknameStem(address)),
             )
 
         userWalletRepository.save(
@@ -148,19 +148,12 @@ class WalletAuthService(
     /**
      * A placeholder nickname derived from the address: `0x1234…abcd`.
      *
-     * Nicknames are unique, and two addresses can collide on the short form, so
-     * a taken one gets a suffix. This is a label to get the account created, not
-     * a name -- onboarding is where the player picks that.
+     * Two addresses can collide on the short form, so it goes through
+     * [UserService.availableNickname], which suffixes a taken one. This is a
+     * label to get the account created, not a name -- onboarding is where the
+     * player picks that.
      */
-    private fun availableNickname(address: String): String {
-        val stem = "0x" + address.substring(2, 6) + address.takeLast(4)
-
-        if (!userService.existsByNickname(stem)) return stem
-
-        return generateSequence { UUID.randomUUID().toString().take(4) }
-            .map { "$stem$it" }
-            .first { !userService.existsByNickname(it) }
-    }
+    private fun nicknameStem(address: String): String = "0x" + address.substring(2, 6) + address.takeLast(4)
 
     /**
      * The same token pair `/auth/login` returns.

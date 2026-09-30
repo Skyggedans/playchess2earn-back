@@ -27,6 +27,7 @@ import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.oauth2.core.user.OAuth2User
+import org.springframework.dao.DataIntegrityViolationException
 
 
 class CustomOAuth2UserServiceTest {
@@ -186,6 +187,22 @@ class CustomOAuth2UserServiceTest {
 
         assertThat(ex.error.errorCode).isEqualTo(OAuth2RefusalCodes.EMAIL_NOT_VERIFIED)
         verifyNoInteractions(userService)
+    }
+
+    @Test
+    fun `a sign-up that meets a unique index is a refusal the app can show`() {
+        // Two sign-ups racing for one derived nickname -- or one address --
+        // both clear the availability check and meet the index on commit.
+        // Thrown as it was, that is a Whitelabel 500 inside the filter chain
+        // and a popup that never returns to the app (EG-428).
+        googleAnswers(googleAttributes())
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(null)
+        given(userService.createOauth2User(nn(any(OAuth2UserInfo::class.java))))
+            .willThrow(DataIntegrityViolationException("duplicate key value violates unique constraint"))
+
+        val ex = assertThrows(OAuth2AuthenticationException::class.java) { service.loadUser(request) }
+
+        assertThat(ex.error.errorCode).isEqualTo(OAuth2RefusalCodes.OAUTH_FAILED)
     }
 
     @Test

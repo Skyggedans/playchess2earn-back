@@ -478,4 +478,47 @@ class UserServiceTest {
 
         assertThat(saved.email).isEqualTo("alex@x.com")
     }
+
+    @Test
+    fun `a Google name nobody holds is the nickname`() {
+        assertThat(signUpThroughGoogle(googleSignUp("name" to "Alex Example")).nickname).isEqualTo("Alex Example")
+    }
+
+    @Test
+    fun `a Google name somebody holds gets a suffix instead of failing the sign-up`() {
+        // Display names are not unique in the world: the second "Alex" to sign
+        // up with Google used to die on the unique index, a 500 inside the
+        // security filter chain (EG-428).
+        given(userRepository.existsByNicknameIgnoreCase("Alex")).willReturn(true)
+
+        val nickname = signUpThroughGoogle(googleSignUp("name" to "Alex")).nickname
+
+        assertThat(nickname).startsWith("Alex").hasSize("Alex".length + 4)
+    }
+
+    @Test
+    fun `a long Google name is cut to leave room for a suffix`() {
+        // A nickname may have 16 characters; 12 of a name plus a 4-character
+        // suffix still fit. Runs of whitespace count as one space.
+        val nickname = signUpThroughGoogle(googleSignUp("name" to " Alexandra   Konstantinopolskaya ")).nickname
+
+        assertThat(nickname).isEqualTo("Alexandra Ko")
+    }
+
+    @Test
+    fun `a declined profile scope starts as a placeholder, never as the e-mail`() {
+        // Without the `profile` scope Google sends no name. The address is
+        // private here, so its local part is no nickname either.
+        val nickname = signUpThroughGoogle(googleSignUp()).nickname
+
+        assertThat(nickname).isEqualTo("player")
+    }
+
+    @Test
+    fun `a derived nickname somebody holds gets a suffix, a free one is kept`() {
+        given(userRepository.existsByNicknameIgnoreCase("0xf39f2266")).willReturn(true)
+
+        assertThat(service.availableNickname("0xf39f2266")).startsWith("0xf39f2266").hasSize(14)
+        assertThat(service.availableNickname("0xabcd1234")).isEqualTo("0xabcd1234")
+    }
 }

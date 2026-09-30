@@ -1,9 +1,12 @@
 package com.playchess2earn.chess.shared.security.oauth2
 
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.security.core.AuthenticationException
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService
@@ -51,6 +54,8 @@ class CustomOAuth2UserService(
         userRepository: UserRepository,
     ) : this(userService, userRepository, DefaultOAuth2UserService())
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
     override fun loadUser(userRequest: OAuth2UserRequest): OAuth2User {
         val provider = userRequest.clientRegistration.registrationId
         val oAuth2User = delegate.loadUser(userRequest)
@@ -65,7 +70,7 @@ class CustomOAuth2UserService(
         // Case-insensitive: Google reports the address lower-cased, and a
         // password account may have stored it as typed (EG-427).
         val user = when (val existing = userRepository.findByEmailIgnoringCase(oAuth2UserInfo.email)) {
-            null -> userService.createOauth2User(oAuth2UserInfo)
+            null -> openAccount(oAuth2UserInfo)
             else -> {
                 // The password path gets this from `UserPrincipal.isEnabled`;
                 // nothing on this path consults it, so it is checked here. A
@@ -85,6 +90,27 @@ class CustomOAuth2UserService(
 
         return UserPrincipal(user, oAuth2User.attributes)
     }
+
+    /**
+     * The new-account branch, the one place here a save can still fail after
+     * every check has passed: two sign-ups racing for one derived nickname, or
+     * for one address, both clear `UserService.availableNickname` and meet the
+     * unique index when the transaction commits -- which is on the way out of
+     * `createOauth2User`, so it surfaces right here. Thrown as it is, that is a
+     * Whitelabel 500 on the API host and a popup that never returns (EG-428);
+     * as OAUTH_FAILED the app says so, and the next attempt links or opens the
+     * account as usual.
+     */
+    private fun openAccount(info: OAuth2UserInfo): User =
+        try {
+            userService.createOauth2User(info)
+        } catch (e: AuthenticationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            log.warn("A Google sign-up could not open its account", e)
+
+            throw refusal(OAuth2RefusalCodes.OAUTH_FAILED, "The account could not be opened")
+        }
 
     private fun refusal(code: String, message: String) =
         OAuth2AuthenticationException(OAuth2Error(code, message, null))

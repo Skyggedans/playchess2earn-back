@@ -190,7 +190,7 @@ class WalletAuthServiceTest {
 
         given(nonceStore.consume("n1")).willReturn(stored)
         given(userWalletRepository.findByAddress(address)).willReturn(null)
-        given(userService.existsByNickname(anyString())).willReturn(false)
+        given(userService.availableNickname(anyString())).willAnswer { it.getArgument<String>(0) }
         given(userService.createWalletUser(anyString(), anyString())).willReturn(user(7))
         stubTokens()
 
@@ -215,21 +215,26 @@ class WalletAuthServiceTest {
     }
 
     @Test
-    fun `a colliding derived nickname gets a suffix rather than failing`() {
+    fun `the derived nickname goes through the shared availability check`() {
+        // A taken stem getting a suffix is UserService.availableNickname's
+        // business, shared with the Google sign-up and tested there.
         val stored = message()
 
         given(nonceStore.consume("n1")).willReturn(stored)
         given(userWalletRepository.findByAddress(anyString())).willReturn(null)
-        given(userService.existsByNickname(anyString())).willReturn(true, false)
+        given(userService.availableNickname(anyString())).willReturn("0xf39f2266beef")
         given(userService.createWalletUser(anyString(), anyString())).willReturn(user(7))
         stubTokens()
 
         service.verify("n1", sign(stored), request)
 
+        val stem = ArgumentCaptor.forClass(String::class.java)
         val nickname = ArgumentCaptor.forClass(String::class.java)
 
+        verify(userService).availableNickname(nn(stem.capture()))
         verify(userService).createWalletUser(anyString(), nn(nickname.capture()))
-        assertThat(nickname.value).hasSizeGreaterThan("0xf39f2266".length)
+        assertThat(stem.value).isEqualTo("0xf39f2266")
+        assertThat(nickname.value).isEqualTo("0xf39f2266beef")
     }
 
     // ---- refusals: one answer, no oracle ----

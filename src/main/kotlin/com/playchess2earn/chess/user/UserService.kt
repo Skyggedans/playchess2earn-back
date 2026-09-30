@@ -322,13 +322,22 @@ class UserService(
         )
     }
 
+    /**
+     * Opens the account for a Google sign-up nobody has registered yet.
+     *
+     * The nickname is derived (see [derivedNickname]) and made unique by
+     * [availableNickname]; it used to be Google's display name verbatim, which
+     * died on the unique index for the second "Alex" and on a
+     * NullPointerException when the `profile` scope was declined (EG-428). The
+     * player changes it in the settings.
+     */
     @Transactional
     fun createOauth2User(oAuth2UserInfo: OAuth2UserInfo): User {
         val attributes = oAuth2UserInfo.attributes
 
         return User(
             email = normalizedEmail(oAuth2UserInfo.email),
-            nickname = oAuth2UserInfo.name!!,
+            nickname = availableNickname(derivedNickname(oAuth2UserInfo)),
             provider = AuthProvider.GOOGLE,
             roles = listOf(UserRole.USER),
             // Open, and confirmed on arrival: Google verified this address, and
@@ -387,6 +396,46 @@ class UserService(
         )
 
     fun existsByNickname(nickname: String): Boolean = userRepository.existsByNicknameIgnoreCase(nickname)
+
+    /**
+     * The nickname a Google sign-up starts from: the display name Google
+     * reports, its whitespace collapsed and cut to [DERIVED_NICKNAME_MAX] so a
+     * suffix still fits the 16 characters a nickname may have.
+     *
+     * Without the `profile` scope there is no name. The e-mail's local part is
+     * NOT the fallback: the address is private here (only its owner is ever
+     * sent it), and a nickname is public -- so the account starts as a
+     * numbered [NICKNAME_PLACEHOLDER] instead.
+     */
+    private fun derivedNickname(info: OAuth2UserInfo): String =
+        info.name
+            ?.replace(WHITESPACE, " ")
+            ?.trim()
+            ?.take(DERIVED_NICKNAME_MAX)
+            ?.trim()
+            ?.takeIf { it.length >= NICKNAME_MIN_LENGTH }
+            ?: NICKNAME_PLACEHOLDER
+
+    /**
+     * [stem], or [stem] with a short random suffix when somebody already holds
+     * it.
+     *
+     * Nicknames are unique, and a derived one collides as a matter of course: a
+     * wallet address shortens to the same `0x1234…abcd` form as others, and
+     * display names are not unique in the world -- the second "Alex" to sign up
+     * with Google used to die on the unique index (EG-428). A placeholder to get
+     * the account created; the player picks a real one in the settings.
+     *
+     * The check and the insert are not atomic: two sign-ups racing for one stem
+     * can still meet the index, and the callers turn that into a refusal.
+     */
+    fun availableNickname(stem: String): String {
+        if (!userRepository.existsByNicknameIgnoreCase(stem)) return stem
+
+        return generateSequence { UUID.randomUUID().toString().take(NICKNAME_SUFFIX_LENGTH) }
+            .map { "$stem$it" }
+            .first { !userRepository.existsByNicknameIgnoreCase(it) }
+    }
 
     fun findById(id: Long): User? = userRepository.findById(id).orElse(null)
 
@@ -889,5 +938,19 @@ class UserService(
          * not one to make inside a hardening change.
          */
         val AVATAR_CONTENT_TYPES = setOf("image/png", "image/jpeg")
+
+        /** What [availableNickname] appends to a taken stem. */
+        const val NICKNAME_SUFFIX_LENGTH = 4
+
+        /** A nickname may have 16 characters (`UserCreateDto`); a derived one leaves room for the suffix. */
+        const val DERIVED_NICKNAME_MAX = 16 - NICKNAME_SUFFIX_LENGTH
+
+        /** The shortest nickname `UserCreateDto` accepts. */
+        const val NICKNAME_MIN_LENGTH = 2
+
+        /** Where a Google sign-up without a usable name starts. */
+        const val NICKNAME_PLACEHOLDER = "player"
+
+        val WHITESPACE = Regex("\\s+")
     }
 }
