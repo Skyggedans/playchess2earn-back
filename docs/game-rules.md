@@ -49,6 +49,7 @@ frozen client, not a rule of the game).
 | GR-CLOCK-03 | Giving time (+15 s) credits the opponent's clock, never your own. | GameServiceAddTimeTest#credits the opponent's clock and never your own | — |
 | GR-CLOCK-04 | A timer deadline settles nothing on a board that is no longer in progress; it is dropped, never carried into the next round. | GameServiceStaleDeadlineTest#a deadline that outlived its game is dropped, not kept for the next round | — |
 | GR-CLOCK-05 | Giving time is additive: every delivered gift counts, at most five per player per round, and the client asks once per answer. | GameCommandIdempotencyTest#a second gift of time is a second gift, and the sixth is nothing | game_controls_test.dart · `+15 asks once per answer` |
+| GR-CLOCK-06 | A new round starts with nothing of the last one's clock: no deadline and no grace window carry over, and a deadline on a board whose clock has not started settles nothing. | GameServiceStaleDeadlineTest#a deadline on a board whose clock has not started settles nothing and is dropped | — |
 
 ## Rounds
 

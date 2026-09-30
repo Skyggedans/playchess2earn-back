@@ -21,10 +21,13 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.data.redis.core.ZSetOperations
 import java.math.BigDecimal
 import java.util.Date
 
@@ -37,12 +40,23 @@ import java.util.Date
  */
 class GameServiceRematchTest {
     @Suppress("UNCHECKED_CAST")
-    private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
+    private val zSet = mock(ZSetOperations::class.java) as ZSetOperations<String, Any>
+
+    @Suppress("UNCHECKED_CAST")
+    private val redisTemplate =
+        (mock(RedisTemplate::class.java) as RedisTemplate<String, Any>).also {
+            given(it.opsForZSet()).willReturn(zSet)
+        }
+
+    private val timersCache = mock(Cache::class.java)
 
     private val cacheManager =
         mock(CacheManager::class.java).also {
             given(it.getCache(anyString())).willReturn(mock(Cache::class.java))
+            given(it.getCache("timers_cache")).willReturn(timersCache)
         }
+
+    private val gamePresenceService = mock(GamePresenceService::class.java)
 
     private val service =
         GameService(
@@ -51,7 +65,7 @@ class GameServiceRematchTest {
             gameMapper = mock(GameMapper::class.java),
             gameMoveMapper = mock(GameMoveMapper::class.java),
             gameRepository = mock(GameRepository::class.java),
-            gamePresenceService = mock(GamePresenceService::class.java),
+            gamePresenceService = gamePresenceService,
             gameRoundRepository = mock(GameRoundRepository::class.java),
             lichessMapper = object : LichessMapper() {},
             eventPublisher = mock(ApplicationEventPublisher::class.java),
@@ -140,6 +154,27 @@ class GameServiceRematchTest {
         assertThat(round2.rakeAmount).isNull()
         assertThat(round2.settled).isNull()
         assertThat(round2.settledAt).isNull()
+    }
+
+    @Test
+    fun `a new round starts with no clock deadline and no grace window from the last one`() {
+        // A timer written by a move that raced the end of round 1, or a grace
+        // window armed by a disconnect that raced it, outlives the round; the
+        // rematch puts the board back in progress, and either would then time
+        // out or forfeit round 2 — on a staked board, paying out its escrow.
+        service.rematch(confirm(), black, offered())
+
+        verify(timersCache).evict("g1")
+        verify(zSet).remove(GameService.TIMER_DEADLINES, "g1")
+        verify(gamePresenceService).clear("g1")
+    }
+
+    @Test
+    fun `an offer alone leaves the last round's clock and presence as they are`() {
+        offered()
+
+        verify(timersCache, never()).evict("g1")
+        verify(gamePresenceService, never()).clear("g1")
     }
 
     @ParameterizedTest

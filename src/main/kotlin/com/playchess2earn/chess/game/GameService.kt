@@ -175,7 +175,13 @@ class GameService(
         // survived it would be re-claimed every tick, and applied the moment a
         // rematch put the game back in progress — timing round 2 out before
         // anyone had moved.
-        if (!loaded.status.isInProgress) {
+        //
+        // START too: no clock runs before both sides have moved (GR-CLOCK-01),
+        // so a deadline on a START board is always the last round's — a move
+        // writes its timer after its own commit, and a resignation committed in
+        // between leaves it alive on the finished board. On a staked series it
+        // would pay out the new round's escrow for a round nobody played.
+        if (!loaded.status.isInProgress || loaded.status == GameStatus.START) {
             evictGameTimersFromCache(gameId)
             redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
 
@@ -556,6 +562,9 @@ class GameService(
             interaction.action == GameAction.CONFIRM
         ) {
             publishEvaluationEvent(outcome.updatedGame, null)
+            // The new round cleared any grace window the last one left; tell
+            // the table, or a stale "offline" banner stays up over round 2.
+            gamePresenceService.publishSnapshot(outcome.updatedGame.id)
         }
 
         if (interaction.interaction == GameInteraction.REMATCH) {
@@ -907,6 +916,8 @@ class GameService(
     ): Game =
         processRematchOffer(interaction, user, game).let { processedGame ->
             if (interaction.action == GameAction.CONFIRM) {
+                clearLastRoundTriggers(processedGame.id)
+
                 val lichessVariant =
                     lichessMapper.mapToLichessVariant(processedGame.lobby.variant)
                 val lichessGame = LichessGame.create(lichessVariant)
@@ -1292,6 +1303,25 @@ class GameService(
                 game.id,
             )
         }
+    }
+
+    /**
+     * Drops what the last round left in Redis that could still decide the next
+     * one: its clock (payload and deadline) and any disconnect grace window.
+     *
+     * cleanUp does this when a round ends, but both can be written after it: a
+     * move writes its timer once its own commit is done, and a disconnect
+     * records its window after reading the player's live games. Either one
+     * that raced the end of a round survives it, and the rematch that puts the
+     * board back in progress would let it time out or forfeit the new round.
+     * The timer and deadline removals are deferred to the commit, like
+     * cleanUp's; the presence hash is cleared at once, since only a board that
+     * is already finished holds one here.
+     */
+    private fun clearLastRoundTriggers(gameId: String) {
+        evictGameTimersFromCache(gameId)
+        removeTimerDeadlineAfterCommit(gameId)
+        gamePresenceService.clear(gameId)
     }
 
     private fun cleanUp(game: Game) {

@@ -139,6 +139,24 @@ class GameServiceStaleDeadlineTest {
     }
 
     @Test
+    @GameRule("GR-CLOCK-06")
+    fun `a deadline on a board whose clock has not started settles nothing and is dropped`() {
+        // No clock runs until both sides have moved (GR-CLOCK-01), so a deadline
+        // on a START board is left over from the last round: a move writes its
+        // timer after its own commit, and a resignation committed in between
+        // leaves that timer alive on the finished board. A rematch puts the
+        // board back at START — in progress — and the old deadline would time
+        // the new round out before anyone had moved, paying out its stakes.
+        stubExpiredDeadline(GameStatus.START)
+
+        service.checkGameTimers("g1")
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verify(zSet).remove(GameService.TIMER_DEADLINES, "g1")
+        verify(gameTimersCache).evict("g1")
+    }
+
+    @Test
     fun `a live game past its deadline is timed out`() {
         stubExpiredDeadline(GameStatus.PROGRESS)
 
