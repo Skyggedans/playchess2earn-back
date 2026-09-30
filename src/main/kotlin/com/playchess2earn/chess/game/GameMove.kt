@@ -78,25 +78,30 @@ class GameMove(
      * Used by the frontend replay to seek the mp4: `video.currentTime =
      * videoOffsetMs / 1000`.
      *
-     * `var` so JPA + the backfill path can update it without rebuilding the row.
+     * Side data, like the evaluation below: written at insert, or later by a
+     * targeted update ([GameRepository.backfillVideoOffsets],
+     * [GameRepository.updateMoveEvaluation]) — never through the entity.
+     * `GameService.saveGame` merges the game back whole and the cascade carries
+     * every move along; an updatable column let a snapshot taken before the
+     * side data landed write its older value back over it (EG-457).
      */
-    @Column
-    var videoOffsetMs: Long? = null,
+    @Column(updatable = false)
+    val videoOffsetMs: Long? = null,
 
-    @Column(name = "evaluation_cp")
-    var evaluationCp: Int? = null,
+    @Column(name = "evaluation_cp", updatable = false)
+    val evaluationCp: Int? = null,
 
-    @Column(name = "evaluation_mate")
-    var evaluationMate: Int? = null,
+    @Column(name = "evaluation_mate", updatable = false)
+    val evaluationMate: Int? = null,
 
-    @Column(name = "evaluation_depth")
-    var evaluationDepth: Int? = null,
+    @Column(name = "evaluation_depth", updatable = false)
+    val evaluationDepth: Int? = null,
 
-    @Column(name = "evaluation_best_move")
-    var evaluationBestMove: String? = null,
+    @Column(name = "evaluation_best_move", updatable = false)
+    val evaluationBestMove: String? = null,
 
-    @Column(name = "evaluation_engine")
-    var evaluationEngine: String? = null,
+    @Column(name = "evaluation_engine", updatable = false)
+    val evaluationEngine: String? = null,
 ) : AbstractEntity()
 
 @Embeddable

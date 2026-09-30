@@ -93,10 +93,10 @@ class AnalysisServiceStoreEvaluationTest {
 
     @Test
     fun `the evaluation is written on its own, never the whole row`() {
-        val stale = game()
         val fresh = game()
 
-        given(gameRepository.findById("g1")).willReturn(Optional.of(stale), Optional.of(fresh))
+        given(gameRepository.existsById("g1")).willReturn(true)
+        given(gameRepository.findById("g1")).willReturn(Optional.of(fresh))
         given(
             gameRepository.updateEvaluation(
                 nn(eq("g1")),
@@ -123,7 +123,7 @@ class AnalysisServiceStoreEvaluationTest {
 
     @Test
     fun `an evaluation for a round that has moved on is kept off the wire`() {
-        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        given(gameRepository.existsById("g1")).willReturn(true)
         given(
             gameRepository.updateEvaluation(anyString(), anyInt(), any(), any(), any(), any(), any()),
         ).willReturn(0)
@@ -132,5 +132,44 @@ class AnalysisServiceStoreEvaluationTest {
 
         verify(gameRepository, never()).save(nn(any(Game::class.java)))
         verify(eventPublisher, never()).publishEvent(nn(any(StompSendEvent::class.java)))
+    }
+
+    @Test
+    fun `a move's evaluation is a targeted update of that move alone`() {
+        // Written through the entity, it rode on the game's cascade: a snapshot
+        // merged back by a move transaction wrote the older, empty evaluation
+        // over it (EG-457).
+        given(gameRepository.existsById("g1")).willReturn(true)
+
+        service.storeEvaluation(event, response)
+
+        verify(gameRepository).updateMoveEvaluation("g1", 2, 18, 907, null, 17, "d1f3", "fairy-stockfish")
+    }
+
+    @Test
+    fun `a position before any move evaluates no move`() {
+        given(gameRepository.existsById("g1")).willReturn(true)
+
+        service.storeEvaluation(event.copy(moveNumber = null), response)
+
+        verify(gameRepository, never()).updateMoveEvaluation(
+            anyString(),
+            anyInt(),
+            anyInt(),
+            any(),
+            any(),
+            any(),
+            any(),
+            any(),
+        )
+    }
+
+    @Test
+    fun `nothing is stored for a game that is gone`() {
+        given(gameRepository.existsById("g1")).willReturn(false)
+
+        service.storeEvaluation(event, response)
+
+        verify(gameRepository, never()).updateEvaluation(anyString(), anyInt(), any(), any(), any(), any(), any())
     }
 }

@@ -115,7 +115,8 @@ class FrameSequenceGeneratorTest {
         time = at,
         whitePlayerTime = 180_000 - number * 1_000,
         blackPlayerTime = 180_000 - number * 900,
-    ).also { it.evaluationCp = cp }
+        evaluationCp = cp,
+    )
 
     private fun round(
         game: Game,

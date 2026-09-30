@@ -273,12 +273,11 @@ class Game9je9uqI5FixtureTest {
                 time = time,
                 whitePlayerTime = whiteTime,
                 blackPlayerTime = blackTime,
-            ).also {
-                it.evaluationCp = cp.toInt()
-                it.evaluationDepth = depth.toInt()
-                it.evaluationBestMove = bestMove
-                it.evaluationEngine = ENGINE
-            }
+                evaluationCp = cp.toInt(),
+                evaluationDepth = depth.toInt(),
+                evaluationBestMove = bestMove,
+                evaluationEngine = ENGINE,
+            )
         }
     }
 

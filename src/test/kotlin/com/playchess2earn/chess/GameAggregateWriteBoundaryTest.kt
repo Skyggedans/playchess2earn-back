@@ -29,11 +29,12 @@ import java.util.regex.Pattern
  *
  * Checked on bytecode with ArchUnit (already on the classpath: it is the engine
  * under Spring Modulith's `ModularityTests`), so a call inside a lambda or an
- * inlined block counts, and Kotlin syntax drift cannot hide one. Two things it
- * cannot see, by design: a dirty-checking write with no `save` at all
- * (`AnalysisService` and `RecordingService` edit managed `GameMove` rows and
- * rely on the flush), and the cascade in `saveGame`'s merge that carries the
- * snapshot's child rows along with it.
+ * inlined block counts, and Kotlin syntax drift cannot hide one. One thing it
+ * cannot see, by design: the cascade in `saveGame`'s merge that carries the
+ * snapshot's child rows along with it. The move side data that cascade used
+ * to overwrite (evaluation, video offset) is not updatable through `GameMove`
+ * any more, and its two writers use targeted updates instead of editing
+ * managed rows (EG-457).
  */
 class GameAggregateWriteBoundaryTest {
     @Test

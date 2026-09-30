@@ -292,6 +292,52 @@ interface GameRepository : JpaRepository<Game, String> {
     fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<String>
 
     /**
+     * The engine's evaluation of one move, written where it belongs and nowhere
+     * else. The columns are not updatable through [GameMove], so the game
+     * snapshot `saveGame` merges back — which cascades to every move — cannot
+     * write an older value over this one (EG-457). No clear: the moves in the
+     * context keep their stale copy, which nothing can write back any more.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update GameMove m
+        set m.evaluationCp = :cp, m.evaluationMate = :mate, m.evaluationDepth = :depth,
+            m.evaluationBestMove = :bestMove, m.evaluationEngine = :engine
+        where m.gameId = :gameId and m.roundNumber = :roundNumber and m.number = :number
+        """,
+    )
+    fun updateMoveEvaluation(
+        gameId: String,
+        roundNumber: Int,
+        number: Int,
+        cp: Int?,
+        mate: Int?,
+        depth: Int?,
+        bestMove: String?,
+        engine: String?,
+    )
+
+    /**
+     * Stamps the round's moves that were played before its recording started
+     * with their offset into the video, clamped at zero; a move that already has
+     * one keeps it. Targeted for the same reason as [updateMoveEvaluation].
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update GameMove m
+        set m.videoOffsetMs = case when m.time > :startedAtMs then m.time - :startedAtMs else 0 end
+        where m.gameId = :gameId and m.roundNumber = :roundNumber and m.videoOffsetMs is null
+        """,
+    )
+    fun backfillVideoOffsets(
+        gameId: String,
+        roundNumber: Int,
+        startedAtMs: Long,
+    )
+
+    /**
      * Sets only the game row's evaluation columns, and only while the game is
      * still on [roundNumber] — the evaluation arrives asynchronously, after the
      * round it describes may have been replaced. Targeted for a stronger reason

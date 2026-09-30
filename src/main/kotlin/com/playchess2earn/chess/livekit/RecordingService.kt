@@ -185,18 +185,17 @@ class RecordingService(
             roundRepository.save(round)
         }
 
-        // Managed rows inside the caller's transaction: dirty checking writes the
-        // offsets at commit, and the game row itself is GameService.saveGame's to
-        // write. Without that transaction the edits would be lost without a word,
-        // so refuse out loud instead.
+        // The offsets of the moves played before the recording started, by a
+        // targeted update in the caller's transaction. Not through the moves
+        // themselves: those columns are not updatable through the entity, so the
+        // game snapshot a move transaction merges back cannot write an older,
+        // empty offset over them (EG-457). Refused out loud without the caller's
+        // transaction, with the recording and round writes above it.
         check(TransactionSynchronizationManager.isActualTransactionActive()) {
-            "recording start for ${recording.gameId} needs the caller's transaction: the move offsets are written by dirty checking"
+            "recording start for ${recording.gameId} needs the caller's transaction: the move offsets are written in it"
         }
 
-        val game = gameRepository.findById(recording.gameId).orElse(null) ?: return
-        game.allMoves
-            .filter { it.roundNumber == recording.roundNumber && it.videoOffsetMs == null }
-            .forEach { it.videoOffsetMs = (it.time - startedAt.toEpochMilli()).coerceAtLeast(0L) }
+        gameRepository.backfillVideoOffsets(recording.gameId, recording.roundNumber, startedAt.toEpochMilli())
     }
 
     private fun toDto(recording: GameRecording): RecordingDto =

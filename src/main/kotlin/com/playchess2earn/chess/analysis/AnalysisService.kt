@@ -71,7 +71,7 @@ class AnalysisService(
 
     @Transactional
     fun storeEvaluation(event: EvaluatePositionEvent, response: AnalyzePositionResponse) {
-        val game = gameRepository.findById(event.gameId).orElse(null) ?: return
+        if (!gameRepository.existsById(event.gameId)) return
         val engine = response.engine ?: DEFAULT_ENGINE_NAME
 
         positionEvaluationRepository.save(
@@ -91,16 +91,20 @@ class AnalysisService(
             )
         )
 
+        // The move's own evaluation, by a targeted update: its columns are not
+        // updatable through the entity, so the game snapshot a move transaction
+        // merges back cannot write an older value over this one (EG-457).
         if (event.moveNumber != null) {
-            game.allMoves
-                .firstOrNull { it.roundNumber == event.roundNumber && it.number == event.moveNumber }
-                ?.apply {
-                    evaluationCp = response.cp
-                    evaluationMate = response.mate
-                    evaluationDepth = response.depth
-                    evaluationBestMove = response.bestMove
-                    evaluationEngine = engine
-                }
+            gameRepository.updateMoveEvaluation(
+                event.gameId,
+                event.roundNumber,
+                event.moveNumber,
+                response.cp,
+                response.mate,
+                response.depth,
+                response.bestMove,
+                engine,
+            )
         }
 
         roundRepository.findByGameIdAndNumber(event.gameId, event.roundNumber)?.let { round ->
@@ -117,8 +121,8 @@ class AnalysisService(
         // timeout committed since would have been overwritten by it. The update
         // is gated on the round; an evaluation for a round that has since been
         // replaced by a rematch is not the new board's, and is kept off it and
-        // off the wire. (The update flushes the move and round edits above and
-        // clears the context, so `game` is stale from here on.)
+        // off the wire. (The update flushes the round edit above and clears the
+        // context.)
         val updated =
             gameRepository.updateEvaluation(
                 event.gameId,
