@@ -1721,7 +1721,14 @@ class GameService(
                     },
             )
 
-        publishStakeSettled(game, lobby.id, lobby.bet, payout, whiteId, blackId)
+        // Not over an empty escrow with enforcement on: the players would be told
+        // money moved that the ledger never moved. The row still records the
+        // arithmetic, with settled = false, which the result card states.
+        if (payout.heldNothing) {
+            log.warn("Game {} round {} settled over an empty escrow; no payout announced", game.id, game.currentRoundNumber)
+        } else {
+            publishStakeSettled(game, lobby.id, lobby.bet, payout, whiteId, blackId)
+        }
 
         stampRoundRating(game, settlement)
 

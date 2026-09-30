@@ -369,4 +369,24 @@ class MoneyServiceSettleTest {
 
         assertThat(service.holdsEscrow("lobby-1")).isFalse()
     }
+
+    @Test
+    fun `a settlement over no escrow says nothing was held`() {
+        seed(user(1L), "100")
+        seed(user(2L), "100")
+
+        val summary = service().settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+
+        assertThat(summary.settled).isFalse()
+        assertThat(summary.heldNothing).isTrue()
+    }
+
+    @Test
+    fun `with enforcement off an empty escrow is no anomaly`() {
+        val service = MoneyService(userBalanceRepository, balanceTransactionRepository, MoneyProperties(enforce = false))
+
+        val summary = service.settle("lobby-1", BigDecimal("10"), whiteUserId = 1L, blackUserId = 2L, winnerUserId = 1L)
+
+        assertThat(summary.heldNothing).isFalse()
+    }
 }

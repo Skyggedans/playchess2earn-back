@@ -16,6 +16,13 @@ data class SettlementSummary(
     val stake: BigDecimal,
     val rake: BigDecimal,
     val settled: Boolean,
+    /**
+     * Enforcement was on and nothing was held under the board — a round that
+     * should have moved money and could not, because nobody escrowed it: one
+     * already running when staked rematches started escrowing (EG-434), or a
+     * bug. Never true with enforcement off, where an empty escrow is the norm.
+     */
+    val heldNothing: Boolean = false,
 ) {
     /** What the winner is credited on top of their own returned stake. */
     val winnerCredit: BigDecimal

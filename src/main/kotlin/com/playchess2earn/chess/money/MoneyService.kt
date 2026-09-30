@@ -223,7 +223,7 @@ class MoneyService(
 
         val held = heldByUser(REF_LOBBY_GAME, lobbyGameId)
 
-        if (held.values.none { it > BigDecimal.ZERO }) return unsettled
+        if (held.values.none { it > BigDecimal.ZERO }) return unsettled.copy(heldNothing = true)
 
         held.forEach { (userId, amount) ->
             if (amount > BigDecimal.ZERO) releaseReserve(userId, REF_LOBBY_GAME, lobbyGameId, amount)

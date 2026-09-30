@@ -13,6 +13,7 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.event.GameStakeSettledEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -61,6 +62,7 @@ class GameServiceForfeitTest {
     @Suppress("UNCHECKED_CAST")
     private val valueOps = mock(ValueOperations::class.java) as ValueOperations<String, Any>
     private val runningGamesService = mock(RunningGamesService::class.java)
+    private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val userService = mock(com.playchess2earn.chess.user.UserService::class.java)
     private val self = mock(GameService::class.java)
 
@@ -74,7 +76,7 @@ class GameServiceForfeitTest {
             gamePresenceService = gamePresenceService,
             gameRoundRepository = mock(GameRoundRepository::class.java),
             lichessMapper = mock(LichessMapper::class.java),
-            eventPublisher = mock(ApplicationEventPublisher::class.java),
+            eventPublisher = eventPublisher,
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
             maintenanceState = maintenanceState,
@@ -190,6 +192,44 @@ class GameServiceForfeitTest {
         assertThat(saved.value.rakeAmount).isEqualByComparingTo("0.50")
         assertThat(saved.value.settled).isTrue()
         assertThat(saved.value.whiteRatingDelta).isEqualTo(-8)
+    }
+
+    @Test
+    fun `a round that moved money announces the payout`() {
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        stubInfrastructure()
+
+        service.checkDisconnectDeadline("g1")
+
+        verify(eventPublisher).publishEvent(nn(any(GameStakeSettledEvent::class.java)))
+    }
+
+    @Test
+    fun `a round settled over an empty escrow announces no payout`() {
+        // Enforcement on and nothing held: a round nobody escrowed — one that
+        // was already running when staked rematches started escrowing, or a
+        // bug. "You won $9.50" would be a claim the ledger contradicts.
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        stubInfrastructure()
+        given(
+            moneyService.settle(
+                anyString(),
+                nn(any(BigDecimal::class.java)),
+                anyLong(),
+                anyLong(),
+                nn(any()),
+            ),
+        ).willReturn(
+            SettlementSummary(stake = BigDecimal("10"), rake = BigDecimal("0.50"), settled = false, heldNothing = true),
+        )
+
+        service.checkDisconnectDeadline("g1")
+
+        verify(eventPublisher, never()).publishEvent(nn(any(GameStakeSettledEvent::class.java)))
     }
 
     @Test
