@@ -64,10 +64,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # Docker Hub throttles anonymous pulls from the runners' shared IPs;
-      # the official images are mirrored on ECR Public. Ryuk is one more pull
-      # and reaps nothing a throwaway VM would keep.
-      TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: public.ecr.aws/docker/library/
+      # Docker Hub throttles anonymous pulls from the runners' shared IPs, and
+      # ECR Public's anonymous data quota ran out on them too (toomanyrequests:
+      # Data limit exceeded, 2026-09-30); Google's pull-through mirror of the
+      # Hub serves the official images without either limit. Ryuk is one more
+      # pull and reaps nothing a throwaway VM would keep.
+      TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/library/
       TESTCONTAINERS_RYUK_DISABLED: 'true'
     steps:
       - uses: actions/checkout@v7
@@ -226,11 +228,11 @@ jobs:
     # wall for a runner having a bad day, not an expectation.
     timeout-minutes: 20
     services:
-      # public.ecr.aws for the reason TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX exists
-      # in `test`: Docker Hub throttles anonymous pulls from the runners' shared
-      # addresses. Major tags, as docker-compose.yml runs them.
+      # mirror.gcr.io for the reason TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX exists
+      # in `test`: Docker Hub and ECR Public both throttle anonymous pulls from
+      # the runners' shared addresses. Major tags, as docker-compose.yml runs them.
       postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_DB: chess
           POSTGRES_USER: postgres
@@ -243,7 +245,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: public.ecr.aws/docker/library/redis:8-alpine
+        image: mirror.gcr.io/library/redis:8-alpine
         ports:
           - 6379:6379
         options: >-

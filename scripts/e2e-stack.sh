@@ -24,7 +24,7 @@
 #   JAR             the boot jar, default build/libs/playchess2earn-back-*-SNAPSHOT.jar
 #   CORS_SUBDOMAINS origins allowed to call the API, default http://localhost:18090
 #                   (the Patrol web app's port, clear of the dev proxy on :8090)
-#   PG_IMAGE, REDIS_IMAGE  default the public.ecr.aws mirrors of postgres:18-alpine, redis:8-alpine
+#   PG_IMAGE, REDIS_IMAGE  default the mirror.gcr.io copies of postgres:18-alpine, redis:8-alpine
 set -euo pipefail
 
 CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,8 +38,10 @@ STATE_DIR="$(realpath -m -- "${E2E_STATE_DIR:-/tmp/pc2e-e2e}")"
 CONTAINERS="${E2E_CONTAINERS:-1}"
 READY_TIMEOUT="${E2E_READY_TIMEOUT:-180}"
 CORS="${CORS_SUBDOMAINS:-http://localhost:18090}"
-PG_IMAGE="${PG_IMAGE:-public.ecr.aws/docker/library/postgres:18-alpine}"
-REDIS_IMAGE="${REDIS_IMAGE:-public.ecr.aws/docker/library/redis:8-alpine}"
+# Google's pull-through mirror of Docker Hub: neither the Hub's nor ECR
+# Public's anonymous limits, which the CI runners' shared addresses exhaust.
+PG_IMAGE="${PG_IMAGE:-mirror.gcr.io/library/postgres:18-alpine}"
+REDIS_IMAGE="${REDIS_IMAGE:-mirror.gcr.io/library/redis:8-alpine}"
 
 # Fixed on purpose: `down` removes containers by these names, and the prefix is
 # what keeps it away from the dev stack's.

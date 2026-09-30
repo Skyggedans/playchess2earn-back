@@ -73,8 +73,8 @@ loads a `./.env` from the JVM's working directory:
 
 ```bash
 docker run -d --name pc2e-ci-pg -p 55432:5432 -e POSTGRES_DB=chess \
-  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres public.ecr.aws/docker/library/postgres:18-alpine
-docker run -d --name pc2e-ci-redis -p 56379:6379 public.ecr.aws/docker/library/redis:8-alpine
+  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres mirror.gcr.io/library/postgres:18-alpine
+docker run -d --name pc2e-ci-redis -p 56379:6379 mirror.gcr.io/library/redis:8-alpine
 ./gradlew bootJar
 mkdir -p /tmp/pc2e-local && cd /tmp/pc2e-local && cp <checkout>/build/libs/playchess2earn-back-*-SNAPSHOT.jar .
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out gcp-key.pem
