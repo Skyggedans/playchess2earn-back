@@ -125,6 +125,7 @@ frozen client, not a rule of the game).
 | GR-PRES-07 | A stale game is voided with both stakes refunded, and nobody is blamed for the platform's own outage. | GameServiceAbandonTest#doesNotBlameAPlayerForAnOutage | — |
 | GR-PRES-08 | Service accounts play only each other. | LobbyServiceServiceAccountTest#a player cannot accept a service account's game | — |
 | GR-PRES-09 | A locked account cannot sit at a board. | LobbyServiceLockTest#a locked account cannot accept a game | app/router/lock_gate_test.dart · `every route is covered, including the catch-all game route` |
+| GR-PRES-10 | A finished game is live for neither seat: the grace windows and the running-games list see only the games a player is still playing. | GamePlayerGamesRepositoryTest#a finished game is live for neither seat | — |
 
 ## Gaps
 

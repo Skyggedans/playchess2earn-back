@@ -116,8 +116,7 @@ class GamePresenceServiceTest {
 
     private fun playing(vararg games: Game) {
         given(
-            gameRepository.findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-                anyLong(),
+            gameRepository.findAllOfPlayer(
                 anyLong(),
                 nn(any()),
             ),

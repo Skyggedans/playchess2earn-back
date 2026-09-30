@@ -477,7 +477,7 @@ class GameService(
 
     /** Finished games for [userId], expressed relative to that user. */
     fun getUserHistory(userId: Long): List<GameHistoryDto> {
-        val games = gameRepository.findUserHistory(userId, GameStatus.FINISHED)
+        val games = gameRepository.findAllOfPlayer(userId, GameStatus.FINISHED)
 
         // One batched lookup for the whole page, never one per row: a fair-play
         // refund is null for essentially every game ever played, and a query

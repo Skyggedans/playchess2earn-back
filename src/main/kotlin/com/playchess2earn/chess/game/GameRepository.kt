@@ -139,19 +139,28 @@ interface GameRepository : JpaRepository<Game, String> {
         creatorId: Long, status: List<GameStatus>
     ): List<Game>
 
-    fun findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-        whitePlayerId: Long, blackPlayerId: Long, status: List<GameStatus>
-    ): List<Game>
-
+    /**
+     * The games [userId] plays or played, from either seat, in [statuses] —
+     * the finished ones for their history, the in-progress ones for the
+     * presence service's grace windows and the running-games list.
+     *
+     * Written out, not derived: the derived name this replaced
+     * (`findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusIn…`) reads as
+     * `white = ? OR (black = ? AND status IN ?)`, so every game a player had
+     * ever played as white came back as live (GR-PRES-10).
+     */
     @Query(
         """
         select g from Game g
         where (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
           and g.status in :statuses
         order by g.updatedAt desc
-        """
+        """,
     )
-    fun findUserHistory(userId: Long, statuses: List<GameStatus>): List<Game>
+    fun findAllOfPlayer(
+        userId: Long,
+        statuses: List<GameStatus>,
+    ): List<Game>
 
     /**
      * The requested games the caller actually played in.

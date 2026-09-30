@@ -18,19 +18,20 @@ class RunningGamesService(
     @param:Lazy private val self: RunningGamesService,
 )  {
     @Cacheable(value = [CACHE_RUNNING_GAMES], key = "#userId")
-    fun getRunningGames(userId: Long): List<StompGameDto> = gameRepository
-        .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-            userId, userId, listOf(
-                GameStatus.START,
-                GameStatus.PROGRESS,
-                GameStatus.OFFER_DRAW,
-                GameStatus.OFFER_REVERT_MOVE,
-                GameStatus.REVERT_MOVE
-            )
-        )
-        .map {
-            gameMapper.mapToStompDto(it)
-        }
+    fun getRunningGames(userId: Long): List<StompGameDto> =
+        gameRepository
+            .findAllOfPlayer(
+                userId,
+                listOf(
+                    GameStatus.START,
+                    GameStatus.PROGRESS,
+                    GameStatus.OFFER_DRAW,
+                    GameStatus.OFFER_REVERT_MOVE,
+                    GameStatus.REVERT_MOVE,
+                ),
+            ).map {
+                gameMapper.mapToStompDto(it)
+            }
 
     fun sendRunningGames(userId: Long) {
         self.getRunningGames(userId).also {

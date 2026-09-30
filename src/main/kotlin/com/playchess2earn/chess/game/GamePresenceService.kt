@@ -125,11 +125,8 @@ class GamePresenceService(
     /** Every live game this user plays, paired with the side they play. */
     private fun liveGamesOf(userId: Long): List<Pair<String, GameSide>> =
         gameRepository
-            .findAllByLobbyWhitePlayerIdOrLobbyBlackPlayerIdAndStatusInOrderByUpdatedAtDesc(
-                userId,
-                userId,
-                inProgressStatuses,
-            ).mapNotNull { game ->
+            .findAllOfPlayer(userId, inProgressStatuses)
+            .mapNotNull { game ->
                 val side =
                     when (userId) {
                         game.lobby.whitePlayer?.id -> GameSide.WHITE
