@@ -92,20 +92,23 @@ class GameServiceRematchTest {
     private val black = User(id = 2L, email = "u2@example.com", nickname = "u2", roles = listOf(UserRole.USER))
 
     /** A board that just ended in an agreed draw, settled, with round 1's money on it. */
-    private fun drawnBoard(status: GameStatus = GameStatus.DRAW) =
-        Game(
+    private fun drawnBoard(
+        status: GameStatus = GameStatus.DRAW,
+        type: GameType = GameType.PUBLIC,
+        bet: String = "10",
+    ) = Game(
             id = "g1",
             lobby =
                 LobbyGame(
                     id = "g1",
-                    bet = BigDecimal("10"),
+                    bet = BigDecimal(bet),
                     timeLimit = GameTimeLimit.LIMITED,
                     time = 180_000,
                     variant = GameVariant.CLASSIC,
                     recordable = true,
                     side = GameSideSelection.RANDOM,
                     creatorNickname = "u1",
-                    type = GameType.PUBLIC,
+                    type = type,
                     creator = white,
                     whitePlayer = white,
                     blackPlayer = black,
@@ -221,6 +224,34 @@ class GameServiceRematchTest {
         val live = offered().copy(status = GameStatus.PROGRESS)
 
         refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(confirm(), black, live) }
+    }
+
+    /** An arena pairing that has just ended: the tournament holds the money, the board carries none. */
+    private fun arenaBoard() = drawnBoard(type = GameType.TOURNAMENT, bet = "0")
+
+    @Test
+    @GameRule("GR-ROUND-09")
+    fun `an arena board is not replayed`() {
+        // The arena pairs both players again within a second, and the
+        // tournament counts a pairing once: a rematch on its board would be a
+        // rated game outside the tournament, played while each of them sits at
+        // their next arena board.
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(offer(), white, arenaBoard()) }
+    }
+
+    @Test
+    fun `an offer that stood on an arena board is not accepted`() {
+        val standing = arenaBoard().copy(offerNickname = "u1", rematchOffered = true)
+
+        refusedWith(StompErrorCode.UNABLE_TO_CONFIRM_OFFER) { service.rematch(confirm(), black, standing) }
+    }
+
+    @Test
+    fun `an offer that stood on an arena board can still be declined`() {
+        // Offers made before arena rematches were refused must not be stuck.
+        val standing = arenaBoard().copy(offerNickname = "u1", rematchOffered = true)
+
+        assertThatCode { service.rematch(cancel(), black, standing) }.doesNotThrowAnyException()
     }
 
     @Test

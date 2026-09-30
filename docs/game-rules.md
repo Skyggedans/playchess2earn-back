@@ -57,12 +57,13 @@ frozen client, not a rule of the game).
 |---|---|---|---|
 | GR-ROUND-01 | A rematch is a question about a finished board: it cannot be offered while the board is still being played. | GameServiceRematchTest#a rematch cannot be offered while the board is still being played | — |
 | GR-ROUND-02 | An aborted board is not replayed. | GameServiceRematchTest#an aborted board is not replayed | info_bar_rematch_control_test.dart · `an aborted board has no rematch to offer` |
-| GR-ROUND-03 | Every real conclusion — checkmate, timeout, draw, resignation, forfeit — can be replayed. | GameServiceRematchTest#every real conclusion can be replayed | result_popup_test.dart · `a played game offers the analysis and a rematch` |
+| GR-ROUND-03 | Every real conclusion — checkmate, timeout, draw, resignation, forfeit — can be replayed, on any board but an arena one (GR-ROUND-09). | GameServiceRematchTest#every real conclusion can be replayed | result_popup_test.dart · `a played game offers the analysis and a rematch` |
 | GR-ROUND-04 | A rematch cannot be confirmed twice. | GameServiceRematchTest#a rematch cannot be confirmed twice | — |
 | GR-ROUND-05 | A new round starts with nothing left over from the last one: no ending, no settlement. | GameServiceRematchTest#a new round starts with nothing left over from the last one | merge_game_state_update_test.dart · `a new round carries nothing of how the last one ended` |
 | GR-ROUND-06 | Each round carries its own ending, never the series' current one. | GameServiceRoundsTest#each round carries its own ending | game_round_ending_test.dart · `a past round is projected with its own ending, not the current one` |
 | GR-ROUND-07 | A frame from a round the board has already left is dropped. | — | game_state_feed_test.dart · `a frame from a round the board has already left is dropped` |
 | GR-ROUND-08 | A staked series has a finite number of rematches; a casual one is never capped. | GameRematchLimitTest#a staked board at the ceiling refuses a further rematch | — |
+| GR-ROUND-09 | An arena board is not rematched: the arena pairs the players again, and a pairing is counted once. | GameServiceRematchTest#an arena board is not replayed | — |
 
 ## Score and money
 

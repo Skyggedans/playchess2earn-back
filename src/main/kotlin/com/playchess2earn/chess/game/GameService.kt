@@ -2044,6 +2044,24 @@ class GameService(
         }
     }
 
+    /**
+     * An arena board is one pairing of a tournament, and is not rematched
+     * (GR-ROUND-09). The arena pairs both players again within a second, and
+     * `TournamentResultService` counts a pairing once — a rematch on its board
+     * would be a rated game outside the tournament, played while each player
+     * sits at their next arena board. Declining an offer that stood before
+     * this rule is still allowed: CANCEL does not ask.
+     */
+    private fun requireNotArena(game: Game) {
+        if (game.lobby.type != GameType.TOURNAMENT) return
+
+        throw GameException(
+            StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+            "An arena board is not rematched — the arena pairs you again",
+            game.id,
+        )
+    }
+
     private fun processRematchOffer(
         interaction: StompGameInteractionDto,
         user: User,
@@ -2052,6 +2070,7 @@ class GameService(
         when (interaction.action) {
             GameAction.OFFER -> {
                 requireFinishedBoard(game)
+                requireNotArena(game)
 
                 // `rematchOffered`, not `offerNickname`: a finished board carries
                 // only a rematch offer, and a draw or takeback offer that was on
@@ -2092,6 +2111,7 @@ class GameService(
                 }
 
                 requireFinishedBoard(game)
+                requireNotArena(game)
 
                 if (game.offerNickname == user.nickname) {
                     throw GameException(
