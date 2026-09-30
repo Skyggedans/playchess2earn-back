@@ -133,7 +133,21 @@ class GameService(
         createGameForLobby(event.lobbyGameId)
     }
 
+    /**
+     * Creates the lobby's game, once. Spring Modulith republishes outstanding
+     * events on restart, and a ready event whose listener had committed but was
+     * not yet marked complete comes round again; creating the game a second
+     * time failed on `games_pkey` on every restart until somebody completed the
+     * event by hand (EG-460). A row already there means the first delivery ran
+     * to its commit, so there is nothing left to do.
+     */
     private fun createGameForLobby(lobbyGameId: String) {
+        if (gameRepository.existsById(lobbyGameId)) {
+            log.info("Game {} already exists; its ready event was delivered again", lobbyGameId)
+
+            return
+        }
+
         val lobby =
             lobbyRepository.findById(lobbyGameId).orElseThrow {
                 ApiException(HttpStatus.NOT_FOUND, "Lobby game $lobbyGameId not found")
