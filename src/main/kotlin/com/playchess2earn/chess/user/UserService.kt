@@ -215,7 +215,7 @@ class UserService(
 
     fun loadUserByEmail(email: String): User =
         userRepository
-            .findByEmail(email)
+            .findByEmailIgnoringCase(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
     /**
@@ -266,7 +266,7 @@ class UserService(
     fun getByEmail(email: String): UserDto =
         userMapper.mapToDto(
             userRepository
-                .findByEmail(email)
+                .findByEmailIgnoringCase(email)
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found"),
         )
 
@@ -327,7 +327,7 @@ class UserService(
         val attributes = oAuth2UserInfo.attributes
 
         return User(
-            email = oAuth2UserInfo.email,
+            email = normalizedEmail(oAuth2UserInfo.email),
             nickname = oAuth2UserInfo.name!!,
             provider = AuthProvider.GOOGLE,
             roles = listOf(UserRole.USER),
@@ -355,7 +355,8 @@ class UserService(
      *
      * [email] is synthetic and deliberately undeliverable. It is NOT optional:
      * the JWT subject is the e-mail (`JwtProvider` builds it from
-     * `UserPrincipal.getName()` and resolves it back with `findByEmail`), and
+     * `UserPrincipal.getName()` and resolves it back with
+     * `findByEmailIgnoringCase`), and
      * `users.email` is unique -- an account without one 404s on its first
      * authenticated request.
      *
@@ -448,7 +449,9 @@ class UserService(
      */
     @Transactional
     fun create(createDto: UserCreateDto) {
-        if (userRepository.existsByEmailIgnoreCase(createDto.email)) {
+        val email = normalizedEmail(createDto.email)
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw CodedApiException(
                 HttpStatus.CONFLICT,
                 ApiErrorCode.EMAIL_TAKEN,
@@ -466,7 +469,7 @@ class UserService(
 
         val user =
             User(
-                email = createDto.email,
+                email = email,
                 nickname = createDto.nickname,
                 password = passwordEncoder.encode(createDto.password),
                 provider = AuthProvider.LOCAL,
@@ -602,7 +605,7 @@ class UserService(
      */
     @Transactional
     fun resendConfirmation(email: String) {
-        val user = userRepository.findByEmail(email) ?: return
+        val user = userRepository.findByEmailIgnoringCase(email) ?: return
 
         if (!user.enabled || user.emailConfirmedAt != null) return
 
@@ -616,7 +619,7 @@ class UserService(
      */
     @Transactional
     fun resetPassword(email: String) {
-        val user = userRepository.findByEmail(email) ?: return
+        val user = userRepository.findByEmailIgnoringCase(email) ?: return
 
         if (!user.enabled) return
 

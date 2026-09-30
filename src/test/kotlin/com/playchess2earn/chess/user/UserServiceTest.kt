@@ -150,6 +150,22 @@ class UserServiceTest {
     }
 
     @Test
+    fun `create stores the address lower-cased, the way every lookup compares it`() {
+        // `Alex@X.com` and `alex@x.com` are one mailbox. Stored as typed, the
+        // Google button later opened a second account for the same person
+        // instead of linking this one (EG-427).
+        given(userRepository.save(nn(any(User::class.java))))
+            .willAnswer { (it.arguments[0] as User).copyWithId(1) }
+        given(tokenRepository.save(nn(any(Token::class.java))))
+            .willReturn(token("tok-123", TokenType.EMAIL_CONFIRM))
+
+        service.create(UserCreateDto(email = " Alex@X.com ", nickname = "alex", password = "Str0ngPass"))
+
+        assertThat(savedUser().email).isEqualTo("alex@x.com")
+        verify(userRepository).existsByEmailIgnoreCase("alex@x.com")
+    }
+
+    @Test
     fun `create refuses a taken e-mail with a 409 and a machine code, before touching the database`() {
         given(userRepository.existsByEmailIgnoreCase("alex@x.com")).willReturn(true)
 
@@ -221,7 +237,7 @@ class UserServiceTest {
 
     @Test
     fun `resendConfirmation retires the previous token and mails a new link`() {
-        given(userRepository.findByEmail("alex@x.com")).willReturn(user(1, "alex@x.com"))
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(user(1, "alex@x.com"))
         given(tokenRepository.save(nn(any(Token::class.java))))
             .willReturn(token("tok-123", TokenType.EMAIL_CONFIRM))
 
@@ -238,7 +254,7 @@ class UserServiceTest {
 
     @Test
     fun `resendConfirmation is silent for an unknown e-mail rather than a 404`() {
-        given(userRepository.findByEmail("ghost@x.com")).willReturn(null)
+        given(userRepository.findByEmailIgnoringCase("ghost@x.com")).willReturn(null)
 
         // Deliberately NOT a throw. A 404 here answered "is this person
         // registered?" for anyone who asked -- an enumeration oracle that
@@ -251,7 +267,7 @@ class UserServiceTest {
 
     @Test
     fun `resendConfirmation will not re-open a closed account`() {
-        given(userRepository.findByEmail("gone@x.com")).willReturn(user(1, "gone@x.com", enabled = false))
+        given(userRepository.findByEmailIgnoringCase("gone@x.com")).willReturn(user(1, "gone@x.com", enabled = false))
 
         service.resendConfirmation("gone@x.com")
 
@@ -260,7 +276,7 @@ class UserServiceTest {
 
     @Test
     fun `resendConfirmation does nothing for an already confirmed address`() {
-        given(userRepository.findByEmail("alex@x.com"))
+        given(userRepository.findByEmailIgnoringCase("alex@x.com"))
             .willReturn(user(1, "alex@x.com", emailConfirmedAt = Date()))
 
         service.resendConfirmation("alex@x.com")
@@ -272,7 +288,7 @@ class UserServiceTest {
 
     @Test
     fun `resetPassword mails the APP route, not the API endpoint`() {
-        given(userRepository.findByEmail("alex@x.com")).willReturn(user(1, "alex@x.com"))
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(user(1, "alex@x.com"))
         given(tokenRepository.save(nn(any(Token::class.java))))
             .willReturn(token("tok-9", TokenType.PASSWORD_RESET))
 
@@ -288,7 +304,7 @@ class UserServiceTest {
 
     @Test
     fun `resetPassword is silent for an unknown e-mail`() {
-        given(userRepository.findByEmail("ghost@x.com")).willReturn(null)
+        given(userRepository.findByEmailIgnoringCase("ghost@x.com")).willReturn(null)
 
         service.resetPassword("ghost@x.com")
 
@@ -440,5 +456,26 @@ class UserServiceTest {
         )
 
         assertThat(linked.avatarUrl).isEqualTo("https://cdn.playchess2earn.com/a/mine.png")
+    }
+
+    // ---- Google sign-up ----
+
+    /** Google's userinfo for a sign-up: what every grant carries, plus [claims]. */
+    private fun googleSignUp(vararg claims: Pair<String, Any>) =
+        GoogleOAuth2UserInfo(mapOf("sub" to "1", "email" to "alex@x.com", "email_verified" to true, *claims))
+
+    private fun signUpThroughGoogle(info: GoogleOAuth2UserInfo): User {
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] as User }
+
+        service.createOauth2User(info)
+
+        return savedUser()
+    }
+
+    @Test
+    fun `createOauth2User stores the address lower-cased`() {
+        val saved = signUpThroughGoogle(googleSignUp("name" to "Alex", "email" to "Alex@X.com"))
+
+        assertThat(saved.email).isEqualTo("alex@x.com")
     }
 }

@@ -6,6 +6,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.user.copy
 import java.time.Instant
 import java.util.Date
 import org.assertj.core.api.Assertions.assertThat
@@ -96,7 +97,7 @@ class CustomOAuth2UserServiceTest {
         val created = user(1, AuthProvider.GOOGLE, emailConfirmedAt = Date())
 
         googleAnswers(attributes)
-        given(userRepository.findByEmail("alex@x.com")).willReturn(null)
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(null)
         given(userService.createOauth2User(nn(any(OAuth2UserInfo::class.java)))).willReturn(created)
 
         val principal = service.loadUser(request) as UserPrincipal
@@ -116,7 +117,7 @@ class CustomOAuth2UserServiceTest {
         val linked = user(1, AuthProvider.LOCAL, emailConfirmedAt = Date())
 
         googleAnswers(googleAttributes())
-        given(userRepository.findByEmail("alex@x.com")).willReturn(local)
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(local)
         given(userService.updateOauth2User(nn(eq(local)), nn(any(OAuth2UserInfo::class.java)))).willReturn(linked)
 
         val principal = service.loadUser(request) as UserPrincipal
@@ -126,11 +127,29 @@ class CustomOAuth2UserServiceTest {
     }
 
     @Test
+    fun `a password account typed in capitals is linked, not duplicated`() {
+        // Signed up as `Alex@X.com`; Google reports `alex@x.com`. The lookup is
+        // the repository's case-insensitive one, so this is the same account
+        // (EG-427) -- the lookup itself is proven on Postgres in
+        // UserEmailCaseRepositoryTest.
+        val local = user(1, AuthProvider.LOCAL, emailConfirmedAt = Date()).copy(email = "Alex@X.com")
+
+        googleAnswers(googleAttributes())
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(local)
+        given(userService.updateOauth2User(nn(eq(local)), nn(any(OAuth2UserInfo::class.java)))).willReturn(local)
+
+        val principal = service.loadUser(request) as UserPrincipal
+
+        assertThat(principal.user).isSameAs(local)
+        verify(userService, never()).createOauth2User(nn(any(OAuth2UserInfo::class.java)))
+    }
+
+    @Test
     fun `an existing Google account signs in through the same bookkeeping`() {
         val existing = user(1, AuthProvider.GOOGLE, emailConfirmedAt = Date())
 
         googleAnswers(googleAttributes())
-        given(userRepository.findByEmail("alex@x.com")).willReturn(existing)
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(existing)
         given(userService.updateOauth2User(nn(eq(existing)), nn(any(OAuth2UserInfo::class.java)))).willReturn(existing)
 
         val principal = service.loadUser(request) as UserPrincipal
@@ -161,7 +180,7 @@ class CustomOAuth2UserServiceTest {
         // The attack the gate exists for: open a Google account on somebody
         // else's e-mail (unverified) and sign in as them.
         googleAnswers(googleAttributes(emailVerified = false))
-        given(userRepository.findByEmail("alex@x.com")).willReturn(user(1, AuthProvider.LOCAL))
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(user(1, AuthProvider.LOCAL))
 
         val ex = assertThrows(OAuth2AuthenticationException::class.java) { service.loadUser(request) }
 
@@ -186,7 +205,7 @@ class CustomOAuth2UserServiceTest {
         // before that backfill this row could as well be a player who signs
         // in every day. The gate leans on the migration, not the other way.
         googleAnswers(googleAttributes())
-        given(userRepository.findByEmail("alex@x.com")).willReturn(user(1, AuthProvider.GOOGLE, enabled = false))
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(user(1, AuthProvider.GOOGLE, enabled = false))
 
         val ex = assertThrows(OAuth2AuthenticationException::class.java) { service.loadUser(request) }
 

@@ -36,7 +36,7 @@ class ServiceAccountProvisionerRepositoryTest : PostgresRepositoryTest() {
 
     @AfterEach
     fun cleanUp() {
-        listOf(WHITE, BLACK).mapNotNull(users::findByEmail).forEach(users::delete)
+        listOf(WHITE, BLACK).mapNotNull(users::findByEmailIgnoringCase).forEach(users::delete)
     }
 
     @Test
@@ -69,8 +69,8 @@ class ServiceAccountProvisionerRepositoryTest : PostgresRepositoryTest() {
 
         provisioner.apply(plan)
 
-        assertThat(users.findByEmail(WHITE)?.nickname).isEqualTo("canary-white-other")
-        assertThat(users.findByEmail(BLACK)?.roles).containsExactlyInAnyOrder(UserRole.USER, UserRole.SERVICE)
+        assertThat(users.findByEmailIgnoringCase(WHITE)?.nickname).isEqualTo("canary-white-other")
+        assertThat(users.findByEmailIgnoringCase(BLACK)?.roles).containsExactlyInAnyOrder(UserRole.USER, UserRole.SERVICE)
     }
 
     private companion object {

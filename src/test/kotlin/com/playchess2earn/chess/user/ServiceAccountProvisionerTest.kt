@@ -74,6 +74,18 @@ class ServiceAccountProvisionerTest {
     }
 
     @Test
+    fun `an address typed in capitals is stored lower-cased and keeps its nickname`() {
+        given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
+
+        provisioner("Canary-White@PC2E.local:Wh1te-Pass-word!").provision()
+
+        val user = saved().single()
+
+        assertThat(user.email).isEqualTo("canary-white@pc2e.local")
+        assertThat(user.nickname).isEqualTo("Canary-White")
+    }
+
+    @Test
     fun `a password with a colon in it is taken whole`() {
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
@@ -97,7 +109,7 @@ class ServiceAccountProvisionerTest {
                 rating = 1700,
             )
 
-        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(existing)
+        given(userRepository.findByEmailIgnoringCase("canary-white@pc2e.local")).willReturn(existing)
         given(userRepository.save(any(User::class.java))).willAnswer { it.getArgument<User>(0) }
 
         provisioner("canary-white@pc2e.local:new-pass-word").provision()
@@ -128,7 +140,7 @@ class ServiceAccountProvisionerTest {
                 onboardingCompletedAt = Date(),
             )
 
-        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(inOrder)
+        given(userRepository.findByEmailIgnoringCase("canary-white@pc2e.local")).willReturn(inOrder)
         given(passwordEncoder.matches("pass-word", "bcrypt(pass-word)")).willReturn(true)
 
         provisioner("canary-white@pc2e.local:pass-word").provision()
@@ -141,7 +153,7 @@ class ServiceAccountProvisionerTest {
         provisioner().provision()
 
         verify(userRepository, never()).save(any(User::class.java))
-        verify(userRepository, never()).findByEmail(anyString())
+        verify(userRepository, never()).findByEmailIgnoringCase(anyString())
     }
 
     @Test
@@ -185,7 +197,7 @@ class ServiceAccountProvisionerTest {
                 enabled = false,
             )
 
-        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(existing)
+        given(userRepository.findByEmailIgnoringCase("canary-white@pc2e.local")).willReturn(existing)
 
         val plan = provisioner("canary-white@pc2e.local:new-pass-word", "canary-black@pc2e.local:Bl4ck-Pass-word!").plan()
 
@@ -216,7 +228,7 @@ class ServiceAccountProvisionerTest {
                 onboardingCompletedAt = Date(),
             )
 
-        given(userRepository.findByEmail("canary-white@pc2e.local")).willReturn(inOrder)
+        given(userRepository.findByEmailIgnoringCase("canary-white@pc2e.local")).willReturn(inOrder)
         given(passwordEncoder.matches("pass-word", "bcrypt(pass-word)")).willReturn(true)
 
         val plan = provisioner("canary-white@pc2e.local:pass-word").plan()
@@ -241,6 +253,6 @@ class ServiceAccountProvisionerTest {
     @Test
     fun `nothing configured plans nothing`() {
         assertThat(provisioner().plan()).isEqualTo(Plan.NOTHING)
-        verify(userRepository, never()).findByEmail(anyString())
+        verify(userRepository, never()).findByEmailIgnoringCase(anyString())
     }
 }

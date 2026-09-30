@@ -83,7 +83,7 @@ class ServiceAccountProvisioner(
             }
 
     private fun changeFor(account: Account): Change? {
-        val existing = userRepository.findByEmail(account.email)
+        val existing = userRepository.findByEmailIgnoringCase(account.email)
 
         if (existing == null) {
             val holder = userRepository.findByNickname(account.nickname)
@@ -149,7 +149,7 @@ class ServiceAccountProvisioner(
                 if (isNew) {
                     create(account)
                 } else {
-                    userRepository.findByEmail(account.email)?.let { bringInOrder(it, account) }
+                    userRepository.findByEmailIgnoringCase(account.email)?.let { bringInOrder(it, account) }
                 }
             }
         } catch (e: DataIntegrityViolationException) {
@@ -218,9 +218,12 @@ class ServiceAccountProvisioner(
 
         if (colon <= 0 || colon == entry.lastIndex) return null
 
-        val email = entry.substring(0, colon).trim()
+        val typed = entry.substring(0, colon).trim()
         val password = entry.substring(colon + 1)
-        val nickname = email.substringBefore('@')
+        // The nickname keeps the case it was typed in; the address is stored
+        // the way every other one is.
+        val nickname = typed.substringBefore('@')
+        val email = normalizedEmail(typed)
 
         if (!email.contains('@') || nickname.isEmpty()) return null
 

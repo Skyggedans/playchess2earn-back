@@ -7,7 +7,19 @@ import org.springframework.data.jpa.repository.Query
 
 
 interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
-    fun findByEmail(email: String): User?
+    /**
+     * The account on [email], whatever case either side is in.
+     *
+     * Every mail server treats `Alex@x.com` and `alex@x.com` as one mailbox,
+     * and so does the unique index on `lower(email)` (V124) that serves this
+     * lookup. The exact match it replaces let a Google sign-in on a mixed-case
+     * password account open a second account for the same person, and a
+     * password reset typed in another case do nothing at all (EG-427). Rows
+     * stored before sign-up lower-cased the address are found all the same.
+     */
+    @Query("select u from User u where lower(u.email) = lower(:email)")
+    fun findByEmailIgnoringCase(email: String): User?
+
     fun findByNickname(nickname: String): User?
 
     /**

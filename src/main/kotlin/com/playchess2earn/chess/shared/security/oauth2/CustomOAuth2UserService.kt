@@ -62,7 +62,9 @@ class CustomOAuth2UserService(
             throw refusal(OAuth2RefusalCodes.EMAIL_NOT_VERIFIED, "Google has not verified this e-mail address")
         }
 
-        val user = when (val existing = userRepository.findByEmail(oAuth2UserInfo.email)) {
+        // Case-insensitive: Google reports the address lower-cased, and a
+        // password account may have stored it as typed (EG-427).
+        val user = when (val existing = userRepository.findByEmailIgnoringCase(oAuth2UserInfo.email)) {
             null -> userService.createOauth2User(oAuth2UserInfo)
             else -> {
                 // The password path gets this from `UserPrincipal.isEnabled`;

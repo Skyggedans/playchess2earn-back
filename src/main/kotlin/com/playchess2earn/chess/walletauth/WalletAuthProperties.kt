@@ -27,7 +27,7 @@ data class WalletAuthProperties(
      *
      * Required, not cosmetic: the JWT subject IS the e-mail (`JwtProvider`
      * builds it from `UserPrincipal.getName()` and resolves it back through
-     * `findByEmail`), and `users.email` is unique. An account with no e-mail
+     * `findByEmailIgnoringCase`), and `users.email` is unique. An account with no e-mail
      * would 404 on its very first authenticated request.
      *
      * `.invalid` is reserved by RFC 2606, so the address can never be routable

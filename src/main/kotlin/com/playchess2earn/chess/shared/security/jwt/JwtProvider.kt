@@ -106,7 +106,7 @@ class JwtProvider(
         }
 
         val user =
-            userRepository.findByEmail(email) ?: throw ApiException(
+            userRepository.findByEmailIgnoringCase(email) ?: throw ApiException(
                 HttpStatus.NOT_FOUND,
                 "User not found"
             )
@@ -126,7 +126,7 @@ class JwtProvider(
             .subject
 
         val user = userRepository
-            .findByEmail(email)
+            .findByEmailIgnoringCase(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
         val userPrincipal = UserPrincipal(user)
