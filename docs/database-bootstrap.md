@@ -58,7 +58,7 @@ V2's `fk_moves_round`, `fk_game_recording_round`, `uq_game_recording_round` and
 
 | Test | Proves |
 | --- | --- |
-| `MigrateFromEmptyDatabaseRawTest` | V1..V117 run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches V117; nothing resolves below V1. |
+| `MigrateFromEmptyDatabaseRawTest` | V1..V124 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
 | `FreshDatabaseMigrationTest` | The Spring Boot slice boots Flyway then Hibernate with `ddl-auto=validate`; the update script Hibernate would run contains only the `uk<hash>` unique keys it re-creates on every boot and the column-type rewrites pinned in `hibernate-type-drift.txt`; 71 sequences with increment 50; the puzzle seed and its sequence; the CHECK lists the chain owns. |
 | `AppliedMigrationChecksumsTest` | Every migration on the classpath is pinned and unchanged. |
 
@@ -93,12 +93,15 @@ Run them alone with
   `Executing SQL callback: beforeMigrate - bootstrap hibernate owned tables`,
   a burst of `WARN … column "…" already exists, skipping` lines (Postgres
   notices from `ADD COLUMN IF NOT EXISTS`, harmless), then
-  `Successfully applied 119 migrations`. Start **one** replica first
+  `Successfully applied 124 migrations`. Start **one** replica first
   (`--scale pc2e=1`); the second replica's callback blocks on the advisory lock
   and returns.
-- Verification: `SELECT count(*), max(installed_rank) FROM flyway_schema_history`
-  → `119 | 119`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
-  → 90; `SELECT count(*) FROM puzzles` → 220.
+- Verification, as of V124 (measured 2026-09-30 on an empty Postgres 18; the
+  history count grows with every migration, the table count with every new
+  table):
+  `SELECT count(*), max(installed_rank) FROM flyway_schema_history`
+  → `124 | 124`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
+  → 91; `SELECT count(*) FROM puzzles` → 220.
 - A database that was created Hibernate-first with Flyway off (the pre-fix
   workaround) still cannot run the chain from 0: V8 fails on the duplicate
   `games_status_check`. Adopt such a database by verifying its shape by hand
