@@ -53,6 +53,19 @@ class StompErrorRoutingTest {
     }
 
     @Test
+    @GameRule("GR-INTER-16")
+    fun `a game refusal about one player reaches that player alone`() {
+        // A stake refused for one player's balance or play limits is their
+        // business: on the game's error topic it would reach the opponent and
+        // every spectator.
+        val destination =
+            publish(GameException(StompErrorCode.UNABLE_TO_CONFIRM_OFFER, "no", "g-1", userId = 7L))
+
+        assertThat(destination).isEqualTo("/topic/user/7/game/errors")
+        assertThat(destination).doesNotContain("g-1")
+    }
+
+    @Test
     fun `a chat error with no user goes to the room's error topic`() {
         val destination =
             publish(

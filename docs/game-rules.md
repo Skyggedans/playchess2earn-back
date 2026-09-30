@@ -98,7 +98,7 @@ frozen client, not a rule of the game).
 | ID | Rule | Backend test | Frontend test |
 |---|---|---|---|
 | GR-INTER-01 | A command whose write lost the race is refused as GAME_STATE_STALE and the current frame is republished. | GameServiceStaleStateTest#a move that lost the race is refused as stale and the current frame is republished | features/chat/chat_error_test.dart · `a command refused as stale has a name` |
-| GR-INTER-02 | A refused command lands on `/topic/game/{id}/errors` and does not kill the frame feed. | StompErrorRoutingTest#a game error lands on the topic the client subscribes to | game_state_feed_test.dart · `a move frame after a refused command is still applied` |
+| GR-INTER-02 | A refused command lands on `/topic/game/{id}/errors` (a refusal about one player's stake on their own topic, GR-INTER-16) and does not kill the frame feed. | StompErrorRoutingTest#a game error lands on the topic the client subscribes to | game_state_feed_test.dart · `a move frame after a refused command is still applied` |
 | GR-INTER-03 | The sender of an offer cannot accept it; they may withdraw it. | GameServiceRematchTest#the offerer cannot accept their own rematch | info_bar_rematch_control_test.dart · `my own offer turns the button into Withdraw` |
 | GR-INTER-04 | While an offer stands, no second one can be sent. | — | draw_offer_test.dart · `the half button is locked while an offer is on the table` |
 | GR-INTER-05 | An accepted draw ends the game by agreement and names who proposed it. | GameServiceCancelTest#an accepted draw offer is named an agreement, and names who offered it | — |
@@ -112,6 +112,7 @@ frozen client, not a rule of the game).
 | GR-INTER-13 | A finished board carries only a rematch offer: a stale draw or takeback offer never blocks a rematch. | GameServiceRematchTest#a board that ended with a draw offer standing can still be rematched | result_popup_test.dart · `a finished board that kept my draw offer's name still offers a rematch` |
 | GR-INTER-14 | A resignation is accepted on any board under way — over a standing draw or takeback offer, and after a takeback — and the offer falls with it; a board still at START is aborted, not resigned. | GameServiceResignTest#a resignation over a standing offer ends the game and drops the offer | game_controls_test.dart · `the flag stays offered while an offer stands` |
 | GR-INTER-15 | A board can be aborted only while fewer than two plies are on it; a takeback that leaves more does not reopen the abort. | GameServiceCancelTest#a takeback does not reopen the abort on a board both have moved on | game_controls_test.dart · `the abort is not offered once both have moved, takeback or not` |
+| GR-INTER-16 | A refusal about one player's stake reaches that player alone, on their own error topic; the opponent and the spectators never see it. | StompErrorRoutingTest#a game refusal about one player reaches that player alone | — |
 
 ## Presence
 
