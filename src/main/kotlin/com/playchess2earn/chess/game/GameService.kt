@@ -68,6 +68,7 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.util.Date
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -810,6 +811,7 @@ class GameService(
         val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
+        requireRound(interaction.roundNumber, game)
 
         val updatedGame =
             when (interaction.interaction) {
@@ -901,6 +903,7 @@ class GameService(
         val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
+        requireRound(gameMoveDto.roundNumber, game)
 
         if (!game.status.isInProgress && game.status !in
             listOf(
@@ -1314,10 +1317,14 @@ class GameService(
 
         // The first-move deadline stands only while a first move is due: the
         // save that ends the round, or that lands black's first move, drops it.
+        // An offer's id stands only while the offer does: whatever took the
+        // offer away -- an answer, a resignation, a move over it, a new round --
+        // the save takes the id along, so no frame names an offer that is gone.
         val firstMoveDeadline = terminal.firstMoveDeadline?.takeIf { awaitsFirstMove(terminal) }
+        val offerId = terminal.offerId?.takeIf { terminal.offerNickname != null }
         val finalized =
-            if (firstMoveDeadline != terminal.firstMoveDeadline) {
-                terminal.copy(firstMoveDeadline = firstMoveDeadline)
+            if (firstMoveDeadline != terminal.firstMoveDeadline || offerId != terminal.offerId) {
+                terminal.copy(firstMoveDeadline = firstMoveDeadline, offerId = offerId)
             } else {
                 terminal
             }
@@ -1646,6 +1653,52 @@ class GameService(
             refunded,
         )
     }
+
+    /**
+     * A command names the round it was sent in (EG-478). The board's state
+     * refuses most late copies of a command, but not one arriving after a
+     * rematch has put the board back where the command is valid again: a
+     * resignation, an abort, a gift of time, an accepted rematch or a first
+     * move from the round before would act on this one. Read against the row,
+     * like the ply. Zero is a client that sends none: not checked.
+     */
+    private fun requireRound(
+        roundNumber: Int,
+        game: Game,
+    ) {
+        if (roundNumber > 0 && roundNumber != game.currentRoundNumber) {
+            throw GameException(
+                StompErrorCode.ROUND_MISMATCH,
+                "A command for round $roundNumber on a board in round ${game.currentRoundNumber}",
+                game.id,
+            )
+        }
+    }
+
+    /**
+     * An accept or a decline names the offer it answers (EG-478). Once that
+     * offer has been withdrawn, declined or answered and another one made, the
+     * board reads as it did when the answer was sent; only the offer's id tells
+     * a late copy from an answer to the offer standing. Null is a client that
+     * sends none: not checked.
+     */
+    private fun requireStandingOffer(
+        interaction: StompGameInteractionDto,
+        game: Game,
+    ) {
+        val named = interaction.offerId ?: return
+
+        if (named != game.offerId) {
+            throw GameException(
+                StompErrorCode.OFFER_MISMATCH,
+                "The answer names an offer that no longer stands",
+                game.id,
+            )
+        }
+    }
+
+    /** A fresh offer's id: the frame names it, and the answer names it back. */
+    private fun newOfferId(): String = UUID.randomUUID().toString()
 
     private fun checkAccess(
         user: User,
@@ -2212,6 +2265,7 @@ class GameService(
 
                 game.copy(
                     offerNickname = user.nickname,
+                    offerId = newOfferId(),
                     status = GameStatus.getStatus(interaction.action, interaction.interaction),
                 )
             }
@@ -2224,6 +2278,8 @@ class GameService(
                         game.id,
                     )
                 }
+
+                requireStandingOffer(interaction, game)
 
                 if (game.offerNickname == user.nickname) {
                     throw GameException(
@@ -2252,6 +2308,8 @@ class GameService(
                         game.id,
                     )
                 }
+
+                requireStandingOffer(interaction, game)
 
                 game.copy(
                     offerNickname = null,
@@ -2451,6 +2509,7 @@ class GameService(
 
                 game.copy(
                     offerNickname = user.nickname,
+                    offerId = newOfferId(),
                     rematchOffered = true,
                 )
             }
@@ -2467,6 +2526,8 @@ class GameService(
                         game.id,
                     )
                 }
+
+                requireStandingOffer(interaction, game)
 
                 requireFinishedBoard(game)
                 requireNotArena(game)
@@ -2499,6 +2560,8 @@ class GameService(
                         game.id,
                     )
                 }
+
+                requireStandingOffer(interaction, game)
 
                 game.copy(
                     offerNickname = null,

@@ -30,6 +30,10 @@ data class StompGameShortDto(
     val lastMove: StompGameMoveDto? = null,
     @param:JsonProperty("on")
     val offerNickname: String? = null,
+    // The standing offer's id (EG-478) -- see StompGameDto. An offer is
+    // announced on this frame, so the name must match StompGameDto's.
+    @param:JsonProperty("oid")
+    val offerId: String? = null,
     @param:JsonProperty("s")
     val status: GameStatus? = null,
     @param:JsonProperty("c")

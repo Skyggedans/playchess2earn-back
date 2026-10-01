@@ -41,6 +41,14 @@ data class StompGameDto(
     val lastMove: StompGameMoveDto? = null,
     @param:JsonProperty("on")
     val offerNickname: String? = null,
+    /**
+     * The standing offer's id (EG-478), present exactly while an offer stands.
+     * The accept or the decline that answers the offer names it back, and the
+     * server refuses one naming another offer: a late copy of an answer to an
+     * earlier offer never answers this one.
+     */
+    @param:JsonProperty("oid")
+    val offerId: String? = null,
     @param:JsonProperty("s")
     val status: GameStatus? = null,
     @param:JsonProperty("c")

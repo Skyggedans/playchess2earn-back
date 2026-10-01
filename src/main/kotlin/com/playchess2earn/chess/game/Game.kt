@@ -3,9 +3,22 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
-import jakarta.persistence.*
+import jakarta.persistence.CascadeType
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
+import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.MapsId
+import jakarta.persistence.OneToMany
+import jakarta.persistence.OneToOne
+import jakarta.persistence.Table
+import jakarta.persistence.Transient
+import jakarta.persistence.Version
 import java.math.BigDecimal
-import java.util.*
+import java.util.Date
 
 /**
  * A game as one immutable snapshot: every change is a [copy] merged back whole
@@ -62,6 +75,15 @@ class Game(
     val status: GameStatus,
     @Column
     val offerNickname: String? = null,
+    /**
+     * The standing offer's id (EG-478): minted by every OFFER -- a draw, a
+     * takeback, a rematch -- framed as `oid`, and named back by the accept or
+     * the decline that answers it, so a late copy of an answer to an earlier
+     * offer is told from an answer to this one. Null whenever no offer stands:
+     * `GameService.saveGame` keeps it so, whichever change took the offer away.
+     */
+    @Column(name = "offer_id")
+    val offerId: String? = null,
     @Column
     @Enumerated(EnumType.STRING)
     val currentSide: GameSide? = null,
@@ -193,6 +215,7 @@ fun Game.copy(
     timeLimit: GameTimeLimit = this.timeLimit,
     status: GameStatus = this.status,
     offerNickname: String? = this.offerNickname,
+    offerId: String? = this.offerId,
     currentSide: GameSide? = this.currentSide,
     winnerSide: GameSide? = this.winnerSide,
     evaluationCp: Int? = this.evaluationCp,
@@ -232,6 +255,7 @@ fun Game.copy(
         timeLimit = timeLimit,
         status = status,
         offerNickname = offerNickname,
+        offerId = offerId,
         currentSide = currentSide,
         winnerSide = winnerSide,
         evaluationCp = evaluationCp,

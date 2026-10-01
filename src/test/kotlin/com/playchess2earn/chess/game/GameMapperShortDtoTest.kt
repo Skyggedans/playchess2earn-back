@@ -41,6 +41,7 @@ class GameMapperShortDtoTest {
             halfMoves = 4,
             fullMoves = 40,
             offerNickname = "alice",
+            offerId = "6f1c0e2a",
             status = GameStatus.RESIGN,
             currentSide = GameSide.WHITE,
             winnerSide = GameSide.BLACK,

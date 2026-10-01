@@ -189,3 +189,51 @@ way it holds its ranks to the rest of the FEN (GR-DROP-06).
 drops — both sides dropping, a promoted queen taken back into the hand as a
 pawn, a check answered by a drop, a rematch won by a mate by drop — and writes
 it to `build/frames/zhDrops1.jsonl`.
+
+## Which offer, which round
+
+A command used to say what it was and nothing more — `{"a":"CONFIRM","i":"DRAW"}`
+— so a late copy of it was refused only while the board still read "already
+done". One that arrived after the board had come back round to where the
+command is valid again — a fresh offer, a new round — acted on a board its
+sender had never seen (EG-478). Every frame that shows an offer standing now
+names it:
+
+```json
+{"on":"bob","s":"OFFER_DRAW","oid":"4f0d6c1e-8b2a-4e6f-9a51-2c7d3b8e9f10"}
+```
+
+`oid` is minted by every OFFER — a draw, a takeback, a rematch — and is absent
+whenever no offer stands: an accept, a decline, a resignation, a move made over
+the offer and a new round each take it away. A current client's command names
+what it saw:
+
+```json
+{"a":"CONFIRM","i":"REMATCH","oid":"4f0d6c1e-8b2a-4e6f-9a51-2c7d3b8e9f10","rn":1}
+{"t":"e4","u":"e2e4","n":1,"rn":2}
+```
+
+- `rn`, on every interaction and every move, is the round the board was in. A
+  command for a round the board has left is refused as `ROUND_MISMATCH`
+  (GR-INTER-18) before anything is written, so a resignation, an abort, a gift
+  of time, an accepted rematch or a first move from the round before never
+  reaches the next one. A move's `rn` is read and never framed back: a frame
+  names its round once, as its own `rn`.
+- `oid`, on an accept or a decline (`CONFIRM` or `CANCEL` of a draw, a
+  takeback, a rematch), is the offer it answers, as the last frame named it.
+  An answer naming another offer than the one standing is refused as
+  `OFFER_MISMATCH` (GR-INTER-17) before anything is written, so a late decline
+  never kills a fresh offer and a late accept never accepts one.
+- A command that names neither — an older web build — is not checked, as a
+  move without `n` is not.
+
+What this still does not tell apart: an OFFER, or a gift of time, repeated
+within one round. A repeated offer is refused while its offer stands
+(`OFFER_ALREADY_SENT`) and offers again once that one has gone; a gift of time
+is additive by decision (GR-CLOCK-05).
+
+Both command payloads ignore a key they do not declare. The STOMP converter
+reads them with the primary `ObjectMapper`, which is hand-built and fails on an
+unknown key, and a payload that fails conversion is dropped with no error frame
+— the reason a server older than `oid` and `rn` drops every command a current
+client sends, and the back goes out first.

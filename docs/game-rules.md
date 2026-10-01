@@ -118,6 +118,8 @@ frozen client, not a rule of the game).
 | GR-INTER-14 | A resignation is accepted on any board under way — over a standing draw or takeback offer, and after a takeback — and the offer falls with it; a board still at START is aborted, not resigned. | GameServiceResignTest#a resignation over a standing offer ends the game and drops the offer | game_controls_test.dart · `the flag stays offered while an offer stands` |
 | GR-INTER-15 | A board can be aborted only while fewer than two plies are on it; a takeback that leaves more does not reopen the abort. | GameServiceCancelTest#a takeback does not reopen the abort on a board both have moved on | game_controls_test.dart · `the abort is not offered once both have moved, takeback or not` |
 | GR-INTER-16 | A refusal about one player's stake reaches that player alone, on their own error topic; the opponent and the spectators never see it. | StompErrorRoutingTest#a game refusal about one player reaches that player alone | — |
+| GR-INTER-17 | An answer to an offer names the offer it answers; an answer naming another offer than the one standing is refused before it writes anything. | GameCommandIdempotencyTest#a late answer naming an offer since replaced is refused before it writes | game_command_echo_test.dart · `an answer names the offer it answers` |
+| GR-INTER-18 | Every command names the round it was sent in; one for a round the board has left — a resignation, an abort, a gift of time, an accepted rematch, a move — is refused before it writes anything. | GameCommandIdempotencyTest#a late command for a round the board has left is refused before it writes | game_command_echo_test.dart · `every command names the round it was sent in` |
 
 ## Presence
 

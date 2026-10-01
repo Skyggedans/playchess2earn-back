@@ -4,8 +4,10 @@
 // REST and raw STOMP, against a running stack. The class of defect this is for
 // is "the second round on the same page": a score that does not follow the
 // rounds, a rematch that leaves the last round's ending on the new board, a
-// clock that does not run out, a round nobody plays that never ends. CI boots
-// the real jar and runs this on every push
+// clock that does not run out, a round nobody plays that never ends, a late
+// command from the round before acting on this one (EG-478: every command
+// names its round `rn`, an accepted rematch the offer `oid` it accepts). CI
+// boots the real jar and runs this on every push
 // (.github/workflows/tests.yml, job `e2e`); by hand, against the dev stack:
 //
 //   docker run --rm -i --network host -e HTTP_URL=http://localhost:8080 \
@@ -165,14 +167,22 @@ export default function () {
   let round3StartedAt = 0;
   let last = null;
   let at = 0;
+  let offerId = null;
+  let firstOfferId = null;
   const problems = [];
+  // Refusals the scenario provokes on purpose: one of these on a player's error
+  // topic is the point, not a problem.
+  const refusals = [];
 
   function send(sock, destination, body) {
     sock.send(frame('SEND', { destination, 'content-type': 'application/json' }, JSON.stringify(body)));
   }
 
-  const move = (sock, from, to, n) => () => send(sock, '/app/game/' + gameId + '/move', { f: from, t: to, u: '', tm: 0, n });
-  const interaction = (sock, a, i) => () => send(sock, '/app/game/' + gameId + '/interaction', { a, i });
+  // A current client names the round it is in (`rn`) on every command, and the
+  // offer it answers (`oid`) on an accept or a decline.
+  const move = (sock, from, to, n, rn) => () => send(sock, '/app/game/' + gameId + '/move', { f: from, t: to, u: '', tm: 0, n, rn });
+  const interaction = (sock, a, i, names) => () =>
+    send(sock, '/app/game/' + gameId + '/interaction', Object.assign({ a, i }, names));
 
   /**
    * The scenario, one step per frame. The head step's `when` decides whether
@@ -196,7 +206,7 @@ export default function () {
         expect(typeof f.fmd === 'number' && f.fmw === FIRST_MOVE_MS / 1000,
           'r1/snapshot: white\'s first move is due, and the frame says within what window');
       },
-      do: () => move(wsW, 'e2', 'e4', 1)(),
+      do: () => move(wsW, 'e2', 'e4', 1, 1)(),
     },
     {
       name: 'r1/w-e2e4',
@@ -206,7 +216,7 @@ export default function () {
         expect(f.lm && f.lm.u === 'e2e4', 'r1/w-e2e4: the last move is e2e4');
         expect(typeof f.fmd === 'number', 'r1/w-e2e4: black\'s first move is due now');
       },
-      do: () => move(wsB, 'e7', 'e5', 2)(),
+      do: () => move(wsB, 'e7', 'e5', 2, 1)(),
     },
     {
       name: 'r1/b-e7e5',
@@ -216,13 +226,13 @@ export default function () {
         expect(f.s === 'PROGRESS' && f.c === 'WHITE', 'r1/b-e7e5: PROGRESS from black\'s first move, white to move');
         expect(f.fmd == null, 'r1/b-e7e5: no first move is due any more');
       },
-      do: () => move(wsW, 'g1', 'f3', 3)(),
+      do: () => move(wsW, 'g1', 'f3', 3, 1)(),
     },
     {
       name: 'r1/w-g1f3',
       when: (f) => f.rn === 1 && f.hm === 3,
       check: (f) => expect(f.s === 'PROGRESS' && f.c === 'BLACK', 'r1/w-g1f3: PROGRESS, black to move'),
-      do: () => interaction(wsB, 'OFFER', 'RESIGN')(),
+      do: () => interaction(wsB, 'OFFER', 'RESIGN', { rn: 1 })(),
     },
     {
       // TIMEOUT is accepted here so that a round 1 that outran CLOCK_MS fails
@@ -235,7 +245,7 @@ export default function () {
         expect(f.rn === 1 && f.hm === 3, 'r1/resign: round 1, three plies');
         expect(f.ws === 1 && f.bs === 0, 'r1/resign: the score is 1-0');
       },
-      do: () => interaction(wsB, 'OFFER', 'REMATCH')(),
+      do: () => interaction(wsB, 'OFFER', 'REMATCH', { rn: 1 })(),
     },
     {
       name: 'r1/rematch-offered',
@@ -244,8 +254,10 @@ export default function () {
         expect(f.on === blackNickname, 'r1/rematch-offered: black is the one offering');
         expect(f.rn === 1 && f.s === 'RESIGN' && f.m.length === 3, 'r1/rematch-offered: the finished board is still round 1');
         expect(f.ws === 1 && f.bs === 0, 'r1/rematch-offered: the score stands');
+        expect(typeof f.oid === 'string' && f.oid.length > 0, 'r1/rematch-offered: the offer has an id');
+        offerId = firstOfferId = f.oid;
       },
-      do: () => interaction(wsW, 'CONFIRM', 'REMATCH')(),
+      do: () => interaction(wsW, 'CONFIRM', 'REMATCH', { oid: offerId, rn: 1 })(),
     },
     {
       name: 'r2/started',
@@ -256,18 +268,18 @@ export default function () {
         expect(isFull(f) && f.m.length === 0, 'r2/started: no moves carried over');
         expect(typeof f.f === 'string' && f.f.startsWith(START_FEN), 'r2/started: the start position');
         expect(f.w == null && f.cr == null && f.cb == null, 'r2/started: nothing of the last ending is left');
-        expect(f.ro == null && f.on == null, 'r2/started: the offer is consumed');
+        expect(f.ro == null && f.on == null && f.oid == null, 'r2/started: the offer is consumed, its id with it');
         expect(f.ws === 1 && f.bs === 0, 'r2/started: the score carries over');
         expect(f.wt === CLOCK_MS && f.bt === CLOCK_MS, 'r2/started: both clocks are full again');
       },
       // Plies are numbered from 1 within a round.
-      do: () => move(wsW, 'e2', 'e4', 1)(),
+      do: () => move(wsW, 'e2', 'e4', 1, 2)(),
     },
     {
       name: 'r2/w-e2e4',
       when: (f) => f.rn === 2 && f.hm === 1,
       check: (f) => expect(f.s === 'START' && f.c === 'BLACK', 'r2/w-e2e4: still START, black to move'),
-      do: () => move(wsB, 'e7', 'e5', 2)(),
+      do: () => move(wsB, 'e7', 'e5', 2, 2)(),
     },
     {
       name: 'r2/b-e7e5',
@@ -276,8 +288,15 @@ export default function () {
         expect(f.s === 'PROGRESS' && f.c === 'WHITE', 'r2/b-e7e5: PROGRESS, white to move');
         expect(f.ws === 1 && f.bs === 0, 'r2/b-e7e5: the score is still 1-0');
       },
-      // White's deadline is now + CLOCK_MS; nobody moves again.
-      do: () => { clockStartedAt = Date.now(); },
+      // White's deadline is now + CLOCK_MS; nobody moves again. Black's
+      // resignation from round 1 arrives late, on a board where a resignation
+      // is valid again: it names round 1, so it is refused and round 2 goes
+      // on to its timeout (GR-INTER-18).
+      do: () => {
+        clockStartedAt = Date.now();
+        refusals.push({ who: 'black', code: 'ROUND_MISMATCH', seen: false });
+        interaction(wsB, 'OFFER', 'RESIGN', { rn: 1 })();
+      },
     },
     {
       name: 'r2/timeout',
@@ -291,13 +310,17 @@ export default function () {
         expect(waited >= CLOCK_MS - 500 && waited <= CLOCK_MS + SLACK_MS,
           'r2/timeout: the clock ran out on time (' + waited + ' ms for a ' + CLOCK_MS + ' ms clock)');
       },
-      do: () => interaction(wsB, 'OFFER', 'REMATCH')(),
+      do: () => interaction(wsB, 'OFFER', 'REMATCH', { rn: 2 })(),
     },
     {
       name: 'r2/rematch-offered',
       when: (f) => isFull(f) && f.rn === 2 && f.ro === true,
-      check: (f) => expect(f.on === blackNickname, 'r2/rematch-offered: black is the one offering'),
-      do: () => interaction(wsW, 'CONFIRM', 'REMATCH')(),
+      check: (f) => {
+        expect(f.on === blackNickname, 'r2/rematch-offered: black is the one offering');
+        expect(typeof f.oid === 'string' && f.oid !== firstOfferId, 'r2/rematch-offered: a fresh offer, a fresh id');
+        offerId = f.oid;
+      },
+      do: () => interaction(wsW, 'CONFIRM', 'REMATCH', { oid: offerId, rn: 2 })(),
     },
     {
       name: 'r3/started',
@@ -369,6 +392,11 @@ export default function () {
         if (onConnected) onConnected();
       } else if (f.command === 'MESSAGE') {
         if ((f.headers.destination || '').endsWith('/errors')) {
+          const awaited = refusals.find((r) => !r.seen && r.who === name && f.body && f.body.code === r.code);
+          if (awaited) {
+            awaited.seen = true;
+            return;
+          }
           problems.push(name + ' got an error frame: ' + JSON.stringify(f.body));
           finish();
         } else if (name === 'white' && f.body && typeof f.body === 'object') {
@@ -411,6 +439,8 @@ export default function () {
     settled = true;
     for (const p of problems) console.error('e2e: ' + p);
     expect(problems.length === 0, 'no error frames, no STOMP errors, no timeout');
+    expect(refusals.length > 0 && refusals.every((r) => r.seen),
+      'a late command from the round before was refused as ROUND_MISMATCH, to its sender alone');
     expect(at === steps.length, 'every step of the scenario fired (' + at + ' of ' + steps.length + ')');
 
     // What the server keeps: the match and its three rounds.

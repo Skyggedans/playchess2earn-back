@@ -11,6 +11,20 @@ enum class StompErrorCode {
 
     /** The move names a ply the board is not at — a replayed or duplicated frame. */
     MOVE_OUT_OF_ORDER,
+
+    /**
+     * The accept or the decline names another offer than the one standing: a
+     * late copy of an answer, sent before the offer it named was withdrawn,
+     * declined or answered and another one made (EG-478). Nothing is written.
+     */
+    OFFER_MISMATCH,
+
+    /**
+     * The command names a round the board is no longer in: a late copy of a
+     * command sent before a rematch reopened the board (EG-478). Nothing is
+     * written.
+     */
+    ROUND_MISMATCH,
     OFFER_ALREADY_SENT,
     OFFER_SENT_TO_SELF,
     USER_NOT_IN_GAME,
