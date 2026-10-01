@@ -18,7 +18,8 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
      * equal rows however the plan happened to read them — the lobby showed
      * ranks running 1, 2, 3, 4, 24, 22, 21 down a page. Newest-first breaks the
      * tie because that is the list's own default ordering, so on the view most
-     * people see the numbers and the rows agree; `id` settles the rest.
+     * people see the numbers and the rows agree; `id` settles the rest. The list
+     * is ordered by the same three keys — see [LobbyListOrder].
      */
     @Query(
         value = """
@@ -34,6 +35,26 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
         @Param("status") status: String,
     ): Int?
 
+    /**
+     * One page of the public lobby, in a total order: the paid boost, then the
+     * viewer's own choice from [pageable], then newest first and the id.
+     *
+     * The order is built here, not in the query, because the viewer's choice
+     * sits in the middle of it — and here every caller gets the whole of it.
+     * The query used to end in `ORDER BY l.commission desc` alone, which is no
+     * order at all for the waiting games nobody has boosted, and a page break
+     * could show one of them twice and another never (EG-374).
+     */
+    fun filter(
+        pageable: Pageable,
+        filter: LobbyFilterDto,
+    ): Page<LobbyGame> = filterInGivenOrder(LobbyListOrder.of(pageable), filter)
+
+    /**
+     * [filter]'s query, ordered by [pageable]'s sort and nothing else — a total
+     * order only once [LobbyListOrder] has made it one. Call [filter];
+     * `LobbyListOrderTest` fails on any other caller.
+     */
     @Query(
         value = """
             SELECT l
@@ -53,10 +74,9 @@ interface LobbyRepository : JpaRepository<LobbyGame, String> {
                 AND (:#{#filter.bet == null} = true or l.bet = :#{#filter.bet})
                 AND (:#{#filter.recordable == null} = true or l.recordable = :#{#filter.recordable})
                 AND (:#{#filter.nickname == null} = true or l.creatorNickname = :#{#filter.nickname} or l.acceptedNickname = :#{#filter.nickname})
-            ORDER BY l.commission desc
         """,
     )
-    fun filter(
+    fun filterInGivenOrder(
         pageable: Pageable,
         filter: LobbyFilterDto,
     ): Page<LobbyGame>
