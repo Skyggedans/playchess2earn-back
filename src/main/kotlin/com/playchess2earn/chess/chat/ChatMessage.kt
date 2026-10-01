@@ -5,16 +5,12 @@ import com.playchess2earn.chess.game.GameMove
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.*
-import org.hibernate.annotations.CacheConcurrencyStrategy
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
-import org.springframework.cache.annotation.Cacheable
 import java.util.*
 
 @Entity
 @Table(name = "chat_messages")
-@Cacheable
-@org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 class ChatMessage(
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

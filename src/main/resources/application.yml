@@ -31,13 +31,14 @@ spring:
       ddl-auto: update
     properties:
       hibernate:
+        # No second-level cache (EG-459). It was Ehcache on each JVM's heap with
+        # no configuration, so every region was unbounded and eternal, and with
+        # two replicas a node never heard about the other one's writes. The
+        # shared caches are Spring's, in Redis (spring.cache above). Off
+        # explicitly, not just unset: with no setting, Hibernate switches the
+        # cache on by itself when it finds exactly one provider on the classpath.
         cache:
-          use_second_level_cache: true
-          region.factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
-        # Redisson (used for distributed locks) also ships a JCache CachingProvider,
-        # so two are on the classpath and Caching.getCachingProvider() can't pick one.
-        # Pin Hibernate's L2 JCache to Ehcache explicitly.
-        javax.cache.provider: org.ehcache.jsr107.EhcacheCachingProvider
+          use_second_level_cache: false
   modulith:
     events:
       republish-outstanding-events-on-restart: true

@@ -75,7 +75,6 @@ dependencies {
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
     implementation("org.flywaydb:flyway-core")
-    implementation("javax.cache:cache-api:1.1.1")
     // Distributed locks (RLock) for cross-instance critical sections that used to
     // rely on JVM-local locking. Core artifact only — we wire a RedissonClient by
     // hand from the existing Redis properties and leave Spring's RedisConnectionFactory
@@ -100,8 +99,6 @@ dependencies {
     implementation("io.jsonwebtoken:jjwt:0.12.3")
     implementation("io.livekit:livekit-server:0.8.0")
     implementation("software.amazon.awssdk:s3")
-    implementation("org.ehcache:ehcache:3.10.8")
-    implementation("org.hibernate:hibernate-jcache:6.5.2.Final")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("com.github.lichess-org.scalachess:scalachess_3:17.15.5")
     implementation("org.lichess:scalalib-core_3:11.10.5")

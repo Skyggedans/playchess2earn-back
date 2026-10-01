@@ -13,9 +13,9 @@ spring:
       ddl-auto: create-drop
     properties:
       hibernate:
-        # The L2 cache needs Ehcache's JCache provider and a Redisson client the
-        # JPA slice never builds. Caching changes nothing about whether SQL is
-        # valid, so it is simply off here.
+        # Off, as in the main application.yml (EG-459). This file replaces that
+        # one on the test classpath instead of merging with it, so the switch is
+        # repeated here.
         cache:
           use_second_level_cache: false
           use_query_cache: false
