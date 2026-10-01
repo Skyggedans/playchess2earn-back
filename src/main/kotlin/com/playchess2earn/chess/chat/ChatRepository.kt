@@ -1,7 +1,10 @@
 package com.playchess2earn.chess.chat
 
 import org.springframework.data.jpa.repository.JpaRepository
-import java.util.*
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import java.util.Date
+import java.util.UUID
 
 interface ChatRepository : JpaRepository<ChatMessage, UUID> {
     /**
@@ -44,9 +47,7 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
      * with "timestamp out of range", so the first page of every thread would
      * have 500'd.
      */
-    fun findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(
-        lobbyGameId: String,
-    ): List<ChatMessage>
+    fun findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(lobbyGameId: String): List<ChatMessage>
 
     /**
      * Unread messages from the other side of a thread, against a per-side
@@ -74,12 +75,48 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
     fun findTop500ByCreatedAtBefore(cutoff: Date): List<ChatMessage>
 
     /**
-     * Every message a given Tribunal case hid.
+     * Hides [ids] under [caseId]. Returns how many it hid.
+     *
+     * A line another case already hid is left alone and keeps that case's id:
+     * an appeal against that case has to find it.
+     *
+     * An update of the two moderation columns, not a save of a rebuilt row. The
+     * rebuilt row carried every column but the inherited timestamps, so hiding
+     * wrote `created_at = NULL` (EG-499): a line restored on appeal then failed
+     * the room's whole history read, and retention never swept a hidden one.
+     *
+     * Not `clearAutomatically`: it runs inside the verdict's transaction, which
+     * holds no message, and clearing would detach the case it is resolving.
+     */
+    @Modifying
+    @Query(
+        """
+        update ChatMessage m
+        set m.hidden = true, m.hiddenByCaseId = :caseId
+        where m.id in :ids and m.hidden = false
+        """,
+    )
+    fun hide(
+        ids: Collection<UUID>,
+        caseId: Long,
+    ): Int
+
+    /**
+     * Restores every message [caseId] hid. Returns how many came back.
      *
      * Exists so a successful appeal has something to reverse — which is the
      * reason [ChatMessage.hiddenByCaseId] was recorded in the first place, and
      * why hiding was never deletion. Keyed by case, so an overturn restores only
-     * what THIS case took down and never a line some other case hid.
+     * what THIS case took down and never a line some other case hid. An update
+     * for the reason [hide] is one.
      */
-    fun findAllByHiddenByCaseId(caseId: Long): List<ChatMessage>
+    @Modifying
+    @Query(
+        """
+        update ChatMessage m
+        set m.hidden = false, m.hiddenByCaseId = null
+        where m.hiddenByCaseId = :caseId and m.hidden = true
+        """,
+    )
+    fun unhide(caseId: Long): Int
 }

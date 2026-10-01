@@ -103,12 +103,11 @@ class ChatHistoryQuoteTest : PostgresRepositoryTest() {
 
     /**
      * A GUILTY CHAT_ABUSE verdict on [message], hidden by the service the
-     * Tribunal calls.
+     * Tribunal calls, in a later session than the post, as a verdict always is.
      *
-     * In a later session than the post, as a verdict always is: hiding merges
-     * the message, the merge cascades to its author, and an author still
-     * managed from this test's own `saveAndFlush` carries the immutable roles
-     * list it was built with, which the merge cannot clear.
+     * Read back in a session of its own too: hiding is an update statement, and
+     * a message this session still held would keep the `hidden = false` it was
+     * loaded with.
      */
     private fun convict(
         message: ChatMessage,
@@ -145,6 +144,26 @@ class ChatHistoryQuoteTest : PostgresRepositoryTest() {
         // The hidden row itself is gone (EG-214), and so is everything it said.
         assertThat(history.map { it.id }).containsExactly(reply.id)
         assertThat(history.single().quote).isNull()
+    }
+
+    @Test
+    fun `an appeal brings the line and its quotes back`() {
+        val white = user("white")
+        val black = user("black")
+        val abuse = post("arena-1", ChatMessageType.TOURNAMENT, white, "the line the Tribunal judged")
+        val reply = post("arena-1", ChatMessageType.TOURNAMENT, black, "a reply to it", replyTo = abuse)
+
+        convict(abuse, caseId = 4242L)
+
+        assertThat(moderation().unhideMessages(4242L)).isEqualTo(1)
+
+        fresh()
+
+        val history = chatService().getTournamentHistory("arena-1")
+
+        assertThat(history.map { it.id }).containsExactlyInAnyOrder(abuse.id, reply.id)
+        assertThat(history.single { it.id == reply.id }.quote)
+            .isEqualTo(ChatQuoteDto(who = "white", text = "the line the Tribunal judged"))
     }
 
     @Test

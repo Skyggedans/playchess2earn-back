@@ -46,13 +46,7 @@ class ChatModerationService(
 
             if (messageIds.isEmpty()) return@runCatching 0
 
-            val messages = chatRepository.findAllById(messageIds).filterNot { it.hidden }
-
-            messages.forEach { message ->
-                chatRepository.save(message.copyHidden(caseId))
-            }
-
-            messages.size
+            chatRepository.hide(messageIds, caseId)
         }.getOrDefault(0)
 
     /**
@@ -73,58 +67,5 @@ class ChatModerationService(
      */
     @IgnorableReturnValue
     @Transactional
-    fun unhideMessages(caseId: Long): Int =
-        runCatching {
-            val messages = chatRepository.findAllByHiddenByCaseId(caseId).filter { it.hidden }
-
-            messages.forEach { message ->
-                chatRepository.save(message.copyUnhidden())
-            }
-
-            messages.size
-        }.getOrDefault(0)
+    fun unhideMessages(caseId: Long): Int = runCatching { chatRepository.unhide(caseId) }.getOrDefault(0)
 }
-
-/**
- * A copy with the moderation flags set.
- *
- * Spelled out rather than a Kotlin `copy()` because [ChatMessage] is a JPA
- * entity, not a data class, and the id has to be carried over or the save
- * inserts a second row instead of updating this one.
- */
-private fun ChatMessage.copyHidden(caseId: Long) =
-    ChatMessage(
-        id = id,
-        type = type,
-        content = content,
-        game = game,
-        lobbyGameId = lobbyGameId,
-        systemCode = systemCode,
-        params = params,
-        fromUser = fromUser,
-        toUser = toUser,
-        gameMove = gameMove,
-        replyTo = replyTo,
-        read = read,
-        hidden = true,
-        hiddenByCaseId = caseId,
-    )
-
-/** The inverse of [copyHidden]; the same JPA-entity id caveat applies. */
-private fun ChatMessage.copyUnhidden() =
-    ChatMessage(
-        id = id,
-        type = type,
-        content = content,
-        game = game,
-        lobbyGameId = lobbyGameId,
-        systemCode = systemCode,
-        params = params,
-        fromUser = fromUser,
-        toUser = toUser,
-        gameMove = gameMove,
-        replyTo = replyTo,
-        read = read,
-        hidden = false,
-        hiddenByCaseId = null,
-    )

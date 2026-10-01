@@ -75,8 +75,7 @@ class AccountLock(
  * Spelled out rather than a Kotlin `copy()` because [AccountLock] is a JPA
  * entity, not a data class, and [id] has to be carried over or the save INSERTS
  * a second lock instead of lifting this one — leaving the player locked by the
- * new row while the archive says they won their appeal. Same trap, same
- * reasoning as `ChatMessage.copyHidden` in the chat module.
+ * new row while the archive says they won their appeal.
  */
 fun AccountLock.copyLifted(liftedAt: Date, liftReason: String): AccountLock =
     AccountLock(
