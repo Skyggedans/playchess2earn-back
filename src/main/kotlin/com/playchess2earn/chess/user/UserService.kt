@@ -26,8 +26,6 @@ import java.io.ByteArrayInputStream
 import java.util.*
 import javax.imageio.ImageIO
 import org.slf4j.LoggerFactory
-import org.springframework.cache.annotation.CacheEvict
-import org.springframework.cache.annotation.Cacheable
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
@@ -223,7 +221,6 @@ class UserService(
      * rating-range filter. The per-category source of truth lives in
      * `user_ratings`; this mirrors the most-played category after a rated game.
      */
-    @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
     fun updateHeadlineRating(
         user: User,
@@ -237,7 +234,6 @@ class UserService(
     }
 
     /** Store a verified lichess handle on the user (profile badge). */
-    @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
     fun linkLichess(
         user: User,
@@ -246,7 +242,6 @@ class UserService(
     ): User = userRepository.save(user.copy(lichess = handle, title = title ?: user.title))
 
     /** Store a verified chess.com handle on the user (profile badge). */
-    @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
     fun linkChessDotCom(
         user: User,
@@ -255,20 +250,11 @@ class UserService(
     ): User = userRepository.save(user.copy(chessdotcom = handle, title = title ?: user.title))
 
     /** Stamp onboarding as done so the router stops gating the wizard. Idempotent per caller. */
-    @CacheEvict(value = ["users_cache"], allEntries = true)
     @Transactional
     fun markOnboarded(
         user: User,
         at: Date,
     ): User = userRepository.save(user.copy(onboardingCompletedAt = at))
-
-    @Cacheable(value = ["users_cache"], key = "#email")
-    fun getByEmail(email: String): UserDto =
-        userMapper.mapToDto(
-            userRepository
-                .findByEmailIgnoringCase(email)
-                ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found"),
-        )
 
     /**
      * A player's public profile. [viewerId] is the signed-in caller, if any, and
