@@ -105,6 +105,10 @@ class Game(
      * indistinguishable from an agreed one, because `offerNickname` is nulled in
      * place by the accept with no audit row and no system message to recover it
      * from afterwards.
+     *
+     * One more case: a round voided by a player's absence -- a first move never
+     * made, a player gone before the first moves (EG-492) -- names that player.
+     * A void has no winner, so nothing else on the row says whose it was.
      */
     @Column(name = "concluded_by")
     val concludedBy: String? = null,
@@ -143,6 +147,15 @@ class Game(
      */
     @Column(name = "settled_at")
     val settledAt: Date? = null,
+    /**
+     * When the first move now due must have been made by (EG-492): white's at
+     * the start of a round, black's once white has moved. Null once both sides
+     * have moved, on a board without a clock, and on a finished one --
+     * `GameService.saveGame` keeps it so, and indexes it for the sweep that
+     * voids a round whose first move never came.
+     */
+    @Column(name = "first_move_deadline")
+    val firstMoveDeadline: Date? = null,
     /**
      * Optimistic lock, bumped by Hibernate on every UPDATE of this row and
      * checked on the way back in. A copy taken from a snapshot the database has
@@ -199,6 +212,7 @@ fun Game.copy(
     rakeAmount: BigDecimal? = this.rakeAmount,
     settled: Boolean? = this.settled,
     settledAt: Date? = this.settledAt,
+    firstMoveDeadline: Date? = this.firstMoveDeadline,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): Game =
@@ -237,6 +251,7 @@ fun Game.copy(
         rakeAmount = rakeAmount,
         settled = settled,
         settledAt = settledAt,
+        firstMoveDeadline = firstMoveDeadline,
         version = this.version,
     ).apply {
         this.createdAt = createdAt

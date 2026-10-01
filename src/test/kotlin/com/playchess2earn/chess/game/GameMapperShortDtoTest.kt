@@ -55,6 +55,8 @@ class GameMapperShortDtoTest {
             settled = true,
             disconnectGraceSeconds = 60,
             settlementRakeBps = 500,
+            firstMoveDueAt = 1_790_000_030_000,
+            firstMoveSeconds = 30,
             concludedBy = "alice",
             conclusionReason = GameConclusionReason.RESIGNATION,
             lastMove =

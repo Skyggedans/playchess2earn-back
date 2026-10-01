@@ -215,7 +215,8 @@ jobs:
   # The protocol, end to end: the tested jar booted on the runner with a real
   # Postgres and Redis, two service accounts provisioned at boot, and one
   # scripted board — a resignation, a rematch, a second round, a clock running
-  # out — played over REST and raw STOMP by k6 (e2e/rematch.js). What `test`
+  # out, a third round nobody plays — played over REST and raw STOMP by k6
+  # (e2e/rematch.js). What `test`
   # cannot reach: a whole application context, the WebSocket handshake, the
   # broker, the @Scheduled timer sweep, and the frames as a client receives
   # them. A red run names the step it was waiting for and tails the log.
@@ -262,6 +263,9 @@ jobs:
       # moves and the resignation never come near it, short enough that round 2
       # runs out inside the job.
       CLOCK_MS: '4000'
+      # The window the jar is booted with below: round 3 is voided once it
+      # passes with nobody moving.
+      FIRST_MOVE_MS: '5000'
     steps:
       - uses: actions/checkout@v7
 
@@ -327,6 +331,10 @@ jobs:
           # a free board between service accounts, which never reaches the
           # ledger (settleRating returns before any money on an unrated board).
           MONEY_ENFORCE: 'true'
+          # Each side's first move (production: 30 s), short so that the
+          # rematch scenario's third round, which nobody plays, is voided
+          # inside the job. Both scenarios answer every first move at once.
+          GAME_FIRST_MOVE_TIMEOUT: PT5S
         run: |
           set -euo pipefail
           JAR="$(ls playchess2earn-back-*-SNAPSHOT.jar)"

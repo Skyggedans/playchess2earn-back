@@ -68,6 +68,11 @@ data class StompGameShortDto(
     val disconnectGraceSeconds: Long? = null,
     @param:JsonProperty("rkb")
     val settlementRakeBps: Int? = null,
+    // The first move now due and its window (EG-492) -- see StompGameDto.
+    @param:JsonProperty("fmd")
+    val firstMoveDueAt: Long? = null,
+    @param:JsonProperty("fmw")
+    val firstMoveSeconds: Long? = null,
     /**
      * Who ended the game by choosing to -- the resigner, or whoever proposed the
      * draw that was accepted -- and which rule ended it.
@@ -76,7 +81,8 @@ data class StompGameShortDto(
      * [concludedBy] says whose decision it was, and [concludedBy] is null exactly
      * when a rule produced the ending on its own. Together they are what lets the
      * result screen write "You resigned" or "Draw by agreement" instead of
-     * re-deriving an ending from the FEN and the winning side.
+     * re-deriving an ending from the FEN and the winning side. A round voided by
+     * a player's absence names that player: a void has no winner to say it.
      */
     @param:JsonProperty("cb")
     val concludedBy: String? = null,

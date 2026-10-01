@@ -108,8 +108,11 @@ class GameEndingCheckMigrationTest {
     /** V51 is the FORFEIT widening — the one that shipped without a test. */
     private fun migrateStatus() = migrate(from = "50", to = "51")
 
-    /** V116 adds conclusion_reason and its constraint. */
-    private fun migrateReason() = migrate(from = "115", to = "116")
+    /**
+     * V116 added conclusion_reason and its constraint; V125 rewrites it with
+     * NO_FIRST_MOVE (EG-492), standing on its own like V116 did.
+     */
+    private fun migrateReason() = migrate(from = "124", to = "125")
 
     private var row = 0
 

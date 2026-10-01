@@ -97,6 +97,20 @@ data class StompGameDto(
     @param:JsonProperty("rkb")
     val settlementRakeBps: Int? = null,
     /**
+     * When the first move now due must be made by, epoch ms (EG-492): white's at
+     * the start of a round with a clock, black's once white has moved. Absent
+     * once both sides have moved and on a board without a clock. Absolute
+     * rather than a remainder because `games_cache` serves this DTO long after
+     * it was built; a client counts it down only while fewer than two plies are
+     * on the board, never past [firstMoveSeconds], and keeps the last value it
+     * was sent (GR-FRAME-06).
+     */
+    @param:JsonProperty("fmd")
+    val firstMoveDueAt: Long? = null,
+    /** Each side's window for its first move, in seconds; null when off. */
+    @param:JsonProperty("fmw")
+    val firstMoveSeconds: Long? = null,
+    /**
      * People watching this board right now, guests included -- see
      * [com.playchess2earn.chess.game.GameViewerCountService].
      *
@@ -114,7 +128,8 @@ data class StompGameDto(
      * [concludedBy] says whose decision it was, and [concludedBy] is null exactly
      * when a rule produced the ending on its own. Together they are what lets the
      * result screen write "You resigned" or "Draw by agreement" instead of
-     * re-deriving an ending from the FEN and the winning side.
+     * re-deriving an ending from the FEN and the winning side. A round voided by
+     * a player's absence names that player: a void has no winner to say it.
      */
     @param:JsonProperty("cb")
     val concludedBy: String? = null,

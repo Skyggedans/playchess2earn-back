@@ -8,6 +8,10 @@ package com.playchess2earn.chess.game
  * points the right way and no Spring Modulith cycle forms.
  */
 interface ReputationPort {
-    /** A player let an in-progress game go stale without resigning (−3, automatic). */
+    /**
+     * A player left a game without resigning (−3, automatic): let it go stale,
+     * did not make their first move in time, or went offline before both sides
+     * had moved (EG-492).
+     */
     fun recordLeftGame(nickname: String, gameId: String)
 }

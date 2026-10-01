@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyDouble
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
@@ -87,6 +88,21 @@ class GameScheduleTest {
         val warning = appender.list.single { it.level == Level.WARN }
 
         assertThat(warning.formattedMessage).contains("g1").contains("redis gone")
+    }
+
+    @Test
+    fun `the first-move sweep checks every game whose first move is overdue`() {
+        // Its own index: a first move falls due with no clock running, so
+        // neither of the other two sweeps would ever reach the game.
+        given(zSet.rangeByScore(anyString(), anyDouble(), anyDouble())).willReturn(linkedSetOf<Any>("g1", "g2"))
+        given(gameService.checkFirstMoveDeadline("g1")).willThrow(IllegalStateException("redis gone"))
+
+        assertThatCode { schedule.firstMoveDeadlineChecker() }.doesNotThrowAnyException()
+        drain()
+
+        verify(zSet).rangeByScore(eq(GameService.FIRST_MOVE_DEADLINES), anyDouble(), anyDouble())
+        verify(gameService).checkFirstMoveDeadline("g2")
+        assertThat(appender.list.single { it.level == Level.WARN }.formattedMessage).contains("g1").contains("redis gone")
     }
 
     /** The executor is real; wait for what it was handed. */

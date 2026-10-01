@@ -47,6 +47,10 @@ import java.util.Optional
  * The disconnect grace window expiring settles the game against the player who
  * is still dark — the money-bearing half of the "connection lost" feature, so it
  * is tested for what it settles as much as for when it fires.
+ *
+ * Once both sides have moved it is a forfeit, a loss like any other. Before
+ * that nothing was played, and the round is voided against the player who left
+ * instead, as a first move never made is (EG-492).
  */
 class GameServiceForfeitTest {
     private val cacheManager = mock(CacheManager::class.java)
@@ -57,6 +61,7 @@ class GameServiceForfeitTest {
     private val maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java)
     private val fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java)
     private val ratingService = mock(RatingService::class.java)
+    private val reputationPort = mock(ReputationPort::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
@@ -90,7 +95,7 @@ class GameServiceForfeitTest {
             lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
             self = self,
             lobbyRepository = mock(com.playchess2earn.chess.lobby.LobbyRepository::class.java),
-            reputationPort = mock(ReputationPort::class.java),
+            reputationPort = reputationPort,
             referralPort = mock(ReferralPort::class.java),
             trophyPort = mock(TrophyPort::class.java),
             tournamentPort = mock(TournamentPort::class.java),
@@ -102,32 +107,62 @@ class GameServiceForfeitTest {
 
     private fun user(id: Long) = User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
 
-    private fun lobby(bet: String = "10") =
-        LobbyGame(
-            id = "g1",
-            bet = BigDecimal(bet),
-            timeLimit = GameTimeLimit.LIMITED,
-            time = 180_000,
-            variant = GameVariant.CLASSIC,
-            recordable = true,
-            side = GameSideSelection.RANDOM,
-            creatorNickname = "u1",
-            type = GameType.PUBLIC,
-            creator = user(1L),
-            whitePlayer = user(1L),
-            blackPlayer = user(2L),
-        )
+    private fun lobby(
+        bet: String = "10",
+        type: GameType = GameType.PUBLIC,
+    ) = LobbyGame(
+        id = "g1",
+        bet = BigDecimal(bet),
+        timeLimit = GameTimeLimit.LIMITED,
+        time = 180_000,
+        variant = GameVariant.CLASSIC,
+        recordable = true,
+        side = GameSideSelection.RANDOM,
+        creatorNickname = "u1",
+        type = type,
+        creator = user(1L),
+        whitePlayer = user(1L),
+        blackPlayer = user(2L),
+    )
 
-    private fun game(status: GameStatus = GameStatus.PROGRESS) =
-        Game(
-            id = "g1",
-            lobby = lobby(),
-            allMoves = emptyList(),
-            timeLimit = GameTimeLimit.LIMITED,
-            status = status,
-            whitePlayerNickname = "u1",
-            blackPlayerNickname = "u2",
+    /** A staked board with [plies] of 1.e4 e5 played: both sides have moved, by default. */
+    private fun game(
+        status: GameStatus = GameStatus.PROGRESS,
+        plies: Int = 2,
+        type: GameType = GameType.PUBLIC,
+    ): Game {
+        val game =
+            Game(
+                id = "g1",
+                lobby = lobby(bet = if (type == GameType.TOURNAMENT) "0" else "10", type = type),
+                allMoves = emptyList(),
+                timeLimit = GameTimeLimit.LIMITED,
+                status = status,
+                whitePlayerNickname = "u1",
+                blackPlayerNickname = "u2",
+            )
+
+        return game.copy(
+            allMoves =
+                listOf("e2" to "e4", "e7" to "e5").take(plies).mapIndexed { index, (from, to) ->
+                    GameMove(
+                        gameId = "g1",
+                        roundNumber = 1,
+                        number = index + 1,
+                        game = game,
+                        fromSquare = from,
+                        toSquare = to,
+                        piece = 'P',
+                        san = to,
+                        uci = from + to,
+                        side = if (index == 0) GameSide.WHITE else GameSide.BLACK,
+                        time = 0L,
+                        whitePlayerTime = 180_000,
+                        blackPlayerTime = 180_000,
+                    )
+                },
         )
+    }
 
     /** cleanUp() and the Redis claim both run on the happy path — keep them from NPEing. */
     private fun stubInfrastructure(claimed: Boolean = true) {
@@ -376,6 +411,96 @@ class GameServiceForfeitTest {
         val saved = ArgumentCaptor.forClass(Game::class.java)
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.winnerSide).isEqualTo(GameSide.WHITE)
+    }
+
+    @Test
+    @GameRule("GR-PRES-11")
+    fun `a player gone before the first moves voids the round, and pays for it`() {
+        // 1.e4, and black's session drops before black has moved. A forfeit
+        // would pay white a game nobody played; it is a void now, charged to
+        // the player who left.
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(plies = 1)))
+        stubInfrastructure()
+        given(moneyService.cancelReserve("g1")).willReturn(true)
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
+        assertThat(saved.value.conclusionReason).isEqualTo(GameConclusionReason.DISCONNECT)
+        assertThat(saved.value.concludedBy).isEqualTo("u2")
+        assertThat(saved.value.winnerSide).isNull()
+        assertThat(saved.value.whitePlayerScore + saved.value.blackPlayerScore).isZero()
+        assertThat(saved.value.settled).isTrue()
+
+        val charged = ArgumentCaptor.forClass(User::class.java)
+        verify(moneyService).cancelReserve("g1")
+        verify(moneyService).takeCommission(nn(charged.capture()))
+        assertThat(charged.allValues.map { it.id }).containsExactly(2L)
+        verify(moneyService, never()).settle(anyString(), nn(any(BigDecimal::class.java)), anyLong(), anyLong(), nn(any()))
+        verify(ratingService, never()).settle(nn(any()), nn(any()), nn(any()), anyDouble(), anyString())
+        verify(reputationPort).recordLeftGame("u2", "g1")
+    }
+
+    @Test
+    fun `a player gone before the first moves during an outage is not blamed for it`() {
+        // A restart behind the wall drops every session at once; leaving was
+        // not theirs (GR-PRES-07). Asked about the window they were away in.
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(plies = 1)))
+        stubInfrastructure()
+        given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willReturn(true)
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        val from = ArgumentCaptor.forClass(java.time.Instant::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
+        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+        verify(maintenanceState).wasDownBetween(nn(from.capture()), nn(any()))
+        assertThat(from.value.toEpochMilli()).isEqualTo(expired - Duration.ofSeconds(60).toMillis())
+    }
+
+    @Test
+    fun `white gone before moving at all is white's to pay for`() {
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(GameStatus.START, plies = 0)))
+        stubInfrastructure()
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
+        assertThat(saved.value.concludedBy).isEqualTo("u1")
+        verify(reputationPort).recordLeftGame("u1", "g1")
+    }
+
+    @Test
+    fun `on an arena board a player gone before the first moves loses the pairing, unrated`() {
+        val expired = System.currentTimeMillis() - 1_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(plies = 1, type = GameType.TOURNAMENT)))
+        stubInfrastructure()
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = ArgumentCaptor.forClass(Game::class.java)
+        verify(self).saveGame(nn(saved.capture()))
+        assertThat(saved.value.status).isEqualTo(GameStatus.FORFEIT)
+        assertThat(saved.value.winnerSide).isEqualTo(GameSide.WHITE)
+        assertThat(saved.value.conclusionReason).isEqualTo(GameConclusionReason.DISCONNECT)
+        verify(ratingService, never()).settle(nn(any()), nn(any()), nn(any()), anyDouble(), anyString())
+        verify(moneyService, never()).cancelReserve(anyString())
+        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        verify(reputationPort).recordLeftGame("u2", "g1")
     }
 
     @Test

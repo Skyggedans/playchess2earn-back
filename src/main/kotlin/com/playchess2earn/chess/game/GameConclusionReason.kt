@@ -13,8 +13,11 @@ package com.playchess2earn.chess.game
  * stalemate at all.
  *
  * Pairs with `Game.concludedBy`, which names *who* chose it. The two are
- * orthogonal: `concludedBy` is set exactly for [RESIGNATION] and [AGREEMENT],
- * and null for every reason a rule produced on its own.
+ * orthogonal: `concludedBy` is set for [RESIGNATION] and [AGREEMENT], and null
+ * for every reason a rule produced on its own -- except on a voided round
+ * ([NO_FIRST_MOVE], or [DISCONNECT] before the first moves), which has no
+ * winner to tell the two players apart: there it names the player whose
+ * absence voided it.
  *
  * There is deliberately no THREEFOLD: scalachess's `autoDraw` does not fire on
  * repetition and the product has no claim mechanism, so a threefold draw is not
@@ -39,4 +42,11 @@ enum class GameConclusionReason {
 
     /** Cancelled before it could finish: by a player, or by the stale sweep. */
     ABORTED,
+
+    /**
+     * A side's first move of a timed round not made within the window
+     * ([GameFirstMoveProperties]): the round is voided, or lost on an arena
+     * board.
+     */
+    NO_FIRST_MOVE,
 }

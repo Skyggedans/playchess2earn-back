@@ -118,6 +118,9 @@ class GameService(
     // Defaulted so the tests that build this service by hand need not know
     // about it; Spring injects the bean when there is one, which is always.
     private val timeoutMetrics: GameTimeoutMetrics = GameTimeoutMetrics(SimpleMeterRegistry(), GameTimeoutProperties()),
+    // The same, and for the same reason.
+    private val firstMove: GameFirstMoveProperties = GameFirstMoveProperties(),
+    private val disconnect: GameDisconnectProperties = GameDisconnectProperties(),
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -325,6 +328,18 @@ class GameService(
         }
 
         val offlineSide = due.key
+
+        // Gone before both sides had moved: nothing was played, so there is no
+        // game to lose. The round is voided against them, as a first move never
+        // made is (EG-492), and an arena board scores them the pairing, unrated.
+        if (loaded.moves.size < 2) {
+            log.info("Game {} settled against {} — offline past the grace window before the first moves", gameId, offlineSide)
+
+            settleBeforeFirstMoves(loaded, offlineSide, GameConclusionReason.DISCONNECT, due.value - disconnect.grace.toMillis())
+
+            return
+        }
+
         val winner = offlineSide.negate()
 
         log.info("Game {} forfeited by {} — offline past the grace window", gameId, offlineSide)
@@ -349,6 +364,197 @@ class GameService(
         publishGameState(gameMapper.mapToStompShortDto(gameDto))
         runningGamesService.updateCachesAndSend(game)
     }
+
+    /**
+     * Settles a round whose first move did not come in time (EG-492).
+     *
+     * Each side of a round with a clock has [GameFirstMoveProperties.timeout]
+     * for its first move. No clock runs before black's, so nothing else ever
+     * ended a round that a connected player simply did not play: the stakes
+     * sat in escrow for a day, and the only way out was an abort that charged
+     * the player who had been waiting. The round is voided now -- both stakes
+     * back, nothing rated, nothing scored -- and the cancel penalty and the
+     * reputation hit are the no-show's alone. On an arena board they lose the
+     * pairing instead.
+     *
+     * The deadline on the row decides, not the index entry the sweep found: a
+     * move or a takeback may have moved it since. Same claim discipline as
+     * [checkGameTimers]; a move that commits first wins, because the void's
+     * save is then refused on the row's version.
+     */
+    @Transactional
+    fun checkFirstMoveDeadline(gameId: String) {
+        val game = loadGame(gameId)
+        val deadline = game.firstMoveDeadline
+
+        if (deadline == null || !awaitsFirstMove(game)) {
+            // Left behind: both sides have moved, or the round is over.
+            redisTemplate.opsForZSet().remove(FIRST_MOVE_DEADLINES, gameId)
+
+            return
+        }
+
+        // Moved later since the sweep read the index; the save that moved it
+        // indexed the new one, which is what brings the sweep back.
+        if (deadline.time > System.currentTimeMillis()) return
+
+        val claimed =
+            redisTemplate
+                .opsForValue()
+                .setIfAbsent(
+                    "$FIRST_MOVE_CHECK_LOCK::$gameId",
+                    "1",
+                    Duration.ofSeconds(TIMER_CHECK_LOCK_TTL_SECONDS),
+                )
+        if (claimed != true) return
+
+        // White has not moved, or white has and black has not.
+        val noShow = if (game.moves.isEmpty()) GameSide.WHITE else GameSide.BLACK
+
+        log.info("Game {} round {}: {} did not make their first move in time", gameId, game.currentRoundNumber, noShow)
+
+        settleBeforeFirstMoves(game, noShow, GameConclusionReason.NO_FIRST_MOVE, deadline.time - firstMove.timeout.toMillis())
+    }
+
+    /**
+     * Ends a round that never got going because of one player (EG-492): a first
+     * move not made, or a player gone before both sides had moved. Nothing was
+     * played, so nothing is rated or scored as chess: the round is voided
+     * against them -- on an arena board they lose the pairing instead -- and the
+     * reputation hit is theirs.
+     *
+     * Unless the platform was down while their window ran, from [windowStartMs]
+     * on: then they had nowhere to move to, or to come back to, and nobody is
+     * blamed for our outage (GR-PRES-07). The round is voided all the same --
+     * an arena pairing too -- with no penalty for anyone.
+     */
+    private fun settleBeforeFirstMoves(
+        game: Game,
+        absent: GameSide,
+        reason: GameConclusionReason,
+        windowStartMs: Long,
+    ) {
+        val isTheirs = !wasDownSince(windowStartMs)
+
+        val settled =
+            when {
+                !isTheirs -> voidAgainst(game, null, reason)
+                game.lobby.type == GameType.TOURNAMENT -> forfeitPairing(game, absent, reason)
+                else -> voidAgainst(game, absent, reason)
+            }
+
+        val gameDto = self.saveGame(settled)
+
+        publishGameState(gameMapper.mapToStompShortDto(gameDto))
+        runningGamesService.updateCachesAndSend(settled)
+
+        if (isTheirs) nicknameOf(game, absent)?.let { reputationPort.recordLeftGame(it, game.id) }
+    }
+
+    /**
+     * Whether the platform was down at some point since [fromMs]. Fails towards
+     * not blaming, as the stale sweep does: a missed penalty costs a little
+     * fairness, a wrong one lands on a player.
+     */
+    private fun wasDownSince(fromMs: Long): Boolean =
+        try {
+            maintenanceState.wasDownBetween(Instant.ofEpochMilli(fromMs), Instant.now())
+        } catch (e: Exception) {
+            log.warn("Could not check maintenance history since {}: {}", fromMs, e.message)
+
+            true
+        }
+
+    /**
+     * Voids the round: both stakes back. With [absent] named, against the
+     * player who was not there: the cancel penalty is theirs. [cancelGame]
+     * charges the player who chose to abort; here nobody chose, and the player
+     * who was waiting must not pay for it. Names the player, since a void has
+     * no winner to say whose it was; null names nobody and charges nobody.
+     */
+    private fun voidAgainst(
+        game: Game,
+        absent: GameSide?,
+        reason: GameConclusionReason,
+    ): Game {
+        cleanUp(game)
+
+        // Refund before the penalty, as cancelGame does: until the escrow is
+        // released the stake is not available, and the penalty is charged from
+        // what is.
+        val refunded = moneyService.cancelReserve(game.lobby.id)
+
+        when (absent) {
+            GameSide.WHITE -> game.lobby.whitePlayer
+            GameSide.BLACK -> game.lobby.blackPlayer
+            null -> null
+        }?.let { moneyService.takeCommission(it) }
+
+        return stampRefund(
+            game.copy(
+                status = GameStatus.CANCEL,
+                conclusionReason = reason,
+                concludedBy = absent?.let { nicknameOf(game, it) },
+            ),
+            refunded,
+        )
+    }
+
+    /**
+     * An arena pairing lost by the player who was not there. The arena scores
+     * it; a void would hand them a fresh pairing and cost the player who came
+     * theirs. Unrated, though a played arena game is rated (GR-SCORE-07):
+     * nothing was played. An arena board stakes nothing of its own -- the
+     * tournament holds the pot -- so there is no penalty to charge either.
+     */
+    private fun forfeitPairing(
+        game: Game,
+        absent: GameSide,
+        reason: GameConclusionReason,
+    ): Game {
+        val winner = absent.negate()
+        val lost =
+            incrementScoreForWinner(
+                game.copy(
+                    currentSide = null,
+                    winnerSide = winner,
+                    status = GameStatus.FORFEIT,
+                    conclusionReason = reason,
+                ),
+                winner,
+            )
+
+        cleanUp(lost)
+
+        return lost
+    }
+
+    private fun nicknameOf(
+        game: Game,
+        side: GameSide,
+    ): String? = if (side == GameSide.WHITE) game.whitePlayerNickname else game.blackPlayerNickname
+
+    /**
+     * Whether a first move is due on [game]: a round with a clock, under way,
+     * before both sides have moved -- the window GR-INTER-15 calls "before the
+     * first moves", takebacks included.
+     */
+    private fun awaitsFirstMove(game: Game): Boolean =
+        firstMove.enabled &&
+            game.lobby.timeLimit == GameTimeLimit.LIMITED &&
+            game.status.isInProgress &&
+            game.moves.size < 2
+
+    /** When a first move falling due at [now] must be made by; null on a board without a clock. */
+    private fun firstMoveDeadlineFrom(
+        lobby: LobbyGame,
+        now: Long,
+    ): Date? =
+        if (firstMove.enabled && lobby.timeLimit == GameTimeLimit.LIMITED) {
+            Date(now + firstMove.timeout.toMillis())
+        } else {
+            null
+        }
 
     /**
      * One-time migration on startup: index any pre-existing timer payloads into
@@ -420,6 +626,7 @@ class GameService(
                 fen = lichessGame.fen,
                 halfMoves = lichessGame.ply,
                 fullMoves = lichessGame.fullMoveNumber,
+                firstMoveDeadline = firstMoveDeadlineFrom(lobby, System.currentTimeMillis()),
             )
 
         val gameDto = self.saveGame(game)
@@ -814,6 +1021,12 @@ class GameService(
                         it
                     }
                 }.let {
+                    // White's first move puts black's on the deadline; black's
+                    // takes it off.
+                    it.copy(
+                        firstMoveDeadline = if (it.moves.size == 1) firstMoveDeadlineFrom(it.lobby, currentTime) else null,
+                    )
+                }.let {
                     when {
                         lichessGame.isCheckMate -> {
                             declareCheckmate(it, currentMoveSide)
@@ -1063,6 +1276,9 @@ class GameService(
                     currentRoundNumber = processedGame.currentRoundNumber + 1,
                     whitePlayerTime = processedGame.lobby.time,
                     winnerSide = null,
+                    // Every round's first moves are on the deadline, not only
+                    // the first round's.
+                    firstMoveDeadline = firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis()),
                 )
             } else {
                 processedGame
@@ -1089,11 +1305,21 @@ class GameService(
         // Once a game is terminal, record its engaged play time from the (eagerly
         // loaded) moves. Recomputed on each terminal save so rematch rounds added
         // after an earlier conclusion are included.
-        val finalized =
+        val terminal =
             if (!game.status.isInProgress) {
                 game.copy(durationMs = GameDuration.engagedDurationMs(game.allMoves))
             } else {
                 game
+            }
+
+        // The first-move deadline stands only while a first move is due: the
+        // save that ends the round, or that lands black's first move, drops it.
+        val firstMoveDeadline = terminal.firstMoveDeadline?.takeIf { awaitsFirstMove(terminal) }
+        val finalized =
+            if (firstMoveDeadline != terminal.firstMoveDeadline) {
+                terminal.copy(firstMoveDeadline = firstMoveDeadline)
+            } else {
+                terminal
             }
 
         val saved =
@@ -1105,6 +1331,7 @@ class GameService(
             }
 
         entityManager.flush()
+        indexFirstMoveDeadline(saved.id, firstMoveDeadline, wasIndexed = game.firstMoveDeadline != null)
         syncCurrentRound(saved)
         creditReferrals(saved)
         creditTrophies(saved)
@@ -1112,6 +1339,23 @@ class GameService(
         publishGameConcluded(saved)
 
         return gameMapper.mapToStompDto(saved)
+    }
+
+    /**
+     * Keeps the sweep's index of first-move deadlines in step with the row, once
+     * the row is committed: an index entry ahead of its row would settle a round
+     * on a deadline that rolled back.
+     */
+    private fun indexFirstMoveDeadline(
+        gameId: String,
+        deadline: Date?,
+        wasIndexed: Boolean,
+    ) {
+        if (deadline != null) {
+            afterCommit { redisTemplate.opsForZSet().add(FIRST_MOVE_DEADLINES, gameId, deadline.time.toDouble()) }
+        } else if (wasIndexed) {
+            afterCommit { redisTemplate.opsForZSet().remove(FIRST_MOVE_DEADLINES, gameId) }
+        }
     }
 
     /**
@@ -2307,6 +2551,12 @@ class GameService(
                             },
                         status = GameStatus.REVERT_MOVE,
                         whitePlayerTime = gameMove?.whitePlayerTime ?: processedGame.lobby.time,
+                        // Taken back to before both sides had moved: the side
+                        // to move has its first move to make again, and the
+                        // whole window for it.
+                        firstMoveDeadline =
+                            firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis())
+                                .takeIf { movesNoLast.size < 2 },
                     ).also {
                         if (it.timeLimit == GameTimeLimit.LIMITED && movesNoLast.size >= 2) {
                             updateGameTimersCache(it, currentSide)
@@ -2562,6 +2812,15 @@ class GameService(
         // The same, for the disconnect grace window. Its own prefix so a game can
         // be claimed independently by each of the two deadline sweeps.
         private const val DISCONNECT_CHECK_LOCK = "disconnect_check_lock"
+
+        // The same, for the first-move deadline: a third prefix, so each of the
+        // three sweeps claims a game on its own.
+        private const val FIRST_MOVE_CHECK_LOCK = "first_move_check_lock"
+
+        // ZSET index of first-move deadlines, member = gameId, score = epoch ms:
+        // kept in step with `games.first_move_deadline` by saveGame, swept by
+        // GameSchedule.
+        const val FIRST_MOVE_DEADLINES = "game_first_move_deadlines"
 
         // ZSET index of game timeout deadlines: member = gameId, score = epoch ms.
         // Scanned with ZRANGEBYSCORE instead of KEYS so cost scales with the

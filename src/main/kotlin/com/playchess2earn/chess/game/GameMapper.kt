@@ -49,6 +49,9 @@ abstract class GameMapper {
                 // your balance"). The settled amounts are sent separately, once
                 // they are facts rather than a projection.
                 settlementRakeBps = frameSettings?.settlementRakeBps,
+                // Both players count down to the first move now due (EG-492).
+                firstMoveDueAt = game.firstMoveDeadline?.time,
+                firstMoveSeconds = frameSettings?.firstMoveSeconds,
             ).let {
                 if (game.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size > 1) {
                     val currentTime = System.currentTimeMillis()

@@ -173,6 +173,18 @@ class GameServiceRematchTest {
     }
 
     @Test
+    fun `a new round's first moves are on the deadline too`() {
+        // Not only round 1's: a rematch nobody plays held both stakes for a day
+        // just the same (EG-492).
+        val before = System.currentTimeMillis()
+
+        val round2 = service.rematch(confirm(), black, offered())
+
+        assertThat(round2.firstMoveDeadline?.time)
+            .isBetween(before + 30_000, System.currentTimeMillis() + 30_000)
+    }
+
+    @Test
     fun `an offer alone leaves the last round's clock and presence as they are`() {
         offered()
 

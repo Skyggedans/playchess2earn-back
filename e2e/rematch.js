@@ -1,9 +1,11 @@
 // The protocol, end to end: one board between the two service accounts that
-// is resigned, rematched, played again and lost on the clock — over REST and
-// raw STOMP, against a running stack. The class of defect this is for is "the
-// second round on the same page": a score that does not follow the rounds, a
-// rematch that leaves the last round's ending on the new board, a clock that
-// does not run out. CI boots the real jar and runs this on every push
+// is resigned, rematched, played again and lost on the clock, then rematched
+// once more and voided because white never makes a first move (EG-492) — over
+// REST and raw STOMP, against a running stack. The class of defect this is for
+// is "the second round on the same page": a score that does not follow the
+// rounds, a rematch that leaves the last round's ending on the new board, a
+// clock that does not run out, a round nobody plays that never ends. CI boots
+// the real jar and runs this on every push
 // (.github/workflows/tests.yml, job `e2e`); by hand, against the dev stack:
 //
 //   docker run --rm -i --network host -e HTTP_URL=http://localhost:8080 \
@@ -13,7 +15,8 @@
 // SERVICE_ACCOUNTS (`email:password,email:password`), CLOCK_MS (the lobby
 // clock, default 4000 — long enough that round 1 never runs out, short enough
 // that round 2 does inside the run), SLACK_MS (how late the timeout frame may
-// be, default 6000), TIMEOUT_MS (the whole run, default 90000).
+// be, default 6000), FIRST_MOVE_MS (the server's GAME_FIRST_MOVE_TIMEOUT,
+// default 30000; CI boots with 5 s), TIMEOUT_MS (the whole run, default 90000).
 //
 // Self-contained on purpose: the STOMP framing and the login/lobby helpers are
 // the ones in scripts/canary.js, and a shared module would tie this file to the
@@ -27,6 +30,7 @@ const HTTP_URL = (__ENV.HTTP_URL || 'http://localhost:8080').replace(/\/$/, '');
 const WS_URL = __ENV.WS_URL || HTTP_URL.replace(/^http/, 'ws') + '/ws/websocket';
 const CLOCK_MS = parseInt(__ENV.CLOCK_MS || '4000');
 const SLACK_MS = parseInt(__ENV.SLACK_MS || '6000');
+const FIRST_MOVE_MS = parseInt(__ENV.FIRST_MOVE_MS || '30000');
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '90000');
 const ACCOUNTS = (__ENV.SERVICE_ACCOUNTS || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -158,6 +162,7 @@ export default function () {
   let wsB = null;
   let finished = false;
   let clockStartedAt = 0;
+  let round3StartedAt = 0;
   let last = null;
   let at = 0;
   const problems = [];
@@ -187,6 +192,9 @@ export default function () {
         expect(f.wp === whiteNickname && f.bp === blackNickname, 'r1/snapshot: white and black are the two service accounts');
         expect(f.wt === CLOCK_MS && f.bt === CLOCK_MS, 'r1/snapshot: both clocks are full');
         expect(f.ws === 0 && f.bs === 0, 'r1/snapshot: the score is nil-nil');
+        // No clock runs yet, but white's first move is due (GR-CLOCK-08).
+        expect(typeof f.fmd === 'number' && f.fmw === FIRST_MOVE_MS / 1000,
+          'r1/snapshot: white\'s first move is due, and the frame says within what window');
       },
       do: () => move(wsW, 'e2', 'e4', 1)(),
     },
@@ -196,14 +204,18 @@ export default function () {
       check: (f) => {
         expect(f.s === 'START' && f.c === 'BLACK', 'r1/w-e2e4: still START, black to move');
         expect(f.lm && f.lm.u === 'e2e4', 'r1/w-e2e4: the last move is e2e4');
+        expect(typeof f.fmd === 'number', 'r1/w-e2e4: black\'s first move is due now');
       },
       do: () => move(wsB, 'e7', 'e5', 2)(),
     },
     {
       name: 'r1/b-e7e5',
       when: (f) => f.rn === 1 && f.hm === 2,
-      // Black's first move is what starts the clock.
-      check: (f) => expect(f.s === 'PROGRESS' && f.c === 'WHITE', 'r1/b-e7e5: PROGRESS from black\'s first move, white to move'),
+      // Black's first move is what starts the clock, and ends the first-move deadline.
+      check: (f) => {
+        expect(f.s === 'PROGRESS' && f.c === 'WHITE', 'r1/b-e7e5: PROGRESS from black\'s first move, white to move');
+        expect(f.fmd == null, 'r1/b-e7e5: no first move is due any more');
+      },
       do: () => move(wsW, 'g1', 'f3', 3)(),
     },
     {
@@ -278,6 +290,37 @@ export default function () {
         expect(f.ws === 1 && f.bs === 1, 'r2/timeout: the score is 1-1');
         expect(waited >= CLOCK_MS - 500 && waited <= CLOCK_MS + SLACK_MS,
           'r2/timeout: the clock ran out on time (' + waited + ' ms for a ' + CLOCK_MS + ' ms clock)');
+      },
+      do: () => interaction(wsB, 'OFFER', 'REMATCH')(),
+    },
+    {
+      name: 'r2/rematch-offered',
+      when: (f) => isFull(f) && f.rn === 2 && f.ro === true,
+      check: (f) => expect(f.on === blackNickname, 'r2/rematch-offered: black is the one offering'),
+      do: () => interaction(wsW, 'CONFIRM', 'REMATCH')(),
+    },
+    {
+      name: 'r3/started',
+      when: (f) => f.rn === 3,
+      check: (f) => {
+        expect(isFull(f) && f.s === 'START' && f.hm === 0, 'r3/started: a fresh board');
+        expect(typeof f.fmd === 'number', 'r3/started: every round\'s first move is on the deadline');
+      },
+      // Nobody moves: white's first move is due within FIRST_MOVE_MS.
+      do: () => { round3StartedAt = Date.now(); },
+    },
+    {
+      // Any ending is accepted so that a round settled some other way fails
+      // by name, not by a mute stall.
+      name: 'r3/void',
+      when: (f) => f.rn === 3 && ['CANCEL', 'TIMEOUT', 'FORFEIT', 'RESIGN', 'FINISH', 'DRAW'].indexOf(f.s) >= 0,
+      check: (f) => {
+        const waited = Date.now() - round3StartedAt;
+        expect(f.s === 'CANCEL' && f.cr === 'NO_FIRST_MOVE', 'r3/void: voided for a first move never made');
+        expect(f.cb === whiteNickname && f.w == null, 'r3/void: nobody won, and white is the one named');
+        expect(f.ws === 1 && f.bs === 1, 'r3/void: nothing scored, still 1-1');
+        expect(waited >= FIRST_MOVE_MS - 500 && waited <= FIRST_MOVE_MS + SLACK_MS,
+          'r3/void: on time (' + waited + ' ms for a ' + FIRST_MOVE_MS + ' ms window)');
       },
       do: () => finish(),
     },
@@ -370,22 +413,26 @@ export default function () {
     expect(problems.length === 0, 'no error frames, no STOMP errors, no timeout');
     expect(at === steps.length, 'every step of the scenario fired (' + at + ' of ' + steps.length + ')');
 
-    // What the server keeps: the match and its two rounds.
+    // What the server keeps: the match and its three rounds.
     const game = http.get(HTTP_URL + '/game/' + gameId);
     const g = game.status === 200 ? game.json() : {};
-    expect(game.status === 200 && g.rn === 2 && g.s === 'TIMEOUT' && g.w === 'BLACK' && g.cr === 'TIMEOUT' && g.hm === 2,
-      'GET /game/{id}: round 2, TIMEOUT, black won, two plies');
+    expect(game.status === 200 && g.rn === 3 && g.s === 'CANCEL' && g.cr === 'NO_FIRST_MOVE' && g.cb === whiteNickname && g.hm === 0,
+      'GET /game/{id}: round 3, voided for white\'s first move, no plies');
     expect(g.ws === 1 && g.bs === 1, 'GET /game/{id}: the score is 1-1');
+    expect(g.fmd == null, 'GET /game/{id}: no first move is due on a voided board');
 
     const rounds = http.get(HTTP_URL + '/game/' + gameId + '/rounds');
     const r = rounds.status === 200 ? rounds.json() : [];
-    expect(rounds.status === 200 && r.length === 2, 'GET /game/{id}/rounds: two rounds');
+    expect(rounds.status === 200 && r.length === 3, 'GET /game/{id}/rounds: three rounds');
     const r1 = r[0] || {};
     const r2 = r[1] || {};
+    const r3 = r[2] || {};
     expect(r1.number === 1 && r1.status === 'RESIGN' && r1.winnerSide === 'WHITE' && r1.conclusionReason === 'RESIGNATION' && (r1.moves || []).length === 3,
       'round 1 on record: RESIGN, white, by resignation, three moves');
     expect(r2.number === 2 && r2.status === 'TIMEOUT' && r2.winnerSide === 'BLACK' && r2.conclusionReason === 'TIMEOUT' && (r2.moves || []).length === 2,
       'round 2 on record: TIMEOUT, black, two moves');
+    expect(r3.number === 3 && r3.status === 'CANCEL' && r3.conclusionReason === 'NO_FIRST_MOVE' && r3.concludedBy === whiteNickname && (r3.moves || []).length === 0,
+      'round 3 on record: CANCEL, no first move from white, no moves');
 
     console.log('e2e: game ' + gameId + ' ' + whiteNickname + ' vs ' + blackNickname +
       ' -> ' + (g.s || game.status) + ' rn=' + g.rn + ' ' + g.ws + '-' + g.bs + ', ' + at + '/' + steps.length + ' steps');

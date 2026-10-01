@@ -69,6 +69,27 @@ class GameSchedule(
     }
 
     /**
+     * The same sweep for first moves: rounds with a clock whose side to move has
+     * not made its first move in time (EG-492). No clock runs before black's
+     * first move, so neither sweep above would ever reach such a game. Per-game
+     * dedup across nodes is the Redis claim inside
+     * [GameService.checkFirstMoveDeadline].
+     */
+    @Scheduled(fixedRate = 1000)
+    fun firstMoveDeadlineChecker() {
+        val now = System.currentTimeMillis().toDouble()
+
+        redisTemplate
+            .opsForZSet()
+            .rangeByScore(GameService.FIRST_MOVE_DEADLINES, Double.NEGATIVE_INFINITY, now)
+            ?.forEach { gameId ->
+                executorService.execute {
+                    guarded("first-move", gameId as String) { gameService.checkFirstMoveDeadline(gameId) }
+                }
+            }
+    }
+
+    /**
      * A check that fails is a WARN line, not a lost Future: `submit` kept the
      * exception inside a Future nobody read, so a sweep that could not save --
      * an optimistic-lock race with a move, Redis away for a moment -- left no

@@ -111,6 +111,38 @@ is its own start (`sf` = `f`); a round from before the start was recorded has
 no `sf`, and the client falls back to the variant's start, as it always did.
 `FrameSequenceGenerator` writes `sf` on every full frame it synthesizes.
 
+## The first move
+
+In a round with a clock each side's first move is on a deadline (EG-492,
+GR-CLOCK-07) — no clock runs before black's first move, so nothing else would
+end a round a connected player never plays. Every frame of such a round
+carries
+
+```json
+{"fmd":1790000030000,"fmw":30}
+```
+
+- `fmd` is when the first move now due must be made by, epoch millis: white's
+  from the start of the round, black's from white's first move, the side to
+  move's again after a takeback to fewer than two plies. An instant, not a
+  remainder, because `games_cache` serves a frame long after it was built.
+  Absent once both sides have moved, on a finished board and on a board
+  without a clock.
+- `fmw` is the window in seconds (`GAME_FIRST_MOVE_TIMEOUT`, default 30),
+  absent when `GAME_FIRST_MOVE_ENABLED=false`.
+
+A client counts `fmd` down only while fewer than two plies of the round are on
+its board, and never from more than `fmw`, so a device clock that is off
+cannot show a longer window than the server keeps. A frame that omits `fmd`
+does not wipe it (GR-FRAME-06); the ply count is what ends the countdown.
+
+Past the deadline the round ends with `cr` = `NO_FIRST_MOVE`: `s` = `CANCEL`
+and `cb` naming the player who did not move, or, on an arena board, `s` =
+`FORFEIT` with `w` the player who did. A player offline past the grace window
+before both sides have moved ends the round the same way with `cr` =
+`DISCONNECT` (GR-PRES-11). When the platform was down while the window ran,
+the round is a `CANCEL` on every board, and `cb` names nobody (GR-PRES-07).
+
 ## Drops
 
 Crazyhouse (EG-464). A drop goes over the move channel,

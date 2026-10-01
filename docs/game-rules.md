@@ -50,6 +50,8 @@ frozen client, not a rule of the game).
 | GR-CLOCK-04 | A timer deadline settles nothing on a board that is no longer in progress; it is dropped, never carried into the next round. | GameServiceStaleDeadlineTest#a deadline that outlived its game is dropped, not kept for the next round | — |
 | GR-CLOCK-05 | Giving time is additive: every delivered gift counts, at most five per player per round, and the client asks once per answer. | GameCommandIdempotencyTest#a second gift of time is a second gift, and the sixth is nothing | game_controls_test.dart · `+15 asks once per answer` |
 | GR-CLOCK-06 | A new round starts with nothing of the last one's clock: no deadline and no grace window carry over, and a deadline on a board whose clock has not started settles nothing. | GameServiceStaleDeadlineTest#a deadline on a board whose clock has not started settles nothing and is dropped | — |
+| GR-CLOCK-07 | In every round with a clock each side has 30 s (`GAME_FIRST_MOVE_TIMEOUT`) for its first move; past it the round is voided — both stakes back, nothing rated or scored — and the cancel penalty and a reputation hit are the no-show's alone — unless the platform was down while the window ran, when nobody is blamed (GR-PRES-07). A board without a clock has no such deadline. | GameServiceFirstMoveTest#a first move not made in time voids the round, and the player who did not move pays | game_ending_text_test.dart · `a first move never made says whose it was` |
+| GR-CLOCK-08 | Both players see a countdown to the first move that is due: the frame carries its deadline (`fmd`) and the window (`fmw`), and the client counts down only while fewer than two plies are on the board, never from more than the window. | GameMapperFirstMoveTest#a round awaiting a first move frames its deadline and the window, on the wire as fmd and fmw | turn_banner_test.dart · `counts down to the first move that is due, never from more than the window` |
 
 ## Rounds
 
@@ -64,6 +66,7 @@ frozen client, not a rule of the game).
 | GR-ROUND-07 | A frame from a round the board has already left is dropped. | — | game_state_feed_test.dart · `a frame from a round the board has already left is dropped` |
 | GR-ROUND-08 | A staked series has a finite number of rematches; a casual one is never capped. | GameRematchLimitTest#a staked board at the ceiling refuses a further rematch | — |
 | GR-ROUND-09 | An arena board is not rematched: the arena pairs the players again, and a pairing is counted once. | GameServiceRematchTest#an arena board is not replayed | — |
+| GR-ROUND-10 | On an arena board a player who does not make their first move in time, or is gone before both sides have moved, loses the pairing — unrated, with no cancel penalty. | GameServiceFirstMoveTest#on an arena board the player who did not move loses the pairing | — |
 
 ## Score and money
 
@@ -123,13 +126,14 @@ frozen client, not a rule of the game).
 | GR-PRES-01 | A player's last session dropping arms one grace window in every live game they sit in. | GamePresenceServiceTest#arms a grace window in every live game the player is in | game_deadline_test.dart · `the grace window binds when it ends before the flag falls` |
 | GR-PRES-02 | Coming back before the window expires cancels the forfeit; nothing counts down against a connected player. | GamePresenceServiceTest#disarms the window when the player comes back | game_deadline_test.dart · `nothing counts down while the player is connected` |
 | GR-PRES-03 | The clock keeps running while offline: a flag that falls before the window is the deadline. | — | game_deadline_test.dart · `a short clock beats the grace window` |
-| GR-PRES-04 | An expired grace window ends the game as a forfeit won by the side still at the board, settled like any loss. | GameServiceForfeitTest#settles the game against the side whose grace window expired | game_ending_text_test.dart · `checkmate, timeout, disconnect and abort each say what they are` |
+| GR-PRES-04 | An expired grace window, once both sides have moved, ends the game as a forfeit won by the side still at the board, settled like any loss (before that, GR-PRES-11). | GameServiceForfeitTest#settles the game against the side whose grace window expired | game_ending_text_test.dart · `checkmate, timeout, disconnect and abort each say what they are` |
 | GR-PRES-05 | A late forfeit never overwrites a game that already ended. | GameServiceForfeitTest#never overwrites a game that already ended | — |
 | GR-PRES-06 | A win by abandonment may be claimed only by a player at the board, and only once the window has run out. | GameServiceForfeitTest#somebody who is not in the game cannot settle it | connection_states_test.dart · `the claim is locked until their window runs out` |
 | GR-PRES-07 | A stale game is voided with both stakes refunded, and nobody is blamed for the platform's own outage. | GameServiceAbandonTest#doesNotBlameAPlayerForAnOutage | — |
 | GR-PRES-08 | Service accounts play only each other. | LobbyServiceServiceAccountTest#a player cannot accept a service account's game | — |
 | GR-PRES-09 | A locked account cannot sit at a board. | LobbyServiceLockTest#a locked account cannot accept a game | app/router/lock_gate_test.dart · `every route is covered, including the catch-all game route` |
 | GR-PRES-10 | A finished game is live for neither seat: the grace windows and the running-games list see only the games a player is still playing. | GamePlayerGamesRepositoryTest#a finished game is live for neither seat | — |
+| GR-PRES-11 | A player gone past the grace window before both sides have moved voids the round against them, as a first move never made does (GR-CLOCK-07): nothing was played, so nothing is lost, the player who stayed pays nothing, and nobody is blamed for a window that ran while the platform was down. | GameServiceForfeitTest#a player gone before the first moves voids the round, and pays for it | game_ending_text_test.dart · `a round voided by a player gone says whose it was` |
 
 ## Drops
 

@@ -1,4 +1,4 @@
-# The e2e job: finish → rematch → round 2 → timeout
+# The e2e job: finish → rematch → round 2 → timeout → round 3 → no first move
 
 `.github/workflows/tests.yml` has two jobs. `test` runs the suite and builds
 the boot jar; `e2e` boots that jar on the runner — a real Postgres and Redis
@@ -17,17 +17,19 @@ One board between the two service accounts, a 4-second lobby clock:
 
 | # | step | what must be true |
 |---|---|---|
-| 1 | snapshot on SUBSCRIBE | round 1, no moves, both clocks full, score nil-nil |
-| 2–4 | e4, e5, Nf3 | `START` until black's first move, `PROGRESS` from it, the side to move |
+| 1 | snapshot on SUBSCRIBE | round 1, no moves, both clocks full, score nil-nil, white's first move due (`fmd`) within `fmw` = `FIRST_MOVE_MS` |
+| 2–4 | e4, e5, Nf3 | `START` until black's first move, `PROGRESS` from it, the side to move; `fmd` after e4 (black's due), none after e5 |
 | 5 | black resigns | `RESIGN`, white won, `cr=RESIGNATION`, `cb=<black>`, score 1–0 |
 | 6 | black offers a rematch | a full frame with `ro=true`, `on=<black>`, still round 1 |
 | 7 | white confirms | round 2, `START`, no moves, the start position, nothing of the last ending (`w`/`cr`/`cb`/`ro`/`on` absent), score carried, clocks full |
 | 8–9 | e4, e5 | `PROGRESS` again; nobody moves after that |
 | 10 | white's clock runs out | `TIMEOUT`, black won, `wt=0`, score 1–1, the frame within `CLOCK_MS + SLACK_MS` of black's move |
+| 11 | black offers, white confirms | round 3, `START`, white's first move due (`fmd`) |
+| 12 | nobody moves | `CANCEL`, `cr=NO_FIRST_MOVE`, `cb=<white>`, no winner, still 1–1, within `FIRST_MOVE_MS + SLACK_MS` of the round's start (EG-492, GR-CLOCK-07) |
 
-Then over REST: `GET /game/{id}` (round 2, `TIMEOUT`, 1–1) and
-`GET /game/{id}/rounds` (two rounds: `RESIGN`/white/3 moves, `TIMEOUT`/black/2
-moves).
+Then over REST: `GET /game/{id}` (round 3, `CANCEL`, `NO_FIRST_MOVE`, 1–1) and
+`GET /game/{id}/rounds` (three rounds: `RESIGN`/white/3 moves, `TIMEOUT`/black/2
+moves, `CANCEL`/`NO_FIRST_MOVE`/white named/no moves).
 
 The driver is an ordered list of steps consumed one per frame from the head:
 a frame matches the head step's `when` or it is ignored. That is what makes
@@ -38,7 +40,9 @@ Every step is keyed on a distinct (round, ply, status), so each fires once.
 Knobs (environment): `CLOCK_MS` (4000 — one lobby clock governs both rounds:
 round 1's budget between frames as much as round 2's way of ending),
 `SLACK_MS` (6000 — how late the timeout frame may be; the sweep runs every
-second), `TIMEOUT_MS` (90000 — the whole run).
+second), `FIRST_MOVE_MS` (30000 — the server's `GAME_FIRST_MOVE_TIMEOUT`; the
+job boots the jar with `PT5S` and sets 5000), `TIMEOUT_MS` (90000 — the whole
+run).
 
 ## Reading a red run
 
