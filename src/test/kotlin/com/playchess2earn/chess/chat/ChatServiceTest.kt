@@ -1,15 +1,19 @@
 package com.playchess2earn.chess.chat
 
 import com.playchess2earn.chess.chat.dto.StompChatMessageDto
+import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.shared.web.ControllerAdvice
 import com.playchess2earn.chess.shared.web.StompErrorCode
+import com.playchess2earn.chess.shared.web.StompExceptionDto
 import com.playchess2earn.chess.user.ChatMuteProvider
 import com.playchess2earn.chess.user.ChatMuteSnapshot
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -21,9 +25,15 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.messaging.Message
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor
+import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.security.core.Authentication
 import java.util.Date
+import java.util.Optional
+import java.util.UUID
 
 /**
  * What a message has to survive, and where a refusal is delivered.
@@ -279,5 +289,137 @@ class ChatServiceTest {
         )
 
         assertThat(types.value).containsExactlyInAnyOrder(ChatMessageType.TOURNAMENT, ChatMessageType.SYSTEM)
+    }
+
+    /** A line a GUILTY CHAT_ABUSE verdict hid, still loadable by id — as the row is. */
+    private fun hiddenLine(
+        room: String,
+        game: Game? = null,
+    ): ChatMessage =
+        ChatMessage(
+            id = UUID.randomUUID(),
+            type = ChatMessageType.TOURNAMENT,
+            content = "the line the Tribunal judged",
+            game = game,
+            lobbyGameId = room,
+            hidden = true,
+            hiddenByCaseId = 4242L,
+        ).also { given(chatRepository.findById(it.id!!)).willReturn(Optional.of(it)) }
+
+    /** A board the sender plays on. */
+    private fun board(gameId: String): Game {
+        val game = mock(Game::class.java)
+
+        given(game.id).willReturn(gameId)
+        given(game.whitePlayerNickname).willReturn("sender")
+        given(gameRepository.findById(gameId)).willReturn(Optional.of(game))
+
+        return game
+    }
+
+    private fun replyInArena(to: ChatMessage) = service().sendTournamentMessage(authentication, "arena-1", "agreed", to.id.toString())
+
+    @Test
+    fun `a reply to a hidden line is refused to its sender, and the arena hears nothing`() {
+        // EG-497: it was accepted, and the broadcast carried the hidden text in
+        // its quote to everybody in the room — the verdict undone by one reply.
+        val original = hiddenLine("arena-1")
+
+        assertThatThrownBy { replyInArena(original) }
+            .isInstanceOfSatisfying(ChatException::class.java) {
+                // By name: the name is what the client is sent and renders its copy from.
+                assertThat(it.code.name).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+                assertThat(it.errorDestination).isEqualTo("/topic/user/7/chat/errors")
+            }
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        verifyNoInteractions(eventPublisher)
+    }
+
+    @Test
+    fun `a reply to a hidden line on a board is refused in the players' room`() {
+        val original = hiddenLine("g-1", board("g-1"))
+
+        assertThatThrownBy { service().sendGameMessage(authentication, "g-1", "agreed", original.id.toString()) }
+            .isInstanceOfSatisfying(ChatException::class.java) {
+                assertThat(it.code.name).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+                assertThat(it.errorDestination).isEqualTo("/topic/user/7/chat/errors")
+            }
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        verifyNoInteractions(eventPublisher)
+    }
+
+    @Test
+    fun `a reply to a hidden line on a board is refused in the spectators' room`() {
+        val original = hiddenLine("g-1", board("g-1"))
+
+        assertThatThrownBy { service().sendSpectatorMessage(authentication, "g-1", "agreed", original.id.toString()) }
+            .isInstanceOfSatisfying(ChatException::class.java) {
+                assertThat(it.code.name).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+                assertThat(it.errorDestination).isEqualTo("/topic/user/7/chat/errors")
+            }
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        verifyNoInteractions(eventPublisher)
+    }
+
+    @Test
+    fun `a refused reply costs nothing against the flood limit`() {
+        // The limiter remembers the words for its duplicate window: charged
+        // here, the same words sent again without the quote would come back as
+        // "posting too fast".
+        val original = hiddenLine("arena-1")
+
+        assertThatThrownBy { replyInArena(original) }.isInstanceOf(ChatException::class.java)
+
+        verify(rateLimiter, never()).check(anyLong(), nn(anyString()))
+    }
+
+    @Test
+    fun `the flood-control kill switch does not reopen a hidden line to replies`() {
+        // Hiding is the Tribunal's, like the mute; the switch turns off flood
+        // control and nothing else.
+        val off = ChatLimitsProperties(enabled = false)
+        val original = hiddenLine("arena-1")
+
+        assertThatThrownBy {
+            service(off).sendTournamentMessage(authentication, "arena-1", "agreed", original.id.toString())
+        }.isInstanceOfSatisfying(ChatException::class.java) {
+            assertThat(it.code.name).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+        }
+    }
+
+    @Test
+    fun `a muted sender answering a hidden line is told about the mute`() {
+        // The likeliest sender of that reply is the line's own author, whom the
+        // same verdict muted — and the sentence is what they are owed an answer
+        // about.
+        muted()
+
+        val error = catchThrowableOfType(ChatException::class.java) { replyInArena(hiddenLine("arena-1")) }
+
+        assertThat(error.code).isEqualTo(StompErrorCode.CHAT_MUTED)
+    }
+
+    @Test
+    fun `the refused reply is published to its sender alone, as a code`() {
+        // ControllerAdvice turns the exception into the frame; on the room's
+        // error topic one member's refused reply would reach the whole arena.
+        val socket = mock(SimpMessagingTemplate::class.java)
+
+        val error = catchThrowableOfType(ChatException::class.java) { replyInArena(hiddenLine("arena-1")) }
+
+        assertThat(error).isNotNull()
+
+        ControllerAdvice(socket).handleMessageException(error, SimpMessageHeaderAccessor.create(), mock(Message::class.java))
+
+        val destination = ArgumentCaptor.forClass(String::class.java)
+        val payload = ArgumentCaptor.forClass(StompExceptionDto::class.java)
+
+        verify(socket).convertAndSend(nn(destination.capture()), nn(payload.capture()))
+
+        assertThat(destination.value).isEqualTo("/topic/user/7/chat/errors")
+        assertThat(payload.value.code).isEqualTo("CHAT_REPLY_UNAVAILABLE")
     }
 }

@@ -118,7 +118,8 @@ class DirectMessageService(
         // people unfriend each other.
         requireCanPost(meId, recipientId, topic)
 
-        val text = postingGuard.check(meId, content, topic)
+        val replyTo = resolveReplyTo(replyToId, conversation.roomKey)
+        val text = postingGuard.check(meId, content, topic, replyTo)
 
         // Read BEFORE the insert. Afterwards the message being sent is itself
         // counted, so the answer would be "already unread" every single time
@@ -133,7 +134,7 @@ class DirectMessageService(
                     lobbyGameId = conversation.roomKey,
                     fromUser = me,
                     toUser = userRepository.findById(recipientId).orElse(null),
-                    replyTo = resolveReplyTo(replyToId, conversation.roomKey),
+                    replyTo = replyTo,
                 ),
             )
 
@@ -288,6 +289,7 @@ class DirectMessageService(
         throw ChatException(StompErrorCode.CHAT_DM_NOT_ALLOWED, refusal.message, topic, fromUserId)
     }
 
+    /** The quoted message, if it is in this thread; the guard refuses it when it is hidden. */
     private fun resolveReplyTo(replyToId: String?, roomKey: String): ChatMessage? {
         if (replyToId == null) return null
 

@@ -59,4 +59,14 @@ enum class StompErrorCode {
      * so the composer's existing banner picks it up with no new plumbing.
      */
     CHAT_DM_NOT_ALLOWED,
+
+    /**
+     * The reply quotes a message a GUILTY CHAT_ABUSE verdict has hidden.
+     *
+     * Refused rather than posted without the quote: the quote is how the
+     * hidden text reached the room again (EG-497), and a reply written to
+     * answer that line may read as something else without it. Sent to the
+     * sender alone, like every chat refusal.
+     */
+    CHAT_REPLY_UNAVAILABLE,
 }

@@ -28,6 +28,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.security.core.Authentication
 import java.util.Date
@@ -334,5 +335,35 @@ class DirectMessageServiceTest {
 
         verify(chatRepository).saveAndFlush(nn(saved.capture()))
         assertThat(saved.value.replyTo).isNull()
+    }
+
+    @Test
+    fun `a reply to a hidden message is refused, and neither side hears it`() {
+        // EG-497: it went out to both sides quoting the line the Tribunal hid.
+        stub()
+
+        val original =
+            ChatMessage(
+                id = UUID.randomUUID(),
+                type = ChatMessageType.PRIVATE,
+                content = "the line the Tribunal judged",
+                lobbyGameId = DirectConversation.roomKeyFor(7L, 9L),
+                hidden = true,
+                hiddenByCaseId = 4242L,
+            )
+
+        given(chatRepository.findById(original.id!!)).willReturn(Optional.of(original))
+
+        assertThatThrownBy { service.sendDirectMessage(authentication, 3L, "agreed", original.id.toString()) }
+            .isInstanceOfSatisfying(ChatException::class.java) {
+                assertThat(it.code.name).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+                assertThat(it.destination).isEqualTo(DirectMessageService.topicFor(7L, 3L))
+                assertThat(it.userId).isEqualTo(7L)
+            }
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        // Nor the inbox row, whose preview would show the refused reply.
+        verify(conversationRepository, never()).save(nn(any(DirectConversation::class.java)))
+        verifyNoInteractions(eventPublisher)
     }
 }

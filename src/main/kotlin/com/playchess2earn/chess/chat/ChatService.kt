@@ -30,7 +30,8 @@ class ChatService(
         userId: Long,
         raw: String,
         topic: String,
-    ): String = postingGuard.check(userId, raw, topic)
+        replyTo: ChatMessage?,
+    ): String = postingGuard.check(userId, raw, topic, replyTo)
 
     /** Persist an in-game message from a player and broadcast it to the players' topic. */
     @Transactional
@@ -55,7 +56,8 @@ class ChatService(
             )
         }
 
-        val text = guard(user.id!!, content, gameChatTopic(gameId))
+        val replyTo = resolveReplyTo(replyToId, gameId)
+        val text = guard(user.id!!, content, gameChatTopic(gameId), replyTo)
 
         val saved =
             chatRepository.saveAndFlush(
@@ -65,7 +67,7 @@ class ChatService(
                     game = game,
                     lobbyGameId = gameId,
                     fromUser = user,
-                    replyTo = resolveReplyTo(replyToId, gameId),
+                    replyTo = replyTo,
                 ),
             )
 
@@ -129,7 +131,8 @@ class ChatService(
                 ApiException(HttpStatus.NOT_FOUND, "Game $gameId not found")
             }
 
-        val text = guard(user.id!!, content, spectatorChatTopic(gameId))
+        val replyTo = resolveReplyTo(replyToId, gameId)
+        val text = guard(user.id!!, content, spectatorChatTopic(gameId), replyTo)
 
         val saved =
             chatRepository.saveAndFlush(
@@ -139,7 +142,7 @@ class ChatService(
                     game = game,
                     lobbyGameId = gameId,
                     fromUser = user,
-                    replyTo = resolveReplyTo(replyToId, gameId),
+                    replyTo = replyTo,
                 ),
             )
 
@@ -169,7 +172,8 @@ class ChatService(
     ) {
         val user = userService.getAuthenticatedUser(authentication)
 
-        val text = guard(user.id!!, content, tournamentChatTopic(tournamentId))
+        val replyTo = resolveRoomReplyTo(replyToId, tournamentId)
+        val text = guard(user.id!!, content, tournamentChatTopic(tournamentId), replyTo)
 
         val saved =
             chatRepository.saveAndFlush(
@@ -178,7 +182,7 @@ class ChatService(
                     content = text,
                     lobbyGameId = tournamentId,
                     fromUser = user,
-                    replyTo = resolveRoomReplyTo(replyToId, tournamentId),
+                    replyTo = replyTo,
                 ),
             )
 
@@ -194,7 +198,8 @@ class ChatService(
      * Load the quoted message, ignoring it unless it is in the same room.
      *
      * Keys on the room rather than the game association, which a tournament
-     * message does not have.
+     * message does not have. Resolved before the guard, which refuses a reply
+     * to a hidden message in its place among the other checks.
      */
     private fun resolveRoomReplyTo(
         replyToId: String?,
@@ -208,7 +213,10 @@ class ChatService(
             ?.takeIf { it.lobbyGameId == roomKey }
     }
 
-    /** Load the quoted message, ignoring it unless it belongs to the same game. */
+    /**
+     * Load the quoted message, ignoring it unless it belongs to the same game.
+     * The guard refuses it when it is hidden.
+     */
     private fun resolveReplyTo(
         replyToId: String?,
         gameId: String,

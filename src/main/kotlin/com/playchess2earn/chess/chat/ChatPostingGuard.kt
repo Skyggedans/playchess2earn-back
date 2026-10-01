@@ -11,9 +11,10 @@ import org.springframework.stereotype.Component
  * ORDER lives in one place rather than two: a person who is muted is told they
  * are muted, not that they are posting too fast.
  *
- * With `chat.limits.enabled` false only the empty check and the mute survive —
- * a blank message is malformed input rather than a limit, and a mute is a
- * Tribunal sentence that a flood-control switch has no business lifting.
+ * With `chat.limits.enabled` false only the empty check, the mute and the
+ * hidden reply survive — a blank message is malformed input rather than a
+ * limit, and a mute and a hidden message are Tribunal verdicts that a
+ * flood-control switch has no business lifting.
  * Everything here is counted per user ACROSS all rooms, so a direct message is
  * not a new surface to evade a limit on.
  */
@@ -23,11 +24,17 @@ class ChatPostingGuard(
     private val limits: ChatLimitsProperties,
     private val chatMuteProvider: ChatMuteProvider,
 ) {
-    /** Returns the text to store, or throws the refusal the sender should see. */
+    /**
+     * Returns the text to store, or throws the refusal the sender should see.
+     *
+     * [replyTo] is the message being answered, as the caller resolved it in
+     * the room.
+     */
     fun check(
         userId: Long,
         raw: String,
         topic: String,
+        replyTo: ChatMessage? = null,
     ): String {
         val content = ChatContentPolicy.normalize(raw)
 
@@ -39,6 +46,21 @@ class ChatPostingGuard(
             throw ChatException(
                 StompErrorCode.CHAT_MUTED,
                 mute.mutedUntil?.let { "Muted until $it" } ?: "Muted",
+                topic,
+                userId,
+            )
+        }
+
+        // A reply to a line the Tribunal hid would carry it back to the room in
+        // its quote (EG-497). After the mute, because the likeliest sender is
+        // that line's author, whom the same verdict muted; before the limiter,
+        // because a refused reply must not charge it — its duplicate window
+        // would turn the same words, sent again without the quote, into
+        // "posting too fast".
+        if (replyTo?.hidden == true) {
+            throw ChatException(
+                StompErrorCode.CHAT_REPLY_UNAVAILABLE,
+                "The message you are replying to is no longer available",
                 topic,
                 userId,
             )
