@@ -168,6 +168,25 @@ class ChatServiceTest {
     }
 
     @Test
+    fun `a room no tournament could have is refused before anything is written`() {
+        // The room key is the destination's own path segment, so a client can
+        // name anything. No tournament id is longer than 16 characters
+        // (tournaments.id); a longer key used to reach the insert and fail it on
+        // chat_messages.lobby_game_id, telling the sender nothing (EG-500).
+        service().sendTournamentMessage(authentication, "A".repeat(16), "hello")
+
+        val error =
+            catchThrowableOfType(ChatException::class.java) {
+                service().sendTournamentMessage(authentication, "A".repeat(17), "hello")
+            }
+
+        assertThat(error.code).isEqualTo(StompErrorCode.CHAT_ROOM_UNKNOWN)
+        assertThat(error.errorDestination).isEqualTo("/topic/user/7/chat/errors")
+
+        verify(chatRepository).saveAndFlush(nn(any(ChatMessage::class.java)))
+    }
+
+    @Test
     fun `the kill switch keeps the empty check and drops the rest`() {
         // A blank message is malformed input, not a limit, so it survives the
         // switch; the length cap and the rate limiter do not.

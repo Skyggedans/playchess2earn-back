@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.migration
 
+import jakarta.persistence.EntityManagerFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.flywaydb.core.Flyway
+import org.hibernate.engine.spi.SessionFactoryImplementor
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.springframework.beans.factory.annotation.Autowired
@@ -54,6 +56,9 @@ class FreshDatabaseMigrationTest {
     @Autowired
     private lateinit var jdbc: JdbcTemplate
 
+    @Autowired
+    private lateinit var entityManagerFactory: EntityManagerFactory
+
     private val hibernateUpdateScript: List<String>
         get() =
             updateScript
@@ -66,9 +71,19 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..126).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..127).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
+
+    private val knownDrift: Set<String>
+        get() =
+            javaClass.classLoader
+                .getResource("db/hibernate-type-drift.txt")!!
+                .readText()
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+                .toSet()
 
     @Test
     fun `Hibernate has nothing to add but the unnamed unique keys it always re-creates`() {
@@ -85,18 +100,48 @@ class FreshDatabaseMigrationTest {
             Regex(
                 """(?i)^alter table (if exists )?\S+ (drop constraint (if exists )?uk[0-9a-z]+|add constraint uk[0-9a-z]+ unique \(.+\));?$""",
             )
-        val knownDrift =
-            javaClass.classLoader
-                .getResource("db/hibernate-type-drift.txt")!!
-                .readText()
-                .lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && !it.startsWith("#") }
-                .toSet()
-
         val unexplained = hibernateUpdateScript.filterNot { it.matches(residue) || it in knownDrift }
 
         assertThat(unexplained).isEmpty()
+    }
+
+    @Test
+    fun `every pinned drift is still one - a fixed column leaves the list`() {
+        // The list is the record of which columns are still narrower than what
+        // is written to them. A line whose ALTER Hibernate no longer wants is a
+        // column somebody fixed, as EG-500 fixed six, and would go on reading as
+        // a live defect.
+        assertThat(knownDrift - hibernateUpdateScript.toSet()).isEmpty()
+    }
+
+    @Test
+    fun `every column an entity declares as text is text`() {
+        // The one type mismatch neither check above can see. Hibernate compares
+        // a `columnDefinition = "text"` column by type alone, and to Postgres'
+        // driver varchar and text are the same type, so a column the bootstrap
+        // or a migration left at varchar(255) validates, and the update script
+        // stays silent. games.sans was exactly that until V127 (EG-500): the
+        // entity could have said text for ever without a single game getting
+        // past move 30.
+        val declared = mutableSetOf<String>()
+
+        entityManagerFactory.unwrap(SessionFactoryImplementor::class.java).mappingMetamodel.forEachEntityDescriptor { entity ->
+            entity.forEachSelectable { _, column ->
+                if (column.columnDefinition.equals("text", ignoreCase = true)) {
+                    declared += "${column.containingTableExpression}.${column.selectionExpression}"
+                }
+            }
+        }
+
+        val text =
+            jdbc
+                .queryForList(
+                    "SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND data_type = 'text'",
+                    String::class.java,
+                ).toSet()
+
+        assertThat(declared).contains("games.sans", "game_rounds.sans", "tribunal_votes.rationale")
+        assertThat(declared - text).isEmpty()
     }
 
     @Test

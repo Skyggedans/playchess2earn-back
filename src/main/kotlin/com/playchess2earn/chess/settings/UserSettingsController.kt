@@ -18,6 +18,6 @@ class UserSettingsController(
     @PutMapping
     fun update(
         authentication: Authentication,
-        @RequestBody dto: @Valid UserSettingsDto,
+        @Valid @RequestBody dto: UserSettingsDto,
     ): UserSettingsDto = userSettingsService.update(authentication, dto)
 }

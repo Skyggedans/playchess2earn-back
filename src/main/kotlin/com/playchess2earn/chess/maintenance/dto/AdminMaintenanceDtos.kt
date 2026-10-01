@@ -2,6 +2,7 @@ package com.playchess2earn.chess.maintenance.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import jakarta.validation.constraints.Size
 import java.time.Instant
 
 
@@ -10,7 +11,9 @@ data class OpenMaintenanceRequest(
     /** ISO-8601 instant the platform expects to be back. Null promises nothing. */
     @param:JsonProperty("endsAt")
     val endsAt: Instant? = null,
+    /** As long as its column; a longer one failed the save and the wall never went up (EG-500). */
     @param:JsonProperty("note")
+    @field:Size(max = 500, message = "length")
     val note: String? = null,
 )
 

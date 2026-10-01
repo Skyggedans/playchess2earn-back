@@ -151,7 +151,8 @@ class CollusionFinding(
     var reviewedBy: Long? = null,
     @Column(name = "reviewed_at")
     var reviewedAt: Date? = null,
-    @Column(name = "review_note")
+    /** An admin's free text, like [CollusionAddress.note] (EG-500). */
+    @Column(name = "review_note", columnDefinition = "text")
     var reviewNote: String? = null,
 ) : AbstractEntity()
 

@@ -35,7 +35,9 @@ class TribunalCase(
     val accusedNickname: String,
     @Column(name = "reporter_nickname")
     val reporterNickname: String? = null,
-    @Column
+    // Prose, TEXT as its migration declared; the entity used to leave it at
+    // varchar(255), which `ddl-auto: update` then imposed (EG-500).
+    @Column(columnDefinition = "text")
     val evidence: String? = null,
     @Column
     val stake: BigDecimal? = null,
@@ -45,7 +47,7 @@ class TribunalCase(
     @Column
     @Enumerated(EnumType.STRING)
     val verdict: Verdict? = null,
-    @Column(name = "penalty_summary")
+    @Column(name = "penalty_summary", columnDefinition = "text")
     val penaltySummary: String? = null,
     @Column(name = "opened_at")
     val openedAt: Date? = null,

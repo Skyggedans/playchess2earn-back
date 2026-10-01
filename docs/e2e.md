@@ -4,7 +4,8 @@
 the boot jar; `e2e` boots that jar on the runner — a real Postgres and Redis
 as service containers, two service accounts provisioned at boot — and plays
 `e2e/rematch.js` against it with k6, over REST and raw STOMP, the way a client
-plays. It runs on every push to `main` and every pull request, after `test`.
+plays, then a whole real game (`e2e/long-game.js`, below). It runs on every
+push to `main` and every pull request, after `test`.
 
 What it reaches that the suite cannot: a whole application context (there is
 no `@SpringBootTest` in the repo), the WebSocket handshake, the broker, the
@@ -212,6 +213,34 @@ wait "$BLACK_PID"         # black's exit code is the verdict on the backend's si
 scripts/e2e-stack.sh down
 ```
 
+## The long game
+
+`e2e/long-game.js` plays Kasparov - Topalov, Wijk aan Zee 1999 between the two
+service accounts, all 87 plies, as fast as the frames come, and black resigns
+after 44.Qa7. Every move writes the game's whole SAN list into `games.sans` and
+`game_rounds.sans`; both were varchar(255), so the 62nd ply (31...Kxa3, where
+the list passes 255 characters) failed on save, nobody was told, and the game
+could not go on (EG-500). Three-move scenarios never get near it.
+
+Each ply's frame must carry that ply's SAN; at the end the run reads the record
+back: `GET /game/{id}/rounds` (round 1, `RESIGN`, white, the 87 moves in order)
+and `POST /game/pgn`, whose movetext is `game_rounds.sans` as stored. The CI
+step gives it its own `CLOCK_MS` of ten minutes — the job's 4000 is
+rematch.js's, and this run is about the record, not the clock. Against the dev
+stack, as for rematch.js:
+
+```bash
+docker run --rm -i --network host \
+  -e HTTP_URL=http://localhost:8080 \
+  -e SERVICE_ACCOUNTS="$(grep '^SERVICE_ACCOUNTS=' .env | cut -d= -f2- | tr -d '"')" \
+  grafana/k6:1.8.1 run --quiet - < e2e/long-game.js
+```
+
+Against the build before the fix it stalls by name: `still waiting for step
+"ply 62 (Kxa3)"`, and the application log has `value too long for type
+character varying(255)` under "Unhandled exception from message handler
+method".
+
 ## The staked series (money on, both sides in k6)
 
 `e2e/staked-rematch.js` plays both sides of a $10 board between two ordinary
@@ -265,6 +294,6 @@ refuses a database with more than ten users. `scripts/e2e-stack.sh` passes
 ## Related
 
 `scripts/canary.sh` plays the first half of this scenario against production
-after a deploy (`docs/deploy-canary.md`); `e2e/rematch.js` and
-`scripts/canary.js` carry the same STOMP helpers by hand, on purpose — a
-shared module would tie the deploy gate to this file.
+after a deploy (`docs/deploy-canary.md`); `e2e/rematch.js`, `e2e/long-game.js`
+and `scripts/canary.js` carry the same STOMP helpers by hand, on purpose — a
+shared module would tie the deploy gate to these files.

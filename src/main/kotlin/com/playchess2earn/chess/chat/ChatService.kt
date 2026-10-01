@@ -172,6 +172,13 @@ class ChatService(
     ) {
         val user = userService.getAuthenticatedUser(authentication)
 
+        // The room key is the destination's own path segment, so a client can
+        // name anything; one no tournament could have is refused before it
+        // reaches the insert, where it used to fail on the room column (EG-500).
+        if (tournamentId.length > TOURNAMENT_ID_MAX_LENGTH) {
+            throw ChatException(StompErrorCode.CHAT_ROOM_UNKNOWN, "No such room", tournamentChatTopic(tournamentId), user.id)
+        }
+
         val replyTo = resolveRoomReplyTo(replyToId, tournamentId)
         val text = guard(user.id!!, content, tournamentChatTopic(tournamentId), replyTo)
 
@@ -271,5 +278,8 @@ class ChatService(
         private const val TOPIC_GAME_ID_CHAT = "/topic/game/%s/chat"
         private const val TOPIC_GAME_ID_CHAT_SPECTATORS = "/topic/game/%s/chat/spectators"
         private const val TOPIC_TOURNAMENT_CHAT = "/topic/tournament/%s/chat"
+
+        /** The width of tournaments.id; generated ids are 12. */
+        private const val TOURNAMENT_ID_MAX_LENGTH = 16
     }
 }

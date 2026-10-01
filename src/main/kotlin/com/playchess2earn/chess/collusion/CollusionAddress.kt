@@ -55,8 +55,8 @@ class CollusionAddress(
     var degree: Int = 0,
     @Column(nullable = false)
     var suppressed: Boolean = false,
-    /** Set when a human overrode the automatic call, and why. */
-    @Column
+    /** Set when a human overrode the automatic call, and why — free text, so `text` (EG-500). */
+    @Column(columnDefinition = "text")
     var note: String? = null,
     @Column(name = "first_seen_at")
     var firstSeenAt: Instant? = null,

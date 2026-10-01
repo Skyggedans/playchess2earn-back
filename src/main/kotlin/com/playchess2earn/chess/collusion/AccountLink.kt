@@ -98,7 +98,9 @@ class AccountLink(
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     val source: AccountLinkSource,
-    @Column(name = "detail_value", nullable = false)
+    // text: a session fingerprint is `ip|user-agent`, up to 1070 characters
+    // now that a session keeps 1024 of its User-Agent (EG-500).
+    @Column(name = "detail_value", nullable = false, columnDefinition = "text")
     val detailValue: String = "",
     @Column(nullable = false)
     var weight: Double = 0.0,

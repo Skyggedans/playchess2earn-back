@@ -41,7 +41,9 @@ class GameNarrativeService(
             return GameNarrativeDto(status = status)
         }
 
-        val language = lang?.takeIf { it.isNotBlank() } ?: DEFAULT_LANG
+        // An anonymous query string, bound for the prompt, the cache key and a
+        // varchar(255): anything but a language tag reads as English (EG-500).
+        val language = lang?.takeIf { LANGUAGE_TAG.matches(it) } ?: DEFAULT_LANG
         val cached = analysis.narrativeText
 
         if (!cached.isNullOrBlank() && analysis.narrativeLang == language) {
@@ -134,5 +136,8 @@ class GameNarrativeService(
         private const val STATUS_READY = "READY"
         private const val STATUS_FAILED = "FAILED"
         private const val DEFAULT_LANG = "en"
+
+        /** `en`, `pt-BR`, `zh-Hant`: a language and an optional region or script. */
+        private val LANGUAGE_TAG = Regex("[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
     }
 }

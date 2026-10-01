@@ -18,7 +18,8 @@ class Complaint(
     @Column
     val nickname: String,
 
-    @Column
+    /** As long as ComplaintCreateDto accepts (EG-500). */
+    @Column(length = 500)
     val reason: String,
 
     @Column

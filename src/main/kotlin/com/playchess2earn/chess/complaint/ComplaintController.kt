@@ -3,6 +3,7 @@ package com.playchess2earn.chess.complaint
 import com.playchess2earn.chess.complaint.dto.ComplaintCreateDto
 import com.playchess2earn.chess.complaint.dto.ComplaintDto
 import com.playchess2earn.chess.complaint.dto.ComplaintUpdateDto
+import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 
@@ -20,7 +21,7 @@ class ComplaintController(
 
     @PostMapping
     fun createComplaint(
-        authentication: Authentication, @RequestBody createDto: ComplaintCreateDto
+        authentication: Authentication, @Valid @RequestBody createDto: ComplaintCreateDto
     ) {
         complaintService.create(authentication, createDto)
     }

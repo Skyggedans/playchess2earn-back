@@ -176,7 +176,8 @@ class Tournament(
     val sponsorFunderUserId: Long? = null,
     @Column(name = "sponsor_name")
     val sponsorName: String? = null,
-    @Column(name = "sponsor_logo_url")
+    /** As wide as sponsors.logo_url, which the brand path copies here (EG-500). */
+    @Column(name = "sponsor_logo_url", length = 512)
     val sponsorLogoUrl: String? = null,
     @Column(name = "sponsor_accent", length = 16)
     val sponsorAccent: String? = null,

@@ -26,7 +26,8 @@ class DeviceToken(
     @Column(name = "user_id", nullable = false)
     val userId: Long,
 
-    @Column(nullable = false)
+    /** The 512 V25 declared, which `ddl-auto: update` had narrowed to 255 (EG-500). */
+    @Column(nullable = false, length = 512)
     val token: String,
 
     @Enumerated(EnumType.STRING)

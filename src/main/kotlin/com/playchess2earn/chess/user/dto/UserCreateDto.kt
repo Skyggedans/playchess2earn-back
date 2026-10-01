@@ -13,6 +13,10 @@ data class UserCreateDto(
     @param:JsonProperty("email")
     @field:Email(message = "notEmail")
     @field:NotEmpty(message = "required")
+    // RFC 5321's limit, which nothing longer can be delivered under; @Email
+    // alone lets 320 through, and past 255 the sign-up failed with a 409
+    // (EG-500).
+    @field:Size(max = 254, message = "length")
     val email: String,
 
     @param:JsonProperty("nickname")

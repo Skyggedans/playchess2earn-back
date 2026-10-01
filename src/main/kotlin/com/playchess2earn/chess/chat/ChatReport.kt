@@ -42,7 +42,8 @@ class ChatReport(
     val reporterNickname: String,
     @Column(name = "accused_nickname", nullable = false)
     val accusedNickname: String,
-    @Column(name = "reason")
+    /** As long as ChatReportCreateDto accepts (EG-500). */
+    @Column(name = "reason", length = 500)
     val reason: String? = null,
     /** The Tribunal case this report opened, or null when one already stood. */
     @Column(name = "case_id")

@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.PostgresRepositoryTest
+import com.playchess2earn.chess.acceptedLength
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.tournament.dto.TournamentCreateDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -234,6 +236,18 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         assertThat(live).extracting<String> { it.slug }.containsExactly("scheduled")
     }
 
+    @Test
+    fun `a credited sponsor's logo URL is stored as long as the create form accepts it`() {
+        // The brand path copies sponsors.logo_url, which is 512 wide; the
+        // credit-only path stores what the organizer sent. At the default 255
+        // either one could fail the whole create with a 409 (EG-500).
+        val logo = "https://cdn.example.com/brands/".padEnd(acceptedLength(TournamentCreateDto::class, "sponsorLogoUrl"), 'x')
+
+        val id = save(tournament(sponsorName = "Nordwing", sponsorLogoUrl = logo)).id
+
+        assertThat(tournaments.findById(id).get().sponsorLogoUrl).isEqualTo(logo).hasSizeGreaterThan(255)
+    }
+
     private fun save(tournament: Tournament): Tournament = tournaments.saveAndFlush(tournament).also { entityManager.clear() }
 
     private fun schedule(
@@ -275,6 +289,7 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         startsAt: Instant = noon,
         durationMins: Int = 60,
         sponsorName: String? = null,
+        sponsorLogoUrl: String? = null,
     ) = Tournament(
         name = name,
         slug = slug,
@@ -289,6 +304,7 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         durationMins = durationMins,
         prizeModel = prizeModel,
         sponsorName = sponsorName,
+        sponsorLogoUrl = sponsorLogoUrl,
     )
 
     private fun user(nickname: String) =

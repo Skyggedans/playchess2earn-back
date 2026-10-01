@@ -7,12 +7,17 @@ import com.playchess2earn.chess.crypto.CryptoWithdrawalFeeMode
 import com.playchess2earn.chess.crypto.CryptoWithdrawalStatus
 import com.playchess2earn.chess.shared.kyc.KycStatus
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
 data class CryptoWithdrawalRequestDto(
     val network: CryptoNetwork,
     val token: CryptoToken,
+    // No address on either network is longer than 44 characters; 64 is the
+    // width V37 declared. Past 255 the request failed with a 409 after the
+    // e-mail code had been spent (EG-500).
     @field:NotBlank
+    @field:Size(max = 64, message = "length")
     val toAddress: String,
     val amount: BigDecimal,
     /**
@@ -26,7 +31,9 @@ data class CryptoWithdrawalRequestDto(
 )
 
 data class CryptoWithdrawalRejectDto(
+    /** Shown to the player; held to its column's width (EG-500). */
     @field:NotBlank
+    @field:Size(max = 255, message = "length")
     val reason: String,
 )
 

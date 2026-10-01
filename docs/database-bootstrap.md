@@ -58,8 +58,8 @@ V2's `fk_moves_round`, `fk_game_recording_round`, `uq_game_recording_round` and
 
 | Test | Proves |
 | --- | --- |
-| `MigrateFromEmptyDatabaseRawTest` | V1..V126 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
-| `FreshDatabaseMigrationTest` | The Spring Boot slice boots Flyway then Hibernate with `ddl-auto=validate`; the update script Hibernate would run contains only the `uk<hash>` unique keys it re-creates on every boot and the column-type rewrites pinned in `hibernate-type-drift.txt`; 71 sequences with increment 50; the puzzle seed and its sequence; the CHECK lists the chain owns. |
+| `MigrateFromEmptyDatabaseRawTest` | V1..V127 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
+| `FreshDatabaseMigrationTest` | The Spring Boot slice boots Flyway then Hibernate with `ddl-auto=validate`; the update script Hibernate would run contains only the `uk<hash>` unique keys it re-creates on every boot and the column-type rewrites pinned in `hibernate-type-drift.txt`, and every pinned rewrite still happens (a fixed column leaves the list); every column an entity declares `text` is text; 72 sequences with increment 50; the puzzle seed and its sequence; the CHECK lists the chain owns. |
 | `AppliedMigrationChecksumsTest` | Every migration on the classpath is pinned and unchanged. |
 
 Run them alone with
@@ -81,11 +81,18 @@ Run them alone with
   `ddl-auto: update` ALTERs a column to the entity's type at boot, so a
   migration that says `VARCHAR(45)` for a column the entity leaves at the
   default gets `varchar(255)` on every database anyway — and a migration that
-  says `TEXT` gets `varchar(255)` too, which is a narrowing. The 44 columns
-  where this has already happened are listed in
-  `src/test/resources/db/hibernate-type-drift.txt`; a new one fails
+  says `TEXT` gets `varchar(255)` too, which is a narrowing. The 38 columns
+  where this still happens are listed in
+  `src/test/resources/db/hibernate-type-drift.txt` (EG-500's V127 took the
+  six narrowings that data could reach off it); a new one fails
   `FreshDatabaseMigrationTest`, and the fix is to align one side, not to
   extend the list.
+- A column the entity declares `columnDefinition = "text"` needs its migration
+  to make it text. Hibernate compares such a column by type alone, and to the
+  driver varchar and text are one type: it never widens a varchar(255) to it,
+  and its update script says nothing. `FreshDatabaseMigrationTest` checks each
+  one on the migrated schema. A `length = N` column has no such blind spot —
+  Hibernate compares the length and ALTERs it at boot.
 
 ## Operating notes
 
@@ -93,14 +100,14 @@ Run them alone with
   `Executing SQL callback: beforeMigrate - bootstrap hibernate owned tables`,
   a burst of `WARN … column "…" already exists, skipping` lines (Postgres
   notices from `ADD COLUMN IF NOT EXISTS`, harmless), then
-  `Successfully applied 126 migrations`. Start **one** replica first
+  `Successfully applied 127 migrations`. Start **one** replica first
   (`--scale pc2e=1`); the second replica's callback blocks on the advisory lock
   and returns.
-- Verification, as of V126 (the table and puzzle counts measured 2026-09-30 at
-  V124 on an empty Postgres 18; V125 and V126 add no table. The history count
+- Verification, as of V127 (the table and puzzle counts measured 2026-09-30 at
+  V124 on an empty Postgres 18; V125 to V127 add no table. The history count
   grows with every migration, the table count with every new table):
   `SELECT count(*), max(installed_rank) FROM flyway_schema_history`
-  → `126 | 126`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
+  → `127 | 127`; `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
   → 91; `SELECT count(*) FROM puzzles` → 220.
 - A database that was created Hibernate-first with Flyway off (the pre-fix
   workaround) still cannot run the chain from 0: V8 fails on the duplicate

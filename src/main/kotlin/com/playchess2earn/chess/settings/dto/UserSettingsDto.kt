@@ -2,6 +2,7 @@ package com.playchess2earn.chess.settings.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import jakarta.validation.constraints.Size
 
 /** Push/email delivery switches for one notification category. */
 data class ChannelPrefsDto(
@@ -45,9 +46,13 @@ data class UserSettingsDto(
     val recordCameraDefault: Boolean = false,
     @param:JsonProperty("recordScreenDefault")
     val recordScreenDefault: Boolean = false,
+    // Names the client picks from a list, held to their columns' width
+    // (EG-500).
     @param:JsonProperty("pieceSet")
+    @field:Size(max = 255, message = "length")
     val pieceSet: String,
     @param:JsonProperty("boardTheme")
+    @field:Size(max = 255, message = "length")
     val boardTheme: String,
     @param:JsonProperty("challengePolicy")
     val challengePolicy: AudiencePolicy,

@@ -5,6 +5,11 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.Size
 
 
+/**
+ * The profile form. A field with no limit of its own is held to its column's
+ * width, 255: past it the save failed with 409 "That value is already taken"
+ * (EG-500).
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class UserUpdateDto(
     @param:JsonProperty("nickname")
@@ -12,6 +17,7 @@ data class UserUpdateDto(
     val nickname: String? = null,
 
     @param:JsonProperty("country")
+    @field:Size(max = 255, message = "length")
     val country: String? = null,
 
     @param:JsonProperty("bio")
@@ -19,8 +25,10 @@ data class UserUpdateDto(
     val bio: String? = null,
 
     @param:JsonProperty("firstName")
+    @field:Size(max = 255, message = "length")
     val firstName: String? = null,
 
     @param:JsonProperty("lastName")
+    @field:Size(max = 255, message = "length")
     val lastName: String? = null,
 )

@@ -19,7 +19,7 @@ class DeviceController(
     @PostMapping
     fun register(
         authentication: Authentication,
-        @RequestBody dto: @Valid DeviceRegistrationDto,
+        @Valid @RequestBody dto: DeviceRegistrationDto,
     ) = deviceService.register(authentication, dto)
 
     @DeleteMapping("/{token}")

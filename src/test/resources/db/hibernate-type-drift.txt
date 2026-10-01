@@ -10,14 +10,15 @@
 # (usually add @Column(length/precision/columnDefinition) to the entity, or
 # match the entity in the migration) rather than extending this list.
 #
-# Several of these are narrowings and are real defects waiting for data:
-# tribunal_cases.evidence / penalty_summary and tribunal_votes.rationale were
-# declared TEXT and are varchar(255) in practice; auth_sessions.user_agent was
-# VARCHAR(1024); game_rounds.fen / sans were TEXT. Any value over 255 characters
-# fails with "value too long for type character varying(255)".
+# The narrowings among them were real defects -- any value over 255 characters
+# failed with "value too long for type character varying(255)". EG-500 (V127)
+# fixed every one that data could reach: the tribunal texts, game_rounds.sans,
+# auth_sessions.user_agent, device_tokens.token. game_rounds.fen is still TEXT
+# in V2 and varchar(255) here, and stays: a FEN is at most ~110 characters.
+# Every other line is a widening (a migration declared less than 255, or a
+# smaller numeric precision) and costs nothing.
 alter table if exists account_link_clusters alter column cluster_key set data type varchar(255);
 alter table if exists auth_sessions alter column ip_address set data type varchar(255);
-alter table if exists auth_sessions alter column user_agent set data type varchar(255);
 alter table if exists balance_transactions alter column amount set data type numeric(38,2);
 alter table if exists balance_transactions alter column balance_after set data type numeric(38,2);
 alter table if exists balance_transactions alter column currency set data type varchar(255);
@@ -30,7 +31,6 @@ alter table if exists crypto_addresses alter column derivation_path set data typ
 alter table if exists crypto_deposits alter column block_hash set data type varchar(255);
 alter table if exists crypto_deposits alter column from_address set data type varchar(255);
 alter table if exists crypto_withdrawals alter column to_address set data type varchar(255);
-alter table if exists device_tokens alter column token set data type varchar(255);
 alter table if exists direct_conversations alter column room_key set data type varchar(255);
 alter table if exists fairplay_refunds alter column clawed_back_amount set data type numeric(38,2);
 alter table if exists fairplay_refunds alter column fee_amount set data type numeric(38,2);
@@ -41,7 +41,6 @@ alter table if exists fairplay_reports alter column stake set data type numeric(
 alter table if exists game_analyses alter column narrative_lang set data type varchar(255);
 alter table if exists game_analyses alter column status set data type varchar(255);
 alter table if exists game_rounds alter column fen set data type varchar(255);
-alter table if exists game_rounds alter column sans set data type varchar(255);
 alter table if exists linked_chess_accounts alter column title set data type varchar(255);
 alter table if exists referral_codes alter column code set data type varchar(255);
 alter table if exists referrals alter column code set data type varchar(255);
@@ -51,11 +50,8 @@ alter table if exists referral_visits alter column code set data type varchar(25
 alter table if exists referral_visits alter column visitor_key set data type varchar(255);
 alter table if exists tournament_visits alter column tournament_id set data type varchar(255);
 alter table if exists tournament_visits alter column visitor_key set data type varchar(255);
-alter table if exists tribunal_cases alter column evidence set data type varchar(255);
-alter table if exists tribunal_cases alter column penalty_summary set data type varchar(255);
 alter table if exists tribunal_cases alter column stake set data type numeric(38,2);
 alter table if exists tribunal_moderator_bonds alter column amount_usd set data type numeric(38,2);
-alter table if exists tribunal_votes alter column rationale set data type varchar(255);
 alter table if exists user_balances alter column available_amount set data type numeric(38,2);
 alter table if exists user_balances alter column currency set data type varchar(255);
 alter table if exists user_balances alter column pending_amount set data type numeric(38,2);

@@ -5,6 +5,7 @@ import com.playchess2earn.chess.crypto.CryptoPayoutAddress
 import com.playchess2earn.chess.crypto.CryptoToken
 import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
 data class CryptoPayoutAddressDto(
@@ -26,7 +27,10 @@ data class CryptoAutoWithdrawalRequestDto(
     val thresholdUsd: BigDecimal,
     val network: CryptoNetwork,
     val token: CryptoToken,
+    // Held like a withdrawal's destination: switching the instruction off
+    // stores the address unchecked (EG-500).
     @field:NotBlank
+    @field:Size(max = 64, message = "length")
     val toAddress: String,
 )
 

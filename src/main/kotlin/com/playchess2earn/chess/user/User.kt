@@ -25,7 +25,9 @@ class User(
     val roles: List<UserRole>,
     @Column
     val country: String? = null,
-    @Column
+    // As long as UserUpdateDto accepts; the varchar(255) an unqualified String
+    // gets refused every longer bio (EG-500).
+    @Column(length = 5000)
     val bio: String? = null,
     @Column
     val firstName: String? = null,
@@ -88,7 +90,9 @@ class User(
      */
     @Column
     val emailConfirmedAt: Date? = null,
-    @Column
+    // text: Google's picture URL arrives as it is and can run past a thousand
+    // characters; at varchar(255) that sign-up could never succeed (EG-500).
+    @Column(columnDefinition = "text")
     val avatarUrl: String? = null,
     @Column
     val rating: Int = 1500,

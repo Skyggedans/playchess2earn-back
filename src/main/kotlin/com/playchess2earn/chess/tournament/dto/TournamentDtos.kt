@@ -501,7 +501,11 @@ data class TournamentCreateDto(
      * brand believes it is reconciling.
      */
     val campaignId: Long? = null,
+    /** The credit-only sponsor, held to its column's width (EG-500). */
+    @field:Size(max = 255, message = "length")
     val sponsorName: String? = null,
+    /** As wide as the brand's own logo column, which the brand path copies (EG-500). */
+    @field:Size(max = 512, message = "length")
     val sponsorLogoUrl: String? = null,
     /**
      * `#rrggbb`, lowercased on save — the same rule as the brand kit, so a

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.shared.geo.GeoDecision
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotEmpty
+import jakarta.validation.constraints.Size
 
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -47,5 +48,7 @@ data class GeoNotifyDto(
     @param:JsonProperty("email")
     @field:NotEmpty(message = "required")
     @field:Email(message = "notEmail")
+    // RFC 5321's limit; @Email alone lets 320 through (EG-500).
+    @field:Size(max = 254, message = "length")
     val email: String,
 )

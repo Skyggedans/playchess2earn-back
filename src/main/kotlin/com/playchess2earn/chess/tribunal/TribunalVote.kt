@@ -37,7 +37,9 @@ class TribunalVote(
     @Enumerated(EnumType.STRING)
     val vote: VoteChoice? = null,
 
-    @Column
+    // Prose, TEXT as its migration declared (EG-500): at varchar(255) a
+    // reviewer who explained a vote at length could not seal it.
+    @Column(columnDefinition = "text")
     val rationale: String? = null,
 
     @Column(name = "sealed_at")

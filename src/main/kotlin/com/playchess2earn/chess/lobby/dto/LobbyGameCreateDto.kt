@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
 
@@ -53,6 +54,8 @@ data class LobbyGameCreateDto(
     @param:JsonProperty("type")
     val type: GameType,
 
+    /** No nickname is wider than the column it is stored in; past it the posting failed with a 409 (EG-500). */
     @param:JsonProperty("nicknameToChallenge")
+    @field:Size(max = 255, message = "length")
     val nicknameToChallenge: String? = null,
 )

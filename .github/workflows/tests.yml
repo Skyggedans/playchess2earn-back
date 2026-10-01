@@ -216,7 +216,8 @@ jobs:
   # Postgres and Redis, two service accounts provisioned at boot, and one
   # scripted board — a resignation, a rematch, a second round, a clock running
   # out, a third round nobody plays — played over REST and raw STOMP by k6
-  # (e2e/rematch.js). What `test`
+  # (e2e/rematch.js), then a real 44-move game to its end (e2e/long-game.js).
+  # What `test`
   # cannot reach: a whole application context, the WebSocket handshake, the
   # broker, the @Scheduled timer sweep, and the frames as a client receives
   # them. A red run names the step it was waiting for and tails the log.
@@ -370,6 +371,16 @@ jobs:
 
       - name: Play the scenario
         run: k6 run --quiet e2e/rematch.js
+
+      - name: Play a long game
+        # Kasparov - Topalov 1999 to the resignation, 87 plies. Every move
+        # writes the game's whole SAN list, and a column too narrow for it
+        # stopped production games around move 30 while every three-move
+        # scenario passed (EG-500). Its own clock; the job's CLOCK_MS is
+        # rematch.js's.
+        env:
+          CLOCK_MS: '600000'
+        run: k6 run --quiet e2e/long-game.js
 
       - name: Play the staked series
         # Two ordinary players — the service accounts play only each other and

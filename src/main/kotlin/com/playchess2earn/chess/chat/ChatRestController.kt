@@ -2,6 +2,7 @@ package com.playchess2earn.chess.chat
 
 import com.playchess2earn.chess.chat.dto.ChatReportCreateDto
 import com.playchess2earn.chess.chat.dto.StompChatMessageDto
+import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
@@ -49,7 +50,7 @@ class ChatRestController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun report(
         authentication: Authentication,
-        @RequestBody report: ChatReportCreateDto,
+        @Valid @RequestBody report: ChatReportCreateDto,
     ) {
         chatReportService.report(authentication, report.messageId, report.reason)
     }

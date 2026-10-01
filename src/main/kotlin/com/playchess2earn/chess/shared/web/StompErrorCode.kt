@@ -83,4 +83,12 @@ enum class StompErrorCode {
      * sender alone, like every chat refusal.
      */
     CHAT_REPLY_UNAVAILABLE,
+
+    /**
+     * The room named cannot be a tournament's: no tournament id is longer than
+     * 16 characters. Only a hand-made client gets here — the app posts to rooms
+     * it has read — and the refusal keeps the key from the insert, where it
+     * used to fail on the room column without a word to the sender (EG-500).
+     */
+    CHAT_ROOM_UNKNOWN,
 }

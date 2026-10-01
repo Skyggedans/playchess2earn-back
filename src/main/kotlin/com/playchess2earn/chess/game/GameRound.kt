@@ -45,7 +45,8 @@ class GameRound(
      */
     @Column(name = "start_fen")
     var startFen: String? = null,
-    @Column
+    /** The round's whole SAN list, as on [Game.sans] — and text for the same reason (EG-500). */
+    @Column(columnDefinition = "text")
     var sans: String? = null,
     @Column
     var halfMoves: Int = 0,

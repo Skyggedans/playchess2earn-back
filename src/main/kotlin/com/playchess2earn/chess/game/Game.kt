@@ -42,7 +42,10 @@ class Game(
     val lobby: LobbyGame,
     @Column
     val fen: String? = null,
-    @Column
+    // The whole SAN list, written again on every move and read back to rebuild
+    // the board. text: the varchar(255) an unqualified String gets ran out
+    // around move 30, and the next move could not be saved (EG-500).
+    @Column(columnDefinition = "text")
     val sans: String? = null,
     @Column
     val halfMoves: Int = 0,

@@ -36,7 +36,8 @@ class AuthSession(
     @Column(name = "device_name")
     val deviceName: String? = null,
 
-    @Column(name = "user_agent")
+    /** As much as SessionService keeps; at the default 255, a longer one failed the sign-in (EG-500). */
+    @Column(name = "user_agent", length = 1024)
     val userAgent: String? = null,
 
     @Column(name = "ip_address")
