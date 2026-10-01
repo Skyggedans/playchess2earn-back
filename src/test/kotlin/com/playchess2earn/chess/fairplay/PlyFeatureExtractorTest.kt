@@ -175,6 +175,25 @@ class PlyFeatureExtractorTest {
     }
 
     @Test
+    fun `a crazyhouse ply counts the drops among its legal moves`() {
+        // After 1.e4 d5 2.exd5 Qxd5 white has 29 moves on the board and a pawn
+        // for any of 33 squares; after 3.P@e3 black has 47 and 32 (dartchess's
+        // counts). Without the drops a ply with one board move and a hand full
+        // of drops would read as forced.
+        val drops = listOf("e2e4", "d7d5", "e4d5", "d8d5", "P@e3", "P@e4")
+
+        val features =
+            extract(
+                moves = moves(ucis = drops),
+                analyses = analyses(count = drops.size),
+                variant = GameVariant.CRAZY_HOUSE,
+            )!!
+
+        assertThat(features[4].legalMoves).isEqualTo(29 + 33)
+        assertThat(features[5].legalMoves).isEqualTo(47 + 32)
+    }
+
+    @Test
     fun `a round with no moves has nothing to describe`() {
         assertThat(extract(moves = emptyList(), analyses = emptyList())).isNull()
     }

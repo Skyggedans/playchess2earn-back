@@ -4,6 +4,7 @@ import com.playchess2earn.chess.analysis.GameMoveAnalysis
 import com.playchess2earn.chess.game.GameMove
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.LichessMapper
+import com.playchess2earn.chess.game.legalDropCount
 import com.playchess2earn.chess.game.play
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
@@ -42,11 +43,14 @@ class PlyFeatureExtractor(
         val analysisByPly = analyses.associateBy { it.ply }
 
         return try {
-            val game = LichessGame.create(lichessMapper.mapToLichessVariant(variant))
+            val lichessVariant = lichessMapper.mapToLichessVariant(variant)
+            val game = LichessGame.create(lichessVariant)
 
             moves.mapIndexed { index, move ->
                 val ply = index + 1
-                val legalMoves = game.legalMovesUci.size
+                // The wrapper's list holds board moves only; a crazyhouse ply
+                // with one board move and a hand to drop from is not forced.
+                val legalMoves = game.legalMovesUci.size + game.legalDropCount(lichessVariant)
                 val isInCheck = game.checkSquare().isPresent
                 val isCapture = game.getPieceAt(squareOf(move.toSquare)).isPresent
                 val isSoleRecapture = isCapture && isSoleRecaptureOf(game, moves.getOrNull(index - 1), move)
