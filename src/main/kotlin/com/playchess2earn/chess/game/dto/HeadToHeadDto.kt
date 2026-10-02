@@ -16,6 +16,8 @@ data class HeadToHeadDto(
     val blackNickname: String? = null,
     val whiteScore: Double = 0.0,
     val blackScore: Double = 0.0,
+    val matchWhiteScore: Int? = null,
+    val matchBlackScore: Int? = null,
     /** Boards behind the score, which is more than [rounds] lists. */
     val boards: Int = 0,
     val rounds: List<HeadToHeadRoundDto> = emptyList(),
@@ -42,4 +44,5 @@ data class HeadToHeadRoundDto(
     val whiteRatingDelta: Int? = null,
     val blackRatingAfter: Int? = null,
     val blackRatingDelta: Int? = null,
+    val annulled: Boolean = false,
 )

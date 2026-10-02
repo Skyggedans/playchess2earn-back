@@ -81,11 +81,26 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
         board("m1", 2, winner = GameSide.WHITE, at = "2026-09-01T10:30:00Z", seats = rook to zoe)
 
         val boards = h2h.findBoards(zoe.id!!, rook.id!!, GameStatus.FINISHED, PageRequest.of(0, 20))
-        val tally = h2h.tally(zoe.id!!, rook.id!!, GameStatus.FINISHED)
+        val outcomes = h2h.findOutcomes(zoe.id!!, rook.id!!, GameStatus.FINISHED)
 
         assertThat(boards.map { it.roundNumber to it.whitePlayerId }).containsExactly(2 to rook.id, 1 to zoe.id)
-        assertThat(tally.single { it.whitePlayerId == zoe.id }.boards).isEqualTo(1)
-        assertThat(tally.single { it.whitePlayerId == rook.id }.boards).isEqualTo(1)
+        assertThat(outcomes.map { it.whitePlayerId to it.blackPlayerId })
+            .containsExactlyInAnyOrder(zoe.id to rook.id, rook.id to zoe.id)
+    }
+
+    @Test
+    fun `an annulled board says so, in the listing and in the outcomes`() {
+        match("m1", white = zoe, black = rook)
+        board("m1", 1, winner = GameSide.WHITE, at = "2026-09-01T10:00:00Z", annulledBy = 31L)
+
+        val row = h2h.findBoards(zoe.id!!, rook.id!!, GameStatus.FINISHED, PageRequest.of(0, 20)).single()
+        val outcome = h2h.findOutcomes(zoe.id!!, rook.id!!, GameStatus.FINISHED).single()
+
+        assertThat(row.annulledByCaseId).isEqualTo(31L)
+        assertThat(outcome.annulledByCaseId).isEqualTo(31L)
+        assertThat(outcome.gameId).isEqualTo("m1")
+        assertThat(outcome.status).isEqualTo(GameStatus.RESIGN)
+        assertThat(outcome.winnerSide).isEqualTo(GameSide.WHITE)
     }
 
     @Test
@@ -128,7 +143,7 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
         board("m1", 1, winner = null, status = GameStatus.PROGRESS, at = "2026-09-01T10:00:00Z")
 
         assertThat(h2h.findBoards(zoe.id!!, rook.id!!, GameStatus.FINISHED, PageRequest.of(0, 20))).isEmpty()
-        assertThat(h2h.tally(zoe.id!!, rook.id!!, GameStatus.FINISHED)).isEmpty()
+        assertThat(h2h.findOutcomes(zoe.id!!, rook.id!!, GameStatus.FINISHED)).isEmpty()
     }
 
     @Test
@@ -142,7 +157,7 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `the tally groups by seat and outcome across both seatings`() {
+    fun `the outcomes cover every board across both seatings`() {
         match("m1", white = zoe, black = rook)
         board("m1", 1, winner = GameSide.WHITE, at = "2026-09-01T10:00:00Z")
         board("m1", 2, winner = GameSide.WHITE, at = "2026-09-01T10:30:00Z")
@@ -151,12 +166,12 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
         match("m2", white = rook, black = zoe)
         board("m2", 1, winner = GameSide.WHITE, at = "2026-09-02T10:00:00Z")
 
-        val tally = h2h.tally(zoe.id!!, rook.id!!, GameStatus.FINISHED)
+        val outcomes = h2h.findOutcomes(zoe.id!!, rook.id!!, GameStatus.FINISHED)
 
-        assertThat(tally.sumOf { it.boards }).isEqualTo(4)
-        assertThat(tally.single { it.whitePlayerId == zoe.id && it.winnerSide == GameSide.WHITE }.boards).isEqualTo(2)
-        assertThat(tally.single { it.whitePlayerId == zoe.id && it.winnerSide == null }.boards).isEqualTo(1)
-        assertThat(tally.single { it.whitePlayerId == rook.id && it.winnerSide == GameSide.WHITE }.boards).isEqualTo(1)
+        assertThat(outcomes).hasSize(4)
+        assertThat(outcomes.count { it.whitePlayerId == zoe.id && it.winnerSide == GameSide.WHITE }).isEqualTo(2)
+        assertThat(outcomes.count { it.whitePlayerId == zoe.id && it.winnerSide == null }).isEqualTo(1)
+        assertThat(outcomes.count { it.whitePlayerId == rook.id && it.winnerSide == GameSide.WHITE }).isEqualTo(1)
     }
 
     @Test
@@ -223,9 +238,12 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
         blackDelta: Int? = null,
         blackAfter: Int? = null,
         seats: Pair<User, User>? = null,
+        annulledBy: Long? = null,
     ) {
         val game = entityManager.find(Game::class.java, gameId)
         val round = GameRound(game = game, number = number, status = status)
+
+        round.annulledByCaseId = annulledBy
 
         seats?.let { (white, black) ->
             round.whitePlayerId = white.id

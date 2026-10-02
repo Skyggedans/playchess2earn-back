@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.chat.ChatModerationService
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
@@ -49,6 +50,7 @@ class TribunalTimeoutTest {
     private val props = TribunalProperties()
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
     private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
+    private val roundAnnulmentService = mock(RoundAnnulmentService::class.java)
 
     private val service =
         TribunalService(
@@ -64,6 +66,7 @@ class TribunalTimeoutTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            roundAnnulmentService,
             props,
         )
 

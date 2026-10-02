@@ -29,7 +29,8 @@ interface HeadToHeadRepository : Repository<GameRound, GameRoundId> {
             r.whiteRatingDelta,
             r.whiteRatingAfter,
             r.blackRatingDelta,
-            r.blackRatingAfter
+            r.blackRatingAfter,
+            r.annulledByCaseId
         )
         from GameRound r
             join r.game g
@@ -62,22 +63,24 @@ interface HeadToHeadRepository : Repository<GameRound, GameRoundId> {
 
     @Query(
         """
-        select new com.playchess2earn.chess.game.HeadToHeadTally(
-            coalesce(r.whitePlayerId, g.lobby.whitePlayer.id),
+        select new com.playchess2earn.chess.game.HeadToHeadOutcome(
+            r.gameId,
+            r.status,
             r.winnerSide,
-            count(r)
+            coalesce(r.whitePlayerId, g.lobby.whitePlayer.id),
+            coalesce(r.blackPlayerId, g.lobby.blackPlayer.id),
+            r.annulledByCaseId
         )
         from GameRound r
             join r.game g
         where r.status in :statuses
           and ((g.lobby.whitePlayer.id = :playerId and g.lobby.blackPlayer.id = :opponentId)
             or (g.lobby.whitePlayer.id = :opponentId and g.lobby.blackPlayer.id = :playerId))
-        group by coalesce(r.whitePlayerId, g.lobby.whitePlayer.id), r.winnerSide
         """
     )
-    fun tally(
+    fun findOutcomes(
         playerId: Long,
         opponentId: Long,
         statuses: List<GameStatus>,
-    ): List<HeadToHeadTally>
+    ): List<HeadToHeadOutcome>
 }

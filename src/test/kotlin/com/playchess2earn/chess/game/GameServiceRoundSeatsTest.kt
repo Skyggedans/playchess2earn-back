@@ -182,4 +182,16 @@ class GameServiceRoundSeatsTest {
         assertThat(rounds.map { it.whitePlayerNickname }).containsExactly("alice", "bob")
         assertThat(rounds.map { it.blackPlayerNickname }).containsExactly("bob", "alice")
     }
+
+    @Test
+    fun `a round a fair-play verdict annulled says so in the list`() {
+        val game = board(round = 2)
+        val round1 = GameRound(game = game, number = 1, status = GameStatus.RESIGN).also { it.annulledByCaseId = 31L }
+        val round2 = GameRound(game = game, number = 2, status = GameStatus.START)
+
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game))
+        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("g1")).willReturn(listOf(round1, round2))
+
+        assertThat(service.getRounds("g1").map { it.annulled }).containsExactly(true, false)
+    }
 }

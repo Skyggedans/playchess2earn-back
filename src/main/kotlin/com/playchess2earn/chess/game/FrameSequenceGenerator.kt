@@ -43,29 +43,23 @@ class FrameSequenceGenerator(
     ): List<RecordedFrame> {
         val frames = mutableListOf<RecordedFrame>()
         val ordered = rounds.sortedBy { it.number }
-        // Wins by player, not by colour: every rematch swaps the colours
-        // (EG-501), and a win goes with its player into the next round's seat.
-        val wins = mutableMapOf<Long, Int>()
-
         for ((index, round) in ordered.withIndex()) {
             val seats = round.seats
+            // The score a round opens and closes with, counted as the live
+            // board counts it (EG-445): by player through each round's seats —
+            // every rematch swaps the colours (EG-501) — wins only, annulled
+            // rounds out.
             val sequence =
                 RoundSequence(
                     game = game,
                     round = round,
                     seats = seats,
-                    whiteScore = seats.whitePlayerId?.let { wins[it] } ?: 0,
-                    blackScore = seats.blackPlayerId?.let { wins[it] } ?: 0,
+                    opening = scoreOf(ordered.take(index), seats),
+                    closing = scoreOf(ordered.take(index + 1), seats),
                     isLast = index == ordered.lastIndex,
                 )
 
             frames += sequence.frames()
-
-            if (round.status in GameStatus.FINISHED) {
-                round.winnerSide
-                    ?.let { seats.playerIdOf(it) }
-                    ?.let { winner -> wins[winner] = (wins[winner] ?: 0) + 1 }
-            }
 
             if (index < ordered.lastIndex) {
                 frames += sequence.rematchOffer()
@@ -83,8 +77,8 @@ class FrameSequenceGenerator(
         private val game: Game,
         private val round: GameRound,
         private val seats: RoundSeats,
-        private val whiteScore: Int,
-        private val blackScore: Int,
+        private val opening: Pair<Int, Int>,
+        private val closing: Pair<Int, Int>,
         private val isLast: Boolean,
     ) {
         private val topic = String.format(TOPIC_GAME_ID, game.id)
@@ -203,8 +197,8 @@ class FrameSequenceGenerator(
                 evaluationEngine = null,
                 whitePlayerTime = game.lobby.time,
                 blackPlayerTime = game.lobby.time,
-                whitePlayerScore = whiteScore,
-                blackPlayerScore = blackScore,
+                whitePlayerScore = opening.first,
+                blackPlayerScore = opening.second,
                 whiteRatingDelta = null,
                 blackRatingDelta = null,
                 stakeAmount = null,
@@ -221,8 +215,8 @@ class FrameSequenceGenerator(
                 winnerSide = round.winnerSide,
                 conclusionReason = round.conclusionReason,
                 concludedBy = round.concludedBy,
-                whitePlayerScore = whiteScore + if (round.winnerSide == GameSide.WHITE) 1 else 0,
-                blackPlayerScore = blackScore + if (round.winnerSide == GameSide.BLACK) 1 else 0,
+                whitePlayerScore = closing.first,
+                blackPlayerScore = closing.second,
                 whiteRatingDelta = round.whiteRatingDelta ?: game.whiteRatingDelta.takeIf { isLast },
                 blackRatingDelta = round.blackRatingDelta ?: game.blackRatingDelta.takeIf { isLast },
                 stakeAmount = game.stakeAmount.takeIf { isLast },
@@ -273,6 +267,16 @@ class FrameSequenceGenerator(
                 dest = topic,
                 frame = objectMapper.writeValueAsString(payload),
             )
+    }
+
+    /** The series score after [rounds], as `ws` to `bs` for a board seated as [seats]. */
+    private fun scoreOf(
+        rounds: List<GameRound>,
+        seats: RoundSeats,
+    ): Pair<Int, Int> {
+        val wins = SeriesScore.winsByPlayer(rounds.map { it.outcome })
+
+        return (seats.whitePlayerId?.let { wins[it] } ?: 0) to (seats.blackPlayerId?.let { wins[it] } ?: 0)
     }
 
     /** The lobby with its two players in [seats]' order: the round may have had them the other way round. */

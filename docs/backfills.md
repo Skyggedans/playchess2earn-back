@@ -1,11 +1,13 @@
 # Boot-time repairs: the journal and the dry run
 
-Five things write to the database when a replica starts, before it serves a
+Four things write to the database when a replica starts, before it serves a
 request: the **game-duration** backfill (`duration_ms` for games that ended
-before the stat existed), the **series-score** backfill (matches whose counters
-undercount their rounds, raised — never lowered), the **rating-history** replay
-(once, when no history exists), the **service-account** provisioning (from
-`SERVICE_ACCOUNTS`), and the **puzzle import** (when `PUZZLE_IMPORT_ENABLED`).
+before the stat existed), the **rating-history** replay (once, when no history
+exists), the **service-account** provisioning (from `SERVICE_ACCOUNTS`), and
+the **puzzle import** (when `PUZZLE_IMPORT_ENABLED`). The **series-score**
+backfill that raised undercounted matches is gone (EG-445): the score is now
+recounted from the rounds whenever a round is decided, and its per-colour
+check would have "repaired" every series whose colours alternate (EG-501).
 Each used to run on every start with one log line and a count, no switch, and
 no record of which rows it touched. A wrong candidate query would have
 rewritten rows on a deploy with nothing to show for it and nothing to revert
@@ -25,7 +27,7 @@ boot in a mode, in a transaction, and journals the result.
 
 `BACKFILL_MODE` sets the default for all; `BACKFILL_RUNNERS_<NAME>` overrides
 one — the names are single lowercase words on purpose, so they survive the
-environment: `gameduration`, `seriesscore`, `ratinghistory`, `serviceaccounts`,
+environment: `gameduration`, `ratinghistory`, `serviceaccounts`,
 `puzzleimport`. An empty override is ignored. A boot that does not apply
 everything says so with one WARN line — `DRY_RUN` and `OFF` also stop the
 service-account provisioning and the puzzle import, so on a fresh host the
@@ -41,8 +43,8 @@ own inside the run, so two replicas booting together still race harmlessly:
 the loser's unique-key violation costs it neither that account (the winner
 wrote it) nor the others in its plan.
 
-The log carries the diff too: `Backfill seriesscore | m1 | white: 1 → 2, black:
-0 → 0`, fifty rows and a count of the rest.
+The log carries the diff too: `Backfill gameduration | m1 | durationMs: null →
+612000`, fifty rows and a count of the rest.
 
 ## The journal
 
@@ -100,5 +102,5 @@ word), `plan()` that only reads and returns a `Plan(changes, examined)` with
 each row's `before` and `after`, and `apply(plan)` that writes the plan it is
 handed and returns the changes with the `after` each row actually got. Register
 it as a `@Component`; the orchestrator finds it. Test the two halves apart —
-what the plan says, what applying it writes — as `SeriesScoreBackfillTest`
+what the plan says, what applying it writes — as `GameDurationBackfillTest`
 does. Never put a secret in a change.

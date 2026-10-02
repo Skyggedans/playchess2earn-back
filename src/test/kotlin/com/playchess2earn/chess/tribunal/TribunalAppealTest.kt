@@ -2,6 +2,8 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.chat.ChatModerationService
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundId
+import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
@@ -53,6 +55,7 @@ class TribunalAppealTest {
     private val props = TribunalProperties() // window 72h, panel 5, threshold 4, statement 40, appeal window 14d
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
     private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
+    private val roundAnnulmentService = mock(RoundAnnulmentService::class.java)
 
     private val service =
         TribunalService(
@@ -68,6 +71,7 @@ class TribunalAppealTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            roundAnnulmentService,
             props,
         )
 
@@ -379,6 +383,43 @@ class TribunalAppealTest {
         assertThat(original.roundNumber).isEqualTo(3)
     }
 
+    /** EG-445: overturned on appeal, the round the cheat "won" counts again. */
+    @Test
+    fun anOverturnPutsTheRoundItTookOutBack() {
+        fourNotGuilty()
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        verify(roundAnnulmentService).restoreAnnulledBy(1L)
+    }
+
+    /**
+     * Two guilty verdicts on one round: the first one's mark came off with its
+     * overturn, and the one still standing puts its own back.
+     */
+    @Test
+    fun anOverturnLeavesOutARoundAnotherStandingVerdictTookOut() {
+        fourNotGuilty()
+        given(roundAnnulmentService.restoreAnnulledBy(1L)).willReturn(listOf(GameRoundId("g1", 3)))
+        given(caseRepository.findStandingVerdictsOnRound("g1", 3)).willReturn(
+            listOf(
+                TribunalCase(
+                    id = 5L,
+                    gameId = "g1",
+                    roundNumber = 3,
+                    type = TribunalCaseType.ENGINE_ASSISTANCE,
+                    accusedNickname = "accused",
+                    status = CaseStatus.RESOLVED,
+                    verdict = Verdict.GUILTY,
+                ),
+            ),
+        )
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        verify(roundAnnulmentService).annulWonBy(5L, "g1", 3, "accused")
+    }
+
     @Test
     fun anAppealThatFallsShortLeavesTheVerdictStanding() {
         givenAppealVotes(
@@ -397,6 +438,7 @@ class TribunalAppealTest {
         assertThat(saved.value.penaltySummary).isEqualTo("Original verdict stands")
 
         verify(accountLockService, never()).lift(nn(org.mockito.ArgumentMatchers.anyLong()), nn(anyString()))
+        verify(roundAnnulmentService, never()).restoreAnnulledBy(org.mockito.ArgumentMatchers.anyLong())
     }
 
     /**

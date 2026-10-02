@@ -43,6 +43,15 @@ enum class TribunalCaseType(
      * between accounts rather than a victim on the far side of one game.
      */
     val refundsVictim: Boolean = false,
+    /**
+     * Whether a GUILTY verdict takes the round its case names out of the series
+     * score and the head-to-head record, when the accused won it (EG-445).
+     *
+     * Only ENGINE_ASSISTANCE — the fair-play case. A chat verdict says nothing
+     * about the board, a sandbagger lost on purpose, and the collusion types
+     * are decided about accounts rather than one round's result.
+     */
+    val annulsWonRound: Boolean = false,
 ) {
     CHAT_ABUSE(
         "Chat abuse",
@@ -83,5 +92,6 @@ enum class TribunalCaseType(
         "−40 reputation · winnings from the flagged games returned",
         TribunalLockPolicy.PERMANENT,
         refundsVictim = true,
+        annulsWonRound = true,
     ),
 }

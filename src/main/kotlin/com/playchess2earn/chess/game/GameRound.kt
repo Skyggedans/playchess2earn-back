@@ -148,6 +148,8 @@ class GameRound(
     var whitePlayerNickname: String? = null,
     @Column(name = "black_player_nickname")
     var blackPlayerNickname: String? = null,
+    @Column(name = "annulled_by_case_id")
+    var annulledByCaseId: Long? = null,
 ) : AbstractEntity()
 
 /**
@@ -201,4 +203,6 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
         gameId: String,
         number: Int,
     ): GameRound?
+
+    fun findAllByAnnulledByCaseId(caseId: Long): List<GameRound>
 }

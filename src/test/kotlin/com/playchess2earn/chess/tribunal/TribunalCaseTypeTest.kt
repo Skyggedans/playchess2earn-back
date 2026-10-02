@@ -62,6 +62,18 @@ class TribunalCaseTypeTest {
     }
 
     /**
+     * Whose won round stops counting (EG-445): the fair-play case — engine
+     * assistance — and no other. A chat verdict says nothing about the board,
+     * a sandbagger lost on purpose, and the collusion types are decided about
+     * accounts, not about one round's result.
+     */
+    @Test
+    fun onlyEngineAssistanceTakesAWonRoundOutOfTheScore() {
+        assertThat(TribunalCaseType.entries.filter { it.annulsWonRound })
+            .containsExactly(TribunalCaseType.ENGINE_ASSISTANCE)
+    }
+
+    /**
      * The published sentence must be one the code carries out.
      *
      * SANDBAGGING used to read "· winnings from the flagged pool returned". There

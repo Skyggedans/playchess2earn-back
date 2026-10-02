@@ -242,7 +242,7 @@ class GameService(
                         )
                     }
                 }.let {
-                    incrementScoreForWinner(it, winner)
+                    withSeriesScore(it)
                 }.let {
                     settleRating(it)
                 }
@@ -353,7 +353,7 @@ class GameService(
                     status = GameStatus.FORFEIT,
                     conclusionReason = GameConclusionReason.DISCONNECT,
                 ).let {
-                    incrementScoreForWinner(it, winner)
+                    withSeriesScore(it)
                 }.let {
                     settleRating(it)
                 }
@@ -515,14 +515,13 @@ class GameService(
     ): Game {
         val winner = absent.negate()
         val lost =
-            incrementScoreForWinner(
+            withSeriesScore(
                 game.copy(
                     currentSide = null,
                     winnerSide = winner,
                     status = GameStatus.FORFEIT,
                     conclusionReason = reason,
                 ),
-                winner,
             )
 
         cleanUp(lost)
@@ -1791,7 +1790,7 @@ class GameService(
                 conclusionReason = GameConclusionReason.CHECKMATE,
                 currentSide = null,
                 winnerSide = side,
-            ).let { incrementScoreForWinner(it, side) }
+            ).let { withSeriesScore(it) }
             .also { cleanUp(it) }
             .let { settleRating(it) }
 
@@ -1835,9 +1834,9 @@ class GameService(
                 winnerSide = null,
                 concludedBy = proposedBy,
                 conclusionReason = reason,
-            ).also {
-                cleanUp(it)
-            }.let { settleRating(it) }
+            ).let { withSeriesScore(it) }
+            .also { cleanUp(it) }
+            .let { settleRating(it) }
 
     private fun draw(
         interaction: StompGameInteractionDto,
@@ -2027,24 +2026,34 @@ class GameService(
                 conclusionReason = GameConclusionReason.RESIGNATION,
                 winnerSide = winner,
                 concludedBy = user.nickname,
-            ).let { incrementScoreForWinner(it, winner) }
+            ).let { withSeriesScore(it) }
             .also { cleanUp(it) }
             .let { settleRating(it) }
     }
 
-    private fun incrementScoreForWinner(
-        game: Game,
-        winnerSide: GameSide,
-    ): Game =
-        if (winnerSide == GameSide.WHITE) {
-            game.copy(
-                whitePlayerScore = game.whitePlayerScore + 1,
-            )
-        } else {
-            game.copy(
-                blackPlayerScore = game.blackPlayerScore + 1,
-            )
-        }
+    /**
+     * [game] with its series score recounted from its rounds (EG-445) — never
+     * added to: `whitePlayerScore`/`blackPlayerScore` are the frame's copy of
+     * [SeriesScore], the wins of whoever sits white and black now. The round
+     * being decided counts as [game] has it, the earlier ones as their rows
+     * do, a verdict's annulment included. Called wherever a round's result is
+     * decided; a fair-play verdict recounts through [RoundAnnulmentService].
+     */
+    private fun withSeriesScore(game: Game): Game {
+        val earlier =
+            gameRoundRepository
+                .findAllByGameIdOrderByNumberAsc(game.id)
+                .filter { it.number != game.currentRoundNumber }
+                .map { it.outcome }
+        val now = game.seats
+        val current = RoundOutcome(game.status, game.winnerSide, now.whitePlayerId, now.blackPlayerId, isAnnulled = false)
+        val wins = SeriesScore.winsByPlayer(earlier + current)
+
+        return game.copy(
+            whitePlayerScore = now.whitePlayerId?.let { wins[it] } ?: 0,
+            blackPlayerScore = now.blackPlayerId?.let { wins[it] } ?: 0,
+        )
+    }
 
     /**
      * Records what a voided game settled for: both stakes back, no rake, now.
@@ -2791,6 +2800,7 @@ class GameService(
             concludedBy = round.concludedBy,
             whitePlayerNickname = round.seats.whiteNickname,
             blackPlayerNickname = round.seats.blackNickname,
+            annulled = round.annulledByCaseId != null,
             moves =
                 game.allMoves
                     .filter { it.roundNumber == round.number }

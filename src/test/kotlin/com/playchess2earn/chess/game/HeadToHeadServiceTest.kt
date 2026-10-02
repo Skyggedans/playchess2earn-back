@@ -8,56 +8,117 @@ import java.time.Instant
 
 /**
  * The part of the panel SQL is not asked to answer: putting each player back in
- * their own column.
+ * their own column, and counting.
  *
- * Colours swap between rematches, so half the rows of a well-matched pair
- * arrive the other way round. Every case here is one somebody gets wrong once —
- * a swapped board scored for the wrong side, a swapped board's rating shown
- * against the wrong name, a draw counted as nothing rather than as half.
+ * Colours swap between rematches (EG-501), so half the rows of a well-matched
+ * pair arrive the other way round. Both totals count wins and nothing else —
+ * a draw, a voided round and one a fair-play verdict annulled count for nobody
+ * (EG-445) — while each board keeps its own result, ½ and all.
  */
 class HeadToHeadServiceTest {
     private val zoe = 7L
     private val rook = 9L
 
     @Test
-    fun `a draw is half a point to each, which is what makes the score fractional`() {
-        val service = service(
-            tallies = listOf(HeadToHeadTally(zoe, GameSide.WHITE, 2), HeadToHeadTally(zoe, null, 1)),
-        )
+    fun `a total counts wins and nothing else, so a draw adds to neither side`() {
+        val service =
+            service(
+                outcomes =
+                    listOf(
+                        outcome(white = zoe, winner = GameSide.WHITE),
+                        outcome(white = zoe, winner = GameSide.WHITE),
+                        outcome(white = zoe, winner = null, status = GameStatus.DRAW),
+                    ),
+            )
 
         val h2h = service.forGame("m1")
 
-        assertThat(h2h.whiteScore).isCloseTo(2.5, within(0.001))
-        assertThat(h2h.blackScore).isCloseTo(0.5, within(0.001))
+        assertThat(h2h.whiteScore).isEqualTo(2.0)
+        assertThat(h2h.blackScore).isEqualTo(0.0)
         assertThat(h2h.boards).isEqualTo(3)
     }
 
     @Test
-    fun `a board played with the colours swapped is scored for the right player`() {
+    fun `a board played with the colours swapped is credited to the player who won it`() {
         // rook sat white and won it — from the watched board's seats that is a
-        // point for black, not for white.
-        val service = service(tallies = listOf(HeadToHeadTally(rook, GameSide.WHITE, 3)))
+        // win for black, not for white.
+        val service = service(outcomes = List(3) { outcome(gameId = "m0", white = rook, winner = GameSide.WHITE) })
 
         val h2h = service.forGame("m1")
 
-        assertThat(h2h.whiteScore).isCloseTo(0.0, within(0.001))
-        assertThat(h2h.blackScore).isCloseTo(3.0, within(0.001))
+        assertThat(h2h.whiteScore).isEqualTo(0.0)
+        assertThat(h2h.blackScore).isEqualTo(3.0)
+    }
+
+    @Test
+    fun `this match counts its own rounds alone, all meetings count every one`() {
+        val service =
+            service(
+                outcomes =
+                    listOf(
+                        outcome(gameId = "m1", white = zoe, winner = GameSide.WHITE),
+                        outcome(gameId = "m0", white = rook, winner = GameSide.WHITE),
+                        outcome(gameId = "m0", white = zoe, winner = GameSide.BLACK),
+                    ),
+            )
+
+        val h2h = service.forGame("m1")
+
+        assertThat(h2h.matchWhiteScore to h2h.matchBlackScore).isEqualTo(1 to 0)
+        assertThat(h2h.whiteScore to h2h.blackScore).isEqualTo(1.0 to 2.0)
+    }
+
+    @Test
+    fun `a round of this match played the other way round counts for the player who won it`() {
+        // The rematch swapped the colours (EG-501): rook sat white in round 2
+        // and won it — a point for black in the watched board's terms.
+        val service =
+            service(
+                outcomes =
+                    listOf(
+                        outcome(gameId = "m1", white = zoe, winner = GameSide.WHITE),
+                        outcome(gameId = "m1", white = rook, winner = GameSide.WHITE),
+                    ),
+            )
+
+        val h2h = service.forGame("m1")
+
+        assertThat(h2h.matchWhiteScore to h2h.matchBlackScore).isEqualTo(1 to 1)
+    }
+
+    @Test
+    fun `an annulled board counts for nobody, and is still listed with its mark`() {
+        val service =
+            service(
+                outcomes = listOf(outcome(white = zoe, winner = GameSide.WHITE, isAnnulled = true)),
+                boards = listOf(board(whitePlayerId = zoe, winner = GameSide.WHITE, isAnnulled = true)),
+            )
+
+        val h2h = service.forGame("m1")
+
+        assertThat(h2h.whiteScore to h2h.blackScore).isEqualTo(0.0 to 0.0)
+        assertThat(h2h.matchWhiteScore to h2h.matchBlackScore).isEqualTo(0 to 0)
+        assertThat(h2h.rounds.single().annulled).isTrue()
+        // The board keeps its own result.
+        assertThat(h2h.rounds.single().whiteScore).isEqualTo(1.0)
     }
 
     @Test
     fun `a swapped row's ratings follow the player, not the seat`() {
-        val service = service(
-            boards = listOf(
-                board(
-                    whitePlayerId = rook,
-                    winner = GameSide.WHITE,
-                    whiteDelta = 14,
-                    whiteAfter = 1614,
-                    blackDelta = -14,
-                    blackAfter = 1486,
-                ),
-            ),
-        )
+        val service =
+            service(
+                boards =
+                    listOf(
+                        board(
+                            whitePlayerId = rook,
+                            winner = GameSide.WHITE,
+                            whiteDelta = 14,
+                            whiteAfter = 1614,
+                            blackDelta = -14,
+                            blackAfter = 1486,
+                        ),
+                    ),
+            )
 
         val row = service.forGame("m1").rounds.single()
 
@@ -72,18 +133,20 @@ class HeadToHeadServiceTest {
 
     @Test
     fun `an aligned row is passed straight through`() {
-        val service = service(
-            boards = listOf(
-                board(
-                    whitePlayerId = zoe,
-                    winner = GameSide.WHITE,
-                    whiteDelta = 8,
-                    whiteAfter = 1508,
-                    blackDelta = -8,
-                    blackAfter = 1492,
-                ),
-            ),
-        )
+        val service =
+            service(
+                boards =
+                    listOf(
+                        board(
+                            whitePlayerId = zoe,
+                            winner = GameSide.WHITE,
+                            whiteDelta = 8,
+                            whiteAfter = 1508,
+                            blackDelta = -8,
+                            blackAfter = 1492,
+                        ),
+                    ),
+            )
 
         val row = service.forGame("m1").rounds.single()
 
@@ -126,8 +189,24 @@ class HeadToHeadServiceTest {
     private fun service(
         seats: HeadToHeadSeats? = HeadToHeadSeats(zoe, "zugzwang_zoe", rook, "rook_lift"),
         boards: List<HeadToHeadRound> = emptyList(),
-        tallies: List<HeadToHeadTally> = emptyList(),
-    ) = HeadToHeadService(FakeHeadToHeadRepository(seats, boards, tallies))
+        outcomes: List<HeadToHeadOutcome> = emptyList(),
+    ) = HeadToHeadService(FakeHeadToHeadRepository(seats, boards, outcomes))
+
+    /** One finished board of the pair, seated as it was played. */
+    private fun outcome(
+        gameId: String = "m1",
+        white: Long,
+        winner: GameSide?,
+        status: GameStatus = GameStatus.RESIGN,
+        isAnnulled: Boolean = false,
+    ) = HeadToHeadOutcome(
+        gameId = gameId,
+        status = status,
+        winnerSide = winner,
+        whitePlayerId = white,
+        blackPlayerId = if (white == zoe) rook else zoe,
+        annulledByCaseId = if (isAnnulled) 31L else null,
+    )
 
     @Suppress("LongParameterList")
     private fun board(
@@ -137,6 +216,7 @@ class HeadToHeadServiceTest {
         whiteAfter: Int? = null,
         blackDelta: Int? = null,
         blackAfter: Int? = null,
+        isAnnulled: Boolean = false,
     ) = HeadToHeadRound(
         gameId = "m1",
         roundNumber = 1,
@@ -147,13 +227,14 @@ class HeadToHeadServiceTest {
         whiteRatingAfter = whiteAfter,
         blackRatingDelta = blackDelta,
         blackRatingAfter = blackAfter,
+        annulledByCaseId = if (isAnnulled) 31L else null,
     )
 }
 
 private class FakeHeadToHeadRepository(
     private val seats: HeadToHeadSeats?,
     private val boards: List<HeadToHeadRound>,
-    private val tallies: List<HeadToHeadTally>,
+    private val outcomes: List<HeadToHeadOutcome>,
 ) : HeadToHeadRepository {
     override fun findSeats(gameId: String): HeadToHeadSeats? = seats
 
@@ -164,9 +245,9 @@ private class FakeHeadToHeadRepository(
         pageable: Pageable,
     ): List<HeadToHeadRound> = boards
 
-    override fun tally(
+    override fun findOutcomes(
         playerId: Long,
         opponentId: Long,
         statuses: List<GameStatus>,
-    ): List<HeadToHeadTally> = tallies
+    ): List<HeadToHeadOutcome> = outcomes
 }

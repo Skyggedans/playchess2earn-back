@@ -34,6 +34,8 @@ data class GameRoundDto(
     val whitePlayerNickname: String? = null,
     @param:JsonProperty("blackPlayerNickname")
     val blackPlayerNickname: String? = null,
+    @param:JsonProperty("annulled")
+    val annulled: Boolean = false,
     @param:JsonProperty("moves")
     val moves: List<StompGameMoveDto>,
     @param:JsonProperty("recordingStartedAt")

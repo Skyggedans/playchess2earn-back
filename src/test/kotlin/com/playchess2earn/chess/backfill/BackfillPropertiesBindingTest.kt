@@ -27,7 +27,7 @@ class BackfillPropertiesBindingTest {
             val properties = context.getBean(BackfillProperties::class.java)
 
             assertThat(properties.mode).isEqualTo(BackfillMode.APPLY)
-            assertThat(properties.modeFor("seriesscore")).isEqualTo(BackfillMode.APPLY)
+            assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.APPLY)
             assertThat(properties.journalLimit).isEqualTo(1000)
         }
     }
@@ -37,27 +37,27 @@ class BackfillPropertiesBindingTest {
         runner
             .withInitializer { context ->
                 // Only the source Spring knows as THE system environment gets the
-                // BACKFILL_RUNNERS_SERIESSCORE -> backfill.runners.seriesscore mapping.
+                // BACKFILL_RUNNERS_GAMEDURATION -> backfill.runners.gameduration mapping.
                 context.environment.propertySources.replace(
                     StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                     SystemEnvironmentPropertySource(
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                        mapOf("BACKFILL_MODE" to "APPLY", "BACKFILL_RUNNERS_SERIESSCORE" to "DRY_RUN", "BACKFILL_JOURNAL_LIMIT" to "50"),
+                        mapOf("BACKFILL_MODE" to "APPLY", "BACKFILL_RUNNERS_GAMEDURATION" to "DRY_RUN", "BACKFILL_JOURNAL_LIMIT" to "50"),
                     ),
                 )
             }.run { context ->
                 val properties = context.getBean(BackfillProperties::class.java)
 
-                assertThat(properties.modeFor("seriesscore")).isEqualTo(BackfillMode.DRY_RUN)
-                assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.APPLY)
+                assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.DRY_RUN)
+                assertThat(properties.modeFor("ratinghistory")).isEqualTo(BackfillMode.APPLY)
                 assertThat(properties.journalLimit).isEqualTo(50)
             }
     }
 
     @Test
     fun `every repair's name is one lowercase word, or its override could never bind`() {
-        // The five names the documents and the compose file carry.
-        assertThat(listOf("gameduration", "seriesscore", "ratinghistory", "serviceaccounts", "puzzleimport"))
+        // The four names the documents and the compose file carry.
+        assertThat(listOf("gameduration", "ratinghistory", "serviceaccounts", "puzzleimport"))
             .allSatisfy { assertThat(it).matches("[a-z]+") }
     }
 }

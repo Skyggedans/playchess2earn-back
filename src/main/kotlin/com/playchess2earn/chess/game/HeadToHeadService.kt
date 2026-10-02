@@ -19,10 +19,12 @@ private const val LISTED_BOARDS = 20
 /**
  * The head-to-head record between the two players at a board.
  *
- * Rows are boards, not matches. One `games` row is a match that may hold
- * several boards, and its score column counts only wins — a match of two draws
- * and one win reads "1 – 0" there. Rounds carry the result of each board, which
- * is what makes the fractional score the panel shows possible at all.
+ * Rows are boards, not matches: one `games` row is a match that may hold
+ * several boards. Both totals — this match, and every meeting — count wins and
+ * nothing else, through [SeriesScore], the definition the board's own score
+ * uses (EG-445): a draw, a voided round and one a fair-play verdict annulled
+ * count for nobody. Each listed board keeps its own result, ½ included, and an
+ * annulled one is still listed, marked.
  *
  * Lives in `game` rather than in `rating` for the same reason
  * [ProfileStatsController] does: `game` already depends on `rating`, and the
@@ -46,20 +48,9 @@ class HeadToHeadService(
             )
         }
 
-        val tallies = headToHeadRepository.tally(whiteId, blackId, GameStatus.FINISHED)
-        var whiteScore = 0.0
-        var blackScore = 0.0
-        var boards = 0
-
-        tallies.forEach { row ->
-            val seatScore = scoreForWhiteSeat(row.winnerSide)
-            val isAligned = row.whitePlayerId == whiteId
-            val forWhite = if (isAligned) seatScore else 1.0 - seatScore
-
-            whiteScore += forWhite * row.boards
-            blackScore += (1.0 - forWhite) * row.boards
-            boards += row.boards.toInt()
-        }
+        val outcomes = headToHeadRepository.findOutcomes(whiteId, blackId, GameStatus.FINISHED)
+        val all = SeriesScore.winsByPlayer(outcomes.map { it.toRoundOutcome() })
+        val match = SeriesScore.winsByPlayer(outcomes.filter { it.gameId == gameId }.map { it.toRoundOutcome() })
 
         val rounds =
             headToHeadRepository
@@ -73,12 +64,17 @@ class HeadToHeadService(
         return HeadToHeadDto(
             whiteNickname = seats.whiteNickname,
             blackNickname = seats.blackNickname,
-            whiteScore = whiteScore,
-            blackScore = blackScore,
-            boards = boards,
+            whiteScore = (all[whiteId] ?: 0).toDouble(),
+            blackScore = (all[blackId] ?: 0).toDouble(),
+            matchWhiteScore = match[whiteId] ?: 0,
+            matchBlackScore = match[blackId] ?: 0,
+            boards = outcomes.size,
             rounds = rounds,
         )
     }
+
+    private fun HeadToHeadOutcome.toRoundOutcome() =
+        RoundOutcome(status, winnerSide, whitePlayerId, blackPlayerId, isAnnulled = annulledByCaseId != null)
 
     /**
      * Re-expresses a past board from the seats of the game being watched.
@@ -99,13 +95,15 @@ class HeadToHeadService(
             whiteRatingDelta = if (isAligned) whiteRatingDelta else blackRatingDelta,
             blackRatingAfter = if (isAligned) blackRatingAfter else whiteRatingAfter,
             blackRatingDelta = if (isAligned) blackRatingDelta else whiteRatingDelta,
+            annulled = annulledByCaseId != null,
         )
     }
 
     /**
-     * What the board was worth to whoever sat white in it. A board with no
-     * winner is a draw — the same reading `GameService.settleRating` gives the
-     * Glicko-2 update, so the score here and the rating there never disagree.
+     * The board's own result for whoever sat white in it, in chess notation's
+     * terms: a board with no winner is a draw — half a point on that board,
+     * nothing in either total. The same reading `GameService.settleRating` gives
+     * the Glicko-2 update, so the board here and the rating there never disagree.
      */
     private fun scoreForWhiteSeat(winnerSide: GameSide?): Double =
         when (winnerSide) {

@@ -284,45 +284,14 @@ interface GameRepository : JpaRepository<Game, String> {
      * every move, and bumping would refuse the next command a player computed
      * before it landed. The columns these set are all self-healing (a duration
      * is recomputed on every terminal save, an evaluation is superseded by the
-     * next move and re-read fresh, series counters are re-raised at boot), so
-     * last-writer-wins on them is acceptable where it would not be on the board.
+     * next move and re-read fresh, series counters are recounted whenever a
+     * round is decided), so last-writer-wins on them is acceptable where it
+     * would not be on the board.
      */
     @IgnorableReturnValue
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.durationMs = :durationMs where g.id = :id")
     fun updateDurationMs(id: String, durationMs: Long): Int
-
-    /**
-     * Ids of matches whose series counters disagree with the decisive rounds
-     * they hold — one win per round in [statuses] with a winner — among the
-     * matches that could have been undercounted at all: those with a round won
-     * by resignation or checkmate. See [SeriesScoreBackfill]. Ids only:
-     * the caller re-reads what it needs, and a Game brings its whole move list.
-     */
-    @Query(
-        """
-        select g.id from Game g
-        where exists (
-                select 1 from GameRound d
-                where d.gameId = g.id and d.winnerSide is not null
-                  and d.status in (com.playchess2earn.chess.game.GameStatus.RESIGN,
-                                   com.playchess2earn.chess.game.GameStatus.FINISH)
-            )
-          and (
-            g.whitePlayerScore <> (
-                select count(r) from GameRound r
-                where r.gameId = g.id and r.status in :statuses
-                  and r.winnerSide = com.playchess2earn.chess.game.GameSide.WHITE
-            )
-            or g.blackPlayerScore <> (
-                select count(r) from GameRound r
-                where r.gameId = g.id and r.status in :statuses
-                  and r.winnerSide = com.playchess2earn.chess.game.GameSide.BLACK
-            )
-          )
-        """,
-    )
-    fun findMiscountedSeriesScore(statuses: List<GameStatus>): List<String>
 
     /**
      * The engine's evaluation of one move, written where it belongs and nowhere
@@ -397,7 +366,11 @@ interface GameRepository : JpaRepository<Game, String> {
         engine: String?,
     ): Int
 
-    /** Sets only the series counters of one game (backfill); see [updateDurationMs] for why targeted. */
+    /**
+     * Sets only the series counters of one game — the recount a fair-play
+     * verdict or its overturn causes (`RoundAnnulmentService`); see
+     * [updateDurationMs] for why targeted.
+     */
     @IgnorableReturnValue
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")

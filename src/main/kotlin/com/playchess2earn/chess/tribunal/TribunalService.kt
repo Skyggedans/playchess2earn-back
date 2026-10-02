@@ -1,7 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
-import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.chat.ChatModerationService
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
@@ -45,6 +46,7 @@ class TribunalService(
     private val eventPublisher: ApplicationEventPublisher,
     private val appealPolicy: TribunalAppealPolicy,
     private val fairPlayRefundService: FairPlayRefundService,
+    private val roundAnnulmentService: RoundAnnulmentService,
     private val props: TribunalProperties,
 ) {
     /**
@@ -579,6 +581,26 @@ class TribunalService(
         tribunalCaseRepository.save(
             original.copy(overturnedAt = now, overturnedByCaseId = appeal.id),
         )
+
+        // The round the overturned verdict took out counts again (EG-445) —
+        // unless another verdict still standing took it out too, which puts
+        // its own mark back.
+        roundAnnulmentService.restoreAnnulledBy(originalCaseId).forEach { round ->
+            tribunalCaseRepository
+                .findStandingVerdictsOnRound(round.gameId, round.number)
+                .firstOrNull { it.id != originalCaseId && it.type.annulsWonRound }
+                ?.let(::annulWonRound)
+        }
+    }
+
+    /** Takes [case]'s round out of the score when its type says so and it names one (EG-445). */
+    private fun annulWonRound(case: TribunalCase) {
+        if (!case.type.annulsWonRound) return
+
+        val gameId = case.gameId ?: return
+        val round = case.roundNumber ?: return
+
+        roundAnnulmentService.annulWonBy(case.id!!, gameId, round, case.accusedNickname)
     }
 
     private fun resolveOriginal(
@@ -626,6 +648,11 @@ class TribunalService(
             // engine verdict until this call existed.
             fairPlayRefundService.refundFromVerdict(case, accusedUserId, now)
         }
+
+        // A round the cheat won counts for nobody (EG-445) — whether or not the
+        // accused still has an account to sentence. Last: the recount it causes
+        // clears the persistence context.
+        if (verdict == Verdict.GUILTY) annulWonRound(case)
 
         if (accusedUserId != null) {
             eventPublisher.publishEvent(

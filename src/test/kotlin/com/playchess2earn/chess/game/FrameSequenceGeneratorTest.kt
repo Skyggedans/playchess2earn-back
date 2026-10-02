@@ -296,6 +296,28 @@ class FrameSequenceGeneratorTest {
         assertThat(full[2]["ws"].asInt() to full[2]["bs"].asInt()).isEqualTo(1 to 0)
     }
 
+    @Test
+    fun `a round a fair-play verdict annulled adds nothing to the score that follows`() {
+        // EG-445: u1 won round 1, and a verdict took it out — round 2 opens nil–nil.
+        val game =
+            game(status = GameStatus.RESIGN, winner = GameSide.WHITE, reason = GameConclusionReason.RESIGNATION, rounds = 2)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 2, 1, "d2d4", "d4", at = 10_000),
+            )
+        val rounds =
+            listOf(
+                round(game, 1, GameStatus.RESIGN, GameSide.WHITE, GameConclusionReason.RESIGNATION, endedAt = "2026-09-16T15:35:43Z")
+                    .also { it.annulledByCaseId = 31L },
+                round(game, 2, GameStatus.RESIGN, GameSide.WHITE, GameConclusionReason.RESIGNATION),
+            )
+
+        val round2Start = frames(game, moves, rounds).filter { it.isFull() }.last()
+
+        assertThat(round2Start["ws"].asInt() to round2Start["bs"].asInt()).isEqualTo(0 to 0)
+    }
+
     private fun GameRound.seated(
         whiteSeat: User,
         blackSeat: User,

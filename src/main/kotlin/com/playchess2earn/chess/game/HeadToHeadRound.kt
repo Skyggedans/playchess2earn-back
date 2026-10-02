@@ -25,19 +25,22 @@ data class HeadToHeadRound(
     val whiteRatingAfter: Int?,
     val blackRatingDelta: Int?,
     val blackRatingAfter: Int?,
+    /** The fair-play case that took the board out of the score (EG-445); null while it counts. */
+    val annulledByCaseId: Long?,
 )
 
 /**
- * How many boards ended a given way with a given player in the white seat.
- *
- * Grouped rather than listed because the header score counts every meeting the
- * two have ever had, while the list below it shows only the most recent page of
- * them.
+ * How one finished board between the two ended, seated as it was played —
+ * what both totals are counted from (EG-445). Scalars only, like
+ * [HeadToHeadRound]: every board the two ever finished, so no entity loads.
  */
-data class HeadToHeadTally(
-    val whitePlayerId: Long?,
+data class HeadToHeadOutcome(
+    val gameId: String,
+    val status: GameStatus,
     val winnerSide: GameSide?,
-    val boards: Long,
+    val whitePlayerId: Long?,
+    val blackPlayerId: Long?,
+    val annulledByCaseId: Long?,
 )
 
 /**

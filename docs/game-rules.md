@@ -72,7 +72,7 @@ frozen client, not a rule of the game).
 
 | ID | Rule | Backend test | Frontend test |
 |---|---|---|---|
-| GR-SCORE-01 | A decisive round credits exactly one win to the winner. | GameServiceSeriesScoreTest#a checkmate credits the side that delivered it | — |
+| GR-SCORE-01 | A decisive round — a forfeit included — credits exactly one win to the player who won it, whichever colour they had; a voided round credits nobody. | GameServiceSeriesScoreTest#a decisive round credits one win to the player who won it, whichever colour they had | seat_swap_test.dart · `a player's wins stay beside their name when the seats swap` |
 | GR-SCORE-02 | The frame that ends a round carries the series score. | GameMapperShortDtoTest#the series score travels on the terminal frame | merge_game_state_update_test.dart · `the frame that ends a round brings the series score with it` |
 | GR-SCORE-03 | A decisive staked game pays the pot to the winner minus the rake and consumes the loser's stake. | MoneyServiceSettleTest#decisive game pays the pot to the winner minus rake and consumes the loser's stake | — |
 | GR-SCORE-04 | A draw refunds both stakes and takes no rake. | MoneyServiceSettleTest#a draw refunds both stakes | — |
@@ -81,6 +81,8 @@ frozen client, not a rule of the game).
 | GR-SCORE-07 | A game is rated when money is on it or a tournament holds the money; the client reads the server's flag, never `stake > 0`. | LobbyRatedTest#a free tournament game is rated too — the tournament holds the money | features/user/recent_game_mapper_test.dart · `a free tournament game is rated, because the server said so` |
 | GR-SCORE-08 | Every round of a staked series is played for its stake: a rematch escrows both stakes before the board opens, after the checks a join runs for both players (all but the jurisdiction: a series keeps its first round's admission, EG-491), and is refused — to the player it is about — when either may not stake. | GameServiceStakedRematchTest#a confirmed staked rematch escrows both stakes before the board opens | — |
 | GR-SCORE-09 | Each round keeps what it settled for: the rematch that opens the next round clears the game's settlement, never the round's, and a verdict refunds the round its case names (a case opened before cases named their round: the latest that settled). | GameServiceRoundSettlementTest#a round that settles keeps what it settled for | — |
+| GR-SCORE-10 | A draw credits neither side: every total — the series score and both head-to-head rows, this match and all meetings — counts wins only. | GameServiceSeriesScoreTest#a draw credits neither side | head_to_head_test.dart · `both totals are wins, whole numbers, and a drawn board adds to neither` |
+| GR-SCORE-11 | A round won by a player a fair-play verdict found guilty counts in neither the series score nor head-to-head, and stays listed with a mark; overturned on appeal, it counts again. | RoundAnnulmentServiceTest#a round won by a player found guilty counts nowhere until the verdict is overturned | head_to_head_test.dart · `an annulled round stays listed with its mark, and counts in neither total` |
 
 ## Frames
 
@@ -164,8 +166,6 @@ task; when its test lands, it joins the table above.
   GameServiceMoveGuardsTest.
 - A rematch resets both clocks and the board to the lobby's base time and the
   start position.
-- A loss on time credits the winner with the round; a draw credits neither side
-  (both repositories).
 - The series score survives a round change (both repositories).
 - What the server sends on SUBSCRIBE; that the client's `requestSnapshot`
   actually retakes the subscription.

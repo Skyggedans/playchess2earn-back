@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
@@ -43,6 +44,7 @@ class TribunalServiceTest {
     // real defaulted properties, the same way `props` itself is real here.
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
     private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
+    private val roundAnnulmentService = mock(RoundAnnulmentService::class.java)
 
     private val service =
         TribunalService(
@@ -58,6 +60,7 @@ class TribunalServiceTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            roundAnnulmentService,
             props,
         )
 
@@ -66,14 +69,17 @@ class TribunalServiceTest {
 
     private val validRationale = "This clearly proves the violation beyond doubt."
 
-    private fun openCaseEntity(type: TribunalCaseType = TribunalCaseType.ENGINE_ASSISTANCE) =
-        TribunalCase(
-            id = 1L,
-            gameId = "g1",
-            type = type,
-            accusedNickname = "accused",
-            status = CaseStatus.OPEN,
-        )
+    private fun openCaseEntity(
+        type: TribunalCaseType = TribunalCaseType.ENGINE_ASSISTANCE,
+        roundNumber: Int? = null,
+    ) = TribunalCase(
+        id = 1L,
+        gameId = "g1",
+        roundNumber = roundNumber,
+        type = type,
+        accusedNickname = "accused",
+        status = CaseStatus.OPEN,
+    )
 
     private fun sealed(
         nickname: String,
@@ -141,6 +147,35 @@ class TribunalServiceTest {
         service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
 
         verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null)
+    }
+
+    /** EG-445: the round a cheat won counts nowhere — a verdict takes it out of the score. */
+    @Test
+    fun aGuiltyEngineAssistanceVerdictTakesTheRoundOfItsCaseOutOfTheScore() {
+        givenFourGuiltyVotesOn(TribunalCaseType.ENGINE_ASSISTANCE, roundNumber = 3)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verify(roundAnnulmentService).annulWonBy(1L, "g1", 3, "accused")
+    }
+
+    @Test
+    fun aGuiltyChatAbuseVerdictLeavesTheScoreAlone() {
+        givenFourGuiltyVotesOn(TribunalCaseType.CHAT_ABUSE, roundNumber = 3)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(roundAnnulmentService)
+    }
+
+    /** A case opened before cases named their round: no round to guess at. */
+    @Test
+    fun aGuiltyVerdictOnACaseWithNoRoundTakesNothingOut() {
+        givenFourGuiltyVotesOn(TribunalCaseType.ENGINE_ASSISTANCE, roundNumber = null)
+
+        service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
+
+        verifyNoInteractions(roundAnnulmentService)
     }
 
     /** MULTI_ACCOUNTING is TEMPORARY -> now + temporaryLockDays. The mockup's amber pill. */
@@ -292,8 +327,11 @@ class TribunalServiceTest {
         verifyNoInteractions(accountLockService)
     }
 
-    private fun givenFourGuiltyVotesOn(type: TribunalCaseType) {
-        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity(type)))
+    private fun givenFourGuiltyVotesOn(
+        type: TribunalCaseType,
+        roundNumber: Int? = null,
+    ) {
+        given(caseRepository.findById(1L)).willReturn(Optional.of(openCaseEntity(type, roundNumber)))
         given(voteRepository.findByCaseIdAndReviewerNickname(1L, "m5"))
             .willReturn(TribunalVote(caseId = 1L, reviewerNickname = "m5"))
         given(voteRepository.findAllByCaseId(1L)).willReturn(

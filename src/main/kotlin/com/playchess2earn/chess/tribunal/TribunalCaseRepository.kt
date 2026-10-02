@@ -108,4 +108,21 @@ interface TribunalCaseRepository : JpaRepository<TribunalCase, Long> {
         status: CaseStatus,
         before: Date,
     ): List<Long>
+
+    @Query(
+        """
+        select c from TribunalCase c
+        where c.gameId = :gameId
+          and c.roundNumber = :roundNumber
+          and c.status = com.playchess2earn.chess.tribunal.CaseStatus.RESOLVED
+          and c.verdict = com.playchess2earn.chess.tribunal.Verdict.GUILTY
+          and c.appealOfCaseId is null
+          and c.overturnedAt is null
+        order by c.resolvedAt asc
+        """,
+    )
+    fun findStandingVerdictsOnRound(
+        gameId: String,
+        roundNumber: Int,
+    ): List<TribunalCase>
 }

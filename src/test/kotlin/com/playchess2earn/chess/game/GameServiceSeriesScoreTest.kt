@@ -4,6 +4,7 @@ import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
+import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
@@ -13,6 +14,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -27,9 +29,11 @@ import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.security.core.Authentication
 import java.math.BigDecimal
+import java.time.Duration
 import java.util.Optional
 
 /**
@@ -43,7 +47,10 @@ import java.util.Optional
 class GameServiceSeriesScoreTest {
     private val cacheManager = mock(CacheManager::class.java)
     private val gameRepository = mock(GameRepository::class.java)
+    private val gameRoundRepository = mock(GameRoundRepository::class.java)
+    private val gamePresenceService = mock(GamePresenceService::class.java)
     private val userService = mock(UserService::class.java)
+    private val gameMapper = mock(GameMapper::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
@@ -53,11 +60,11 @@ class GameServiceSeriesScoreTest {
         GameService(
             cacheManager = cacheManager,
             entityManager = mock(EntityManager::class.java),
-            gameMapper = mock(GameMapper::class.java),
+            gameMapper = gameMapper,
             gameMoveMapper = mock(GameMoveMapper::class.java),
             gameRepository = gameRepository,
-            gamePresenceService = mock(GamePresenceService::class.java),
-            gameRoundRepository = mock(GameRoundRepository::class.java),
+            gamePresenceService = gamePresenceService,
+            gameRoundRepository = gameRoundRepository,
             lichessMapper = object : LichessMapper() {},
             eventPublisher = mock(ApplicationEventPublisher::class.java),
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
@@ -88,6 +95,9 @@ class GameServiceSeriesScoreTest {
             given(it.nickname).willReturn(nickname)
         }
 
+    private val alice = User(id = 1L, email = "alice@example.com", nickname = "alice", roles = listOf(UserRole.USER))
+    private val bob = User(id = 2L, email = "bob@example.com", nickname = "bob", roles = listOf(UserRole.USER))
+
     /** A ply as the row keeps it: from, to, piece, SAN. */
     private data class Ply(
         val from: String,
@@ -105,14 +115,18 @@ class GameServiceSeriesScoreTest {
         )
 
     /** A live casual board: alice is white, bob is black, [plies] already played. */
-    private fun game(plies: List<Ply> = emptyList()) =
-        board(plies).let { game ->
+    private fun game(
+        plies: List<Ply> = emptyList(),
+        round: Int = 1,
+        white: User = alice,
+        black: User = bob,
+    ) = board(plies, round, white, black).let { game ->
             game.copy(
                 allMoves =
                     plies.mapIndexed { index, ply ->
                         GameMove(
                             gameId = "g1",
-                            roundNumber = 1,
+                            roundNumber = round,
                             number = index + 1,
                             game = game,
                             fromSquare = ply.from,
@@ -129,29 +143,56 @@ class GameServiceSeriesScoreTest {
             )
         }
 
-    private fun board(plies: List<Ply>) =
-        Game(
-            id = "g1",
-            lobby =
-                LobbyGame(
-                    id = "g1",
-                    bet = BigDecimal.ZERO,
-                    timeLimit = GameTimeLimit.UNLIMITED,
-                    variant = GameVariant.CLASSIC,
-                    recordable = false,
-                    side = GameSideSelection.RANDOM,
-                    creatorNickname = "alice",
-                    type = GameType.PUBLIC,
-                    creator = mock(User::class.java),
-                ),
-            allMoves = emptyList(),
-            timeLimit = GameTimeLimit.UNLIMITED,
-            status = GameStatus.PROGRESS,
-            sans = plies.joinToString(" ") { it.san }.ifEmpty { null },
-            halfMoves = plies.size,
-            whitePlayerNickname = "alice",
-            blackPlayerNickname = "bob",
-        )
+    private fun board(
+        plies: List<Ply>,
+        round: Int,
+        white: User,
+        black: User,
+    ) = Game(
+        id = "g1",
+        lobby =
+            LobbyGame(
+                id = "g1",
+                bet = BigDecimal.ZERO,
+                timeLimit = GameTimeLimit.UNLIMITED,
+                variant = GameVariant.CLASSIC,
+                recordable = false,
+                side = GameSideSelection.RANDOM,
+                creatorNickname = "alice",
+                type = GameType.PUBLIC,
+                creator = alice,
+                whitePlayer = white,
+                blackPlayer = black,
+            ),
+        allMoves = emptyList(),
+        timeLimit = GameTimeLimit.UNLIMITED,
+        status = GameStatus.PROGRESS,
+        sans = plies.joinToString(" ") { it.san }.ifEmpty { null },
+        halfMoves = plies.size,
+        currentRoundNumber = round,
+        whitePlayerNickname = white.nickname,
+        blackPlayerNickname = black.nickname,
+    )
+
+    /** An earlier round of the series as its row keeps it. */
+    private fun played(
+        game: Game,
+        number: Int,
+        status: GameStatus,
+        winner: GameSide?,
+        white: User,
+        black: User,
+    ) = GameRound(game = game, number = number, status = status).also {
+        it.winnerSide = winner
+        it.whitePlayerId = white.id
+        it.blackPlayerId = black.id
+        it.whitePlayerNickname = white.nickname
+        it.blackPlayerNickname = black.nickname
+    }
+
+    private fun rounds(vararg rounds: GameRound) {
+        given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("g1")).willReturn(rounds.toList())
+    }
 
     private fun stubInfrastructure(
         actor: User,
@@ -195,6 +236,93 @@ class GameServiceSeriesScoreTest {
 
     @Test
     @GameRule("GR-SCORE-01")
+    fun `a decisive round credits one win to the player who won it, whichever colour they had`() {
+        // Round 2, the colours swapped (EG-501): bob white, alice black. Alice
+        // won round 1 as white; bob resigns round 2, and alice has two. The
+        // row's counters say something else — they are a cache, recounted
+        // from the rounds, never added to (EG-445).
+        val board = game(round = 2, white = bob, black = alice).copy(whitePlayerScore = 5, blackPlayerScore = 0)
+
+        stubInfrastructure(player("bob"), board)
+        rounds(played(board, 1, GameStatus.RESIGN, GameSide.WHITE, white = alice, black = bob))
+
+        service.persistInteraction(
+            authentication,
+            "g1",
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.whitePlayerScore).isEqualTo(0)
+        assertThat(saved.blackPlayerScore).isEqualTo(2)
+    }
+
+    @Test
+    @GameRule("GR-SCORE-10")
+    fun `a draw credits neither side`() {
+        // Round 1 drawn, round 2 drawn by agreement: nil–nil.
+        val board =
+            game(round = 2).copy(status = GameStatus.OFFER_DRAW, offerNickname = "bob", whitePlayerScore = 1, blackPlayerScore = 1)
+
+        stubInfrastructure(player("alice"), board)
+        rounds(played(board, 1, GameStatus.DRAW, null, white = alice, black = bob))
+
+        service.persistInteraction(
+            authentication,
+            "g1",
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.DRAW),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.status).isEqualTo(GameStatus.DRAW)
+        assertThat(saved.whitePlayerScore).isEqualTo(0)
+        assertThat(saved.blackPlayerScore).isEqualTo(0)
+    }
+
+    @Test
+    fun `a voided round credits nobody`() {
+        // An abort before both sides have moved: CANCEL is no conclusion.
+        val board = game(round = 2).copy(status = GameStatus.START, whitePlayerScore = 1, blackPlayerScore = 0)
+
+        stubInfrastructure(player("alice"), board)
+        rounds(played(board, 1, GameStatus.RESIGN, GameSide.WHITE, white = alice, black = bob))
+
+        service.persistInteraction(
+            authentication,
+            "g1",
+            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.CANCEL_GAME),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.status).isEqualTo(GameStatus.CANCEL)
+        assertThat(saved.whitePlayerScore).isEqualTo(1)
+        assertThat(saved.blackPlayerScore).isEqualTo(0)
+    }
+
+    @Test
+    fun `a forfeit is a win for the opponent`() {
+        // Both sides have moved; white's grace window ran out.
+        val board = game(plies = foolsMate.take(2))
+
+        stubInfrastructure(player("alice"), board)
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to 1L))
+
+        @Suppress("UNCHECKED_CAST")
+        val values = mock(ValueOperations::class.java) as ValueOperations<String, Any>
+
+        given(redisTemplate.opsForValue()).willReturn(values)
+        given(values.setIfAbsent(anyString(), nn(any()), nn(any(Duration::class.java)))).willReturn(true)
+        given(gameMapper.mapToStompShortDto(nn(any(StompGameDto::class.java)))).willReturn(StompGameShortDto(id = "g1"))
+
+        service.checkDisconnectDeadline("g1")
+
+        val saved = savedGame()
+        assertThat(saved.status).isEqualTo(GameStatus.FORFEIT)
+        assertThat(saved.blackPlayerScore).isEqualTo(1)
+        assertThat(saved.whitePlayerScore).isEqualTo(0)
+    }
+
+    @Test
     fun `a checkmate credits the side that delivered it`() {
         // 1.f3 e5 2.g4 — and black mates with Qh4#.
         stubInfrastructure(player("bob"), game(plies = foolsMate))
