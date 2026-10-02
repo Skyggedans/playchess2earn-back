@@ -11,6 +11,7 @@ interface TribunalPort {
     fun openCaseFromComplaint(
         complaintId: Long,
         gameId: String,
+        roundNumber: Int?,
         accusedNickname: String,
         reporterNickname: String,
         reason: String,

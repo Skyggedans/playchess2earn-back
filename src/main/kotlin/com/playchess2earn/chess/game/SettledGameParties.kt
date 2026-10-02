@@ -18,13 +18,23 @@ import java.math.BigDecimal
  * `money.enforce` flag, which says what the platform does today and would both
  * repay games where no money ever changed hands and skip games that settled
  * before enforcement was turned off.
+ *
+ * [roundNumber] is the round these figures are about, and [whiteRatingDelta] /
+ * [blackRatingDelta] what that round did to each seat's rating — null for a
+ * casual round, for one rated before rounds kept their own numbers, and on the
+ * games row's own record, which sums the series.
  */
-data class SettledGameParties(
-    val gameId: String,
-    val whiteNickname: String?,
-    val blackNickname: String?,
-    val winnerSide: GameSide?,
-    val stakeAmount: BigDecimal?,
-    val rakeAmount: BigDecimal?,
-    val settled: Boolean?,
-)
+data class SettledGameParties
+    @JvmOverloads
+    constructor(
+        val gameId: String,
+        val whiteNickname: String?,
+        val blackNickname: String?,
+        val winnerSide: GameSide?,
+        val stakeAmount: BigDecimal?,
+        val rakeAmount: BigDecimal?,
+        val settled: Boolean?,
+        val roundNumber: Int? = null,
+        val whiteRatingDelta: Int? = null,
+        val blackRatingDelta: Int? = null,
+    )

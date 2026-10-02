@@ -44,6 +44,56 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
 
     private fun latestSettled(gameId: String) = games.findSettledRounds(gameId, GameStatus.FINISHED, PageRequest.of(0, 1)).firstOrNull()
 
+    private fun namedRound(
+        gameId: String,
+        number: Int,
+    ) = games.findSettledRound(gameId, number, GameStatus.FINISHED)
+
+    @Test
+    fun `a round a case names answers for itself, the latest or not`() {
+        // EG-489: a case remembers the round it is about, and a verdict on
+        // round 1 delivered during round 3 is about round 1.
+        val game = board("g1", currentRound = 2, status = GameStatus.TIMEOUT)
+
+        round(game, 1, GameStatus.RESIGN, winner = GameSide.BLACK, settled = true, ratings = -12 to 12)
+        round(game, 2, GameStatus.TIMEOUT, winner = GameSide.WHITE, settled = true)
+
+        val parties = namedRound("g1", 1)!!
+
+        assertThat(parties.roundNumber).isEqualTo(1)
+        assertThat(parties.winnerSide).isEqualTo(GameSide.BLACK)
+        assertThat(parties.whiteRatingDelta).isEqualTo(-12)
+        assertThat(parties.blackRatingDelta).isEqualTo(12)
+    }
+
+    @Test
+    fun `a named round that moved no money still answers, so the verdict can say why it repays nothing`() {
+        val game = board("g1", currentRound = 1, status = GameStatus.RESIGN)
+
+        round(game, 1, GameStatus.RESIGN, winner = GameSide.WHITE, settled = false)
+
+        assertThat(namedRound("g1", 1)!!.settled).isFalse()
+    }
+
+    @Test
+    fun `a named round with no result does not answer`() {
+        val game = board("g1", currentRound = 1, status = GameStatus.CANCEL)
+
+        round(game, 1, GameStatus.CANCEL, winner = null, settled = true)
+
+        assertThat(namedRound("g1", 1)).isNull()
+    }
+
+    @Test
+    fun `the latest settled round says which round it is`() {
+        val game = board("g1", currentRound = 2, status = GameStatus.TIMEOUT)
+
+        round(game, 1, GameStatus.RESIGN, winner = GameSide.WHITE, settled = true)
+        round(game, 2, GameStatus.TIMEOUT, winner = GameSide.WHITE, settled = true)
+
+        assertThat(latestSettled("g1")!!.roundNumber).isEqualTo(2)
+    }
+
     @Test
     fun `a game whose next round has begun answers with the round that settled`() {
         val game = board("g1", currentRound = 2, status = GameStatus.START)
@@ -165,6 +215,7 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
         winner: GameSide? = null,
         settled: Boolean? = null,
         seats: Pair<User, User>? = null,
+        ratings: Pair<Int, Int>? = null,
     ) {
         entityManager.persist(
             GameRound(
@@ -172,6 +223,8 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
                 number = number,
                 status = status,
                 winnerSide = winner,
+                whiteRatingDelta = ratings?.first,
+                blackRatingDelta = ratings?.second,
                 whitePlayerId = seats?.first?.id,
                 blackPlayerId = seats?.second?.id,
                 whitePlayerNickname = seats?.first?.nickname,

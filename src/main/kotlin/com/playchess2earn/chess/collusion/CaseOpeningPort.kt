@@ -20,6 +20,7 @@ interface CaseOpeningPort {
     fun openWinTradingCase(
         accusedNickname: String,
         gameId: String?,
+        roundNumber: Int?,
         evidence: String,
         findingId: Long?,
     ): Long?

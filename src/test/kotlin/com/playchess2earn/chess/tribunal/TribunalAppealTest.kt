@@ -85,6 +85,7 @@ class TribunalAppealTest {
     ) = TribunalCase(
         id = 1L,
         gameId = "g1",
+        roundNumber = 3,
         type = type,
         accusedNickname = "accused",
         evidence = "Average engine match 96% across 4 recent rated games",
@@ -252,6 +253,19 @@ class TribunalAppealTest {
         assertThat(saved.value.type).isEqualTo(TribunalCaseType.ENGINE_ASSISTANCE)
     }
 
+    @Test
+    fun anAppealIsAboutTheRoundOfTheCaseItAppeals() {
+        givenAppealable()
+        given(moderatorService.moderatorNicknames()).willReturn(listOf("n1", "n2", "n3", "n4", "n5"))
+
+        service.openAppeal(1L, "accused", statement)
+
+        val saved = ArgumentCaptor.forClass(TribunalCase::class.java)
+        verify(caseRepository).save(nn(saved.capture()))
+        assertThat(saved.value.gameId).isEqualTo("g1")
+        assertThat(saved.value.roundNumber).isEqualTo(3)
+    }
+
     /**
      * A panel too small to reach the threshold could never overturn anything, so
      * seating one would silently spend the single appeal this case gets.
@@ -361,6 +375,8 @@ class TribunalAppealTest {
         assertThat(original.id).isEqualTo(1L)
         assertThat(original.overturnedAt).isNotNull()
         assertThat(original.overturnedByCaseId).isEqualTo(2L)
+        // Written once at open, and every copy keeps it (EG-489).
+        assertThat(original.roundNumber).isEqualTo(3)
     }
 
     @Test

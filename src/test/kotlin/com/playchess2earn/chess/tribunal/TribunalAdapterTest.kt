@@ -12,8 +12,8 @@ class TribunalAdapterTest {
 
     @Test
     fun delegatesToTheTribunalService() {
-        adapter.openCaseFromComplaint(3L, "g1", "accused", "reporter", "was abusive in chat")
+        adapter.openCaseFromComplaint(3L, "g1", 2, "accused", "reporter", "was abusive in chat")
 
-        verify(tribunalService).openCaseFromComplaint(3L, "g1", "accused", "reporter", "was abusive in chat")
+        verify(tribunalService).openCaseFromComplaint(3L, "g1", 2, "accused", "reporter", "was abusive in chat")
     }
 }

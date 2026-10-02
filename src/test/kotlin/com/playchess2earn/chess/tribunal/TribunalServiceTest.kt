@@ -91,7 +91,7 @@ class TribunalServiceTest {
         given(caseRepository.save(nn(any(TribunalCase::class.java)))).willReturn(openCaseEntity())
         given(userRepository.findByNickname(nn(anyString()))).willReturn(accusedUser())
 
-        service.openEngineAssistanceCase(gameId = "g1", accusedNickname = "accused", evidence = "94% match", stake = null)
+        service.openEngineAssistanceCase(gameId = "g1", roundNumber = 1, accusedNickname = "accused", evidence = "94% match", stake = null)
 
         val votes = ArgumentCaptor.forClass(TribunalVote::class.java)
         verify(voteRepository, times(5)).save(nn(votes.capture()))
@@ -414,11 +414,13 @@ class TribunalServiceTest {
 
         val before = Date()
 
-        service.openEngineAssistanceCase(gameId = "g1", accusedNickname = "accused", evidence = "94% match", stake = null)
+        service.openEngineAssistanceCase(gameId = "g1", roundNumber = 1, accusedNickname = "accused", evidence = "94% match", stake = null)
 
         val saved = ArgumentCaptor.forClass(TribunalCase::class.java)
 
         verify(caseRepository).save(nn(saved.capture()))
         assertThat(saved.value.closesAt).isCloseTo(Date(before.time + props.votingWindow.toMillis()), 5000)
+        // The round the case is about, kept with it (EG-489).
+        assertThat(saved.value.roundNumber).isEqualTo(1)
     }
 }

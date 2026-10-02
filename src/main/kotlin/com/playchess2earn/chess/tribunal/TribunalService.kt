@@ -57,6 +57,7 @@ class TribunalService(
     fun openCaseFromComplaint(
         complaintId: Long,
         gameId: String,
+        roundNumber: Int?,
         accusedNickname: String,
         reporterNickname: String,
         reason: String,
@@ -73,6 +74,7 @@ class TribunalService(
         return openCase(
             type = TribunalCaseType.CHAT_ABUSE,
             gameId = gameId,
+            roundNumber = roundNumber,
             complaintId = complaintId,
             accusedNickname = accusedNickname,
             reporterNickname = reporterNickname,
@@ -111,6 +113,7 @@ class TribunalService(
         return openCase(
             type = TribunalCaseType.CHAT_ABUSE,
             gameId = null,
+            roundNumber = null,
             complaintId = null,
             accusedNickname = accusedNickname,
             reporterNickname = reporterNickname,
@@ -123,6 +126,7 @@ class TribunalService(
     @Transactional
     fun openEngineAssistanceCase(
         gameId: String?,
+        roundNumber: Int?,
         accusedNickname: String,
         evidence: String,
         stake: BigDecimal?,
@@ -130,6 +134,7 @@ class TribunalService(
         openCase(
             type = TribunalCaseType.ENGINE_ASSISTANCE,
             gameId = gameId,
+            roundNumber = roundNumber,
             complaintId = null,
             accusedNickname = accusedNickname,
             reporterNickname = null,
@@ -153,6 +158,7 @@ class TribunalService(
     fun openCollusionCase(
         type: TribunalCaseType,
         gameId: String?,
+        roundNumber: Int?,
         accusedNickname: String,
         evidence: String,
         findingId: Long?,
@@ -160,6 +166,7 @@ class TribunalService(
         openCase(
             type = type,
             gameId = gameId,
+            roundNumber = roundNumber,
             complaintId = null,
             accusedNickname = accusedNickname,
             reporterNickname = null,
@@ -171,6 +178,7 @@ class TribunalService(
     private fun openCase(
         type: TribunalCaseType,
         gameId: String?,
+        roundNumber: Int?,
         complaintId: Long?,
         accusedNickname: String,
         reporterNickname: String?,
@@ -202,6 +210,7 @@ class TribunalService(
             tribunalCaseRepository.save(
                 TribunalCase(
                     gameId = gameId,
+                    roundNumber = roundNumber,
                     complaintId = complaintId,
                     type = type,
                     accusedNickname = accusedNickname,
@@ -329,6 +338,7 @@ class TribunalService(
         return openCase(
             type = case.type,
             gameId = case.gameId,
+            roundNumber = case.roundNumber,
             complaintId = case.complaintId,
             accusedNickname = case.accusedNickname,
             reporterNickname = case.reporterNickname,

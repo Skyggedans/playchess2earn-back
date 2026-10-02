@@ -18,13 +18,14 @@ class FairPlayRiskServiceTest {
     private fun report(
         gameId: String,
         risk: Double?,
+        roundNumber: Int = 1,
         engineVersion: String = "sf-16",
         moveTimeMs: Int = 300,
         modelVersion: Int = properties.modelVersion,
         insufficient: Boolean = false,
     ) = FairPlayReport(
         gameId = gameId,
-        roundNumber = 1,
+        roundNumber = roundNumber,
         side = GameSide.WHITE,
         nickname = "suspect",
         variant = GameVariant.CLASSIC,
@@ -57,6 +58,23 @@ class FairPlayRiskServiceTest {
 
         assertThat(assessment.qualifies).isTrue()
         assertThat(assessment.gamesOverFloor).isGreaterThanOrEqualTo(properties.autodetect.sustainedGames)
+    }
+
+    @Test
+    fun `the assessment names the round of every game it weighed, newest first`() {
+        // A series holds several rounds on one game id; the case the detector
+        // opens names the round it is about (EG-489).
+        stored(
+            runOf(listOf(0.8, 0.75, 0.7, 0.72, 0.68, 0.71)).mapIndexed { index, it ->
+                report(it.gameId, it.risk, roundNumber = index + 2)
+            },
+        )
+
+        val assessment = service.assess("suspect")!!
+
+        assertThat(assessment.gameIds.first()).isEqualTo("g0")
+        assertThat(assessment.roundNumbers).hasSameSizeAs(assessment.gameIds)
+        assertThat(assessment.roundNumbers.first()).isEqualTo(2)
     }
 
     @Test

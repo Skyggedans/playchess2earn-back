@@ -62,6 +62,8 @@ class FairPlayRefund(
     val caseId: Long,
     @Column(name = "game_id", nullable = false)
     val gameId: String,
+    @Column(name = "round_number")
+    val roundNumber: Int? = null,
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "victim_user_id", referencedColumnName = "id", nullable = false)
     val victim: User,

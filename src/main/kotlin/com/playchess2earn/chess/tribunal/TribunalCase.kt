@@ -26,6 +26,16 @@ class TribunalCase(
     val id: Long? = null,
     @Column(name = "game_id")
     val gameId: String? = null,
+    /**
+     * The round of [gameId] the case is about (EG-489): a series holds several
+     * on one game id, and a verdict refunds — and takes out of the score — the
+     * round its case names. Set at open from what pointed at it: the report's
+     * round, the detector's newest flagged round, the collusion finding's.
+     * Null on a case with no game, and on every case opened before cases named
+     * their round, which keep the old rule: the latest round that settled.
+     */
+    @Column(name = "round_number")
+    val roundNumber: Int? = null,
     @Column(name = "complaint_id")
     val complaintId: Long? = null,
     @Column
@@ -125,6 +135,7 @@ fun TribunalCase.copy(
     TribunalCase(
         id = this.id,
         gameId = this.gameId,
+        roundNumber = this.roundNumber,
         complaintId = this.complaintId,
         type = this.type,
         accusedNickname = this.accusedNickname,

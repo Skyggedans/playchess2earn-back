@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tribunal
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.game.SettledGameParties
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.FairPlayRefund
 import com.playchess2earn.chess.money.FairPlayRefundRepository
@@ -57,13 +58,17 @@ class FairPlayRefundService(
      * reach it — most of them worth knowing about:
      *
      *  - The case type carries no clawback ([TribunalCaseType.refundsVictim]).
-     *  - **The case has no game.** Auto-detected engine cases pass `gameId = null`,
-     *    so for the most common source of engine cases there is nobody to repay
-     *    until a case can carry the games it was opened over.
-     *  - The accused did not win that game, or it was drawn: nothing was taken.
-     *  - The game never settled — a casual game, or one played while the money
-     *    ledger was switched off. Gated on the game's own `settled` snapshot and
+     *  - **The case has no game** — one opened over a chat message.
+     *  - The round the case names (EG-489) reached no result: voided, or not
+     *    over. A case opened before cases named their round reads the latest
+     *    round that settled instead, as it always did.
+     *  - The accused did not win that round, or it was drawn: nothing was taken.
+     *  - The round never settled — a casual game, or one played while the money
+     *    ledger was switched off. Gated on the round's own `settled` snapshot and
      *    never on the live `enforce` flag, which describes today rather than then.
+     *
+     * Each of those, once the round is known, is said in the log beside the
+     * verdict: a guilty verdict that moves no money otherwise reads as a fault.
      *  - This case has already paid out. Guarded here AND by
      *    `uq_fairplay_refunds_case`, which is what actually makes it true under a
      *    concurrent double resolve.
@@ -81,35 +86,50 @@ class FairPlayRefundService(
 
         if (fairPlayRefundRepository.existsByCaseId(caseId)) return null
 
-        // The round's own record first: the games row holds only the current
-        // round's settlement, and a rematch clears it — a verdict delivered
-        // while the next round is played would otherwise find nothing (EG-434).
-        // The row stays the fallback for rounds settled before the rounds kept
-        // theirs.
+        val namedRound = case.roundNumber
+
         val parties =
-            gameRepository.findSettledRounds(gameId, GameStatus.FINISHED, LATEST).firstOrNull()
-                ?: gameRepository.findSettledParties(gameId)
-                ?: return null
+            if (namedRound != null) {
+                // The round the case is about (EG-489), and no other: a later
+                // round of the series is a wager of its own, and refunding it
+                // instead would repay the wrong stake to — since every rematch
+                // swaps the colours — possibly the wrong player.
+                gameRepository.findSettledRound(gameId, namedRound, GameStatus.FINISHED)
+                    ?: return nothing(caseId, gameId, namedRound, "it has no result")
+            } else {
+                // A case opened before cases named their round keeps the old
+                // rule: the latest round that settled. The round's own record
+                // first: the games row holds only the current round's
+                // settlement, and a rematch clears it — a verdict delivered
+                // while the next round is played would otherwise find nothing
+                // (EG-434). The row stays the fallback for rounds settled before
+                // the rounds kept theirs.
+                gameRepository.findSettledRounds(gameId, GameStatus.FINISHED, LATEST).firstOrNull()
+                    ?: gameRepository.findSettledParties(gameId)
+                    ?: return nothing(caseId, gameId, null, "no round of it settled a result")
+            }
 
-        if (parties.settled != true) return null
+        val round = parties.roundNumber
 
-        val stake = parties.stakeAmount ?: return null
+        if (parties.settled != true) return nothing(caseId, gameId, round, "no money moved on it")
 
-        if (stake <= BigDecimal.ZERO) return null
+        val stake =
+            parties.stakeAmount?.takeIf { it > BigDecimal.ZERO }
+                ?: return nothing(caseId, gameId, round, "nothing was staked on it")
 
         val offenderSide =
             when (case.accusedNickname) {
                 parties.whiteNickname -> GameSide.WHITE
                 parties.blackNickname -> GameSide.BLACK
-                else -> return null
+                else -> return nothing(caseId, gameId, round, "the accused did not play it")
             }
 
         // Only a game the cheat WON took anything off anybody. A draw refunded
         // both stakes at settlement, and a loss cost the accused, not the victim.
-        if (parties.winnerSide != offenderSide) return null
+        if (parties.winnerSide != offenderSide) return nothing(caseId, gameId, round, "the accused did not win it")
 
-        val victimNickname =
-            if (offenderSide == GameSide.WHITE) parties.blackNickname else parties.whiteNickname
+        val victimSide = offenderSide.negate()
+        val victimNickname = parties.nicknameOf(victimSide)
         val victim = victimNickname?.let { userRepository.findByNickname(it) } ?: return null
         val offender = userRepository.findById(offenderUserId).orElse(null) ?: return null
 
@@ -142,13 +162,19 @@ class FairPlayRefundService(
             referenceId = reference,
         )
 
-        val ratingRestored = restoreRating(victim, gameId, caseId)
+        val ratingRestored =
+            if (namedRound != null) {
+                restoreRoundRating(victim, gameId, caseId, parties.ratingDeltaOf(victimSide))
+            } else {
+                restoreRating(victim, gameId, caseId)
+            }
 
         val refund =
             fairPlayRefundRepository.save(
                 FairPlayRefund(
                     caseId = caseId,
                     gameId = gameId,
+                    roundNumber = round,
                     victim = victim,
                     offenderUserId = offenderUserId,
                     stakeAmount = stake,
@@ -175,8 +201,58 @@ class FairPlayRefundService(
     }
 
     /**
+     * A verdict that repays nothing, said: the case names a round, and why that
+     * round repays nobody is worth a line beside the verdict (EG-489).
+     */
+    private fun nothing(
+        caseId: Long,
+        gameId: String,
+        round: Int?,
+        why: String,
+    ): FairPlayRefund? {
+        log.info("Fair-play case {} refunds nothing for round {} of game {}: {}", caseId, round, gameId, why)
+
+        return null
+    }
+
+    private fun SettledGameParties.nicknameOf(side: GameSide): String? = if (side == GameSide.WHITE) whiteNickname else blackNickname
+
+    private fun SettledGameParties.ratingDeltaOf(side: GameSide): Int? = if (side == GameSide.WHITE) whiteRatingDelta else blackRatingDelta
+
+    /**
+     * Credits back what the round the case names cost the victim (EG-489): the
+     * round's own record of it, [delta], since the victim's history holds a row
+     * for every rated round of the game and nothing that says which is which.
+     * The category is the game's, off any of those rows — every round of a
+     * series is played on one lobby. Null when the round cost them nothing, or
+     * was never rated, or rated before rounds kept their numbers.
+     *
+     * A credit, NOT a recomputation — see [restoreRating].
+     */
+    private fun restoreRoundRating(
+        victim: User,
+        gameId: String,
+        caseId: Long,
+        delta: Int?,
+    ): Int? {
+        val points = delta?.let { -it }?.takeIf { it > 0 } ?: return null
+        val atGame = ratingHistoryRepository.findAllByUserIdAndGameId(victim.id!!, gameId).firstOrNull() ?: return null
+
+        log.info("Fair-play case {} credits {} back {} rating points", caseId, victim.nickname, points)
+
+        return ratingService.adjust(
+            user = victim,
+            variant = atGame.variant,
+            speed = atGame.speed,
+            points = points,
+            reasonGameId = "fairplay-restore-$caseId",
+        )
+    }
+
+    /**
      * Credits back the rating points the tainted game cost the victim, or null
-     * when there is nothing to work from.
+     * when there is nothing to work from — for a case opened before cases named
+     * their round (EG-489).
      *
      * The points are read out of the victim's own history: the snapshot written
      * for that game, against the one immediately before it in the same category.

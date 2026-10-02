@@ -51,6 +51,7 @@ class TribunalAutoDetectServiceTest {
         gamesConsidered = 6,
         gamesOverFloor = 4,
         gameIds = listOf("g1", "g2"),
+        roundNumbers = listOf(3, 1),
         publicEvidence = "Automated fair-play review flagged this account's recent staked games.",
     )
 
@@ -100,6 +101,26 @@ class TribunalAutoDetectServiceTest {
 
         verify(tribunalService).openEngineAssistanceCase(
             nn(eq("g1")),
+            any(),
+            nn(eq("suspect")),
+            anyString(),
+            isNull(),
+        )
+    }
+
+    @Test
+    fun `a case the detector opens names the round of the newest flagged report`() {
+        // EG-489: the case is about a round, not about a game — a series holds
+        // several, and a verdict refunds the one the case names.
+        candidates("suspect")
+        assessed("suspect", assessment())
+        hasOpenCase("suspect", false)
+
+        service.scan()
+
+        verify(tribunalService).openEngineAssistanceCase(
+            nn(eq("g1")),
+            eq(3),
             nn(eq("suspect")),
             anyString(),
             isNull(),
@@ -162,7 +183,7 @@ class TribunalAutoDetectServiceTest {
 
         service.scan()
 
-        verify(tribunalService).openEngineAssistanceCase(nn(any()), nn(eq("cleared")), anyString(), isNull())
+        verify(tribunalService).openEngineAssistanceCase(nn(any()), any(), nn(eq("cleared")), anyString(), isNull())
     }
 
     @Test
@@ -174,7 +195,7 @@ class TribunalAutoDetectServiceTest {
 
         service.scan()
 
-        verify(tribunalService).openEngineAssistanceCase(nn(any()), nn(eq("cleared")), anyString(), isNull())
+        verify(tribunalService).openEngineAssistanceCase(nn(any()), any(), nn(eq("cleared")), anyString(), isNull())
     }
 
     @Test
@@ -186,7 +207,7 @@ class TribunalAutoDetectServiceTest {
 
         service.scan()
 
-        verify(tribunalService).openEngineAssistanceCase(nn(any()), nn(eq("cleared")), anyString(), isNull())
+        verify(tribunalService).openEngineAssistanceCase(nn(any()), any(), nn(eq("cleared")), anyString(), isNull())
     }
 
     @Test
@@ -204,7 +225,7 @@ class TribunalAutoDetectServiceTest {
         service.scan()
 
         verify(tribunalService, times(props.maxCasesPerScan))
-            .openEngineAssistanceCase(nn(any()), anyString(), anyString(), isNull())
+            .openEngineAssistanceCase(nn(any()), any(), anyString(), anyString(), isNull())
     }
 
     @Test
@@ -219,6 +240,7 @@ class TribunalAutoDetectServiceTest {
 
         verify(tribunalService).openEngineAssistanceCase(
             nn(any()),
+            any(),
             anyString(),
             anyString(),
             stake.capture(),
@@ -241,6 +263,7 @@ class TribunalAutoDetectServiceTest {
 
         verify(tribunalService).openEngineAssistanceCase(
             nn(any()),
+            any(),
             anyString(),
             nn(evidence.capture()),
             isNull(),
@@ -267,7 +290,7 @@ class TribunalAutoDetectServiceTest {
         disabled.scan()
 
         verifyNoInteractions(riskService)
-        verify(tribunalService, never()).openEngineAssistanceCase(nn(any()), anyString(), anyString(), isNull())
+        verify(tribunalService, never()).openEngineAssistanceCase(nn(any()), any(), anyString(), anyString(), isNull())
     }
 
     /**
@@ -292,7 +315,7 @@ class TribunalAutoDetectServiceTest {
 
         service.scan()
 
-        verify(tribunalService).openEngineAssistanceCase(nn(any()), nn(eq("cleared")), anyString(), isNull())
+        verify(tribunalService).openEngineAssistanceCase(nn(any()), any(), nn(eq("cleared")), anyString(), isNull())
         verify(caseRepository).findFirstByAccusedNicknameAndTypeAndVerdictAndTimedOutFalseOrderByResolvedAtDesc(
             "cleared",
             TribunalCaseType.ENGINE_ASSISTANCE,

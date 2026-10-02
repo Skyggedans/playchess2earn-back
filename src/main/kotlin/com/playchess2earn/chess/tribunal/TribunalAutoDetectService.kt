@@ -49,8 +49,11 @@ class TribunalAutoDetectService(
             if (hasOpenCase(nickname)) return@forEach
             if (isInReopenCooldown(nickname, assessment)) return@forEach
 
+            // About the newest flagged round: a series holds several on one
+            // game id, and the verdict refunds the one its case names (EG-489).
             tribunalService.openEngineAssistanceCase(
                 gameId = assessment.gameIds.firstOrNull(),
+                roundNumber = assessment.roundNumbers.firstOrNull(),
                 accusedNickname = nickname,
                 evidence = assessment.publicEvidence,
                 stake = null,

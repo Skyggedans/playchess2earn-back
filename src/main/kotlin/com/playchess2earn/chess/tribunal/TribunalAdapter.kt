@@ -15,10 +15,11 @@ class TribunalAdapter(
     override fun openCaseFromComplaint(
         complaintId: Long,
         gameId: String,
+        roundNumber: Int?,
         accusedNickname: String,
         reporterNickname: String,
         reason: String,
     ) {
-        tribunalService.openCaseFromComplaint(complaintId, gameId, accusedNickname, reporterNickname, reason)
+        tribunalService.openCaseFromComplaint(complaintId, gameId, roundNumber, accusedNickname, reporterNickname, reason)
     }
 }

@@ -22,14 +22,15 @@ interface GameRepository : JpaRepository<Game, String> {
     /**
      * The two players, the result and the settled money for one game.
      *
-     * A constructor expression, so a caller outside this module gets seven scalars
-     * instead of the whole entity graph — see [SettledGameParties].
+     * A constructor expression, so a caller outside this module gets scalars
+     * instead of the whole entity graph — see [SettledGameParties]. The round is
+     * the one the row is on: the row holds only that round's settlement.
      */
     @Query(
         """
         select new com.playchess2earn.chess.game.SettledGameParties(
             g.id, g.whitePlayerNickname, g.blackPlayerNickname, g.winnerSide,
-            g.stakeAmount, g.rakeAmount, g.settled
+            g.stakeAmount, g.rakeAmount, g.settled, g.currentRoundNumber
         )
         from Game g
         where g.id = :gameId
@@ -53,7 +54,8 @@ interface GameRepository : JpaRepository<Game, String> {
             g.id,
             coalesce(r.whitePlayerNickname, g.whitePlayerNickname),
             coalesce(r.blackPlayerNickname, g.blackPlayerNickname),
-            r.winnerSide, r.stakeAmount, r.rakeAmount, r.settled
+            r.winnerSide, r.stakeAmount, r.rakeAmount, r.settled,
+            r.number, r.whiteRatingDelta, r.blackRatingDelta
         )
         from GameRound r join r.game g
         where g.id = :gameId
@@ -67,6 +69,34 @@ interface GameRepository : JpaRepository<Game, String> {
         statuses: List<GameStatus>,
         pageable: Pageable,
     ): List<SettledGameParties>
+
+    /**
+     * What round [roundNumber] of [gameId] settled for, when it reached a result
+     * in [statuses] — the round a fair-play case names (EG-489), whether or not
+     * it was the latest. Settled or not: a verdict that refunds nothing says
+     * why. Its players and its rating change are its own, since every rematch
+     * swaps the colours (EG-501).
+     */
+    @Query(
+        """
+        select new com.playchess2earn.chess.game.SettledGameParties(
+            g.id,
+            coalesce(r.whitePlayerNickname, g.whitePlayerNickname),
+            coalesce(r.blackPlayerNickname, g.blackPlayerNickname),
+            r.winnerSide, r.stakeAmount, r.rakeAmount, r.settled,
+            r.number, r.whiteRatingDelta, r.blackRatingDelta
+        )
+        from GameRound r join r.game g
+        where g.id = :gameId
+          and r.number = :roundNumber
+          and r.status in :statuses
+        """,
+    )
+    fun findSettledRound(
+        gameId: String,
+        roundNumber: Int,
+        statuses: List<GameStatus>,
+    ): SettledGameParties?
 
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
 

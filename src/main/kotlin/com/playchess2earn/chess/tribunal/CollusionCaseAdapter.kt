@@ -18,6 +18,7 @@ class CollusionCaseAdapter(
     override fun openWinTradingCase(
         accusedNickname: String,
         gameId: String?,
+        roundNumber: Int?,
         evidence: String,
         findingId: Long?,
     ): Long? {
@@ -34,6 +35,7 @@ class CollusionCaseAdapter(
             .openCollusionCase(
                 type = TribunalCaseType.WIN_TRADING,
                 gameId = gameId,
+                roundNumber = roundNumber,
                 accusedNickname = accusedNickname,
                 evidence = evidence,
                 findingId = findingId,

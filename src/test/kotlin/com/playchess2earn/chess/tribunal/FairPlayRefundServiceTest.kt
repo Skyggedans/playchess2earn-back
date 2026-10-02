@@ -1,5 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
@@ -18,6 +21,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -29,6 +33,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.Pageable
 import java.math.BigDecimal
@@ -79,9 +84,11 @@ class FairPlayRefundServiceTest {
     private fun case(
         type: TribunalCaseType = TribunalCaseType.ENGINE_ASSISTANCE,
         gameId: String? = "g1",
+        roundNumber: Int? = null,
     ) = TribunalCase(
         id = 1531L,
         gameId = gameId,
+        roundNumber = roundNumber,
         type = type,
         accusedNickname = "cheat",
         status = CaseStatus.RESOLVED,
@@ -93,6 +100,9 @@ class FairPlayRefundServiceTest {
         stake: BigDecimal? = BigDecimal("10.00"),
         rake: BigDecimal? = BigDecimal("0.50"),
         settled: Boolean? = true,
+        roundNumber: Int? = null,
+        whiteRatingDelta: Int? = null,
+        blackRatingDelta: Int? = null,
     ) = SettledGameParties(
         gameId = "g1",
         whiteNickname = "cheat",
@@ -101,7 +111,34 @@ class FairPlayRefundServiceTest {
         stakeAmount = stake,
         rakeAmount = rake,
         settled = settled,
+        roundNumber = roundNumber,
+        whiteRatingDelta = whiteRatingDelta,
+        blackRatingDelta = blackRatingDelta,
     )
+
+    private val appender = ListAppender<ILoggingEvent>()
+    private val logger = LoggerFactory.getLogger(FairPlayRefundService::class.java) as Logger
+
+    @BeforeEach
+    fun attachLog() {
+        appender.start()
+        logger.addAppender(appender)
+    }
+
+    @AfterEach
+    fun detachLog() {
+        logger.detachAppender(appender)
+    }
+
+    private fun logged(): String = appender.list.joinToString("\n") { it.formattedMessage }
+
+    /** What the round a case names settled for, as the repository has it. */
+    private fun namedRound(
+        number: Int,
+        parties: SettledGameParties?,
+    ) {
+        given(gameRepository.findSettledRound("g1", number, GameStatus.FINISHED)).willReturn(parties)
+    }
 
     @BeforeEach
     fun setUp() {
@@ -181,6 +218,116 @@ class FairPlayRefundServiceTest {
 
         assertThat(savedRefund().stakeAmount).isEqualByComparingTo("10.00")
         assertThat(savedRefund().feeAmount).isEqualByComparingTo("0.50")
+    }
+
+    // ----------------------------------------- the round a case names (EG-489)
+
+    @Test
+    fun `a case refunds the round it names, not the latest`() {
+        // Round 1 is the one the case is about; round 2, the latest, settled
+        // too — for more.
+        namedRound(1, parties(roundNumber = 1))
+        given(
+            gameRepository.findSettledRounds(
+                nn(eq("g1")),
+                nn(eq(GameStatus.FINISHED)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(parties(stake = BigDecimal("25.00"), roundNumber = 2)))
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        assertThat(savedRefund().stakeAmount).isEqualByComparingTo("10.00")
+        assertThat(savedRefund().roundNumber).isEqualTo(1)
+    }
+
+    @Test
+    fun `a named round that moved no money refunds nothing, and says so`() {
+        namedRound(1, parties(settled = false, roundNumber = 1))
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        verifyNothingMoved()
+        assertThat(logged()).contains("1531").contains("round 1").contains("g1")
+    }
+
+    @Test
+    fun `a named round with no result refunds nothing, and says so`() {
+        // A voided round, or one not over: nothing for the repository to name.
+        namedRound(1, null)
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        verifyNothingMoved()
+        assertThat(logged()).contains("1531").contains("round 1").contains("g1")
+    }
+
+    @Test
+    fun `a named round is never traded for the latest one`() {
+        // The round the case is about settled nothing; the latest did. It is
+        // not a fallback — it is another round.
+        namedRound(1, null)
+        given(
+            gameRepository.findSettledRounds(
+                nn(eq("g1")),
+                nn(eq(GameStatus.FINISHED)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(parties(roundNumber = 2)))
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        verifyNothingMoved()
+    }
+
+    @Test
+    fun `a case opened before cases named rounds refunds the latest settled round, as before`() {
+        given(
+            gameRepository.findSettledRounds(
+                nn(eq("g1")),
+                nn(eq(GameStatus.FINISHED)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(parties(stake = BigDecimal("25.00"), roundNumber = 2)))
+
+        refund()
+
+        assertThat(savedRefund().stakeAmount).isEqualByComparingTo("25.00")
+        assertThat(savedRefund().roundNumber).isEqualTo(2)
+    }
+
+    @Test
+    fun `the rating restored is what the named round cost the victim`() {
+        // The victim sat black in round 1 and lost 12 points there; the history
+        // holds a row for each rated round of the game, in no useful order.
+        namedRound(1, parties(roundNumber = 1, whiteRatingDelta = 12, blackRatingDelta = -12))
+        given(ratingHistoryRepository.findAllByUserIdAndGameId(7L, "g1"))
+            .willReturn(listOf(history(3L, 1471.0, "g1"), history(2L, 1480.0, "g1")))
+        given(ratingService.adjust(nn(any(User::class.java)), nn(any()), nn(any()), anyInt(), anyString()))
+            .willReturn(12)
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        verify(ratingService).adjust(
+            nn(eq(victim)),
+            nn(eq(GameVariant.CLASSIC)),
+            nn(eq(Speed.BLITZ)),
+            nn(eq(12)),
+            nn(eq("fairplay-restore-1531")),
+        )
+        assertThat(savedRefund().ratingRestored).isEqualTo(12)
+    }
+
+    @Test
+    fun `a named round that cost the victim no rating restores none`() {
+        // A casual round, or one rated before rounds kept their own numbers.
+        namedRound(1, parties(roundNumber = 1))
+        given(ratingHistoryRepository.findAllByUserIdAndGameId(7L, "g1")).willReturn(listOf(history(2L, 1480.0, "g1")))
+
+        service.refundFromVerdict(case(roundNumber = 1), offenderUserId = 9L, now = now)
+
+        verify(ratingService, never()).adjust(nn(any(User::class.java)), nn(any()), nn(any()), anyInt(), anyString())
+        assertThat(savedRefund().ratingRestored).isNull()
     }
 
     @Test

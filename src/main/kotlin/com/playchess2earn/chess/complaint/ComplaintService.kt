@@ -55,10 +55,11 @@ class ComplaintService(
 
         val saved = complaintRepository.save(complaint)
 
-        // A report opens a Tribunal case (deduped per accused). The port lives in
+        // A report opens a Tribunal case (deduped per accused), about the round
+        // being played when it was filed (EG-489). The port lives in
         // `complaint`; the adapter in `tribunal` — so no module cycle forms.
         tribunalPort.openCaseFromComplaint(
-            saved.id!!, saved.gameId, saved.nickname, saved.createdBy, saved.reason,
+            saved.id!!, saved.gameId, gameDto.currentRoundNumber, saved.nickname, saved.createdBy, saved.reason,
         )
     }
 

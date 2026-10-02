@@ -20,6 +20,8 @@ data class FairPlayAssessment(
     val gamesOverFloor: Int,
     val gameIds: List<String>,
     val publicEvidence: String,
+    /** The round of each game in [gameIds], in the same order: a case is about a round (EG-489). */
+    val roundNumbers: List<Int> = emptyList(),
 )
 
 /**
@@ -101,6 +103,7 @@ class FairPlayRiskService(
             gamesOverFloor = overFloor,
             gameIds = comparable.map { it.gameId },
             publicEvidence = publicEvidence(),
+            roundNumbers = comparable.map { it.roundNumber },
         )
     }
 

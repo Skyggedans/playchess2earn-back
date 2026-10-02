@@ -143,6 +143,7 @@ class CollusionAdminController(
                 caseOpeningPort.openWinTradingCase(
                     accusedNickname = it,
                     gameId = finding.gameId,
+                    roundNumber = finding.roundNumber,
                     evidence = PUBLIC_EVIDENCE,
                     findingId = findingId,
                 )
