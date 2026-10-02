@@ -1,7 +1,7 @@
 package com.playchess2earn.chess.activity
 
 import com.playchess2earn.chess.activity.dto.ActivityKind
-import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.game.GameHistoryService
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.money.BalanceTransaction
@@ -39,7 +39,7 @@ import java.util.Date
 class ActivityQueryServiceTest {
     private val balanceTransactionRepository = mock(BalanceTransactionRepository::class.java)
     private val reputationQueryService = mock(ReputationQueryService::class.java)
-    private val gameService = mock(GameService::class.java)
+    private val gameHistoryService = mock(GameHistoryService::class.java)
     private val tournamentRepository = mock(TournamentRepository::class.java)
 
     private val owner = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
@@ -78,8 +78,10 @@ class ActivityQueryServiceTest {
         winnerSide: GameSide? = GameSide.WHITE,
         money: String = "0",
         ratingDelta: Int = 3,
+        annulled: Boolean = false,
     ) = GameHistoryDto(
         id = id,
+        annulled = annulled,
         variant = GameVariant.CLASSIC,
         speed = speed,
         timeBase = 60,
@@ -140,13 +142,13 @@ class ActivityQueryServiceTest {
                 .take(pageable.pageSize)
         }
         given(reputationQueryService.getEvents(anyLong())).willReturn(reputation)
-        given(gameService.getUserHistory(anyLong())).willReturn(games)
+        given(gameHistoryService.history(anyLong())).willReturn(games)
         given(tournamentRepository.findAllById(anyIterable())).willReturn(tournaments)
 
         return ActivityQueryService(
             balanceTransactionRepository,
             reputationQueryService,
-            gameService,
+            gameHistoryService,
             tournamentRepository,
         )
     }
@@ -204,6 +206,28 @@ class ActivityQueryServiceTest {
         assertThat(bullet.counts?.wins).isEqualTo(1)
         assertThat(bullet.counts?.draws).isEqualTo(1)
         assertThat(bullet.counts?.losses).isEqualTo(1)
+    }
+
+    @Test
+    fun `an annulled round is a game played and nobody's result`() {
+        // EG-445: a guilty verdict annuls the cheat's round. It was played, so
+        // it is a game; it is neither side's win, so it must not fall through
+        // to "whatever is not a win or a draw" and read as a loss.
+        val service =
+            service(
+                games =
+                    listOf(
+                        game("g1", day = 2, hour = 10, winnerSide = GameSide.WHITE),
+                        game("g1", day = 2, hour = 11, winnerSide = GameSide.BLACK, annulled = true),
+                    ),
+            )
+
+        val counts = service.feed(userId = 1L, viewerId = 1L, before = null, limit = 20).single().counts!!
+
+        assertThat(counts.games).isEqualTo(2)
+        assertThat(counts.wins).isEqualTo(1)
+        assertThat(counts.draws).isEqualTo(0)
+        assertThat(counts.losses).isEqualTo(0)
     }
 
     @Test

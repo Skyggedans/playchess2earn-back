@@ -64,7 +64,6 @@ class GameServiceLobbyReadyTest {
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = mock(com.playchess2earn.chess.money.MoneyService::class.java),
             maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java),
-            fairPlayRefundRepository = mock(com.playchess2earn.chess.money.FairPlayRefundRepository::class.java),
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
             runningGamesService = runningGamesService,

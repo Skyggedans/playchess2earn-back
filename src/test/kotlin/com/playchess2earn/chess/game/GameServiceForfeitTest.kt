@@ -4,7 +4,6 @@ import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
-import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
@@ -59,7 +58,6 @@ class GameServiceForfeitTest {
     private val gamePresenceService = mock(GamePresenceService::class.java)
     private val moneyService = mock(MoneyService::class.java)
     private val maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java)
-    private val fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java)
     private val ratingService = mock(RatingService::class.java)
     private val reputationPort = mock(ReputationPort::class.java)
 
@@ -87,7 +85,6 @@ class GameServiceForfeitTest {
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
             maintenanceState = maintenanceState,
-            fairPlayRefundRepository = fairPlayRefundRepository,
             ratingService = ratingService,
             redisTemplate = redisTemplate,
             runningGamesService = runningGamesService,

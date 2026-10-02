@@ -2,7 +2,6 @@ package com.playchess2earn.chess.game
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonTypeName
-import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.game.dto.GameRoundDto
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
@@ -14,7 +13,6 @@ import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
 import com.playchess2earn.chess.lobby.dto.LobbyGameDto
 import com.playchess2earn.chess.lobby.isRated
-import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.SettlementSummary
 import com.playchess2earn.chess.rating.RatingService
@@ -102,7 +100,6 @@ class GameService(
     private val lobbyMapper: LobbyMapper,
     private val moneyService: MoneyService,
     private val maintenanceState: MaintenanceStatePort,
-    private val fairPlayRefundRepository: FairPlayRefundRepository,
     private val ratingService: RatingService,
     private val redisTemplate: RedisTemplate<String, Any>,
     private val runningGamesService: RunningGamesService,
@@ -697,60 +694,6 @@ class GameService(
                     compareBy({ requested[it.second.gameId] ?: Int.MAX_VALUE }, { it.second.number }),
                 ),
         )
-    }
-
-    /** Finished games for [userId], expressed relative to that user. */
-    fun getUserHistory(userId: Long): List<GameHistoryDto> {
-        val games = gameRepository.findAllOfPlayer(userId, GameStatus.FINISHED)
-
-        // One batched lookup for the whole page, never one per row: a fair-play
-        // refund is null for essentially every game ever played, and a query
-        // inside the loop would cost a round trip per game to say "no".
-        val refunds =
-            fairPlayRefundRepository
-                .findAllByGameIdInAndVictimId(games.map { it.id }, userId)
-                .associateBy { it.gameId }
-
-        return games.map { game ->
-            val lobby = game.lobby
-            val isWhite = lobby.whitePlayer?.id == userId
-            val opponent = if (isWhite) lobby.blackPlayer else lobby.whitePlayer
-            val mySide = if (isWhite) GameSide.WHITE else GameSide.BLACK
-
-            val stake = lobby.bet
-            val money =
-                when (game.winnerSide) {
-                    null -> BigDecimal.ZERO
-                    mySide -> stake
-                    else -> stake.negate()
-                }
-
-            GameHistoryDto(
-                id = game.id,
-                variant = lobby.variant,
-                speed = SpeedClassifier.classify(lobby.timeLimit, lobby.time, lobby.timeIncrement),
-                timeBase = lobby.time,
-                timeIncrement = lobby.timeIncrement,
-                opponentNickname = opponent?.nickname,
-                opponentRating = opponent?.rating,
-                side = mySide,
-                winnerSide = game.winnerSide,
-                ratingDelta =
-                    if (isWhite) {
-                        game.whiteRatingDelta ?: 0
-                    } else {
-                        game.blackRatingDelta ?: 0
-                    },
-                stake = stake,
-                money = money,
-                playedAt = (game.updatedAt ?: game.createdAt)?.time ?: 0L,
-                isRated = lobby.isRated,
-                isTournament = lobby.type == GameType.TOURNAMENT,
-                fairPlayRefund = refunds[game.id]?.refundedAmount,
-                fairPlayCaseId = refunds[game.id]?.caseId,
-                fairPlayRatingRestored = refunds[game.id]?.ratingRestored,
-            )
-        }
     }
 
     /** A cache write that returns its payload for `@CachePut`; callers drop it. */

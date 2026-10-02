@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.IdClass
+import jakarta.persistence.Index
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.MapsId
 import jakarta.persistence.Table
@@ -22,7 +23,14 @@ import java.util.Date
  * within a match. A rematch creates a new row instead of overwriting history.
  */
 @Entity
-@Table(name = "game_rounds")
+@Table(
+    name = "game_rounds",
+    // A player's rounds, for the read models that count them (EG-490, `RoundSeatSql`).
+    indexes = [
+        Index(name = "idx_game_rounds_white_player", columnList = "white_player_id"),
+        Index(name = "idx_game_rounds_black_player", columnList = "black_player_id"),
+    ],
+)
 @IdClass(GameRoundId::class)
 class GameRound(
     @Id

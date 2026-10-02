@@ -90,7 +90,6 @@ class GameServiceStakedRematchTest {
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = moneyService,
             maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java),
-            fairPlayRefundRepository = mock(com.playchess2earn.chess.money.FairPlayRefundRepository::class.java),
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
             runningGamesService = mock(RunningGamesService::class.java),

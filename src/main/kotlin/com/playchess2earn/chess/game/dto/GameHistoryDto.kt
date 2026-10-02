@@ -7,12 +7,27 @@ import java.math.BigDecimal
 
 
 /**
- * One finished game in a user's profile history, expressed relative to that
- * user (the side they played, their opponent, the winning side and winnings).
- * [winnerSide] is null for a draw.
+ * One finished round in a user's profile history, expressed relative to that
+ * user (the side they played in it, their opponent, the winning side and what
+ * it moved). [winnerSide] is null for a draw.
+ *
+ * A row per round, not per game (EG-490): a rematch is a new round under the
+ * same game id, so [id] repeats across the rounds of a series and
+ * [roundNumber] tells them apart.
  */
 data class GameHistoryDto(
+    /** The game's id — the same for every round of a series. */
     val id: String,
+    /** 1-based. Absent to an older client, which reads every row as round 1. */
+    val roundNumber: Int = 1,
+    /** Rounds the match has had so far, the one being played included; 1 for a single game. */
+    val roundCount: Int = 1,
+    /**
+     * A fair-play verdict annulled this round (EG-445): it was played, but it is
+     * nobody's win and nobody's loss. [winnerSide] still says who won it on the
+     * board.
+     */
+    val annulled: Boolean = false,
     val variant: GameVariant,
     val speed: Speed,
     val timeBase: Int,
@@ -21,9 +36,12 @@ data class GameHistoryDto(
     val opponentRating: Int?,
     val side: GameSide,
     val winnerSide: GameSide?,
+    /** This round's own change; 0 for a casual round or one settled before V115. */
     val ratingDelta: Int,
     val stake: BigDecimal,
+    /** What this round moved for this user — `RoundSeatSql` says how that is read. */
     val money: BigDecimal,
+    /** When the round ended, epoch millis. */
     val playedAt: Long,
     /**
      * Whether this game counted for rating — see `LobbyGame.isRated`.
@@ -36,7 +54,7 @@ data class GameHistoryDto(
     /** Whether it was played inside a tournament. */
     val isTournament: Boolean = false,
     /**
-     * Set only when a Tribunal confirmed the opponent cheated in THIS game and
+     * Set only when a Tribunal confirmed the opponent cheated in THIS round and
      * the stake plus the platform's fee were paid back.
      *
      * Null for essentially every game ever played, which is why it is nullable

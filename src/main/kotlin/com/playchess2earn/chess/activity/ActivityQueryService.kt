@@ -3,7 +3,7 @@ package com.playchess2earn.chess.activity
 import com.playchess2earn.chess.activity.dto.ActivityEventDto
 import com.playchess2earn.chess.activity.dto.ActivityGameCountsDto
 import com.playchess2earn.chess.activity.dto.ActivityKind
-import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.game.GameHistoryService
 import com.playchess2earn.chess.game.dto.GameHistoryDto
 import com.playchess2earn.chess.money.BalanceTransaction
 import com.playchess2earn.chess.money.BalanceTransactionRepository
@@ -42,7 +42,7 @@ import java.util.Date
 class ActivityQueryService(
     private val balanceTransactionRepository: BalanceTransactionRepository,
     private val reputationQueryService: ReputationQueryService,
-    private val gameService: GameService,
+    private val gameHistoryService: GameHistoryService,
     private val tournamentRepository: TournamentRepository,
 ) {
     /**
@@ -155,7 +155,7 @@ class ActivityQueryService(
         }
 
     /**
-     * A day of play per speed, not a row per game.
+     * A day of play per speed, not a row per round.
      *
      * Bucketed by the UTC calendar day and keyed on the day's LAST game, so a
      * bucket's position never moves and the cursor cannot split one across two
@@ -171,8 +171,8 @@ class ActivityQueryService(
         userId: Long,
         isOwner: Boolean,
     ): List<ActivityEventDto> =
-        gameService
-            .getUserHistory(userId)
+        gameHistoryService
+            .history(userId)
             .groupBy { day(it.playedAt) to it.speed }
             .map { (bucket, games) -> gameBucket(bucket.first, bucket.second, games, isOwner) }
 
@@ -182,8 +182,12 @@ class ActivityQueryService(
         games: List<GameHistoryDto>,
         isOwner: Boolean,
     ): ActivityEventDto {
-        val wins = games.count { it.winnerSide != null && it.winnerSide == it.side }
-        val draws = games.count { it.winnerSide == null }
+        // An annulled round is played but nobody's result (EG-445), so losses
+        // are counted, not inferred from what the wins and draws leave over.
+        val decided = games.filterNot { it.annulled }
+        val wins = decided.count { it.winnerSide != null && it.winnerSide == it.side }
+        val draws = decided.count { it.winnerSide == null }
+        val losses = decided.count { it.winnerSide != null && it.winnerSide != it.side }
 
         return ActivityEventDto(
             id = "${ActivityKind.GAMES_PLAYED.name}:$day:${speed.name}",
@@ -196,7 +200,7 @@ class ActivityQueryService(
                     games = games.size,
                     wins = wins,
                     draws = draws,
-                    losses = games.size - wins - draws,
+                    losses = losses,
                     speed = speed,
                 ),
         )

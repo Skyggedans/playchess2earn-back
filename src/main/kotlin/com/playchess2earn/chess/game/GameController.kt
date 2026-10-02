@@ -28,13 +28,14 @@ import java.util.Date
 @RequestMapping("/game")
 class GameController(
     private val gameService: GameService,
+    private val gameHistoryService: GameHistoryService,
     private val headToHeadService: HeadToHeadService,
     private val userService: UserService,
 ) {
     @GetMapping("/history/{userId}")
     fun getUserHistory(
         @PathVariable userId: Long,
-    ): List<GameHistoryDto> = gameService.getUserHistory(userId)
+    ): List<GameHistoryDto> = gameHistoryService.history(userId)
 
     /**
      * The caller's own games, as a PGN file.

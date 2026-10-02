@@ -2,7 +2,6 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
-import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
@@ -66,7 +65,6 @@ class GameServiceOfferIdTest {
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = mock(MoneyService::class.java),
             maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java),
-            fairPlayRefundRepository = mock(FairPlayRefundRepository::class.java),
             ratingService = mock(RatingService::class.java),
             redisTemplate = redisTemplate,
             runningGamesService = mock(RunningGamesService::class.java),

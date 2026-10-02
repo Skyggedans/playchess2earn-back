@@ -64,7 +64,6 @@ class GamePgnExportTest {
             lobbyMapper = mock(com.playchess2earn.chess.lobby.LobbyMapper::class.java),
             moneyService = mock(com.playchess2earn.chess.money.MoneyService::class.java),
             maintenanceState = mock(com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort::class.java),
-            fairPlayRefundRepository = mock(com.playchess2earn.chess.money.FairPlayRefundRepository::class.java),
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
             runningGamesService = mock(RunningGamesService::class.java),
@@ -227,7 +226,7 @@ class GamePgnExportTest {
         given(userService.getAuthenticatedUser(nn(any()))).willReturn(user(nickname))
         given(gameService.exportPgn(anyLong(), nn(any()))).willReturn("")
 
-        return GameController(gameService, mock(HeadToHeadService::class.java), userService)
+        return GameController(gameService, mock(GameHistoryService::class.java), mock(HeadToHeadService::class.java), userService)
             .exportPgn(authentication, GamePgnRequest(gameIds = listOf("g1")))
             .headers
     }

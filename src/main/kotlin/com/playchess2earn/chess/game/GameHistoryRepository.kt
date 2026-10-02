@@ -1,0 +1,70 @@
+package com.playchess2earn.chess.game
+
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.Repository
+import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
+
+/** One finished round from one player's seat in it, with what it moved for them. */
+interface HistoryRoundRow {
+    val gameId: String
+    val roundNumber: Int
+    val roundCount: Int
+    val variant: String
+    val timeLimit: String
+    val timeBase: Int
+    val timeIncrement: Int
+    val gameType: String
+    val bet: BigDecimal
+    val side: String
+    val winnerSide: String?
+    val annulled: Boolean
+    val opponentNickname: String?
+    val opponentRating: Int?
+    val ratingDelta: Int?
+    val money: BigDecimal
+    val settled: Boolean?
+    val playedAt: Long
+}
+
+/**
+ * The game history's one read: every finished round a player sat in, newest
+ * first, in a single statement — the rounds, their games, their lobbies, the
+ * opponents and the ledger together, so a heavy history is still one query.
+ *
+ * A `Repository` rather than a `JpaRepository`: this reads rounds from a seat's
+ * point of view and has no business saving one.
+ */
+interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
+    @Query(
+        nativeQuery = true,
+        value = """
+            WITH $ROUND_MONEY_OF_USER
+            SELECT m.game_id                                    AS "gameId",
+                   m.round_number                               AS "roundNumber",
+                   m.round_count                                AS "roundCount",
+                   m.variant                                    AS "variant",
+                   m.time_limit                                 AS "timeLimit",
+                   m.time_base                                  AS "timeBase",
+                   m.time_increment                             AS "timeIncrement",
+                   m.game_type                                  AS "gameType",
+                   m.bet                                        AS "bet",
+                   m.side                                       AS "side",
+                   m.winner_side                                AS "winnerSide",
+                   m.annulled                                   AS "annulled",
+                   coalesce(u.nickname, m.opponent_nickname)    AS "opponentNickname",
+                   u.rating                                     AS "opponentRating",
+                   m.rating_delta                               AS "ratingDelta",
+                   m.delta                                      AS "money",
+                   m.settled                                    AS "settled",
+                   cast(extract(epoch FROM m.played_at) * 1000 AS bigint) AS "playedAt"
+              FROM money m
+              LEFT JOIN users u ON u.id = m.opponent_id
+             ORDER BY m.played_at DESC, m.game_id DESC, m.round_number DESC
+        """,
+    )
+    fun findRoundsOfPlayer(
+        @Param("userId") userId: Long,
+        @Param("statuses") statuses: Collection<String>,
+    ): List<HistoryRoundRow>
+}
