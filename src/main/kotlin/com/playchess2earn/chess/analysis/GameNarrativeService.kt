@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.playchess2earn.chess.analysis.dto.GameNarrativeDto
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
 import com.playchess2earn.chess.game.GameSide
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -15,6 +16,7 @@ class GameNarrativeService(
     private val client: GeminiClient,
     private val gameAnalysisRepository: GameAnalysisRepository,
     private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
     private val objectMapper: ObjectMapper,
     private val properties: GeminiProperties,
 ) {
@@ -59,10 +61,15 @@ class GameNarrativeService(
                 ?.let { objectMapper.readValue<List<GameMoveAnalysis>>(it) }
                 ?: emptyList()
 
+            // The round's own players and result: every rematch swaps the
+            // colours (EG-501), and the game's row is about the round being
+            // played now. A row from before the seats were kept reads the game's.
+            val played = gameRoundRepository.findByGameIdAndNumber(gameId, round)
+
             val prompt = buildPrompt(
-                whiteNickname = game.whitePlayerNickname,
-                blackNickname = game.blackPlayerNickname,
-                winnerSide = game.winnerSide,
+                whiteNickname = played?.whitePlayerNickname ?: game.whitePlayerNickname,
+                blackNickname = played?.blackPlayerNickname ?: game.blackPlayerNickname,
+                winnerSide = if (played != null) played.winnerSide else game.winnerSide,
                 analysis = analysis,
                 moves = moves,
                 language = language,

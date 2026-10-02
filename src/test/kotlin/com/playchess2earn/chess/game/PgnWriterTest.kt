@@ -246,4 +246,20 @@ class PgnWriterTest {
         assertThat(pgn).doesNotContain("[Round \"3\"]")
         assertThat(pgn).contains("d4 d5 0-1")
     }
+
+    @Test
+    fun `a round names the players who sat in it, whatever the game says now`() {
+        // The rematch swapped the colours (EG-501): the game's row has susanin
+        // white for round 2, and round 1 was played the other way round.
+        val g = game().copy(whitePlayerNickname = "susanin", blackPlayerNickname = "winged004")
+        val round1 =
+            round(g, number = 1).apply {
+                whitePlayerNickname = "winged004"
+                blackPlayerNickname = "susanin"
+            }
+
+        val tags = tags(PgnWriter.write(g, round1)!!)
+
+        assertThat(tags).containsEntry("White", "winged004").containsEntry("Black", "susanin")
+    }
 }

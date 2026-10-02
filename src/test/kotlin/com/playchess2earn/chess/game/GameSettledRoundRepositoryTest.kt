@@ -63,6 +63,21 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the parties are the ones who sat in the round, not the ones seated now`() {
+        // The rematch swapped the colours (EG-501): the game's row has the
+        // victim white for round 2, and round 1 was won by the cheat as white.
+        val game = board("g1", currentRound = 2, status = GameStatus.START, seats = victim to cheat)
+
+        round(game, 1, GameStatus.RESIGN, winner = GameSide.WHITE, settled = true, seats = cheat to victim)
+        round(game, 2, GameStatus.START, seats = victim to cheat)
+
+        val parties = latestSettled("g1")!!
+
+        assertThat(parties.whiteNickname).isEqualTo("cheat")
+        assertThat(parties.blackNickname).isEqualTo("victim")
+    }
+
+    @Test
     fun `the latest settled round answers, not the first`() {
         val game = board("g1", currentRound = 2, status = GameStatus.TIMEOUT)
 
@@ -106,6 +121,7 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
         gameId: String,
         currentRound: Int,
         status: GameStatus,
+        seats: Pair<User, User> = cheat to victim,
     ): Game {
         val lobby =
             LobbyGame(
@@ -115,8 +131,8 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
                 variant = GameVariant.CLASSIC,
                 recordable = false,
                 side = GameSideSelection.RANDOM,
-                whitePlayer = cheat,
-                blackPlayer = victim,
+                whitePlayer = seats.first,
+                blackPlayer = seats.second,
                 creatorNickname = cheat.nickname,
                 type = GameType.PUBLIC,
                 creator = cheat,
@@ -129,8 +145,8 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
                 id = gameId,
                 lobby = lobby,
                 allMoves = emptyList(),
-                whitePlayerNickname = cheat.nickname,
-                blackPlayerNickname = victim.nickname,
+                whitePlayerNickname = seats.first.nickname,
+                blackPlayerNickname = seats.second.nickname,
                 timeLimit = GameTimeLimit.LIMITED,
                 status = status,
                 currentRoundNumber = currentRound,
@@ -148,6 +164,7 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
         status: GameStatus,
         winner: GameSide? = null,
         settled: Boolean? = null,
+        seats: Pair<User, User>? = null,
     ) {
         entityManager.persist(
             GameRound(
@@ -155,6 +172,10 @@ class GameSettledRoundRepositoryTest : PostgresRepositoryTest() {
                 number = number,
                 status = status,
                 winnerSide = winner,
+                whitePlayerId = seats?.first?.id,
+                blackPlayerId = seats?.second?.id,
+                whitePlayerNickname = seats?.first?.nickname,
+                blackPlayerNickname = seats?.second?.nickname,
                 stakeAmount = settled?.let { BigDecimal("10.00") },
                 rakeAmount = settled?.let { if (winner == null) BigDecimal("0.00") else BigDecimal("0.50") },
                 settled = settled,

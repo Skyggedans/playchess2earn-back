@@ -2733,6 +2733,16 @@ class GameService(
                     startFen = game.fen.takeIf { game.halfMoves == 0 },
                 )
 
+        // Seated once, as the round is played: the next rematch swaps the
+        // game's seats, never this round's (EG-501). A row an older build wrote
+        // during a deploy is seated by the first save that reaches it.
+        val now = game.seats
+
+        round.whitePlayerId = round.whitePlayerId ?: now.whitePlayerId
+        round.blackPlayerId = round.blackPlayerId ?: now.blackPlayerId
+        round.whitePlayerNickname = round.whitePlayerNickname ?: now.whiteNickname
+        round.blackPlayerNickname = round.blackPlayerNickname ?: now.blackNickname
+
         round.fen = game.fen
         round.sans = game.sans
         round.halfMoves = game.halfMoves
@@ -2779,6 +2789,8 @@ class GameService(
             winnerSide = round.winnerSide,
             conclusionReason = round.conclusionReason,
             concludedBy = round.concludedBy,
+            whitePlayerNickname = round.seats.whiteNickname,
+            blackPlayerNickname = round.seats.blackNickname,
             moves =
                 game.allMoves
                     .filter { it.roundNumber == round.number }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -260,6 +261,49 @@ class FrameSequenceGeneratorTest {
         assertThat(frames[5].has("cr")).isFalse()
         assertThat(frames[6]["lm"]["n"].asInt()).isEqualTo(1)
         assertThat(frames[6]["rn"].asInt()).isEqualTo(2)
+    }
+
+    @Test
+    fun `every round is framed with the seats it was played in`() {
+        // The rematch swapped the colours (EG-501): the stored game is seated as
+        // round 2 was, and round 1 was played the other way round.
+        val swapped = lobby().copy(whitePlayer = black, blackPlayer = white)
+        val game =
+            game(status = GameStatus.RESIGN, winner = GameSide.WHITE, reason = GameConclusionReason.RESIGNATION, rounds = 2)
+                .copy(lobby = swapped, whitePlayerNickname = "u2", blackPlayerNickname = "u1")
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 2, 1, "d2d4", "d4", at = 10_000),
+            )
+        val rounds =
+            listOf(
+                round(game, 1, GameStatus.RESIGN, GameSide.BLACK, GameConclusionReason.RESIGNATION, endedAt = "2026-09-16T15:35:43Z")
+                    .seated(white, black),
+                round(game, 2, GameStatus.RESIGN, GameSide.WHITE, GameConclusionReason.RESIGNATION).seated(black, white),
+            )
+
+        val frames = frames(game, moves, rounds)
+        val full = frames.filter { it.isFull() }
+
+        // Round 1's start, the offer after it, round 2's start.
+        assertThat(full.map { it["wp"].asText() to it["bp"].asText() })
+            .containsExactly("u1" to "u2", "u1" to "u2", "u2" to "u1")
+        assertThat(full.map { it["l"]["wp"]["n"].asText() }).containsExactly("u1", "u1", "u2")
+        // Round 1 went to black, u2, who offered nothing: the loser, u1, did.
+        assertThat(full[1]["on"].asText()).isEqualTo("u1")
+        // u2's win goes with u2 into the white seat of round 2.
+        assertThat(full[2]["ws"].asInt() to full[2]["bs"].asInt()).isEqualTo(1 to 0)
+    }
+
+    private fun GameRound.seated(
+        whiteSeat: User,
+        blackSeat: User,
+    ) = apply {
+        whitePlayerId = whiteSeat.id
+        blackPlayerId = blackSeat.id
+        whitePlayerNickname = whiteSeat.nickname
+        blackPlayerNickname = blackSeat.nickname
     }
 
     @Test

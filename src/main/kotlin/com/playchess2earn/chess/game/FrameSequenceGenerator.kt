@@ -2,6 +2,8 @@ package com.playchess2earn.chess.game
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.scalachesswrapper.LichessGame
 import org.springframework.stereotype.Component
 
@@ -41,20 +43,28 @@ class FrameSequenceGenerator(
     ): List<RecordedFrame> {
         val frames = mutableListOf<RecordedFrame>()
         val ordered = rounds.sortedBy { it.number }
-        var whiteScore = 0
-        var blackScore = 0
+        // Wins by player, not by colour: every rematch swaps the colours
+        // (EG-501), and a win goes with its player into the next round's seat.
+        val wins = mutableMapOf<Long, Int>()
 
         for ((index, round) in ordered.withIndex()) {
-            val sequence = RoundSequence(game, round, whiteScore, blackScore, isLast = index == ordered.lastIndex)
+            val seats = round.seats
+            val sequence =
+                RoundSequence(
+                    game = game,
+                    round = round,
+                    seats = seats,
+                    whiteScore = seats.whitePlayerId?.let { wins[it] } ?: 0,
+                    blackScore = seats.blackPlayerId?.let { wins[it] } ?: 0,
+                    isLast = index == ordered.lastIndex,
+                )
 
             frames += sequence.frames()
 
             if (round.status in GameStatus.FINISHED) {
-                when (round.winnerSide) {
-                    GameSide.WHITE -> whiteScore++
-                    GameSide.BLACK -> blackScore++
-                    null -> Unit
-                }
+                round.winnerSide
+                    ?.let { seats.playerIdOf(it) }
+                    ?.let { winner -> wins[winner] = (wins[winner] ?: 0) + 1 }
             }
 
             if (index < ordered.lastIndex) {
@@ -65,10 +75,14 @@ class FrameSequenceGenerator(
         return frames
     }
 
-    /** One round's worth of frames, replaying its moves on a fresh board. */
+    /**
+     * One round's worth of frames, replaying its moves on a fresh board, seated
+     * as the round was played — [game] is seated as its last round is.
+     */
     private inner class RoundSequence(
         private val game: Game,
         private val round: GameRound,
+        private val seats: RoundSeats,
         private val whiteScore: Int,
         private val blackScore: Int,
         private val isLast: Boolean,
@@ -156,9 +170,9 @@ class FrameSequenceGenerator(
                     rematchOffered = true,
                     offerNickname =
                         when (round.winnerSide) {
-                            GameSide.WHITE -> game.blackPlayerNickname
-                            GameSide.BLACK -> game.whitePlayerNickname
-                            null -> game.blackPlayerNickname
+                            GameSide.WHITE -> seats.blackNickname
+                            GameSide.BLACK -> seats.whiteNickname
+                            null -> seats.blackNickname
                         },
                 ),
                 endedAt + 1,
@@ -166,6 +180,9 @@ class FrameSequenceGenerator(
 
         private fun startOfRound(fen: String): Game =
             game.copy(
+                lobby = game.lobby.seatedAs(seats),
+                whitePlayerNickname = seats.whiteNickname,
+                blackPlayerNickname = seats.blackNickname,
                 currentRoundNumber = round.number,
                 allMoves = earlierMoves,
                 fen = fen,
@@ -257,6 +274,14 @@ class FrameSequenceGenerator(
                 frame = objectMapper.writeValueAsString(payload),
             )
     }
+
+    /** The lobby with its two players in [seats]' order: the round may have had them the other way round. */
+    private fun LobbyGame.seatedAs(seats: RoundSeats): LobbyGame =
+        if (seats.whitePlayerId != null && seats.whitePlayerId == blackPlayer?.id) {
+            copy(whitePlayer = blackPlayer, blackPlayer = whitePlayer)
+        } else {
+            this
+        }
 
     private companion object {
         const val TOPIC_GAME_ID = "/topic/game/%s"

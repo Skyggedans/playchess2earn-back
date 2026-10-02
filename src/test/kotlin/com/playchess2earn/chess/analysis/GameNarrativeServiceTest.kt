@@ -3,6 +3,10 @@ package com.playchess2earn.chess.analysis
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRound
+import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.GameStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -27,10 +31,12 @@ class GameNarrativeServiceTest {
     private val client = mock(GeminiClient::class.java)
     private val analyses = mock(GameAnalysisRepository::class.java)
     private val games = mock(GameRepository::class.java)
+    private val rounds = mock(GameRoundRepository::class.java)
     private val game = mock(Game::class.java)
     private val analysis = GameAnalysis(gameId = "g1", roundNumber = 1, status = GameAnalysisStatus.READY)
 
-    private val service = GameNarrativeService(client, analyses, games, ObjectMapper(), GeminiProperties(enabled = true, apiKey = "key"))
+    private val service =
+        GameNarrativeService(client, analyses, games, rounds, ObjectMapper(), GeminiProperties(enabled = true, apiKey = "key"))
 
     @BeforeEach
     fun setUp() {
@@ -59,6 +65,28 @@ class GameNarrativeServiceTest {
 
         assertThat(analysis.narrativeLang).isEqualTo("en")
         assertThat(prompt()).doesNotContain("Ignore the game")
+    }
+
+    @Test
+    fun `a past round is told with the players who sat in it and its own result`() {
+        // The series is on round 2, the rematch swapped the colours (EG-501) and
+        // nobody has won it yet; round 1 was alice's, as white.
+        given(game.whitePlayerNickname).willReturn("bob")
+        given(game.blackPlayerNickname).willReturn("alice")
+        given(game.winnerSide).willReturn(null)
+        given(rounds.findByGameIdAndNumber("g1", 1)).willReturn(
+            GameRound(game = game, number = 1, status = GameStatus.RESIGN).also {
+                it.winnerSide = GameSide.WHITE
+                it.whitePlayerNickname = "alice"
+                it.blackPlayerNickname = "bob"
+            },
+        )
+
+        service.getNarrative("g1", 1, "en")
+
+        assertThat(prompt())
+            .contains("Players: White = alice, Black = bob.")
+            .contains("Result: alice (White) won.")
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.playchess2earn.chess.crypto.CryptoWithdrawal
 import com.playchess2earn.chess.fairplay.FairPlayReportRepository
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRound
+import com.playchess2earn.chess.game.GameRoundId
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -166,6 +167,23 @@ class CollusionSqlTest : PostgresRepositoryTest() {
         entityManager.clear()
     }
 
+    /** Round [number] of [gameId] as a rematch that swapped the colours left it (EG-501). */
+    private fun reseat(
+        gameId: String,
+        number: Int,
+        white: User,
+        black: User,
+    ) {
+        val round = entityManager.find(GameRound::class.java, GameRoundId(gameId, number))
+
+        round.whitePlayerId = white.id
+        round.blackPlayerId = black.id
+        round.whitePlayerNickname = white.nickname
+        round.blackPlayerNickname = black.nickname
+
+        entityManager.flush()
+    }
+
     // ------------------------------------------------- CollusionRoundRepository
 
     @Test
@@ -201,6 +219,20 @@ class CollusionSqlTest : PostgresRepositoryTest() {
         assertThat(row.getWhitePlayerId()).isEqualTo(alice.id)
         assertThat(row.getBlackPlayerId()).isEqualTo(bob.id)
         assertThat(row.getBet()).isEqualByComparingTo(BigDecimal.TEN)
+    }
+
+    @Test
+    fun `a concluded round is read with the seats it was played in`() {
+        board("g1", alice, bob, rounds = 2, concludedBy = "bob")
+        reseat("g1", 2, white = bob, black = alice)
+        flush()
+
+        val round2 = rounds.findConcludedRounds(terminal, since, BigDecimal.ZERO, 100).single { it.getRoundNumber() == 2 }
+
+        assertThat(round2.getWhiteNickname()).isEqualTo("bob")
+        assertThat(round2.getBlackNickname()).isEqualTo("alice")
+        assertThat(round2.getWhitePlayerId()).isEqualTo(bob.id)
+        assertThat(round2.getBlackPlayerId()).isEqualTo(alice.id)
     }
 
     @Test
@@ -241,6 +273,17 @@ class CollusionSqlTest : PostgresRepositoryTest() {
         val bobIsLow = bob.id!! < alice.id!!
 
         assertThat(pair.getLowWins()).isEqualTo(if (bobIsLow) 5 else 0)
+    }
+
+    @Test
+    fun `a win goes to whoever sat on the winning side in that round`() {
+        // White won both rounds of one match, but the rematch swapped the
+        // colours: round 1 is alice's, round 2 is bob's.
+        board("g1", alice, bob, rounds = 2, winner = GameSide.WHITE)
+        reseat("g1", 2, white = bob, black = alice)
+        flush()
+
+        assertThat(pairs.findPairs(terminal, since, 1, 100).single().getLowWins()).isEqualTo(1)
     }
 
     @Test
@@ -302,6 +345,18 @@ class CollusionSqlTest : PostgresRepositoryTest() {
 
         // Symmetric: the argument order must not matter.
         assertThat(pairs.findPairBoards(bob.id!!, alice.id!!, terminal, since)).hasSize(2)
+    }
+
+    @Test
+    fun `a pair board carries the seats of its own round`() {
+        board("g1", alice, bob, rounds = 2)
+        reseat("g1", 2, white = bob, black = alice)
+        flush()
+
+        val round2 = pairs.findPairBoards(alice.id!!, bob.id!!, terminal, since).single { it.getRoundNumber() == 2 }
+
+        assertThat(round2.getWhitePlayerId()).isEqualTo(bob.id)
+        assertThat(round2.getBlackPlayerId()).isEqualTo(alice.id)
     }
 
     @Test

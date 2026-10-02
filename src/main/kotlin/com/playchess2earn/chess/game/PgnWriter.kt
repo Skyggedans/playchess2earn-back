@@ -42,8 +42,9 @@ object PgnWriter {
         tags["Site"] = "$SITE/${game.id}"
         tags["Date"] = playedAt?.let { format(it, "yyyy.MM.dd") } ?: "????.??.??"
         tags["Round"] = round.number.toString()
-        tags["White"] = game.whitePlayerNickname ?: "?"
-        tags["Black"] = game.blackPlayerNickname ?: "?"
+        // The round's own players: every rematch swaps the colours (EG-501).
+        tags["White"] = round.seats.whiteNickname ?: "?"
+        tags["Black"] = round.seats.blackNickname ?: "?"
         tags["Result"] = result(round)
 
         // Absent means standard, so writing "Standard" would be noise. The

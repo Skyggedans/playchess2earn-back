@@ -41,9 +41,11 @@ interface ConcludedRound {
  * Reads concluded rounds for the collusion scan.
  *
  * Native and spanning three tables because that is where the data is: the round
- * carries the outcome and the evaluation, `games` the nicknames, `lobby` the
- * actual user ids and the stake. Nicknames alone are not enough — they can be
- * changed, and only `lobby` records which *accounts* played.
+ * carries the outcome, the evaluation and who sat where in it, `lobby` the
+ * stake. Nicknames alone are not enough — they can be changed, so the round's
+ * seats carry the *accounts* too. They are the round's own, not the game's:
+ * every rematch swaps the colours (EG-501). A round an older build wrote
+ * without them reads the game's and the lobby's, which seat it as it was.
  *
  * Bound to [GameRound] purely so Spring Data has an entity to hang the
  * repository on; every query here is native and read-only.
@@ -61,10 +63,10 @@ interface CollusionRoundRepository : JpaRepository<GameRound, Long> {
                    r.winner_side    AS winnerSide,
                    r.half_moves     AS halfMoves,
                    r.concluded_by   AS concludedBy,
-                   g.white_player_nickname AS whiteNickname,
-                   g.black_player_nickname AS blackNickname,
-                   l.white_player_id AS whitePlayerId,
-                   l.black_player_id AS blackPlayerId,
+                   coalesce(r.white_player_nickname, g.white_player_nickname) AS whiteNickname,
+                   coalesce(r.black_player_nickname, g.black_player_nickname) AS blackNickname,
+                   coalesce(r.white_player_id, l.white_player_id) AS whitePlayerId,
+                   coalesce(r.black_player_id, l.black_player_id) AS blackPlayerId,
                    l.bet            AS bet
             FROM game_rounds r
             JOIN games g ON g.id = r.game_id

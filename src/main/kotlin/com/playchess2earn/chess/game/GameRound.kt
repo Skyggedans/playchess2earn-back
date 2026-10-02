@@ -129,7 +129,63 @@ class GameRound(
     var settled: Boolean? = null,
     @Column(name = "settled_at")
     var settledAt: Date? = null,
+    /**
+     * Who sat white and who sat black in this round (EG-501).
+     *
+     * Every rematch swaps the colours for the next round, so the game's seats
+     * say who sits where now and nothing about a round already played. Written
+     * when the row is created (`GameService.syncCurrentRound`) and never
+     * changed. Read through [seats].
+     *
+     * Null only on a row an older build wrote during a rolling deploy; the
+     * next save of the round fills it.
+     */
+    @Column(name = "white_player_id")
+    var whitePlayerId: Long? = null,
+    @Column(name = "black_player_id")
+    var blackPlayerId: Long? = null,
+    @Column(name = "white_player_nickname")
+    var whitePlayerNickname: String? = null,
+    @Column(name = "black_player_nickname")
+    var blackPlayerNickname: String? = null,
 ) : AbstractEntity()
+
+/**
+ * Who sat white and who sat black: in the round being played now ([Game.seats])
+ * or in one already played ([GameRound.seats]). The two differ once a rematch
+ * has swapped the colours (EG-501), so anything that turns a side into a player
+ * asks the one for the round it is about.
+ */
+data class RoundSeats(
+    val whitePlayerId: Long?,
+    val blackPlayerId: Long?,
+    val whiteNickname: String?,
+    val blackNickname: String?,
+) {
+    fun playerIdOf(side: GameSide): Long? = if (side == GameSide.WHITE) whitePlayerId else blackPlayerId
+
+    fun nicknameOf(side: GameSide): String? = if (side == GameSide.WHITE) whiteNickname else blackNickname
+}
+
+/** The seats of the round being played now: the lobby's players and the game's nicknames, both swapped by a rematch. */
+val Game.seats: RoundSeats
+    get() = RoundSeats(lobby.whitePlayer?.id, lobby.blackPlayer?.id, whitePlayerNickname, blackPlayerNickname)
+
+/**
+ * The seats this round was played in. A row an older build wrote without them
+ * reads as the game's seats now: only a build that writes them swaps them.
+ */
+val GameRound.seats: RoundSeats
+    get() {
+        val now = game.seats
+
+        return RoundSeats(
+            whitePlayerId = whitePlayerId ?: now.whitePlayerId,
+            blackPlayerId = blackPlayerId ?: now.blackPlayerId,
+            whiteNickname = whitePlayerNickname ?: now.whiteNickname,
+            blackNickname = blackPlayerNickname ?: now.blackNickname,
+        )
+    }
 
 data class GameRoundId(
     val gameId: String = "",

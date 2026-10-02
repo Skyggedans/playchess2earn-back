@@ -9,7 +9,10 @@ import com.playchess2earn.chess.analysis.GameAnalysisStatus
 import com.playchess2earn.chess.analysis.GameMoveAnalysis
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
 import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.RoundSeats
+import com.playchess2earn.chess.game.seats
 import com.playchess2earn.chess.rating.UserRatingRepository
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
@@ -28,6 +31,7 @@ import java.math.BigDecimal
 @Service
 class FairPlayScoringService(
     private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
     private val gameAnalysisRepository: GameAnalysisRepository,
     private val reportRepository: FairPlayReportRepository,
     private val userRatingRepository: UserRatingRepository,
@@ -87,14 +91,20 @@ class FairPlayScoringService(
         val context = PlyContext(evalSeries = analyses.sortedBy { it.ply }.map { it.cp })
         val difficulties = features.associate { it.ply to difficultyModel.difficulty(it, context) }
 
+        // The round's own players. Scoring runs once the analysis is ready, by
+        // when the next round — seated the other way round, since every rematch
+        // swaps the colours (EG-501) — may be under way.
+        val seats = gameRoundRepository.findByGameIdAndNumber(gameId, roundNumber)?.seats ?: game.seats
+
         return GameSide.entries
-            .map { side -> scoreSide(game, roundNumber, side, analysis, features, difficulties, staked) }
+            .map { side -> scoreSide(game, roundNumber, seats, side, analysis, features, difficulties, staked) }
             .map(reportRepository::save)
     }
 
     private fun scoreSide(
         game: Game,
         roundNumber: Int,
+        seats: RoundSeats,
         side: GameSide,
         analysis: GameAnalysis,
         features: List<PlyFeatures>,
@@ -102,8 +112,8 @@ class FairPlayScoringService(
         staked: Boolean,
     ): FairPlayReport {
         val own = features.filter { it.side == side }
-        val nickname = nicknameOf(game, side) ?: "?"
-        val userId = userIdOf(game, side)
+        val nickname = seats.nicknameOf(side) ?: "?"
+        val userId = seats.playerIdOf(side)
 
         val speed =
             SpeedClassifier.classify(
@@ -113,7 +123,7 @@ class FairPlayScoringService(
             )
 
         val rating = ratingOf(userId, game, side)
-        val opponentRating = ratingOf(userIdOf(game, side.negate()), game, side.negate())
+        val opponentRating = ratingOf(seats.playerIdOf(side.negate()), game, side.negate())
 
         val timing = timingSignal.evaluate(own, difficulties, speed)
         val match = matchRateSignal.evaluate(own, difficulties, rating)
@@ -354,24 +364,6 @@ class FairPlayScoringService(
         when (side) {
             GameSide.WHITE -> analysis.whiteAccuracy
             GameSide.BLACK -> analysis.blackAccuracy
-        }
-
-    private fun nicknameOf(
-        game: Game,
-        side: GameSide,
-    ): String? =
-        when (side) {
-            GameSide.WHITE -> game.whitePlayerNickname
-            GameSide.BLACK -> game.blackPlayerNickname
-        }
-
-    private fun userIdOf(
-        game: Game,
-        side: GameSide,
-    ): Long? =
-        when (side) {
-            GameSide.WHITE -> game.lobby.whitePlayer?.id
-            GameSide.BLACK -> game.lobby.blackPlayer?.id
         }
 
     /**

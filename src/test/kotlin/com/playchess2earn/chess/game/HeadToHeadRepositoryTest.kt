@@ -73,6 +73,22 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a round played with the colours swapped is read with its own seats`() {
+        // One match, and the rematch swapped the colours (EG-501): round 2's row
+        // says rook sat white, whatever the lobby says about who sits there now.
+        match("m1", white = zoe, black = rook)
+        board("m1", 1, winner = GameSide.WHITE, at = "2026-09-01T10:00:00Z", seats = zoe to rook)
+        board("m1", 2, winner = GameSide.WHITE, at = "2026-09-01T10:30:00Z", seats = rook to zoe)
+
+        val boards = h2h.findBoards(zoe.id!!, rook.id!!, GameStatus.FINISHED, PageRequest.of(0, 20))
+        val tally = h2h.tally(zoe.id!!, rook.id!!, GameStatus.FINISHED)
+
+        assertThat(boards.map { it.roundNumber to it.whitePlayerId }).containsExactly(2 to rook.id, 1 to zoe.id)
+        assertThat(tally.single { it.whitePlayerId == zoe.id }.boards).isEqualTo(1)
+        assertThat(tally.single { it.whitePlayerId == rook.id }.boards).isEqualTo(1)
+    }
+
+    @Test
     fun `every board of a multi-round match is its own row`() {
         match("m1", white = zoe, black = rook)
         board("m1", 1, winner = GameSide.WHITE, at = "2026-09-01T10:00:00Z")
@@ -206,10 +222,17 @@ class HeadToHeadRepositoryTest : PostgresRepositoryTest() {
         whiteAfter: Int? = null,
         blackDelta: Int? = null,
         blackAfter: Int? = null,
+        seats: Pair<User, User>? = null,
     ) {
         val game = entityManager.find(Game::class.java, gameId)
         val round = GameRound(game = game, number = number, status = status)
 
+        seats?.let { (white, black) ->
+            round.whitePlayerId = white.id
+            round.blackPlayerId = black.id
+            round.whitePlayerNickname = white.nickname
+            round.blackPlayerNickname = black.nickname
+        }
         round.winnerSide = winner
         round.endedAt = Instant.parse(at)
         round.whiteRatingDelta = whiteDelta

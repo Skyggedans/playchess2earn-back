@@ -121,6 +121,7 @@ class AntiCheatKillSwitchTest {
         val service =
             com.playchess2earn.chess.fairplay.FairPlayScoringService(
                 gameRepository = games,
+                gameRoundRepository = mock(com.playchess2earn.chess.game.GameRoundRepository::class.java),
                 gameAnalysisRepository = analyses,
                 reportRepository = reports,
                 userRatingRepository = mock(com.playchess2earn.chess.rating.UserRatingRepository::class.java),

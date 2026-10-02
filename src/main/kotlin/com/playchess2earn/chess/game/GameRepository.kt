@@ -44,13 +44,16 @@ interface GameRepository : JpaRepository<Game, String> {
      * next one (EG-434). Only rounds whose ledger moved (`settled = true`); an
      * aborted round is left out by its status, so a refunded round 2 does not
      * hide the round 1 a cheat won. The winner is the round's, too: during
-     * round 2 the row has none.
+     * round 2 the row has none. So are the players: every rematch swaps the
+     * colours (EG-501), and the row is seated as the round being played now.
      */
     @Query(
         """
         select new com.playchess2earn.chess.game.SettledGameParties(
-            g.id, g.whitePlayerNickname, g.blackPlayerNickname, r.winnerSide,
-            r.stakeAmount, r.rakeAmount, r.settled
+            g.id,
+            coalesce(r.whitePlayerNickname, g.whitePlayerNickname),
+            coalesce(r.blackPlayerNickname, g.blackPlayerNickname),
+            r.winnerSide, r.stakeAmount, r.rakeAmount, r.settled
         )
         from GameRound r join r.game g
         where g.id = :gameId

@@ -74,7 +74,9 @@ interface CollusionPairRepository : JpaRepository<GameRound, Long> {
      *
      * Wins are attributed to the **lower-numbered account** rather than to a
      * colour, because the two swap seats between boards and a per-colour tally
-     * would say nothing about either player.
+     * would say nothing about either player. Who sat on the winning side is the
+     * round's own record (EG-501): the lobby seats the pair as the latest
+     * round has them, and pairs them — the same two accounts either way.
      */
     @Query(
         nativeQuery = true,
@@ -86,9 +88,11 @@ interface CollusionPairRepository : JpaRepository<GameRound, Long> {
                    count(*) FILTER (WHERE l.type = 'CHALLENGE')   AS challengeBoards,
                    count(*) FILTER (
                        WHERE (r.winner_side = 'WHITE'
-                              AND l.white_player_id = least(l.white_player_id, l.black_player_id))
+                              AND coalesce(r.white_player_id, l.white_player_id)
+                                  = least(l.white_player_id, l.black_player_id))
                           OR (r.winner_side = 'BLACK'
-                              AND l.black_player_id = least(l.white_player_id, l.black_player_id))
+                              AND coalesce(r.black_player_id, l.black_player_id)
+                                  = least(l.white_player_id, l.black_player_id))
                    )                                              AS lowWins,
                    count(*) FILTER (WHERE r.winner_side IS NOT NULL) AS decisiveBoards,
                    count(*) FILTER (WHERE r.status = 'DRAW')      AS draws,
@@ -144,15 +148,18 @@ interface CollusionPairRepository : JpaRepository<GameRound, Long> {
         @Param("since") since: Instant,
     ): List<PlayerBoardCount>
 
-    /** The individual boards a pair played, for the money and quality lookups. */
+    /**
+     * The individual boards a pair played, for the money and quality lookups,
+     * each seated as it was played (EG-501).
+     */
     @Query(
         nativeQuery = true,
         value = """
             SELECT r.game_id          AS gameId,
                    r.number           AS roundNumber,
                    r.winner_side      AS winnerSide,
-                   l.white_player_id  AS whitePlayerId,
-                   l.black_player_id  AS blackPlayerId
+                   coalesce(r.white_player_id, l.white_player_id) AS whitePlayerId,
+                   coalesce(r.black_player_id, l.black_player_id) AS blackPlayerId
             FROM game_rounds r
             JOIN lobby l ON l.id = r.game_id
             WHERE r.ended_at >= :since

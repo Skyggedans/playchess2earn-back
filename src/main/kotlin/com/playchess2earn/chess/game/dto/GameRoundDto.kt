@@ -7,21 +7,16 @@ import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.shared.chess.PositionEvaluationDto
 
-
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class GameRoundDto(
     @param:JsonProperty("number")
     val number: Int,
-
     @param:JsonProperty("status")
     val status: GameStatus,
-
     @param:JsonProperty("fen")
     val fen: String? = null,
-
     @param:JsonProperty("winnerSide")
     val winnerSide: GameSide? = null,
-
     /**
      * How this round ended and whose decision it was — the round's own, not the
      * game's current one, which is what the analysis rail used to label every
@@ -31,13 +26,18 @@ data class GameRoundDto(
     val conclusionReason: GameConclusionReason? = null,
     @param:JsonProperty("concludedBy")
     val concludedBy: String? = null,
-
+    /**
+     * Who sat white and who sat black in this round (EG-501) — the round's own
+     * seats, not the game's current ones: every rematch swaps the colours.
+     */
+    @param:JsonProperty("whitePlayerNickname")
+    val whitePlayerNickname: String? = null,
+    @param:JsonProperty("blackPlayerNickname")
+    val blackPlayerNickname: String? = null,
     @param:JsonProperty("moves")
     val moves: List<StompGameMoveDto>,
-
     @param:JsonProperty("recordingStartedAt")
     val recordingStartedAt: Long? = null,
-
     @param:JsonProperty("evaluation")
     val evaluation: PositionEvaluationDto? = null,
 )

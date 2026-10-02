@@ -10,9 +10,10 @@ import java.time.Instant
  * entities would drag every move of every board into memory to render a list of
  * results.
  *
- * [whitePlayerId] is the seat as it was in THAT match, not in the one being
- * watched — colours swap between rematches, so it is what lets the service put
- * each player back in their own column.
+ * [whitePlayerId] is the seat as it was in THAT board, not in the one being
+ * watched — colours swap between matches and between the rounds of one match
+ * (EG-501), so it is what lets the service put each player back in their own
+ * column.
  */
 data class HeadToHeadRound(
     val gameId: String,
