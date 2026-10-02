@@ -175,21 +175,26 @@ interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayRepor
     ): List<String>
 
     /**
-     * Distinct games the detector actually scored since [since].
+     * Distinct rounds the detector actually scored since [since].
      *
      * `risk is not null` is what "scored" means here, matching
      * [findRecentlyScoredNicknames]: a round the detector looked at and declined
-     * to score is not a verified game. Distinct on the game, because a report is
-     * written per player per round and one game yields several.
+     * to score is not a verified game. Distinct on the round, because a report
+     * is written per player per round — and a round, not the game id, because a
+     * rematch is a new round under the same id and a board checked in its own
+     * right (EG-490).
      *
      * Unlike its neighbour this counts casual play too — the claim on the
      * anti-cheat card is about how many boards were checked, not how much money
      * was on them.
      */
     @Query(
-        """
-        select count(distinct r.gameId) from FairPlayReport r
-        where r.createdAt >= :since and r.risk is not null
+        nativeQuery = true,
+        value = """
+        select count(*) from (
+            select distinct r.game_id, r.round_number from fairplay_reports r
+            where r.created_at >= :since and r.risk is not null
+        ) scored
         """,
     )
     fun countVerifiedGamesSince(

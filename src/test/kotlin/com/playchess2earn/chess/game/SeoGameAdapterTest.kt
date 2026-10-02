@@ -19,7 +19,8 @@ import java.util.Optional
 class SeoGameAdapterTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val gameTableService = mock(GameTableService::class.java)
-    private val adapter = SeoGameAdapter(gameRepository, gameTableService)
+    private val gameRoundRepository = mock(GameRoundRepository::class.java)
+    private val adapter = SeoGameAdapter(gameRepository, gameRoundRepository, gameTableService)
 
     private fun user(nick: String) = User(email = "$nick@x", nickname = nick, roles = listOf(UserRole.USER))
 
@@ -143,5 +144,53 @@ class SeoGameAdapterTest {
             .willReturn(Optional.of(game(BigDecimal.TEN, GameStatus.PROGRESS, null)))
 
         assertThat(adapter.summaryById("g1")!!.waiting).isFalse()
+    }
+
+    private fun round(
+        number: Int,
+        status: GameStatus,
+        winner: GameSide?,
+        white: String,
+        black: String,
+        sans: String,
+    ) = GameRound(
+        game = game(BigDecimal.TEN, GameStatus.START, null),
+        number = number,
+        status = status,
+        winnerSide = winner,
+        whitePlayerNickname = white,
+        blackPlayerNickname = black,
+        sans = sans,
+    )
+
+    @Test
+    fun `a series in its next round is described by the round it last finished`() {
+        // EG-490: the row is round 3 being played, so "*" and round 3's seats;
+        // round 2 is the last result, played with the colours the other way.
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(BigDecimal.TEN, GameStatus.PROGRESS, null)))
+        given(gameRoundRepository.findFirstByGameIdAndStatusInOrderByNumberDesc("g1", GameStatus.FINISHED))
+            .willReturn(round(2, GameStatus.RESIGN, GameSide.WHITE, white = "black", black = "white", sans = "d4 d5"))
+
+        val summary = adapter.summaryById("g1")!!
+
+        assertThat(summary.finished).isTrue()
+        assertThat(summary.resultText).isEqualTo("1-0")
+        assertThat(summary.whiteNickname).isEqualTo("black")
+        assertThat(summary.blackNickname).isEqualTo("white")
+        assertThat(summary.sans).isEqualTo("d4 d5")
+    }
+
+    @Test
+    fun `a series whose last round was voided keeps the result it had`() {
+        given(gameRepository.findById("g1"))
+            .willReturn(Optional.of(game(BigDecimal.TEN, GameStatus.CANCEL, null)))
+        given(gameRoundRepository.findFirstByGameIdAndStatusInOrderByNumberDesc("g1", GameStatus.FINISHED))
+            .willReturn(round(1, GameStatus.DRAW, null, white = "white", black = "black", sans = "e4 e5"))
+
+        val summary = adapter.summaryById("g1")!!
+
+        assertThat(summary.finished).isTrue()
+        assertThat(summary.resultText).isEqualTo("½-½")
     }
 }

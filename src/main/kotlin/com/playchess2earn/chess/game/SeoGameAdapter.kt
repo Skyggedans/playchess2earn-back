@@ -18,6 +18,7 @@ import java.math.BigDecimal
 @Component
 class SeoGameAdapter(
     private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
     private val gameTableService: GameTableService,
 ) : SeoGameProvider {
     override fun summaryById(id: String): SeoGameSummary? {
@@ -30,6 +31,29 @@ class SeoGameAdapter(
         val rated = (lobby.bet > BigDecimal.ZERO || lobby.type == GameType.TOURNAMENT) &&
             lobby.whitePlayer != null &&
             lobby.blackPlayer != null
+
+        // A game is described by its latest round with a result (EG-490), with
+        // that round's own seats and moves: the row is the round being played
+        // now — "*" all through a rematch, and CANCEL for good after a voided
+        // last round — and every rematch swaps the colours (EG-501).
+        gameRoundRepository.findFirstByGameIdAndStatusInOrderByNumberDesc(id, GameStatus.FINISHED)?.let { round ->
+            val seats = round.seats
+
+            return SeoGameSummary(
+                id = game.id,
+                whiteNickname = seats.whiteNickname,
+                blackNickname = seats.blackNickname,
+                resultText = resultText(round.winnerSide),
+                variant = lobby.variant,
+                speed = SpeedClassifier.classify(lobby.timeLimit, lobby.time, lobby.timeIncrement),
+                sans = round.sans,
+                finished = true,
+                rated = rated,
+                waiting = false,
+                stake = lobby.bet,
+                createdAt = game.createdAt?.toInstant(),
+            )
+        }
 
         return SeoGameSummary(
             id = game.id,
@@ -81,10 +105,13 @@ class SeoGameAdapter(
     override fun countFinishedRated(): Long =
         gameRepository.countFinishedRated(GameStatus.FINISHED)
 
-    private fun resultText(game: Game): String = when {
-        game.status !in GameStatus.FINISHED -> "*"
-        game.winnerSide == GameSide.WHITE -> "1-0"
-        game.winnerSide == GameSide.BLACK -> "0-1"
-        else -> "½-½"
-    }
+    /** A game with no round on record — one older than the rounds — read off its own row. */
+    private fun resultText(game: Game): String = if (game.status in GameStatus.FINISHED) resultText(game.winnerSide) else "*"
+
+    private fun resultText(winner: GameSide?): String =
+        when (winner) {
+            GameSide.WHITE -> "1-0"
+            GameSide.BLACK -> "0-1"
+            null -> "½-½"
+        }
 }

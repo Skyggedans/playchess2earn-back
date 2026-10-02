@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.seo
 
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
 import com.playchess2earn.chess.game.GameTableService
 import com.playchess2earn.chess.game.SeoGameAdapter
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -36,7 +37,7 @@ class SeoOpenTableWiringTest {
 
     private val service = SeoService(
         userProvider,
-        SeoGameAdapter(gameRepository, GameTableService(gameRepository, lobbyRepository)),
+        SeoGameAdapter(gameRepository, mock(GameRoundRepository::class.java), GameTableService(gameRepository, lobbyRepository)),
         sponsorProvider,
         "https://playchess2earn.com",
     )

@@ -412,13 +412,18 @@ interface GameRepository : JpaRepository<Game, String> {
     fun findRatedFinishedChronological(statuses: List<GameStatus>): List<Game>
 
     /**
-     * Ids of finished, rated (staked, two-player) games, most recent first —
-     * paginated id projection for the SEO games sitemap.
+     * Ids of rated (staked, two-player) games with at least one round in
+     * [statuses], most recent first — paginated id projection for the SEO games
+     * sitemap.
+     *
+     * A round, not the row (EG-490): the row is the round being played now, so
+     * a series in its next round, or one whose last round was voided, would
+     * drop out of the index along with every round it finished.
      */
     @Query(
         """
         select g.id from Game g
-        where g.status in :statuses
+        where exists (select 1 from GameRound r where r.gameId = g.id and r.status in :statuses)
           and g.lobby.bet > 0
           and g.lobby.whitePlayer is not null
           and g.lobby.blackPlayer is not null
@@ -427,11 +432,11 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findFinishedRatedIds(statuses: List<GameStatus>, pageable: Pageable): List<String>
 
-    /** Count of finished, rated games — to size the SEO games sitemap. */
+    /** Count of [findFinishedRatedIds]' games — to size the SEO games sitemap. */
     @Query(
         """
         select count(g) from Game g
-        where g.status in :statuses
+        where exists (select 1 from GameRound r where r.gameId = g.id and r.status in :statuses)
           and g.lobby.bet > 0
           and g.lobby.whitePlayer is not null
           and g.lobby.blackPlayer is not null

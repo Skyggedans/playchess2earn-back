@@ -233,6 +233,12 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
 
     fun findAllByAnnulledByCaseId(caseId: Long): List<GameRound>
 
+    /** The latest round of [gameId] in one of [statuses] — its last result, whatever it is playing now. */
+    fun findFirstByGameIdAndStatusInOrderByNumberDesc(
+        gameId: String,
+        statuses: Collection<GameStatus>,
+    ): GameRound?
+
     /**
      * How many rounds in one of [statuses] [userId] sat in, from either seat —
      * the games a profile says were played (EG-490): a staked series of four
