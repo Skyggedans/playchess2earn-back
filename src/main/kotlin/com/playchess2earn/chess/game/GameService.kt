@@ -2407,8 +2407,9 @@ class GameService(
 
     /**
      * Refuses a staked rematch that one of [players] may not stake on — the
-     * checks a join runs ([LobbyService.requireMayStake]). Nothing on a free
-     * board.
+     * checks a join runs ([LobbyService.requireMayStake]), the region aside:
+     * a series keeps the admission of its first round (EG-491). Nothing on a
+     * free board.
      */
     private fun requireMayStake(
         game: Game,

@@ -18,9 +18,11 @@ import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
@@ -28,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
+import java.util.Optional
 
 
 /**
@@ -84,6 +87,29 @@ class LobbyServiceGeoTest {
         ).given(geoGuard).requireStakesAllowed(nn(any(BigDecimal::class.java)))
     }
 
+    private val creator =
+        User(
+            id = 9L,
+            email = "sam@x.com",
+            nickname = "sam",
+            roles = listOf(UserRole.USER),
+        )
+
+    private fun waiting(bet: String) =
+        LobbyGame(
+            id = "g1",
+            bet = BigDecimal(bet),
+            time = 300,
+            timeLimit = GameTimeLimit.LIMITED,
+            variant = GameVariant.CLASSIC,
+            recordable = true,
+            side = GameSideSelection.RANDOM,
+            creatorNickname = creator.nickname,
+            type = GameType.PUBLIC,
+            creator = creator,
+            whitePlayer = creator,
+        )
+
     @Test
     fun `posting a staked game from a refused region never reaches the money service`() {
         refuse()
@@ -96,5 +122,26 @@ class LobbyServiceGeoTest {
         verifyNoInteractions(moneyService)
         // And nothing is written either — a refused game must leave no row.
         verifyNoInteractions(lobbyRepository)
+    }
+
+    /**
+     * The owner's decision of 2026-10-02 (EG-491): a staked series keeps the
+     * admission its first round was given, and `GAME_MAX_STAKED_ROUNDS` caps
+     * how long it runs. The next round is asked everything a join is asked
+     * but the region — and stays unasked even once the guard has an address
+     * to refuse, as it would if a STOMP session ever carried its client's.
+     */
+    @Test
+    fun `a refused region stops a join, not the next round of a staked series`() {
+        refuse()
+        given(lobbyRepository.findById("g1")).willReturn(Optional.of(waiting(bet = "5")))
+        given(moneyService.hasMoneyOnBalance(user, BigDecimal("5"))).willReturn(true)
+
+        assertThatCode { service.requireMayStake(user, BigDecimal("5")) }.doesNotThrowAnyException()
+        verifyNoInteractions(geoGuard)
+
+        val join = assertThrows(CodedApiException::class.java) { service.acceptGame(user, "g1") }
+
+        assertThat(join.code).isEqualTo(ApiErrorCode.GEO_BLOCKED)
     }
 }

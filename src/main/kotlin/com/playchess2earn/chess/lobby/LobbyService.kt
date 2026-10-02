@@ -363,15 +363,20 @@ class LobbyService(
      * self-excluded, short of the money — cannot play another round of this
      * one either. Throws what a join throws.
      *
-     * The region is asked too, for symmetry with a join, but a rematch arrives
-     * over STOMP and [GeoGuard] answers ALLOWED off a request — see its KDoc.
+     * All of it but the region, by the owner's decision of 2026-10-02
+     * (EG-491): a series keeps the admission its first round was given at the
+     * join, and `GAME_MAX_STAKED_ROUNDS` caps how long it runs. [GeoGuard] is
+     * not asked at all, rather than asked and left to answer ALLOWED because a
+     * rematch arrives over STOMP, off a request — so a STOMP session that one
+     * day carries its client's address cannot start refusing rematches without
+     * a decision to. Nor is this a join's check: [createGame] and [acceptGame]
+     * ask the region themselves.
      */
     fun requireMayStake(
         user: User,
         bet: BigDecimal,
     ) {
         requireUnlocked(user)
-        geoGuard.requireStakesAllowed(bet)
         responsibleGuard.requireStakeAllowed(user.id, bet)
 
         if (!moneyService.hasMoneyOnBalance(user, bet)) {
