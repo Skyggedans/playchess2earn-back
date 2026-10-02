@@ -13,6 +13,7 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.MapsId
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
 import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
@@ -231,4 +232,41 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
     ): GameRound?
 
     fun findAllByAnnulledByCaseId(caseId: Long): List<GameRound>
+
+    /**
+     * How many rounds in one of [statuses] [userId] sat in, from either seat —
+     * the games a profile says were played (EG-490): a staked series of four
+     * rounds is four games, not one. Matched on the round's own seats.
+     */
+    @Query(
+        """
+        select count(r) from GameRound r
+        where r.status in :statuses
+          and (r.whitePlayerId = :userId or r.blackPlayerId = :userId)
+        """,
+    )
+    fun countRoundsOfPlayer(
+        userId: Long,
+        statuses: Collection<GameStatus>,
+    ): Long
+
+    /**
+     * Engaged play time over the games in which [userId] has a round in one of
+     * [statuses]. [Game.durationMs] already spans every round of its game, so it
+     * is summed once per game, however many of its rounds match.
+     */
+    @Query(
+        """
+        select coalesce(sum(g.durationMs), 0) from Game g
+        where g.id in (
+            select r.gameId from GameRound r
+            where r.status in :statuses
+              and (r.whitePlayerId = :userId or r.blackPlayerId = :userId)
+        )
+        """,
+    )
+    fun sumPlayedMsOfPlayer(
+        userId: Long,
+        statuses: Collection<GameStatus>,
+    ): Long
 }

@@ -1,12 +1,12 @@
 package com.playchess2earn.chess.tournament
 
-import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRoundRepository
 import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.reputation.ReputationGuard
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
-import com.playchess2earn.chess.shared.reputation.ReputationGuard
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import kotlin.math.roundToInt
@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 @Component
 class TournamentEntrantResolver(
     private val userRatingRepository: UserRatingRepository,
-    private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
     private val accountLockProvider: AccountLockProvider,
     private val moneyService: MoneyService,
     private val reputationGuard: ReputationGuard,
@@ -37,7 +37,8 @@ class TournamentEntrantResolver(
         return TournamentEntrant(
             userId = userId,
             rating = ratingFor(tournament, user),
-            gamesPlayed = gameRepository.countByUserAndStatuses(userId, GameStatus.FINISHED).toInt(),
+            // Rounds, as the profile counts them (EG-490): a rematch is a game played.
+            gamesPlayed = gameRoundRepository.countRoundsOfPlayer(userId, GameStatus.FINISHED).toInt(),
             reputation = user.reputation,
             accountLocked = accountLockProvider.lockFor(userId) != null,
             bandAllowsTournaments = reputationGuard.tournamentsAllowed(userId),
