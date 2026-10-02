@@ -21,10 +21,10 @@ import java.util.Date
 /**
  * The seat projection the statistics panel is folded from, run against Postgres.
  *
- * The point of running it for real is the constructor expression: sixteen
- * columns across two tables, three of them enums and one a nullable id. A JPQL
- * `select new` that does not resolve fails at query-compile time and at no
- * earlier moment, so nothing short of executing it proves anything.
+ * The point of running it for real is the native query over the rounds
+ * (EG-490): sixteen columns across four tables, read back into enums. A column
+ * that does not resolve fails when the query runs and at no earlier moment, so
+ * nothing short of executing it proves anything.
  */
 class ProfileStatsRepositoryTest : PostgresRepositoryTest() {
     @Autowired private lateinit var stats: ProfileStatsRepository
@@ -49,12 +49,18 @@ class ProfileStatsRepositoryTest : PostgresRepositoryTest() {
         val seat = stats.findSeats(zoe.id!!, GameStatus.FINISHED).single()
 
         assertThat(seat.gameId).isEqualTo("g1")
-        assertThat(seat.whitePlayerId).isEqualTo(zoe.id)
-        assertThat(seat.whiteNickname).isEqualTo("zugzwang_zoe")
-        assertThat(seat.blackNickname).isEqualTo("rook_lift")
-        assertThat(seat.whiteRatingDelta).isEqualTo(11)
-        assertThat(seat.blackRatingDelta).isEqualTo(-11)
+        assertThat(seat.roundNumber).isEqualTo(1)
+        assertThat(seat.side).isEqualTo(GameSide.WHITE)
+        assertThat(seat.opponentNickname).isEqualTo("rook_lift")
+        assertThat(seat.ratingDelta).isEqualTo(11)
         assertThat(seat.winnerSide).isEqualTo(GameSide.WHITE)
+        assertThat(seat.annulled).isFalse()
+
+        val other = stats.findSeats(rook.id!!, GameStatus.FINISHED).single()
+
+        assertThat(other.side).isEqualTo(GameSide.BLACK)
+        assertThat(other.opponentNickname).isEqualTo("zugzwang_zoe")
+        assertThat(other.ratingDelta).isEqualTo(-11)
     }
 
     @Test
@@ -185,6 +191,7 @@ class ProfileStatsRepositoryTest : PostgresRepositoryTest() {
             .setParameter(2, gameId)
             .executeUpdate()
 
+        entityManager.mirrorRound(gameId, endedAt = at)
         entityManager.clear()
     }
 }

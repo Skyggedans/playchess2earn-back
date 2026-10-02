@@ -39,7 +39,7 @@ class ProfileStatsServiceTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
-    /** A game [minutes] after the start of the history. */
+    /** A round [minutes] after the start of the history. */
     @Suppress("LongParameterList")
     private fun seat(
         id: String,
@@ -52,10 +52,15 @@ class ProfileStatsServiceTest {
         durationMs: Long? = null,
         whiteDelta: Int? = null,
         blackDelta: Int? = null,
+        round: Int = 1,
+        annulled: Boolean = false,
     ) = ProfileStatsSeat(
         gameId = id,
+        roundNumber = round,
         playedAt = Date.from(start.plusSeconds(minutes * 60)),
+        side = if (isWhite) GameSide.WHITE else GameSide.BLACK,
         winnerSide = winner,
+        annulled = annulled,
         status = status,
         bet = BigDecimal(bet),
         type = type,
@@ -64,11 +69,8 @@ class ProfileStatsServiceTest {
         timeBase = 300_000,
         timeIncrement = 8_000,
         durationMs = durationMs,
-        whitePlayerId = if (isWhite) userId else 99L,
-        whiteNickname = if (isWhite) "me" else "rival",
-        blackNickname = if (isWhite) "rival" else "me",
-        whiteRatingDelta = whiteDelta,
-        blackRatingDelta = blackDelta,
+        opponentNickname = "rival",
+        ratingDelta = if (isWhite) whiteDelta else blackDelta,
     )
 
     private fun history(vararg seats: ProfileStatsSeat) {
@@ -216,6 +218,57 @@ class ProfileStatsServiceTest {
     }
 
     @Test
+    fun `every round of a series is a game, each with its own result`() {
+        // EG-490: a rematch is a new round of the same game, and a game played.
+        history(
+            seat("s", 0, GameSide.WHITE, round = 1, bet = "10"),
+            seat("s", 5, null, isWhite = false, round = 2, bet = "10"),
+            seat("s", 10, GameSide.WHITE, isWhite = false, round = 3, bet = "10"),
+        )
+
+        val stats = stats()
+
+        assertThat(stats.games.total).isEqualTo(3)
+        assertThat(stats.games.rated).isEqualTo(3)
+        assertThat(stats.results.wins).isEqualTo(1)
+        assertThat(stats.results.draws).isEqualTo(1)
+        assertThat(stats.results.losses).isEqualTo(1)
+    }
+
+    @Test
+    fun `an annulled round is a game played and nobody's result`() {
+        // EG-445: a guilty verdict annuls the cheat's round. Not a draw either.
+        history(
+            seat("s", 0, GameSide.WHITE, round = 1),
+            seat("s", 5, GameSide.WHITE, isWhite = false, round = 2, annulled = true, whiteDelta = 6, blackDelta = -6),
+            seat("s", 10, GameSide.WHITE, round = 3),
+        )
+
+        val stats = stats()
+
+        assertThat(stats.games.total).isEqualTo(3)
+        assertThat(stats.results.wins).isEqualTo(2)
+        assertThat(stats.results.draws).isZero()
+        assertThat(stats.results.losses).isZero()
+        // Not a win, so the run of wins either side of it is broken...
+        assertThat(stats.extremes.bestWinStreak).isEqualTo(1)
+        // ...and not a defeat, so it is not among the worst.
+        assertThat(stats.worstDefeats).isEmpty()
+    }
+
+    @Test
+    fun `a game's time is counted once, however many rounds it had`() {
+        // `durationMs` is the game's, across every round, so each seat carries it.
+        history(
+            seat("s", 0, GameSide.WHITE, round = 1, durationMs = 600_000),
+            seat("s", 5, GameSide.WHITE, round = 2, durationMs = 600_000),
+            seat("t", 10, GameSide.WHITE, durationMs = 60_000),
+        )
+
+        assertThat(stats().games.timePlayedMs).isEqualTo(660_000)
+    }
+
+    @Test
     fun `time played is the engaged time the games recorded`() {
         history(
             seat("1", 0, GameSide.WHITE, durationMs = 240_000),
@@ -232,4 +285,9 @@ private class FakeProfileStatsRepository : ProfileStatsRepository {
     var seats: List<ProfileStatsSeat> = emptyList()
 
     override fun findSeats(userId: Long, statuses: List<GameStatus>) = seats
+
+    override fun findRoundRows(
+        userId: Long,
+        statuses: Collection<String>,
+    ): List<ProfileStatsRoundRow> = error("the service reads findSeats")
 }

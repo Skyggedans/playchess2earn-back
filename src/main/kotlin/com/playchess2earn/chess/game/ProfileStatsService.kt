@@ -33,7 +33,7 @@ private const val NAMED_GAMES = 3
 /**
  * The profile's detailed statistics panel.
  *
- * Everything is computed from the games themselves on read. There is no stored
+ * Everything is computed from the rounds themselves on read (EG-490). There is no stored
  * aggregate to fall out of date, and no nightly job to trust: the panel is what
  * the history says, every time it is opened.
  *
@@ -53,7 +53,7 @@ class ProfileStatsService(
         val seats = profileStatsRepository
             .findSeats(userId, GameStatus.FINISHED)
             .filter { it.matches(variant, speed) }
-            .map { it.forPlayer(userId) }
+            .map { it.forPlayer() }
 
         val category = categoryFor(userId, variant, speed)
 
@@ -96,12 +96,16 @@ class ProfileStatsService(
         return history.last().rating - history[maxOf(0, history.size - 12)].rating
     }
 
+    /**
+     * Every finished round is a game (EG-490). Time played is the game's own
+     * engaged time, which already spans all its rounds — so once per game.
+     */
     private fun gamesOf(seats: List<PlayerSeat>) = ProfileGamesDto(
         total = seats.size,
         rated = seats.count { it.isStaked && !it.isTournament },
         tournament = seats.count { it.isTournament },
         casual = seats.count { !it.isStaked && !it.isTournament },
-        timePlayedMs = seats.sumOf { it.durationMs },
+        timePlayedMs = seats.distinctBy { it.gameId }.sumOf { it.durationMs },
     )
 
     private fun resultsOf(userId: Long, seats: List<PlayerSeat>) = ProfileResultsDto(
@@ -111,7 +115,7 @@ class ProfileStatsService(
         disconnects = seats.count { it.isDisconnect },
         averageOpponentRating = ratingQueryService.averageOpponentRating(
             userId,
-            seats.map { it.gameId },
+            seats.map { it.gameId }.distinct(),
         ),
     )
 
@@ -192,10 +196,14 @@ class ProfileStatsService(
      * The three biggest rating gains, or the three biggest losses.
      *
      * Only games that moved the rating qualify: a casual win over a stronger
-     * player is a good memory, but it is not a "best rated victory".
+     * player is a good memory, but it is not a "best rated victory". Nor does
+     * an annulled round (EG-445): it is nobody's victory or defeat.
      */
     private fun named(seats: List<PlayerSeat>, isBest: Boolean): List<ProfileStatGameDto> {
-        val moved = seats.filter { if (isBest) it.ratingDelta > 0 else it.ratingDelta < 0 }
+        val moved =
+            seats
+                .filter { it.outcome != Outcome.ANNULLED }
+                .filter { if (isBest) it.ratingDelta > 0 else it.ratingDelta < 0 }
 
         val ordered = if (isBest) {
             moved.sortedByDescending { it.ratingDelta }
@@ -220,9 +228,10 @@ private data class Session(val startedAtMs: Long, val endedAtMs: Long, val games
     val spanMs: Long get() = endedAtMs - startedAtMs
 }
 
-private enum class Outcome { WIN, DRAW, LOSS }
+/** [ANNULLED]: played, but a fair-play verdict made it nobody's result (EG-445). */
+private enum class Outcome { WIN, DRAW, LOSS, ANNULLED }
 
-/** One finished game expressed entirely from the viewed player's side. */
+/** One finished round expressed entirely from the viewed player's side. */
 private data class PlayerSeat(
     val gameId: String,
     val playedAtMs: Long,
@@ -242,15 +251,14 @@ private fun ProfileStatsSeat.matches(variant: GameVariant?, speed: Speed?): Bool
         SpeedClassifier.classify(timeLimit, timeBase, timeIncrement) == speed
 }
 
-private fun ProfileStatsSeat.forPlayer(userId: Long): PlayerSeat {
-    val isWhite = whitePlayerId == userId
-    val mySide = if (isWhite) GameSide.WHITE else GameSide.BLACK
-
-    val outcome = when (winnerSide) {
-        null -> Outcome.DRAW
-        mySide -> Outcome.WIN
-        else -> Outcome.LOSS
-    }
+private fun ProfileStatsSeat.forPlayer(): PlayerSeat {
+    val outcome =
+        when {
+            annulled -> Outcome.ANNULLED
+            winnerSide == null -> Outcome.DRAW
+            winnerSide == side -> Outcome.WIN
+            else -> Outcome.LOSS
+        }
 
     return PlayerSeat(
         gameId = gameId,
@@ -262,7 +270,7 @@ private fun ProfileStatsSeat.forPlayer(userId: Long): PlayerSeat {
         isStaked = bet > BigDecimal.ZERO,
         isTournament = type == GameType.TOURNAMENT,
         durationMs = durationMs ?: 0,
-        ratingDelta = (if (isWhite) whiteRatingDelta else blackRatingDelta) ?: 0,
-        opponentNickname = if (isWhite) blackNickname else whiteNickname,
+        ratingDelta = ratingDelta ?: 0,
+        opponentNickname = opponentNickname,
     )
 }
