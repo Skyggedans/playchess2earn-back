@@ -1,12 +1,13 @@
 package com.playchess2earn.chess.trophy
 
+import com.playchess2earn.chess.game.ROUND_SEATS_OF_USER
 import com.playchess2earn.chess.user.User
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
 import org.springframework.data.repository.query.Param
 
 
-/** The opponent a user has faced most, and how many games that was. */
+/** The opponent a user has faced most, and how many rounds that was. */
 interface RivalRow {
     val nickname: String
     val games: Long
@@ -20,17 +21,23 @@ interface RivalRow {
  * running them per profile view. Aliases are quoted so Postgres preserves their
  * case for the interface projections, matching [com.playchess2earn.chess.player.PlayerStatsRepository].
  *
+ * Every one counts rounds (EG-490), from the `seat` rows of `RoundSeatSql`: a
+ * staked series of four rounds is four games played, four results and four
+ * meetings with the same rival. A round a fair-play verdict annulled (result
+ * `A`) is a game played and neither a win nor a loss.
+ *
  * `statuses` is always [com.playchess2earn.chess.game.GameStatus.FINISHED] names
- * — note that is a *set* (FINISH/TIMEOUT/DRAW/RESIGN), not a single status.
+ * — note that is a *set* (FINISH/TIMEOUT/DRAW/RESIGN/FORFEIT), not a single status.
  */
 interface TrophyMetricsRepository : Repository<User, Long> {
 
     /**
-     * The longest run of consecutive wins in rated games (gaps-and-islands).
+     * The longest run of consecutive wins in rated rounds (gaps-and-islands).
      *
-     * Both `row_number()`s are computed over the *combined* white+black stream,
-     * so subtracting them yields an island id that is constant exactly while
-     * `is_win` does not change. A draw or a loss ends the run.
+     * Both `row_number()`s are computed over the player's whole stream of rated
+     * rounds, so subtracting them yields an island id that is constant exactly
+     * while `is_win` does not change. A draw, a loss or an annulled round ends
+     * the run.
      *
      * The players catalog's `PlayerStats.lastForm` cannot serve this: it is
      * hard-capped at the last five games.
@@ -38,25 +45,20 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     @Query(
         nativeQuery = true,
         value = """
+            WITH $ROUND_SEATS_OF_USER
             select coalesce(max(runs.run_len), 0)
             from (
                 select count(*) as run_len
                 from (
                     select w.is_win,
-                           row_number() over (order by w.at)
-                               - row_number() over (partition by w.is_win order by w.at) as grp
+                           row_number() over (order by w.at, w.game_id, w.round_number)
+                               - row_number() over (
+                                   partition by w.is_win order by w.at, w.game_id, w.round_number
+                               ) as grp
                     from (
-                        select coalesce(g.updated_at, g.created_at) as at,
-                               coalesce(g.winner_side = 'WHITE', false) as is_win
-                        from games g join lobby l on l.id = g.id
-                        where g.status in (:statuses) and l.bet > 0
-                          and l.white_player_id = :userId and l.black_player_id is not null
-                        union all
-                        select coalesce(g.updated_at, g.created_at),
-                               coalesce(g.winner_side = 'BLACK', false)
-                        from games g join lobby l on l.id = g.id
-                        where g.status in (:statuses) and l.bet > 0
-                          and l.black_player_id = :userId and l.white_player_id is not null
+                        select s.played_at as at, s.game_id, s.round_number, s.result = 'W' as is_win
+                        from seat s
+                        where s.bet > 0 and s.opponent_id is not null
                     ) w
                 ) t
                 where t.is_win
@@ -70,18 +72,16 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): Long
 
     /**
-     * Total rated games played. Distinct from
-     * [com.playchess2earn.chess.game.GameRepository.countByUserAndStatuses],
+     * Total rated rounds played. Distinct from
+     * [com.playchess2earn.chess.game.GameRoundRepository.countRoundsOfPlayer],
      * which does not filter on the stake.
      */
     @Query(
         nativeQuery = true,
         value = """
-            select count(*)
-            from games g join lobby l on l.id = g.id
-            where g.status in (:statuses) and l.bet > 0
-              and l.white_player_id is not null and l.black_player_id is not null
-              and (l.white_player_id = :userId or l.black_player_id = :userId)
+            WITH $ROUND_SEATS_OF_USER
+            select count(*) from seat s
+            where s.bet > 0 and s.opponent_id is not null
         """,
     )
     fun ratedGamesPlayed(
@@ -90,20 +90,19 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): Long
 
     /**
-     * Games finished between midnight and 05:00 **UTC**.
+     * Rounds finished between midnight and 05:00 **UTC**.
      *
      * No per-user timezone is stored anywhere, so this cannot mean the player's
-     * local midnight; the client's copy says UTC for that reason. Casual games
+     * local midnight; the client's copy says UTC for that reason, and the hour
+     * is read in UTC whatever zone the database session is in. Casual rounds
      * count — playing late is dedication regardless of stake.
      */
     @Query(
         nativeQuery = true,
         value = """
-            select count(*)
-            from games g join lobby l on l.id = g.id
-            where g.status in (:statuses)
-              and (l.white_player_id = :userId or l.black_player_id = :userId)
-              and extract(hour from coalesce(g.updated_at, g.created_at)) between 0 and 4
+            WITH $ROUND_SEATS_OF_USER
+            select count(*) from seat s
+            where extract(hour from s.played_at at time zone 'UTC') between 0 and 4
         """,
     )
     fun lateNightGames(
@@ -112,17 +111,16 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): Long
 
     /**
-     * Staked games won. A game fact, not a money fact — so it works with no
-     * wallet, unlike the winnings High Roller wants.
+     * Staked rounds won. A game fact, not a money fact — so it works with no
+     * wallet, unlike the winnings High Roller wants. An annulled round is not
+     * a win.
      */
     @Query(
         nativeQuery = true,
         value = """
-            select count(*)
-            from games g join lobby l on l.id = g.id
-            where g.status in (:statuses) and l.bet > 0
-              and ((l.white_player_id = :userId and g.winner_side = 'WHITE')
-                or (l.black_player_id = :userId and g.winner_side = 'BLACK'))
+            WITH $ROUND_SEATS_OF_USER
+            select count(*) from seat s
+            where s.bet > 0 and s.result = 'W'
         """,
     )
     fun stakedGamesWon(
@@ -131,7 +129,7 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): Long
 
     /**
-     * Games played against any of [friendIds].
+     * Rounds played against any of [friendIds].
      *
      * Callers must skip this when the user has no friends: Postgres rejects an
      * empty `in ()` list as a syntax error.
@@ -139,11 +137,9 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     @Query(
         nativeQuery = true,
         value = """
-            select count(*)
-            from games g join lobby l on l.id = g.id
-            where g.status in (:statuses)
-              and ((l.white_player_id = :userId and l.black_player_id in (:friendIds))
-                or (l.black_player_id = :userId and l.white_player_id in (:friendIds)))
+            WITH $ROUND_SEATS_OF_USER
+            select count(*) from seat s
+            where s.opponent_id in (:friendIds)
         """,
     )
     fun gamesAgainstFriends(
@@ -153,7 +149,7 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): Long
 
     /**
-     * The single opponent this user has faced most, with the game count.
+     * The single opponent this user has faced most, with the round count.
      *
      * Returns a list so an opponent-less user yields an empty one rather than a
      * null row; callers take the first.
@@ -161,15 +157,10 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     @Query(
         nativeQuery = true,
         value = """
+            WITH $ROUND_SEATS_OF_USER
             select u.nickname as "nickname", count(*) as "games"
-            from games g
-            join lobby l on l.id = g.id
-            join users u on u.id = case
-                when l.white_player_id = :userId then l.black_player_id
-                else l.white_player_id
-            end
-            where g.status in (:statuses)
-              and (l.white_player_id = :userId or l.black_player_id = :userId)
+            from seat s
+            join users u on u.id = s.opponent_id
             group by u.nickname
             order by count(*) desc, u.nickname
             limit 1
@@ -181,7 +172,12 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     ): List<RivalRow>
 
     /**
-     * Games the user lost and said "good game" in.
+     * Games the user lost a round of and said "good game" in.
+     *
+     * Per game, not per round: a chat message belongs to the game's room and
+     * names no round, so it cannot say which loss it answered. A game counts
+     * once if any of its rounds was this player's loss — an annulled round is
+     * not one.
      *
      * Matching free text is fragile, unlocalised and trivially gamed. It is the
      * only signal available today; the real fix is a GG quick-chat button
@@ -191,16 +187,13 @@ interface TrophyMetricsRepository : Repository<User, Long> {
     @Query(
         nativeQuery = true,
         value = """
+            WITH $ROUND_SEATS_OF_USER
             select count(distinct m.lobby_game_id)
             from chat_messages m
-            join games g on g.id = m.lobby_game_id
-            join lobby l on l.id = g.id
             where m.from_user_id = :userId
               and m.type = 'IN_GAME'
-              and g.status in (:statuses)
               and lower(trim(m.content)) in ('gg', 'gg wp', 'ggwp', 'good game', 'gg!', 'wp')
-              and ((l.white_player_id = :userId and g.winner_side = 'BLACK')
-                or (l.black_player_id = :userId and g.winner_side = 'WHITE'))
+              and m.lobby_game_id in (select s.game_id from seat s where s.result = 'L')
         """,
     )
     fun goodGamesAfterLoss(

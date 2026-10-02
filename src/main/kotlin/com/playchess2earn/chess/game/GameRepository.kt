@@ -240,26 +240,6 @@ interface GameRepository : JpaRepository<Game, String> {
     )
     fun findOwnedByIds(ids: Collection<String>, userId: Long): List<Game>
 
-    /** Total engaged play time (ms) across the user's games in one of [statuses]. */
-    @Query(
-        """
-        select coalesce(sum(g.durationMs), 0) from Game g
-        where (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
-          and g.status in :statuses
-        """
-    )
-    fun sumPlayedMs(userId: Long, statuses: List<GameStatus>): Long
-
-    /** Number of the user's games in one of [statuses]. */
-    @Query(
-        """
-        select count(g) from Game g
-        where (g.lobby.whitePlayer.id = :userId or g.lobby.blackPlayer.id = :userId)
-          and g.status in :statuses
-        """
-    )
-    fun countByUserAndStatuses(userId: Long, statuses: List<GameStatus>): Long
-
     /** Terminal games missing a computed [Game.durationMs] — input to the backfill. */
     @Query(
         """
