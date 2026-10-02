@@ -14,7 +14,9 @@ including their order.
 
 ## The scenario
 
-One board between the two service accounts, a 4-second lobby clock:
+One board between the two service accounts, a 4-second lobby clock. White
+and black name the two players by their seats in round 1: every rematch
+swaps the seats (EG-501), so black has white in round 2.
 
 | # | step | what must be true |
 |---|---|---|
@@ -22,15 +24,16 @@ One board between the two service accounts, a 4-second lobby clock:
 | 2–4 | e4, e5, Nf3 | `START` until black's first move, `PROGRESS` from it, the side to move; `fmd` after e4 (black's due), none after e5 |
 | 5 | black resigns | `RESIGN`, white won, `cr=RESIGNATION`, `cb=<black>`, score 1–0 |
 | 6 | black offers a rematch | a full frame with `ro=true`, `on=<black>`, still round 1 |
-| 7 | white confirms | round 2, `START`, no moves, the start position, nothing of the last ending (`w`/`cr`/`cb`/`ro`/`on` absent), score carried, clocks full |
-| 8–9 | e4, e5 | `PROGRESS` again; nobody moves after that |
-| 10 | white's clock runs out | `TIMEOUT`, black won, `wt=0`, score 1–1, the frame within `CLOCK_MS + SLACK_MS` of black's move |
-| 11 | black offers, white confirms | round 3, `START`, white's first move due (`fmd`) |
-| 12 | nobody moves | `CANCEL`, `cr=NO_FIRST_MOVE`, `cb=<white>`, no winner, still 1–1, within `FIRST_MOVE_MS + SLACK_MS` of the round's start (EG-492, GR-CLOCK-07) |
+| 7 | white confirms | round 2, `START`, no moves, the start position, nothing of the last ending (`w`/`cr`/`cb`/`ro`/`on` absent), the seats swapped (`wp=<black>`, `bp=<white>`, the lobby the same way), the new white's first move due, the score with its players (0–1 as they sit now), clocks full |
+| 8–9 | e4 by black, e5 by white | `PROGRESS` again; nobody moves after that |
+| 10 | the new white's clock runs out | `TIMEOUT`, black won, `wt=0`, score 0–2 (both rounds white's of round 1), the frame within `CLOCK_MS + SLACK_MS` of the last move |
+| 11 | black offers, white confirms | round 3, the seats back, `START`, score 2–0, white's first move due (`fmd`) |
+| 12 | nobody moves | `CANCEL`, `cr=NO_FIRST_MOVE`, `cb=<white>`, no winner, still 2–0, within `FIRST_MOVE_MS + SLACK_MS` of the round's start (EG-492, GR-CLOCK-07) |
 
-Then over REST: `GET /game/{id}` (round 3, `CANCEL`, `NO_FIRST_MOVE`, 1–1) and
+Then over REST: `GET /game/{id}` (round 3, `CANCEL`, `NO_FIRST_MOVE`, 2–0) and
 `GET /game/{id}/rounds` (three rounds: `RESIGN`/white/3 moves, `TIMEOUT`/black/2
-moves, `CANCEL`/`NO_FIRST_MOVE`/white named/no moves).
+moves, `CANCEL`/`NO_FIRST_MOVE`/white named/no moves — each with the seats it
+was played in).
 
 The driver is an ordered list of steps consumed one per frame from the head:
 a frame matches the head step's `when` or it is ignored. That is what makes
@@ -48,7 +51,7 @@ run).
 ## Reading a red run
 
 The job prints, in order: the failing k6 check by name (`r2/timeout: the
-score is 1-1`), the scenario's own lines — a stalled run says which step it
+score is 0-2, both rounds won by round 1's white`), the scenario's own lines — a stalled run says which step it
 was waiting for and the last frame it saw as JSON — then the last 400 lines
 of the application log, also kept as the `e2e-app-log` artifact for a week.
 A boot that never came up fails in `Wait for readiness` with the log tail,
@@ -173,7 +176,7 @@ board that ends where a move was expected fails by name):
 | scenario | what black does | what it expects |
 |---|---|---|
 | `first-game` (default) | answers e2e4 → e7e5, g1f3 → b8c6, f1c4 → g8f6 | white resigns: `RESIGN`, black by `RESIGNATION`, six plies |
-| `rematch` | the first game; accepts white's rematch (`CONFIRM REMATCH` on the full frame with `ro`, `on=<white>`); round 2: answers e2e4 and g1f3, then resigns; offers the next rematch; round 3: answers e2e4 | round 2 and 3 open as full `START` frames with no moves, the start position, nothing of the last ending and the score carried (0–1, 1–1); round 2 ends `RESIGN`/white; round 3 ends `RESIGN`/black, score 1–2; three rounds on record |
+| `rematch` | the first game; accepts white's rematch (`CONFIRM REMATCH` on the full frame with `ro`, `on=<white>`); round 2 seats it at white (EG-501): it opens e2e4, answers e7e5 with g1f3, and resigns after b8c6; offers the next rematch; round 3, the seats back: answers e2e4 | round 2 and 3 open as full `START` frames with no moves, the start position, nothing of the last ending, each round's seats and the score with its players (1–0 as round 2 seats them, 1–1); round 2 ends `RESIGN`/black, the client winning as black; round 3 ends `RESIGN`/black, score 1–2; three rounds on record |
 | `takeback` | answers e2e4, leaves g1f3 unanswered, grants white's takeback (`CONFIRM REVERT_MOVE` on `OFFER_REVERT_MOVE`), answers d2d4 → d7d5, leaves white's draw offer standing | the `REVERT_MOVE` frame is back at ply 2 after e7e5 with white to move; white resigns over the offer: `RESIGN`, black, four plies, no offer left on the row |
 | `crazyhouse` | posts a crazyhouse game; answers e2e4 → d7d5 and e4d5 → d8d5, then white's drop P@e3 with its own, P@e4 (`{"t":"e4","u":"P@e4","n":6}`), and resigns once it lands | each drop's frame carries it as scalachess writes it — `u` and `s` `P@e3`, `d` true, no `f`, `t` its square — and the FEN with both hands after the eighth rank; the game ends `RESIGN`, white, six plies, score 1-0 |
 
@@ -257,16 +260,17 @@ step:
 | white posts the challenge, black joins | 10.00 / 10 | 90.00 / 10 |
 | round 1: white resigns | 10.00 / 0 | 109.50 / 0 |
 | black offers, white accepts: round 2 escrowed | 0.00 / 10 | 99.50 / 10 |
-| round 2: black resigns | 19.50 / 0 | 99.50 / 0 |
+| round 2, the seats swapped (EG-501): black, white now, resigns | 19.50 / 0 | 99.50 / 0 |
 | white offers, black accepts: round 3 escrowed | 9.50 / 10 | 89.50 / 10 |
-| round 3: white resigns | 9.50 / 0 | 109.00 / 0 |
+| round 3, the seats back: white resigns | 9.50 / 0 | 109.00 / 0 |
 | black offers, white accepts: refused | 9.50 / 0 | 109.00 / 0 |
 
 The last accept is refused with `STAKE_REFUSED` on white's own
 `/topic/user/{id}/game/errors` (GR-INTER-16); any error on the game's topic or
 on black's fails the run. Afterwards the wrapper checks the database: each
 round's row keeps what it settled for (GR-SCORE-09 — stake 10.00, rake 0.50,
-settled), and the ledger holds two `GAME_RESERVE` rows per round under the
+settled) and the seats it was played in (round 2 with black of round 1 at
+white), and the ledger holds two `GAME_RESERVE` rows per round under the
 board and no `COMMISSION`.
 
 One command, on the throwaway stack:

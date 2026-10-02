@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -172,6 +173,23 @@ data class RoundSeats(
 /** The seats of the round being played now: the lobby's players and the game's nicknames, both swapped by a rematch. */
 val Game.seats: RoundSeats
     get() = RoundSeats(lobby.whitePlayer?.id, lobby.blackPlayer?.id, whitePlayerNickname, blackPlayerNickname)
+
+/**
+ * This game with its two players in each other's seats, as every rematch
+ * leaves it (EG-501). What is a player's goes with them: the lobby's seat, the
+ * nickname, the series score and the match's rating change so far. The clocks
+ * and the side to move are the new round's to set.
+ */
+fun Game.withSeatsSwapped(): Game =
+    copy(
+        lobby = lobby.copy(whitePlayer = lobby.blackPlayer, blackPlayer = lobby.whitePlayer),
+        whitePlayerNickname = blackPlayerNickname,
+        blackPlayerNickname = whitePlayerNickname,
+        whitePlayerScore = blackPlayerScore,
+        blackPlayerScore = whitePlayerScore,
+        whiteRatingDelta = blackRatingDelta,
+        blackRatingDelta = whiteRatingDelta,
+    )
 
 /**
  * The seats this round was played in. A row an older build wrote without them

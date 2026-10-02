@@ -94,14 +94,17 @@ game_id="$(grep -oE 'E2E_GAME_ID=[A-Za-z0-9_-]+' "$run_log" | head -n 1 | cut -d
 
 failed=0
 
-rounds="$(printf "SELECT number || ' ' || status || ' ' || coalesce(winner_side, '-') || ' ' || coalesce(stake_amount::text, '-') || ' ' || coalesce(rake_amount::text, '-') || ' ' || coalesce(settled::text, '-') FROM game_rounds WHERE game_id = '%s' ORDER BY number;\n" "$game_id" | "${PSQL_CMD[@]}")"
-expected_rounds=$'1 RESIGN BLACK 10.00 0.50 true\n2 RESIGN WHITE 10.00 0.50 true\n3 RESIGN BLACK 10.00 0.50 true'
+# Each round with the player it seated at white: every rematch swaps the seats
+# (EG-501), so black of round 1 has white in round 2 and resigns it there.
+rounds="$(printf "SELECT number || ' ' || status || ' ' || coalesce(winner_side, '-') || ' ' || coalesce(white_player_nickname, '-') || ' ' || coalesce(stake_amount::text, '-') || ' ' || coalesce(rake_amount::text, '-') || ' ' || coalesce(settled::text, '-') FROM game_rounds WHERE game_id = '%s' ORDER BY number;\n" "$game_id" | "${PSQL_CMD[@]}")"
+expected_rounds="$(printf '1 RESIGN BLACK %s 10.00 0.50 true\n2 RESIGN BLACK %s 10.00 0.50 true\n3 RESIGN BLACK %s 10.00 0.50 true' \
+    "$E2E_WHITE_NICKNAME" "$E2E_BLACK_NICKNAME" "$E2E_WHITE_NICKNAME")"
 
 log "rounds on record:"
 printf '%s\n' "$rounds" | sed 's/^/    /' >&2
 
 if [[ "$rounds" != "$expected_rounds" ]]; then
-    log "FAILED: each round should keep what it settled for (GR-SCORE-09)"
+    log "FAILED: each round should keep what it settled for (GR-SCORE-09), in the seats it was played in (EG-501)"
     failed=1
 fi
 

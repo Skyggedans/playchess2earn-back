@@ -759,8 +759,9 @@ class GameCommandIdempotencyTest {
                         alice.sends(GameAction.OFFER, GameInteraction.RESIGN),
                         bob.sends(GameAction.OFFER, GameInteraction.REMATCH),
                         alice.answers(GameAction.CONFIRM, GameInteraction.REMATCH),
-                        alice.plays("e2", "e4"),
-                        bob.plays("e7", "e5"),
+                        // Round 2 swaps the colours (EG-501): bob has white.
+                        bob.plays("e2", "e4"),
+                        alice.plays("e7", "e5"),
                     ),
                     Late.CopyOf(step = 0),
                 ),
@@ -787,8 +788,8 @@ class GameCommandIdempotencyTest {
                         alice.sends(GameAction.OFFER, GameInteraction.RESIGN),
                         bob.sends(GameAction.OFFER, GameInteraction.REMATCH),
                         alice.answers(GameAction.CONFIRM, GameInteraction.REMATCH),
-                        alice.plays("e2", "e4"),
-                        bob.plays("e7", "e5"),
+                        bob.plays("e2", "e4"),
+                        alice.plays("e7", "e5"),
                     ),
                     Late.CopyOf(step = 0),
                 ),
@@ -798,17 +799,19 @@ class GameCommandIdempotencyTest {
                     listOf(
                         bob.sends(GameAction.OFFER, GameInteraction.REMATCH),
                         alice.answers(GameAction.CONFIRM, GameInteraction.REMATCH),
-                        alice.plays("e2", "e4"),
-                        bob.plays("e7", "e5"),
+                        bob.plays("e2", "e4"),
+                        alice.plays("e7", "e5"),
                         alice.sends(GameAction.OFFER, GameInteraction.RESIGN),
                         bob.sends(GameAction.OFFER, GameInteraction.REMATCH),
                     ),
                     Late.CopyOf(step = 1),
                 ),
                 lateRound(
-                    // The ply number matches — 1 in either round — and white
-                    // is to move in both: only the round is left to tell them.
-                    "the first move of the round before, at the start of the next",
+                    // The ply number matches — 1 in either round — and alice
+                    // is white and to move in both: every rematch swaps the
+                    // colours (EG-501), so the next round with her seats is
+                    // the one after next. Only the round is left to tell them.
+                    "the first move of a round, at the start of the next one with the same seats",
                     board(GameStatus.START),
                     listOf(
                         alice.plays("e2", "e4"),
@@ -816,6 +819,11 @@ class GameCommandIdempotencyTest {
                         alice.sends(GameAction.OFFER, GameInteraction.RESIGN),
                         bob.sends(GameAction.OFFER, GameInteraction.REMATCH),
                         alice.answers(GameAction.CONFIRM, GameInteraction.REMATCH),
+                        bob.plays("e2", "e4"),
+                        alice.plays("e7", "e5"),
+                        bob.sends(GameAction.OFFER, GameInteraction.RESIGN),
+                        alice.sends(GameAction.OFFER, GameInteraction.REMATCH),
+                        bob.answers(GameAction.CONFIRM, GameInteraction.REMATCH),
                     ),
                     Late.CopyOf(step = 0),
                 ),

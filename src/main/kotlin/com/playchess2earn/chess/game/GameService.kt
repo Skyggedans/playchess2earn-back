@@ -1250,42 +1250,76 @@ class GameService(
 
                 updateLichessGamesCache(processedGame, lichessGame)
 
-                processedGame.copy(
-                    blackPlayerTime = processedGame.lobby.time,
-                    currentSide = GameSide.WHITE,
-                    fen = lichessGame.fen,
-                    halfMoves = lichessGame.ply,
-                    fullMoves = lichessGame.fullMoveNumber,
-                    sans = null,
-                    evaluationCp = null,
-                    evaluationMate = null,
-                    evaluationDepth = null,
-                    evaluationBestMove = null,
-                    evaluationEngine = null,
-                    offerNickname = null,
-                    rematchOffered = null,
-                    // A fresh round has not been concluded by anyone yet, nor for
-                    // any reason, nor settled for any stake; leaving the previous
-                    // round's values would put its ending under the new board's
-                    // moves and report a payout nobody has played for.
-                    concludedBy = null,
-                    conclusionReason = null,
-                    stakeAmount = null,
-                    rakeAmount = null,
-                    settled = null,
-                    settledAt = null,
-                    status = GameStatus.START,
-                    currentRoundNumber = processedGame.currentRoundNumber + 1,
-                    whitePlayerTime = processedGame.lobby.time,
-                    winnerSide = null,
-                    // Every round's first moves are on the deadline, not only
-                    // the first round's.
-                    firstMoveDeadline = firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis()),
-                )
+                // Colours alternate (EG-501): round 1 is played as the lobby
+                // seated it, and every rematch swaps the seats, so the player
+                // who had black has white and the first move. The rounds
+                // already played keep the seats they were played in.
+                keepRoundSeats(processedGame)
+
+                processedGame
+                    .withSeatsSwapped()
+                    .copy(
+                        blackPlayerTime = processedGame.lobby.time,
+                        currentSide = GameSide.WHITE,
+                        fen = lichessGame.fen,
+                        halfMoves = lichessGame.ply,
+                        fullMoves = lichessGame.fullMoveNumber,
+                        sans = null,
+                        evaluationCp = null,
+                        evaluationMate = null,
+                        evaluationDepth = null,
+                        evaluationBestMove = null,
+                        evaluationEngine = null,
+                        offerNickname = null,
+                        rematchOffered = null,
+                        // A fresh round has not been concluded by anyone yet, nor for
+                        // any reason, nor settled for any stake; leaving the previous
+                        // round's values would put its ending under the new board's
+                        // moves and report a payout nobody has played for.
+                        concludedBy = null,
+                        conclusionReason = null,
+                        stakeAmount = null,
+                        rakeAmount = null,
+                        settled = null,
+                        settledAt = null,
+                        status = GameStatus.START,
+                        currentRoundNumber = processedGame.currentRoundNumber + 1,
+                        whitePlayerTime = processedGame.lobby.time,
+                        winnerSide = null,
+                        // Every round's first moves are on the deadline, not only
+                        // the first round's.
+                        firstMoveDeadline = firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis()),
+                    ).let { withSeriesScore(it) }
             } else {
                 processedGame
             }
         }
+
+    /**
+     * Writes the seats [game] has now onto each of its rounds whose row has
+     * none — a row a build before EG-501 wrote, mid-deploy. Called before a
+     * rematch swaps the seats: such a row reads as the game's seats, which
+     * after the swap are the other way round, and would credit its result,
+     * its stake and its rating to the wrong player.
+     */
+    private fun keepRoundSeats(game: Game) {
+        val now = game.seats
+
+        gameRoundRepository
+            .findAllByGameIdOrderByNumberAsc(game.id)
+            .filter {
+                it.whitePlayerId == null ||
+                    it.blackPlayerId == null ||
+                    it.whitePlayerNickname == null ||
+                    it.blackPlayerNickname == null
+            }.forEach { round ->
+                round.whitePlayerId = round.whitePlayerId ?: now.whitePlayerId
+                round.blackPlayerId = round.blackPlayerId ?: now.blackPlayerId
+                round.whitePlayerNickname = round.whitePlayerNickname ?: now.whiteNickname
+                round.blackPlayerNickname = round.blackPlayerNickname ?: now.blackNickname
+                gameRoundRepository.save(round)
+            }
+    }
 
     /**
      * The one place a game row is written (the architecture test

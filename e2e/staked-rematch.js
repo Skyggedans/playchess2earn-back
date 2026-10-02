@@ -13,16 +13,19 @@
 //   docker run --rm -i --network host -e HTTP_URL=http://localhost:18080 \
 //     -e E2E_WHITE -e E2E_BLACK grafana/k6:1.8.1 run --quiet - < e2e/staked-rematch.js
 //
-// The money, available / pending, with a stake of 10 and a rake of 5% of one
-// stake (0.50):
+// `white` and `black` name the two players by their seats in round 1: every
+// rematch swaps the seats (EG-501), so in round 2 `black` sits white, opens,
+// and resigns as white — and round 2's pot must still reach `white`, who won
+// it as black. The money, available / pending, with a stake of 10 and a rake
+// of 5% of one stake (0.50):
 //
 //   start                                   white 20.00 / 0    black 100.00 / 0
 //   white posts the challenge, black joins  white 10.00 / 10   black  90.00 / 10
 //   round 1: white resigns                  white 10.00 / 0    black 109.50 / 0
 //   black offers, white accepts: escrowed   white  0.00 / 10   black  99.50 / 10
-//   round 2: black resigns                  white 19.50 / 0    black  99.50 / 0
+//   round 2, seats swapped: black resigns   white 19.50 / 0    black  99.50 / 0
 //   white offers, black accepts: escrowed   white  9.50 / 10   black  89.50 / 10
-//   round 3: white resigns                  white  9.50 / 0    black 109.00 / 0
+//   round 3, seats back: white resigns      white  9.50 / 0    black 109.00 / 0
 //   black offers, white accepts: white cannot cover 10 — STAKE_REFUSED on
 //   white's own error topic, nothing on the game's or black's; nothing moves;
 //   black withdraws the offer.
@@ -189,18 +192,25 @@ export default function () {
   const move = (sock, uci, n) => send(sock, '/app/game/' + gameId + '/move', { f: uci.substring(0, 2), t: uci.substring(2, 4), u: '', tm: 0, n });
   const interaction = (sock, a, i) => send(sock, '/app/game/' + gameId + '/interaction', { a, i });
 
+  /** The socket of a player, by their round-1 name. */
+  const sock = (who) => (who === 'white' ? wsW : wsB);
+
+  /** Who sits white in round [rn], by round-1 name: the seats swap at every rematch (EG-501). */
+  const whiteOf = (rn) => (rn % 2 === 1 ? 'white' : 'black');
+  const blackOf = (rn) => (rn % 2 === 1 ? 'black' : 'white');
+
   /** A round's two plies and its resignation, one step per frame, keyed on (round, ply). */
   function round(rn, resigner, winnerSide, scoreWhite, scoreBlack, afterEnd) {
     return [
       {
         name: 'r' + rn + '/e2e4',
         when: (f) => f.rn === rn && f.hm === 1,
-        do: () => move(wsB, 'e7e5', 2),
+        do: () => move(sock(blackOf(rn)), 'e7e5', 2),
       },
       {
         name: 'r' + rn + '/e7e5',
         when: (f) => f.rn === rn && f.hm === 2,
-        do: () => interaction(resigner === 'white' ? wsW : wsB, 'OFFER', 'RESIGN'),
+        do: () => interaction(sock(resigner), 'OFFER', 'RESIGN'),
       },
       {
         name: 'r' + rn + '/resigned',
@@ -227,7 +237,10 @@ export default function () {
         name: 'r' + (rn + 1) + '/started',
         when: (f) => f.rn === rn + 1,
         check: (f) => {
+          const seated = (who) => (who === 'white' ? white : black).nickname;
           expect(isFull(f) && f.s === 'START' && f.hm === 0, 'r' + (rn + 1) + ': a fresh board');
+          expect(f.wp === seated(whiteOf(rn + 1)) && f.bp === seated(blackOf(rn + 1)),
+            'r' + (rn + 1) + ': the seats swapped, ' + seated(whiteOf(rn + 1)) + ' has white');
           expect(f.stk == null && f.stl == null, 'r' + (rn + 1) + ': nothing settled yet');
         },
         do: onStart,
@@ -248,15 +261,17 @@ export default function () {
     }),
     ...rematch(1, black, 'white', () => {
       balances('r2 escrowed by its rematch', 0, 10, 99.5, 10);
-      move(wsW, 'e2e4', 1);
+      move(sock(whiteOf(2)), 'e2e4', 1);
     }),
-    ...round(2, 'black', 'WHITE', 1, 1, () => {
-      balances('r2 settled: white won', 19.5, 0, 99.5, 0);
+    // Black of round 1 sits white and resigns; white of round 1 wins as black,
+    // and the pot is theirs.
+    ...round(2, 'black', 'BLACK', 1, 1, () => {
+      balances('r2 settled: white of round 1 won, as black', 19.5, 0, 99.5, 0);
       interaction(wsW, 'OFFER', 'REMATCH');
     }),
     ...rematch(2, white, 'black', () => {
       balances('r3 escrowed by its rematch', 9.5, 10, 89.5, 10);
-      move(wsW, 'e2e4', 1);
+      move(sock(whiteOf(3)), 'e2e4', 1);
     }),
     ...round(3, 'white', 'BLACK', 1, 2, () => {
       balances('r3 settled: black won', 9.5, 0, 109, 0);
@@ -388,7 +403,10 @@ export default function () {
     const r = rounds.status === 200 ? rounds.json() : [];
     expect(rounds.status === 200 && r.length === 3, 'GET /game/{id}/rounds: three rounds');
     const winners = r.map((x) => x.winnerSide).join(',');
-    expect(winners === 'BLACK,WHITE,BLACK', 'the rounds were won black, white, black (got ' + winners + ')');
+    expect(winners === 'BLACK,BLACK,BLACK', 'every round was won by black, the seats swapped between them (got ' + winners + ')');
+    const won = r.map((x) => (x.winnerSide === 'WHITE' ? x.whitePlayerNickname : x.blackPlayerNickname)).join(',');
+    const want = [black.nickname, white.nickname, black.nickname].join(',');
+    expect(won === want, 'the rounds were won by black, white, black of round 1 (got ' + won + ')');
 
     say('game ' + gameId + ' -> ' + (g.s || game.status) + ' rn=' + g.rn + ' ' + g.ws + '-' + g.bs + ', ' + at + '/' + steps.length + ' steps');
   }

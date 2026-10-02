@@ -1,12 +1,15 @@
 // The protocol, end to end: one board between the two service accounts that
-// is resigned, rematched, played again and lost on the clock, then rematched
-// once more and voided because white never makes a first move (EG-492) — over
-// REST and raw STOMP, against a running stack. The class of defect this is for
-// is "the second round on the same page": a score that does not follow the
-// rounds, a rematch that leaves the last round's ending on the new board, a
-// clock that does not run out, a round nobody plays that never ends, a late
-// command from the round before acting on this one (EG-478: every command
-// names its round `rn`, an accepted rematch the offer `oid` it accepts). CI
+// is resigned, rematched with the colours swapped, played again and lost on
+// the clock, then rematched once more, the colours back, and voided because
+// white never makes a first move (EG-492) — over REST and raw STOMP, against a
+// running stack. The class of defect this is for is "the second round on the
+// same page": a score that does not follow the rounds or their players, a
+// rematch that keeps the colours (EG-501) or leaves the last round's ending on
+// the new board, a clock that does not run out, a round nobody plays that
+// never ends, a late command from the round before acting on this one
+// (EG-478: every command names its round `rn`, an accepted rematch the offer
+// `oid` it accepts). `white` and `black` below name the two players by their
+// seats in round 1: in round 2 `black` sits white and moves first. CI
 // boots the real jar and runs this on every push
 // (.github/workflows/tests.yml, job `e2e`); by hand, against the dev stack:
 //
@@ -270,29 +273,33 @@ export default function () {
         expect(typeof f.f === 'string' && f.f.startsWith(START_FEN), 'r2/started: the start position');
         expect(f.w == null && f.cr == null && f.cb == null, 'r2/started: nothing of the last ending is left');
         expect(f.ro == null && f.on == null && f.oid == null, 'r2/started: the offer is consumed, its id with it');
-        expect(f.ws === 1 && f.bs === 0, 'r2/started: the score carries over');
+        expect(f.wp === blackNickname && f.bp === whiteNickname, 'r2/started: the colours swapped, round 1\'s black has white');
+        expect(isFull(f) && f.l.wp && f.l.wp.n === blackNickname && f.l.bp && f.l.bp.n === whiteNickname,
+          'r2/started: the lobby seats them the same way');
+        expect(f.c === 'WHITE' && typeof f.fmd === 'number', 'r2/started: the new white moves first, on the deadline');
+        expect(f.ws === 0 && f.bs === 1, 'r2/started: the score went with its player, 0-1 as they sit now');
         expect(f.wt === CLOCK_MS && f.bt === CLOCK_MS, 'r2/started: both clocks are full again');
       },
       // Plies are numbered from 1 within a round.
-      do: () => move(wsW, 'e2', 'e4', 1, 2)(),
+      do: () => move(wsB, 'e2', 'e4', 1, 2)(),
     },
     {
       name: 'r2/w-e2e4',
       when: (f) => f.rn === 2 && f.hm === 1,
       check: (f) => expect(f.s === 'START' && f.c === 'BLACK', 'r2/w-e2e4: still START, black to move'),
-      do: () => move(wsB, 'e7', 'e5', 2, 2)(),
+      do: () => move(wsW, 'e7', 'e5', 2, 2)(),
     },
     {
       name: 'r2/b-e7e5',
       when: (f) => f.rn === 2 && f.hm === 2,
       check: (f) => {
         expect(f.s === 'PROGRESS' && f.c === 'WHITE', 'r2/b-e7e5: PROGRESS, white to move');
-        expect(f.ws === 1 && f.bs === 0, 'r2/b-e7e5: the score is still 1-0');
+        expect(f.ws === 0 && f.bs === 1, 'r2/b-e7e5: the score is still 0-1');
       },
-      // White's deadline is now + CLOCK_MS; nobody moves again. Black's
-      // resignation from round 1 arrives late, on a board where a resignation
-      // is valid again: it names round 1, so it is refused and round 2 goes
-      // on to its timeout (GR-INTER-18).
+      // White's deadline is now + CLOCK_MS; nobody moves again. The
+      // resignation round 1's black sent in round 1 arrives late, on a board
+      // where a resignation is valid again: it names round 1, so it is refused
+      // and round 2 goes on to its timeout (GR-INTER-18).
       do: () => {
         clockStartedAt = Date.now();
         refusals.push({ who: 'black', code: 'ROUND_MISMATCH', seen: false });
@@ -304,10 +311,10 @@ export default function () {
       when: (f) => f.s === 'TIMEOUT',
       check: (f) => {
         const waited = Date.now() - clockStartedAt;
-        expect(f.w === 'BLACK' && f.cr === 'TIMEOUT', 'r2/timeout: white lost on the clock');
+        expect(f.w === 'BLACK' && f.cr === 'TIMEOUT', 'r2/timeout: white, round 1\'s black, lost on the clock');
         expect(f.wt === 0, 'r2/timeout: white\'s clock reads zero');
         expect(f.rn === 2 && f.hm === 2, 'r2/timeout: round 2, two plies');
-        expect(f.ws === 1 && f.bs === 1, 'r2/timeout: the score is 1-1');
+        expect(f.ws === 0 && f.bs === 2, 'r2/timeout: the score is 0-2, both rounds won by round 1\'s white');
         expect(waited >= CLOCK_MS - 500 && waited <= CLOCK_MS + SLACK_MS,
           'r2/timeout: the clock ran out on time (' + waited + ' ms for a ' + CLOCK_MS + ' ms clock)');
       },
@@ -317,7 +324,7 @@ export default function () {
       name: 'r2/rematch-offered',
       when: (f) => isFull(f) && f.rn === 2 && f.ro === true,
       check: (f) => {
-        expect(f.on === blackNickname, 'r2/rematch-offered: black is the one offering');
+        expect(f.on === blackNickname, 'r2/rematch-offered: round 1\'s black is the one offering');
         expect(typeof f.oid === 'string' && f.oid !== firstOfferId, 'r2/rematch-offered: a fresh offer, a fresh id');
         offerId = f.oid;
       },
@@ -328,6 +335,8 @@ export default function () {
       when: (f) => f.rn === 3,
       check: (f) => {
         expect(isFull(f) && f.s === 'START' && f.hm === 0, 'r3/started: a fresh board');
+        expect(f.wp === whiteNickname && f.bp === blackNickname, 'r3/started: the colours swapped back');
+        expect(f.ws === 2 && f.bs === 0, 'r3/started: the score went back with its player, 2-0');
         expect(typeof f.fmd === 'number', 'r3/started: every round\'s first move is on the deadline');
       },
       // Nobody moves: white's first move is due within FIRST_MOVE_MS.
@@ -342,7 +351,7 @@ export default function () {
         const waited = Date.now() - round3StartedAt;
         expect(f.s === 'CANCEL' && f.cr === 'NO_FIRST_MOVE', 'r3/void: voided for a first move never made');
         expect(f.cb === whiteNickname && f.w == null, 'r3/void: nobody won, and white is the one named');
-        expect(f.ws === 1 && f.bs === 1, 'r3/void: nothing scored, still 1-1');
+        expect(f.ws === 2 && f.bs === 0, 'r3/void: nothing scored, still 2-0');
         expect(waited >= FIRST_MOVE_MS - 500 && waited <= FIRST_MOVE_MS + SLACK_MS,
           'r3/void: on time (' + waited + ' ms for a ' + FIRST_MOVE_MS + ' ms window)');
       },
@@ -449,7 +458,7 @@ export default function () {
     const g = game.status === 200 ? game.json() : {};
     expect(game.status === 200 && g.rn === 3 && g.s === 'CANCEL' && g.cr === 'NO_FIRST_MOVE' && g.cb === whiteNickname && g.hm === 0,
       'GET /game/{id}: round 3, voided for white\'s first move, no plies');
-    expect(g.ws === 1 && g.bs === 1, 'GET /game/{id}: the score is 1-1');
+    expect(g.ws === 2 && g.bs === 0, 'GET /game/{id}: the score is 2-0');
     expect(g.fmd == null, 'GET /game/{id}: no first move is due on a voided board');
 
     const rounds = http.get(HTTP_URL + '/game/' + gameId + '/rounds');
@@ -464,6 +473,9 @@ export default function () {
       'round 2 on record: TIMEOUT, black, two moves');
     expect(r3.number === 3 && r3.status === 'CANCEL' && r3.conclusionReason === 'NO_FIRST_MOVE' && r3.concludedBy === whiteNickname && (r3.moves || []).length === 0,
       'round 3 on record: CANCEL, no first move from white, no moves');
+    expect(r1.whitePlayerNickname === whiteNickname && r2.whitePlayerNickname === blackNickname && r3.whitePlayerNickname === whiteNickname &&
+      r1.blackPlayerNickname === blackNickname && r2.blackPlayerNickname === whiteNickname && r3.blackPlayerNickname === blackNickname,
+      'every round on record with the seats it was played in');
 
     console.log('e2e: game ' + gameId + ' ' + whiteNickname + ' vs ' + blackNickname +
       ' -> ' + (g.s || game.status) + ' rn=' + g.rn + ' ' + g.ws + '-' + g.bs + ', ' + at + '/' + steps.length + ' steps');

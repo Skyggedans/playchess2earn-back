@@ -67,6 +67,7 @@ frozen client, not a rule of the game).
 | GR-ROUND-08 | A staked series has a finite number of rematches; a casual one is never capped. | GameRematchLimitTest#a staked board at the ceiling refuses a further rematch | — |
 | GR-ROUND-09 | An arena board is not rematched: the arena pairs the players again, and a pairing is counted once. | GameServiceRematchTest#an arena board is not replayed | — |
 | GR-ROUND-10 | On an arena board a player who does not make their first move in time, or is gone before both sides have moved, loses the pairing — unrated, with no cancel penalty. | GameServiceFirstMoveTest#on an arena board the player who did not move loses the pairing | — |
+| GR-ROUND-11 | Colours alternate: round 1 is played as the lobby seated it and every rematch swaps the seats — the new white moves first, on the first-move deadline and the clock, and each player's score goes with them. | GameServiceSeatSwapTest#a rematch swaps the seats, and the player who sat black moves first | seat_swap_test.dart · `when a rematch swaps the seats, the player who was black plays white` |
 
 ## Score and money
 

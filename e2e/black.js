@@ -5,10 +5,13 @@
 //
 //   first-game (the default): white e2e4 -> black e7e5, g1f3 -> b8c6,
 //     f1c4 -> g8f6, white resigns -> black wins by resignation -> exit 0.
-//   rematch: the first game, then two more rounds on the same board. White
-//     offers a rematch and black accepts; in round 2 (e2e4/e7e5, g1f3/b8c6)
-//     black resigns; black offers the rematch and white accepts; in round 3
-//     (e2e4/e7e5) white resigns. The score runs 0-1, 1-1, 1-2.
+//   rematch: the first game, then two more rounds on the same board, and
+//     every rematch swaps the colours (EG-501). White offers a rematch and
+//     black accepts; round 2 seats this script at white, and it opens:
+//     e2e4/e7e5, g1f3/b8c6, then it resigns; it offers the rematch and the
+//     client accepts; round 3 has the colours back, e2e4/e7e5, and the client
+//     resigns. Each player's wins go with them, so the score, white's first,
+//     runs 0-1, then 1-0 as round 2 opens, 1-1, and 1-2.
 //   takeback: e2e4/e7e5, white plays g1f3 and asks for it back, black grants
 //     it; white plays d2d4 instead and black answers d7d5; white offers a
 //     draw, black leaves it standing, and white resigns over it.
@@ -182,7 +185,8 @@ function sweepWaiting(token) {
  */
 const OUTCOMES = {
   'first-game': { rn: 1, hm: 6, w: 'BLACK', ws: 0, bs: 1, rounds: [['RESIGN', 'BLACK', 6]] },
-  rematch: { rn: 3, hm: 2, w: 'BLACK', ws: 1, bs: 2, rounds: [['RESIGN', 'BLACK', 6], ['RESIGN', 'WHITE', 4], ['RESIGN', 'BLACK', 2]] },
+  // Round 2 seats the client at black (EG-501), and this script, white, resigns it.
+  rematch: { rn: 3, hm: 2, w: 'BLACK', ws: 1, bs: 2, rounds: [['RESIGN', 'BLACK', 6], ['RESIGN', 'BLACK', 4], ['RESIGN', 'BLACK', 2]] },
   takeback: { rn: 1, hm: 4, w: 'BLACK', ws: 0, bs: 1, rounds: [['RESIGN', 'BLACK', 4]], offerGone: true },
   crazyhouse: { rn: 1, hm: 6, w: 'WHITE', ws: 1, bs: 0, rounds: [['RESIGN', 'WHITE', 6]] },
 };
@@ -241,8 +245,21 @@ export default function () {
     send('/app/game/' + gameId + '/interaction', { a, i });
   }
 
-  function white() {
+  /** The player under test: white in round 1, black in round 2 (EG-501). */
+  function them() {
     return WHITE_NICKNAME || whiteNickname;
+  }
+
+  /**
+   * This script's side in round [rn]: black in round 1, and every rematch
+   * swaps the colours (EG-501).
+   */
+  function mySide(rn) {
+    return rn % 2 === 1 ? 'BLACK' : 'WHITE';
+  }
+
+  function theirSide(rn) {
+    return mySide(rn) === 'BLACK' ? 'WHITE' : 'BLACK';
   }
 
   function problem(msg) {
@@ -278,71 +295,55 @@ export default function () {
   }
 
   /**
-   * White's [uci] at [ply] of round [rn], answered with [reply] — or only
-   * noted, when the scenario has black leave it unanswered.
+   * The client's [uci] at [ply] of round [rn], answered with [reply] — or
+   * only noted, when the scenario leaves it unanswered; [then] follows it.
    */
-  function whiteMove(rn, ply, uci, reply) {
+  function theirMove(rn, ply, uci, reply, then) {
+    const side = theirSide(rn).toLowerCase();
     return {
-      name: 'white\'s ' + uci + ' (round ' + rn + ', ply ' + ply + ')',
+      name: side + '\'s ' + uci + ' (round ' + rn + ', ply ' + ply + ')',
       when: (f) => f.rn === rn && (f.hm >= ply || isTerminal(f)),
       run: (f) => {
         if (isTerminal(f)) {
-          return 'the game ended (' + ending(f) + ') while black waited for white\'s ' + uci;
+          return 'the game ended (' + ending(f) + ') while ' + me + ' waited for ' + side + '\'s ' + uci;
         }
         const played = lastUci(f);
         if (f.hm !== ply || played !== uci) {
-          return 'white played ' + played + ' at ply ' + f.hm + '; the script expects ' + uci + ' at ply ' + ply;
+          return side + ' played ' + played + ' at ply ' + f.hm + '; the script expects ' + uci + ' at ply ' + ply;
         }
         if (reply) {
-          say('white played ' + uci + '; black answers ' + reply);
+          say(side + ' played ' + uci + '; ' + me + ' answers ' + reply);
           move(reply, ply + 1);
         } else {
-          say('white played ' + uci + '; black leaves it unanswered');
+          say(side + ' played ' + uci + '; ' + me + ' leaves it unanswered');
         }
-        return null;
-      },
-    };
-  }
-
-  /** Black's own move at [ply] of round [rn] has landed; [then] follows it. */
-  function blackMoveLanded(rn, ply, then) {
-    return {
-      name: 'black\'s move at ply ' + ply + ' of round ' + rn,
-      when: (f) => f.rn === rn && (f.hm >= ply || isTerminal(f)),
-      run: (f) => {
-        if (isTerminal(f)) {
-          return 'the game ended (' + ending(f) + ') before black\'s move at ply ' + ply + ' landed';
-        }
-        if (f.hm !== ply) {
-          return 'the board is at ply ' + f.hm + ' where black expected its own move at ply ' + ply;
-        }
-        then();
+        if (then) then();
         return null;
       },
     };
   }
 
   /**
-   * White resigns round [rn] after [plies]: the frame that ends it, with the
-   * score [ws]-[bs]. With `offerGone`, the draw offer white resigned over
+   * The client resigns round [rn] after [plies]: the frame that ends it, with
+   * the score [ws]-[bs]. With `offerGone`, the draw offer it resigned over
    * must have fallen with it. [then] continues the scenario; without one the
    * run is over.
    */
-  function whiteResigns(rn, plies, ws, bs, then, offerGone) {
+  function theyResign(rn, plies, ws, bs, then, offerGone) {
     return {
-      name: 'white\'s resignation of round ' + rn,
-      // Black's own last move comes first; only an ending, or a white move
+      name: 'the client\'s resignation of round ' + rn,
+      // This script's own last move comes first; only an ending, or a move
       // nobody scripted, is an answer.
       when: (f) => f.rn === rn && (isTerminal(f) || f.hm > plies),
       run: (f) => {
         if (!isTerminal(f)) {
-          return 'white played ' + lastUci(f) + ' at ply ' + f.hm + ' instead of resigning';
+          return them() + ' played ' + lastUci(f) + ' at ply ' + f.hm + ' instead of resigning';
         }
         say('the game ended: ' + ending(f) + ' (round ' + rn + ', score ' + f.ws + '-' + f.bs + ')');
-        if (f.s !== 'RESIGN' || f.w !== 'BLACK' || f.cr !== 'RESIGNATION') {
-          return 'expected white to resign (RESIGN, winner BLACK, RESIGNATION), got ' + ending(f);
+        if (f.s !== 'RESIGN' || f.w !== mySide(rn) || f.cr !== 'RESIGNATION') {
+          return 'expected ' + them() + ' to resign (RESIGN, winner ' + mySide(rn) + ', RESIGNATION), got ' + ending(f);
         }
-        expect(f.cb === white(), 'round ' + rn + ': the resignation is white\'s');
+        expect(f.cb === them(), 'round ' + rn + ': the resignation is ' + them() + '\'s');
         expect(f.hm === plies, 'round ' + rn + ': resigned after ' + plies + ' plies');
         expect(f.ws === ws && f.bs === bs, 'round ' + rn + ': the score is ' + ws + '-' + bs);
         if (offerGone) {
@@ -354,17 +355,17 @@ export default function () {
     };
   }
 
-  /** Black resigns round [rn] after [plies] — sent by an earlier step; this is the frame that ends it. */
-  function blackResigned(rn, plies, ws, bs, then) {
+  /** This script resigns round [rn] after [plies] — sent by an earlier step; this is the frame that ends it. */
+  function weResigned(rn, plies, ws, bs, then) {
     return {
-      name: 'black\'s resignation of round ' + rn,
+      name: me + '\'s resignation of round ' + rn,
       when: (f) => f.rn === rn && isTerminal(f),
       run: (f) => {
         say('the round ended: ' + ending(f) + ' (round ' + rn + ', score ' + f.ws + '-' + f.bs + ')');
-        if (f.s !== 'RESIGN' || f.w !== 'WHITE' || f.cr !== 'RESIGNATION') {
-          return 'expected black\'s resignation (RESIGN, winner WHITE, RESIGNATION), got ' + ending(f);
+        if (f.s !== 'RESIGN' || f.w !== theirSide(rn) || f.cr !== 'RESIGNATION') {
+          return 'expected ' + me + '\'s resignation (RESIGN, winner ' + theirSide(rn) + ', RESIGNATION), got ' + ending(f);
         }
-        expect(f.cb === me, 'round ' + rn + ': the resignation is black\'s');
+        expect(f.cb === me, 'round ' + rn + ': the resignation is ' + me + '\'s');
         expect(f.hm === plies, 'round ' + rn + ': resigned after ' + plies + ' plies');
         expect(f.ws === ws && f.bs === bs, 'round ' + rn + ': the score is ' + ws + '-' + bs);
         then();
@@ -388,8 +389,13 @@ export default function () {
     };
   }
 
-  /** Round [rn] opens: a full frame, a fresh board, nothing of the last ending, the score carried. */
-  function roundStarted(rn, ws, bs) {
+  /**
+   * Round [rn] opens: a full frame, a fresh board, nothing of the last ending,
+   * the seats of the round — swapped by every rematch (EG-501) — and each
+   * player's score beside them. [then] follows it: in a round this script
+   * has white, its first move.
+   */
+  function roundStarted(rn, ws, bs, then) {
     return {
       name: 'round ' + rn + ' starting',
       when: (f) => f.rn === rn,
@@ -401,8 +407,13 @@ export default function () {
         expect(typeof f.f === 'string' && f.f.startsWith(START_FEN), 'round ' + rn + ': the start position');
         expect(f.w == null && f.cr == null && f.cb == null, 'round ' + rn + ': nothing of the last ending is left');
         expect(f.ro == null && f.on == null, 'round ' + rn + ': the offer is consumed');
-        expect(f.ws === ws && f.bs === bs, 'round ' + rn + ': the score carries over (' + ws + '-' + bs + ')');
+        const white = mySide(rn) === 'WHITE' ? me : them();
+        const black = mySide(rn) === 'WHITE' ? them() : me;
+        expect(f.wp === white && f.bp === black, 'round ' + rn + ': ' + white + ' has white, ' + black + ' black');
+        expect(f.c === 'WHITE', 'round ' + rn + ': white moves first');
+        expect(f.ws === ws && f.bs === bs, 'round ' + rn + ': the score went with its players (' + ws + '-' + bs + ')');
         expect(f.wt === CLOCK_MS && f.bt === CLOCK_MS, 'round ' + rn + ': both clocks are full again');
+        if (then) then();
         return null;
       },
     };
@@ -418,7 +429,7 @@ export default function () {
           return 'the game ended (' + ending(f) + ') before white asked for a takeback';
         }
         say('white asks for a takeback at ply ' + f.hm + '; black grants it');
-        expect(f.on === white(), 'takeback: the request is white\'s');
+        expect(f.on === them(), 'takeback: the request is white\'s');
         expect(f.hm === ply, 'takeback: asked at ply ' + ply);
         interaction('CONFIRM', 'REVERT_MOVE');
         return null;
@@ -454,7 +465,7 @@ export default function () {
           return 'the game ended (' + ending(f) + ') before white offered a draw';
         }
         say('white offers a draw at ply ' + f.hm + '; black leaves it standing');
-        expect(f.on === white(), 'draw offer: the offer is white\'s');
+        expect(f.on === them(), 'draw offer: the offer is white\'s');
         expect(f.hm === ply, 'draw offer: offered at ply ' + ply);
         return null;
       },
@@ -489,42 +500,43 @@ export default function () {
 
   const firstGame = [
     snapshot(),
-    whiteMove(1, 1, 'e2e4', 'e7e5'),
-    whiteMove(1, 3, 'g1f3', 'b8c6'),
-    whiteMove(1, 5, 'f1c4', 'g8f6'),
+    theirMove(1, 1, 'e2e4', 'e7e5'),
+    theirMove(1, 3, 'g1f3', 'b8c6'),
+    theirMove(1, 5, 'f1c4', 'g8f6'),
   ];
 
   const scenarios = {
     'first-game': () => firstGame.concat([
-      whiteResigns(1, 6, 0, 1),
+      theyResign(1, 6, 0, 1),
     ]),
     rematch: () => firstGame.concat([
-      whiteResigns(1, 6, 0, 1, () => say('waiting for white to offer a rematch')),
-      rematchOffered(1, white, () => interaction('CONFIRM', 'REMATCH')),
-      roundStarted(2, 0, 1),
-      whiteMove(2, 1, 'e2e4', 'e7e5'),
-      whiteMove(2, 3, 'g1f3', 'b8c6'),
-      blackMoveLanded(2, 4, () => { say('black resigns round 2'); interaction('OFFER', 'RESIGN'); }),
-      blackResigned(2, 4, 1, 1, () => { say('black offers a rematch'); interaction('OFFER', 'REMATCH'); }),
-      rematchOffered(2, () => me, () => say('waiting for white to accept')),
+      theyResign(1, 6, 0, 1, () => say('waiting for ' + them() + ' to offer a rematch')),
+      rematchOffered(1, them, () => interaction('CONFIRM', 'REMATCH')),
+      // Every rematch swaps the colours (EG-501): this script has white in
+      // round 2, and its win of round 1 is now white's number.
+      roundStarted(2, 1, 0, () => { say(me + ' has white in round 2 and opens with e2e4'); move('e2e4', 1); }),
+      theirMove(2, 2, 'e7e5', 'g1f3'),
+      theirMove(2, 4, 'b8c6', null, () => { say(me + ' resigns round 2'); interaction('OFFER', 'RESIGN'); }),
+      weResigned(2, 4, 1, 1, () => { say(me + ' offers a rematch'); interaction('OFFER', 'REMATCH'); }),
+      rematchOffered(2, () => me, () => say('waiting for ' + them() + ' to accept')),
       roundStarted(3, 1, 1),
-      whiteMove(3, 1, 'e2e4', 'e7e5'),
-      whiteResigns(3, 2, 1, 2),
+      theirMove(3, 1, 'e2e4', 'e7e5'),
+      theyResign(3, 2, 1, 2),
     ]),
     takeback: () => [
       snapshot(),
-      whiteMove(1, 1, 'e2e4', 'e7e5'),
-      whiteMove(1, 3, 'g1f3', null),
+      theirMove(1, 1, 'e2e4', 'e7e5'),
+      theirMove(1, 3, 'g1f3', null),
       takebackAsked(3),
       takebackGranted(2, 'e7e5'),
-      whiteMove(1, 3, 'd2d4', 'd7d5'),
+      theirMove(1, 3, 'd2d4', 'd7d5'),
       drawOffered(4),
-      whiteResigns(1, 4, 0, 1, null, true),
+      theyResign(1, 4, 0, 1, null, true),
     ],
     crazyhouse: () => [
       snapshot(),
-      whiteMove(1, 1, 'e2e4', 'd7d5'),
-      whiteMove(1, 3, 'e4d5', 'd8d5'),
+      theirMove(1, 1, 'e2e4', 'd7d5'),
+      theirMove(1, 3, 'e4d5', 'd8d5'),
       dropLanded(1, 5, 'P@e3', 'rnb1kbnr/ppp1pppp/8/3q4/8/4P3/PPPP1PPP/RNBQKBNR/p b KQkq - 0 3', () => {
         say('white dropped P@e3; black answers with its own pawn, P@e4');
         move('P@e4', 6);
@@ -533,7 +545,7 @@ export default function () {
         say('black\'s drop landed, both hands empty; black resigns');
         interaction('OFFER', 'RESIGN');
       }),
-      blackResigned(1, 6, 1, 0, () => finish()),
+      weResigned(1, 6, 1, 0, () => finish()),
     ],
   };
 
