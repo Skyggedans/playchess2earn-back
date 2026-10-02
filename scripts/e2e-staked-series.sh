@@ -16,6 +16,9 @@
 # Environment: HTTP_URL (default http://localhost:18080), PSQL (as in
 # scripts/e2e-accounts.sh; default: docker exec into pc2e-e2e-pg), and the
 # E2E_*_EMAIL / E2E_*_NICKNAME overrides scripts/e2e-accounts.sh takes.
+# WHITE_URL / BLACK_URL (and *_WS_URL) reach k6 as e2e/staked-rematch.js reads
+# them; K6_NETWORK runs k6 in that Docker network instead of the host's — the
+# two replicas of scripts/e2e-cluster.sh are reachable only from inside theirs.
 #
 # Needs Docker and Java 21 for the stack (and k6 on PATH, or Docker pulls
 # grafana/k6:1.8.1). Exits 0 only when k6's checks and the database checks all
@@ -80,10 +83,11 @@ trap 'rm -f "$run_log"; cleanup' EXIT
 
 log "playing the series"
 set +e
-if command -v k6 > /dev/null; then
+if command -v k6 > /dev/null && [[ -z "${K6_NETWORK:-}" ]]; then
     k6 run --quiet e2e/staked-rematch.js 2>&1 | tee "$run_log" >&2
 else
-    docker run --rm -i --network host -e HTTP_URL -e E2E_WHITE -e E2E_BLACK \
+    docker run --rm -i --network "${K6_NETWORK:-host}" -e HTTP_URL -e E2E_WHITE -e E2E_BLACK \
+        -e WHITE_URL -e BLACK_URL -e WHITE_WS_URL -e BLACK_WS_URL \
         "$K6_IMAGE" run --quiet - < e2e/staked-rematch.js 2>&1 | tee "$run_log" >&2
 fi
 k6_rc=${PIPESTATUS[0]}

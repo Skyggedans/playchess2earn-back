@@ -31,7 +31,9 @@
 //   black withdraws the offer.
 //
 // Environment: HTTP_URL (default http://localhost:18080), WS_URL (default:
-// HTTP_URL as ws(s) + /ws/websocket), E2E_WHITE and E2E_BLACK (`email:password`,
+// HTTP_URL as ws(s) + /ws/websocket), WHITE_URL / BLACK_URL (each player's
+// server, default HTTP_URL; the socket follows as ws(s) + /ws/websocket, or
+// WHITE_WS_URL / BLACK_WS_URL — as in e2e/rematch.js), E2E_WHITE and E2E_BLACK (`email:password`,
 // required — scripts/e2e-accounts.sh prints them), TIMEOUT_MS (the whole run,
 // default 120000). Prints `E2E_GAME_ID=<id>` for the wrapper's database check.
 //
@@ -44,6 +46,11 @@ import { check, fail, sleep } from 'k6';
 
 const HTTP_URL = (__ENV.HTTP_URL || 'http://localhost:18080').replace(/\/$/, '');
 const WS_URL = __ENV.WS_URL || HTTP_URL.replace(/^http/, 'ws') + '/ws/websocket';
+const WHITE_URL = (__ENV.WHITE_URL || HTTP_URL).replace(/\/$/, '');
+const BLACK_URL = (__ENV.BLACK_URL || HTTP_URL).replace(/\/$/, '');
+const wsUrlOf = (url, own) => own || (url === HTTP_URL ? WS_URL : url.replace(/^http/, 'ws') + '/ws/websocket');
+const WHITE_WS_URL = wsUrlOf(WHITE_URL, __ENV.WHITE_WS_URL);
+const BLACK_WS_URL = wsUrlOf(BLACK_URL, __ENV.BLACK_WS_URL);
 const WHITE = (__ENV.E2E_WHITE || '').trim();
 const BLACK = (__ENV.E2E_BLACK || '').trim();
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '120000');
@@ -89,19 +96,19 @@ function authed(token) {
   return { headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } };
 }
 
-function login(entry, name) {
+function login(entry, name, url) {
   const colon = entry.indexOf(':');
   must(colon > 0, name + ' is email:password', entry ? entry.split(':')[0] : 'set E2E_WHITE and E2E_BLACK');
   const email = entry.substring(0, colon);
-  const res = http.post(HTTP_URL + '/auth/login',
+  const res = http.post(url + '/auth/login',
     JSON.stringify({ username: email, password: entry.substring(colon + 1) }),
     { headers: { 'Content-Type': 'application/json' } });
   must(res.status === 200, 'login ' + email, 'HTTP ' + res.status + ' ' + res.body);
   return res.json('accessToken');
 }
 
-function profileOf(token) {
-  const res = http.get(HTTP_URL + '/user/@me', authed(token));
+function profileOf(token, url) {
+  const res = http.get(url + '/user/@me', authed(token));
   must(res.status === 200, 'GET /user/@me', 'HTTP ' + res.status);
   return { id: res.json('id'), nickname: res.json('nickname') };
 }
@@ -134,15 +141,15 @@ function money(n) {
 }
 
 export default function () {
-  const whiteToken = login(WHITE, 'E2E_WHITE');
-  const blackToken = login(BLACK, 'E2E_BLACK');
-  const white = profileOf(whiteToken);
-  const black = profileOf(blackToken);
+  const whiteToken = login(WHITE, 'E2E_WHITE', WHITE_URL);
+  const blackToken = login(BLACK, 'E2E_BLACK', BLACK_URL);
+  const white = profileOf(whiteToken, WHITE_URL);
+  const black = profileOf(blackToken, BLACK_URL);
 
   /** Both balances, as `available/pending` pairs, against what the table above says. */
   function balances(label, whiteAvailable, whitePending, blackAvailable, blackPending) {
-    const w = http.get(HTTP_URL + '/wallet/balance', authed(whiteToken));
-    const b = http.get(HTTP_URL + '/wallet/balance', authed(blackToken));
+    const w = http.get(WHITE_URL + '/wallet/balance', authed(whiteToken));
+    const b = http.get(BLACK_URL + '/wallet/balance', authed(blackToken));
     const got = money(w.json('availableUsd')) + '/' + money(w.json('pendingUsd')) + ' ' +
       money(b.json('availableUsd')) + '/' + money(b.json('pendingUsd'));
     const want = money(whiteAvailable) + '/' + money(whitePending) + ' ' + money(blackAvailable) + '/' + money(blackPending);
@@ -152,7 +159,7 @@ export default function () {
 
   balances('start', 20, 0, 100, 0);
 
-  const created = http.post(HTTP_URL + '/lobby', JSON.stringify({
+  const created = http.post(WHITE_URL + '/lobby', JSON.stringify({
     bet: STAKE, time: CLOCK_MS, timeIncrement: 0, timeLimit: 'LIMITED',
     ratingRangeMin: -750, ratingRangeMax: 750, variant: 'CLASSIC',
     // A staked board must be recorded; nothing here dials LiveKit.
@@ -162,14 +169,14 @@ export default function () {
   const gameId = created.json('id');
   console.log('E2E_GAME_ID=' + gameId);
 
-  const accepted = http.put(HTTP_URL + '/lobby/' + gameId + '/accept', null, authed(blackToken));
-  if (accepted.status !== 200) http.del(HTTP_URL + '/lobby/' + gameId, null, authed(whiteToken));
+  const accepted = http.put(BLACK_URL + '/lobby/' + gameId + '/accept', null, authed(blackToken));
+  if (accepted.status !== 200) http.del(WHITE_URL + '/lobby/' + gameId, null, authed(whiteToken));
   must(accepted.status === 200, 'PUT /lobby/{id}/accept', 'HTTP ' + accepted.status + ' ' + accepted.body);
 
-  let gameRes = http.get(HTTP_URL + '/game/' + gameId);
+  let gameRes = http.get(BLACK_URL + '/game/' + gameId);
   for (let i = 0; i < 40 && gameRes.status !== 200; i++) {
     sleep(0.25);
-    gameRes = http.get(HTTP_URL + '/game/' + gameId);
+    gameRes = http.get(BLACK_URL + '/game/' + gameId);
   }
   must(gameRes.status === 200, 'the game exists after the accept', 'HTTP ' + gameRes.status);
   balances('both escrowed at the join', 10, 10, 90, 10);
@@ -370,10 +377,10 @@ export default function () {
   const onClose = () => { if (++closed === 2) settle(); };
 
   // Black first, so it can answer by the time white's snapshot starts the driver.
-  wsB = new WebSocket(WS_URL + '?token=' + blackToken);
+  wsB = new WebSocket(BLACK_WS_URL + '?token=' + blackToken);
   wsB.onclose = onClose;
   wire(wsB, 'black', black.id, () => {
-    wsW = new WebSocket(WS_URL + '?token=' + whiteToken);
+    wsW = new WebSocket(WHITE_WS_URL + '?token=' + whiteToken);
     wsW.onclose = onClose;
     wire(wsW, 'white', white.id, null);
   });
@@ -394,12 +401,12 @@ export default function () {
     expect(problems.length === 0, 'no stray error frames, no STOMP errors, no timeout');
     expect(at === steps.length, 'every step of the scenario fired (' + at + ' of ' + steps.length + ')');
 
-    const game = http.get(HTTP_URL + '/game/' + gameId);
+    const game = http.get(WHITE_URL + '/game/' + gameId);
     const g = game.status === 200 ? game.json() : {};
     expect(game.status === 200 && g.rn === 3 && g.s === 'RESIGN' && g.w === 'BLACK' && g.ws === 1 && g.bs === 2,
       'GET /game/{id}: round 3, RESIGN, black won, 1-2');
 
-    const rounds = http.get(HTTP_URL + '/game/' + gameId + '/rounds');
+    const rounds = http.get(WHITE_URL + '/game/' + gameId + '/rounds');
     const r = rounds.status === 200 ? rounds.json() : [];
     expect(rounds.status === 200 && r.length === 3, 'GET /game/{id}/rounds: three rounds');
     const winners = r.map((x) => x.winnerSide).join(',');

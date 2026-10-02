@@ -301,3 +301,137 @@ refuses a database with more than ten users. `scripts/e2e-stack.sh` passes
 after a deploy (`docs/deploy-canary.md`); `e2e/rematch.js`, `e2e/long-game.js`
 and `scripts/canary.js` carry the same STOMP helpers by hand, on purpose — a
 shared module would tie the deploy gate to these files.
+
+## The production topology on one machine (scripts/e2e-cluster.sh)
+
+Everything above boots **one** jar. Production runs **two** pc2e replicas behind
+Traefik, with the STOMP relay through Artemis (primary + backup under ZooKeeper,
+behind an nginx TCP balancer) — and a sticky cookie that is `Secure`, so over
+plain HTTP neither a browser nor k6 sends it back and one player's requests land
+on either replica. A whole class of defect lives only there: a scheduled sweep
+that runs on both nodes, a cache or a counter kept per process, a frame that has
+to cross the broker, a player whose REST call and WebSocket are on different
+JVMs. `scripts/e2e-cluster.sh` stands that topology up on one host so those paths
+can be driven and the findings turned into tickets (EG-99), and later moved into
+CI.
+
+It layers `docker-compose.e2e-cluster.yml` on top of the real
+`docker-compose.yml` + `docker-compose.prod.yml`, as its own compose project
+(`-p pc2e-cluster`) with its own network, volume and Traefik, so it never
+touches the dev stack or another session's e2e stack. What the overlay changes
+is only for isolation: a prebuilt image instead of a build, a Traefik whose
+router is named `pc2ecluster` and which is constrained to this project's own
+containers (the dev Traefik watches every container on the host; two routers of
+one name make it drop the route), a named Postgres volume instead of the dev
+`./data`, and the services the scenarios do not use (gorush, the analysis
+engine, LiveKit) profiled off. LiveKit being absent is deliberate and harmless:
+the stale-cleanup reconcile logs a LiveKit WARN and `/admin/games/cleanup`
+answers 503 after it has done the abandon — the scheduled sweep swallows it.
+
+```bash
+scripts/e2e-cluster.sh build            # image pc2e-cluster:<sha> from a clean clone of origin/main
+scripts/e2e-cluster.sh up               # two replicas, Artemis pair, one Postgres + Redis
+eval "$(scripts/e2e-cluster.sh env)"    # REPLICA_1_URL / REPLICA_2_URL / TRAEFIK_URL / PSQL / SERVICE_ACCOUNTS / CURL_HOME
+scripts/e2e-cluster.sh players 6 t 100  # six funded pairs; prints `export PAIRS=…`
+scripts/e2e-cluster.sh k6 e2e/cluster.js -e CLUSTER_SCENARIO=timeout -e WHITE_URL=$REPLICA_1_URL -e BLACK_URL=$REPLICA_2_URL -e PAIRS -e BET=5
+scripts/e2e-cluster.sh down             # containers, network and volumes
+```
+
+The build mirrors the prod deploy recipe: the Dockerfile COPYs `.git` as a
+directory (a worktree's `.git` is a file), so it clones the checkout, checks out
+the ref and copies the `scalachess-wrapper` and its module repository in from the
+checkout — the wrapper is on no remote. The output goes to a log, unpiped, so a
+failed build fails the command. Timers are tunable at `up`:
+`E2E_FIRST_MOVE_TIMEOUT`, `E2E_DISCONNECT_GRACE`, and an `E2E_CLUSTER_EXTRA_ENV`
+file of `NAME=value` lines for anything else the compose files pass through
+(e.g. `GAME_STALE_CHECK_RATE`, `PLAYER_STATS_RECOMPUTE_CRON`); a change is
+another `up`, which recreates only what changed.
+
+### Reaching the replicas
+
+- From **inside** the project network (where `k6` runs): each replica by
+  container name, `http://pc2e-cluster-pc2e-1:8080` and `-2`; Traefik as
+  `http://api.cluster.test` (an alias of the Traefik container, so the router's
+  `Host` matches). `scripts/e2e-cluster.sh k6 <script> [-e …]` runs
+  `grafana/k6:1.8.1` there.
+- From the **host**: Traefik on `127.0.0.1:18180` with `Host: api.cluster.test`,
+  or `http://api.cluster.test` under the `CURL_HOME` that `env` exports (a
+  `.curlrc` that maps the domain to the port) — which is how
+  `scripts/e2e-accounts.sh`, `scripts/e2e-fund.sh` and the other curl scripts
+  reach it unchanged.
+
+### Per-player URLs in the k6 scripts
+
+The scripts that drive both players take a server per player, so the two
+sides sit on different replicas: `rematch.js`, `long-game.js` and
+`staked-rematch.js` each read `WHITE_URL` / `BLACK_URL` (and `WHITE_WS_URL` /
+`BLACK_WS_URL`), defaulting to `HTTP_URL`, so their single-stack runs are
+unchanged. `black.js` drives one player and keeps `HTTP_URL` as its own server;
+its opponent is the new `white.js` (REST + raw STOMP, the white side of every
+`black.js` scenario, so the pair plays with no browser), which also takes
+`HTTP_URL` — run black on one replica and white on the other.
+`scripts/e2e-staked-series.sh` takes `K6_NETWORK` to run k6 inside the cluster
+network and passes the per-player URLs through.
+
+### e2e/cluster.js — the cross-replica scenarios
+
+One script, `CLUSTER_SCENARIO` picks the path. White and black are pinned to
+replicas with `WHITE_URL` / `BLACK_URL`; `PAIRS` (`w:pw,b:pw;…`, one per VU) or
+a single `E2E_WHITE`/`E2E_BLACK` names the accounts; `RECONNECT_URL` is where a
+dropped socket comes back. Each scenario drives its path and prints what it saw;
+the DB side (one ledger row, one rating, one notification per game) is checked
+afterwards with `scripts/e2e-cluster.sh audit <log>`, which reads the
+`CLUSTER_GAME=<id>` lines the script prints and lists, per game, the ledger rows
+by type, the rating rows, the notifications and the reputation events. A
+staked game that settled exactly once reads
+`GAME_LOSS×1 GAME_RESERVE×2 GAME_RESERVE_RELEASE×2 GAME_WIN×1`, 2 ratings.
+
+| scenario | what it drives |
+|---|---|
+| `accept-race` | black accepts on its replica; white subscribes on the other at once, before the async listener wrote the row (`SUB_SWEEP_MS` walks the subscribe across the write window) |
+| `timeout` / `first-move` | a staked board per VU, white's clock runs out / nobody moves (EG-492) |
+| `disconnect` / `reconnect` | black leaves and never returns / returns on the other replica inside the grace window |
+| `draw-resign` | black accepts white's draw while white resigns (`RACE=0` is the draw-only control) |
+| `takeback-cancel` / `takeback-move` | black grants a takeback while white withdraws it / while a second black tab moves |
+| `rematch-both` / `rematch-confirm2` / `rematch-decline` | both offer at once / white confirms from two tabs / confirms in one tab and declines in another |
+| `matchmaking` | every VU's two players search through their own replicas; the matcher must pair them with no duplicate or orphan game |
+| `chat` | a game line, a refused line and a friend-request notification, all sender and recipient on different replicas |
+| `idle` | both sockets quiet for `IDLE_MS` with a given `HB` heart-beat, against Artemis's connection TTL |
+| `long` | a whole 87-ply game, a ply every `PLY_MS`, players auto-reconnecting; prints `CLUSTER_MARK=disrupt` so a watcher can kill a replica, restart both, or fail Artemis over mid-game |
+| `ghost` | white's replica is killed (no DISCONNECT), white returns on the other replica, then leaves for good: black must see white go offline and win by forfeit after the grace window |
+| `maintenance` | the wall goes up (`disrupt wall`) with white to move on a short clock: no game may end behind it |
+| `cap` | `SESSIONS` anonymous STOMP sessions held at once, half on each replica: how many the relay and the `artemis` balancer carry |
+| `double-accept` | one staked public lobby, two acceptors at the same instant through the two replicas: one seat, one escrow kept |
+| `two-games` | one player resigns two rated games on two replicas at the same instant: their `user_ratings` row must count both |
+| `online-flags` | the lobby list read through each replica while the creator's only socket is on one of them |
+
+A disruption is timed off the game: `disrupt-on-mark` waits for the
+`CLUSTER_MARK=disrupt` line, then runs one of `disrupt kill <1|2>` (a crash:
+SIGKILL, no DISCONNECT for its sessions, then started again), `disrupt roll` (a
+deploy: replica 1, then 2, each back to healthy) or `disrupt failover [<s>]`
+(the Artemis primary stopped, the backup takes over, the primary back after
+`<s>` seconds):
+
+```bash
+L=/tmp/long.log; : > "$L"
+scripts/e2e-cluster.sh disrupt-on-mark "$L" kill 1 &
+scripts/e2e-cluster.sh k6 e2e/cluster.js -e CLUSTER_SCENARIO=long \
+  -e WHITE_URL=$REPLICA_1_URL -e BLACK_URL=$REPLICA_2_URL -e RECONNECT_URL=$TRAEFIK_URL \
+  -e E2E_WHITE -e E2E_BLACK -e BET=2 -e PLY_MS=800 -e HB=10000,10000 > "$L" 2>&1
+scripts/e2e-cluster.sh audit "$L"
+```
+
+Give the clients a real heart-beat (`HB=10000,10000`) for anything longer than
+Artemis's connection TTL: with `0,0` the relay forwards no heart-beats, nothing
+else flows on a client's broker connection (moves go to `/app`), and Artemis
+closes every client session after its TTL (`AMQ229014`). And keep the stale
+sweep at its default when a scenario idles on purpose: a short
+`GAME_STALE_ABANDON_AFTER` abandons a board that waits out a restart.
+
+### Coordinating with other sessions on the host
+
+Two JVMs plus the Artemis/ZooKeeper trio is heavy, and `earlyoom` SIGTERMs the
+largest JVM when available memory dips under ~6.5 GB (swap is always full), so
+the stand must not overlap a full gradle suite in another checkout. Take turns
+over `SendMessage`, keep the stand down when it is not in use, and
+`ollama stop <model>` + `./gradlew --stop` before bringing it up.

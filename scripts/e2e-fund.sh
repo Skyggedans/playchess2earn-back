@@ -17,7 +17,8 @@
 #         default `docker exec -i pc2e-e2e-pg psql -U postgres -d chess -tA`
 #
 # Only for scripts/e2e-stack.sh's database: it refuses one with more than ten
-# users, which no throwaway stack has.
+# users, which no throwaway stack has. E2E_FUND_MAX_USERS raises that line for a
+# throwaway stack that needs more players (scripts/e2e-cluster.sh players).
 
 set -euo pipefail
 
@@ -31,7 +32,10 @@ die() { printf 'e2e-fund: %s\n' "$*" >&2; exit 1; }
 users="$(printf 'SELECT count(*) FROM users;\n' | "${PSQL_CMD[@]}" -v ON_ERROR_STOP=1)" \
     || die "psql failed (PSQL=$PSQL)"
 
-((users <= 10)) || die "this database has $users users; e2e-fund writes money only on a throwaway stack's"
+max_users="${E2E_FUND_MAX_USERS:-10}"
+[[ "$max_users" =~ ^[0-9]+$ ]] || die "E2E_FUND_MAX_USERS is not a number: $max_users"
+
+((users <= max_users)) || die "this database has $users users; e2e-fund writes money only on a throwaway stack's"
 
 for pair in "$@"; do
     nickname="${pair%%=*}"

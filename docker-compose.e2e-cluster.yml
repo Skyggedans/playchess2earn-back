@@ -1,0 +1,104 @@
+# The production topology on one machine, for end-to-end runs — layered on
+# docker-compose.yml + docker-compose.prod.yml, so what runs is prod's own
+# definition: two pc2e replicas behind Traefik (the same sticky cookie, the
+# same readiness probing), the STOMP relay on, Artemis primary + backup under
+# ZooKeeper behind the nginx TCP balancer. Driven by scripts/e2e-cluster.sh,
+# which passes its own --env-file and project name; never `up` it by hand.
+#
+# What this file changes, and only for isolation from the dev stack and other
+# sessions' stacks on the same Docker host:
+#  - pc2e runs a prebuilt image (scripts/e2e-cluster.sh build), never builds;
+#  - Traefik router/service are named `pc2ecluster`: the dev pc2e owns `pc2e`
+#    on the dev Traefik, which watches every container on the host, and two
+#    definitions of one router make Traefik drop it — the dev API with it;
+#  - this Traefik only sees its own project's containers (a constraint), and
+#    answers inside the network under the API domain (an alias), so a client
+#    in the network sends the Host the router matches;
+#  - no pc2e_edge (the dev frontend's shared network): pc2e and Traefik sit on
+#    the project network alone;
+#  - Postgres on a named volume (the base mounts ./data, the dev database),
+#    Redis without its host port (the dev Redis has 6379);
+#  - what the scenarios do not use is profiled off: gorush, the analysis
+#    engine and its balancer, LiveKit (Egress, MinIO, geoipupdate already are).
+services:
+  pc2e:
+    image: ${PC2E_IMAGE:?set by scripts/e2e-cluster.sh}
+    pull_policy: never
+    build: !reset null
+    # The base points the resolver at Hetzner's; nothing here resolves
+    # anything outside the project network.
+    dns: !reset []
+    environment:
+      # Blank, as on the CI boot: gorush is profiled off, and the base's
+      # `${GORUSH_URL:-…}` reads an empty value from the env file as unset.
+      - GORUSH_URL=
+      # Knobs the scenarios turn that the base file does not pass through
+      # (pass-through form: absent from the env file, absent here). The 24 h
+      # stale sweep, as an @Scheduled placeholder and as a bound property.
+      - GAME_STALE_CHECK_RATE
+      - GAME_STALE_CHECKRATE
+      - GAME_STALE_ABANDON_AFTER
+      - GAME_STALE_ABANDONAFTER
+      - LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_MESSAGING_SIMP_STOMP
+      - LOGGING_LEVEL_COM_PLAYCHESS2EARN_CHESS
+    volumes: !override
+      - ${E2E_CLUSTER_GCP_JSON:?set by scripts/e2e-cluster.sh}:/app/credentials.json:ro
+    networks: !override
+      - default
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      artemis:
+        condition: service_started
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.routers.pc2ecluster.rule=Host(`${API_DOMAIN:?}`) && !PathPrefix(`/actuator`)"
+      - "traefik.http.routers.pc2ecluster.entrypoints=web"
+      - "traefik.http.services.pc2ecluster.loadbalancer.server.port=8080"
+      - "traefik.http.services.pc2ecluster.loadbalancer.healthcheck.path=/actuator/health/readiness"
+      - "traefik.http.services.pc2ecluster.loadbalancer.healthcheck.interval=10s"
+      - "traefik.http.services.pc2ecluster.loadbalancer.healthcheck.timeout=3s"
+      - "traefik.http.services.pc2ecluster.loadbalancer.sticky.cookie=true"
+      - "traefik.http.services.pc2ecluster.loadbalancer.sticky.cookie.name=pc2e_affinity"
+      - "traefik.http.services.pc2ecluster.loadbalancer.sticky.cookie.httpOnly=true"
+      - "traefik.http.services.pc2ecluster.loadbalancer.sticky.cookie.secure=true"
+      - "traefik.http.services.pc2ecluster.loadbalancer.sticky.cookie.sameSite=none"
+
+  traefik:
+    # Prod's flags, plus the constraint that keeps this Traefik on its own
+    # project's containers.
+    command: !override
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.constraints=Label(`com.docker.compose.project`,`${E2E_CLUSTER_PROJECT:?}`)"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      - "--providers.docker.allowEmptyServices=true"
+    networks: !override
+      default:
+        aliases:
+          - ${API_DOMAIN:?}
+
+  postgres:
+    volumes: !override
+      - pgdata:/var/lib/postgresql
+
+  redis:
+    ports: !reset []
+
+  gorush:
+    profiles: [ "e2e-cluster-off" ]
+
+  analysis-engine:
+    profiles: [ "e2e-cluster-off" ]
+
+  analysis-engine-lb:
+    profiles: [ "e2e-cluster-off" ]
+
+  livekit:
+    profiles: [ "e2e-cluster-off" ]
+
+volumes:
+  pgdata:

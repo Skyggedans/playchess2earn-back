@@ -17,10 +17,13 @@
 //     -e SERVICE_ACCOUNTS='a@x:pw,b@x:pw' grafana/k6:1.8.1 run --quiet - < e2e/rematch.js
 //
 // Environment: HTTP_URL, WS_URL (default: HTTP_URL as ws(s) + /ws/websocket),
-// SERVICE_ACCOUNTS (`email:password,email:password`), CLOCK_MS (the lobby
-// clock, default 4000 — long enough that round 1 never runs out, short enough
-// that round 2 does inside the run), SLACK_MS (how late the timeout frame may
-// be, default 6000), FIRST_MOVE_MS (the server's GAME_FIRST_MOVE_TIMEOUT,
+// WHITE_URL / BLACK_URL (each player's server, default HTTP_URL — two replicas
+// of scripts/e2e-cluster.sh's stack put the players on different JVMs; each
+// player's socket goes to its own URL as ws(s) + /ws/websocket, or to
+// WHITE_WS_URL / BLACK_WS_URL), SERVICE_ACCOUNTS (`email:password,email:password`),
+// CLOCK_MS (the lobby clock, default 4000 — long enough that round 1 never runs
+// out, short enough that round 2 does inside the run), SLACK_MS (how late the
+// timeout frame may be, default 6000), FIRST_MOVE_MS (the server's GAME_FIRST_MOVE_TIMEOUT,
 // default 30000; CI boots with 5 s), TIMEOUT_MS (the whole run, default 90000).
 //
 // Self-contained on purpose: the STOMP framing and the login/lobby helpers are
@@ -34,6 +37,11 @@ import { check, fail, sleep } from 'k6';
 
 const HTTP_URL = (__ENV.HTTP_URL || 'http://localhost:8080').replace(/\/$/, '');
 const WS_URL = __ENV.WS_URL || HTTP_URL.replace(/^http/, 'ws') + '/ws/websocket';
+const WHITE_URL = (__ENV.WHITE_URL || HTTP_URL).replace(/\/$/, '');
+const BLACK_URL = (__ENV.BLACK_URL || HTTP_URL).replace(/\/$/, '');
+const wsUrlOf = (url, own) => own || (url === HTTP_URL ? WS_URL : url.replace(/^http/, 'ws') + '/ws/websocket');
+const WHITE_WS_URL = wsUrlOf(WHITE_URL, __ENV.WHITE_WS_URL);
+const BLACK_WS_URL = wsUrlOf(BLACK_URL, __ENV.BLACK_WS_URL);
 const CLOCK_MS = parseInt(__ENV.CLOCK_MS || '4000');
 const SLACK_MS = parseInt(__ENV.SLACK_MS || '6000');
 const FIRST_MOVE_MS = parseInt(__ENV.FIRST_MOVE_MS || '30000');
@@ -74,26 +82,26 @@ function authed(token) {
   return { headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } };
 }
 
-function login(entry) {
+function login(entry, url) {
   const colon = entry.indexOf(':');
   must(colon > 0, 'service account entry is email:password', entry.split(':')[0]);
   const email = entry.substring(0, colon);
-  const res = http.post(HTTP_URL + '/auth/login',
+  const res = http.post(url + '/auth/login',
     JSON.stringify({ username: email, password: entry.substring(colon + 1) }),
     { headers: { 'Content-Type': 'application/json' } });
   must(res.status === 200, 'login ' + email, 'HTTP ' + res.status + ' ' + res.body);
   return res.json('accessToken');
 }
 
-function nicknameOf(token) {
-  const res = http.get(HTTP_URL + '/user/@me', authed(token));
+function nicknameOf(token, url) {
+  const res = http.get(url + '/user/@me', authed(token));
   must(res.status === 200, 'GET /user/@me', 'HTTP ' + res.status);
   return res.json('nickname');
 }
 
 /** The account's id: its private error topic is /topic/user/{id}/game/errors. */
-function idOf(token) {
-  const res = http.get(HTTP_URL + '/user/@me', authed(token));
+function idOf(token, url) {
+  const res = http.get(url + '/user/@me', authed(token));
   must(res.status === 200, 'GET /user/@me (id)', 'HTTP ' + res.status);
   return res.json('id');
 }
@@ -130,16 +138,16 @@ function isFull(f) {
 export default function () {
   must(ACCOUNTS.length >= 2, 'two service accounts configured', 'set SERVICE_ACCOUNTS');
 
-  const white = login(ACCOUNTS[0]);
-  const black = login(ACCOUNTS[1]);
-  const whiteNickname = nicknameOf(white);
-  const blackNickname = nicknameOf(black);
-  const whiteId = idOf(white);
-  const blackId = idOf(black);
+  const white = login(ACCOUNTS[0], WHITE_URL);
+  const black = login(ACCOUNTS[1], BLACK_URL);
+  const whiteNickname = nicknameOf(white, WHITE_URL);
+  const blackNickname = nicknameOf(black, BLACK_URL);
+  const whiteId = idOf(white, WHITE_URL);
+  const blackId = idOf(black, BLACK_URL);
 
   // One clock for both rounds: CLOCK_MS is round 1's budget between frames as
   // much as round 2's way of ending.
-  const created = http.post(HTTP_URL + '/lobby', JSON.stringify({
+  const created = http.post(WHITE_URL + '/lobby', JSON.stringify({
     bet: 0, time: CLOCK_MS, timeIncrement: 0, timeLimit: 'LIMITED',
     ratingRangeMin: -750, ratingRangeMax: 750, variant: 'CLASSIC',
     recordable: false, side: 'WHITE', type: 'CHALLENGE', nicknameToChallenge: blackNickname,
@@ -148,18 +156,18 @@ export default function () {
   const gameId = created.json('id');
   must(!!gameId, 'lobby has an id');
 
-  const accepted = http.put(HTTP_URL + '/lobby/' + gameId + '/accept', null, authed(black));
+  const accepted = http.put(BLACK_URL + '/lobby/' + gameId + '/accept', null, authed(black));
   if (accepted.status !== 200) {
     // A waiting challenge from white to black blocks the next run.
-    http.del(HTTP_URL + '/lobby/' + gameId, null, authed(white));
+    http.del(WHITE_URL + '/lobby/' + gameId, null, authed(white));
   }
   must(accepted.status === 200, 'PUT /lobby/{id}/accept', 'HTTP ' + accepted.status + ' ' + accepted.body);
 
   // The game row is written by the listener that follows the accept's commit.
-  let gameRes = http.get(HTTP_URL + '/game/' + gameId);
+  let gameRes = http.get(BLACK_URL + '/game/' + gameId);
   for (let i = 0; i < 40 && gameRes.status !== 200; i++) {
     sleep(0.25);
-    gameRes = http.get(HTTP_URL + '/game/' + gameId);
+    gameRes = http.get(BLACK_URL + '/game/' + gameId);
   }
   must(gameRes.status === 200, 'the game exists after the accept', 'HTTP ' + gameRes.status);
 
@@ -425,10 +433,10 @@ export default function () {
 
   // Black first, so it can answer by the time white's snapshot starts the
   // driver; white is opened from black's CONNECTED.
-  wsB = new WebSocket(WS_URL + '?token=' + black);
+  wsB = new WebSocket(BLACK_WS_URL + '?token=' + black);
   wsB.onclose = onClose;
   wire(wsB, 'black', () => {
-    wsW = new WebSocket(WS_URL + '?token=' + white);
+    wsW = new WebSocket(WHITE_WS_URL + '?token=' + white);
     wsW.onclose = onClose;
     wire(wsW, 'white', null);
   });
@@ -454,14 +462,14 @@ export default function () {
     expect(at === steps.length, 'every step of the scenario fired (' + at + ' of ' + steps.length + ')');
 
     // What the server keeps: the match and its three rounds.
-    const game = http.get(HTTP_URL + '/game/' + gameId);
+    const game = http.get(WHITE_URL + '/game/' + gameId);
     const g = game.status === 200 ? game.json() : {};
     expect(game.status === 200 && g.rn === 3 && g.s === 'CANCEL' && g.cr === 'NO_FIRST_MOVE' && g.cb === whiteNickname && g.hm === 0,
       'GET /game/{id}: round 3, voided for white\'s first move, no plies');
     expect(g.ws === 2 && g.bs === 0, 'GET /game/{id}: the score is 2-0');
     expect(g.fmd == null, 'GET /game/{id}: no first move is due on a voided board');
 
-    const rounds = http.get(HTTP_URL + '/game/' + gameId + '/rounds');
+    const rounds = http.get(WHITE_URL + '/game/' + gameId + '/rounds');
     const r = rounds.status === 200 ? rounds.json() : [];
     expect(rounds.status === 200 && r.length === 3, 'GET /game/{id}/rounds: three rounds');
     const r1 = r[0] || {};
