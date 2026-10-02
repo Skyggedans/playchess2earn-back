@@ -22,7 +22,7 @@ private data class Window(val start: Instant, val end: Instant)
 /**
  * A player's own numbers over a day, a week or a month.
  *
- * One query, not five: a month of one player's games is a few hundred rows, and
+ * One query, not five: a month of one player's rounds is a few hundred rows, and
  * pulling them once lets the streaks, the biggest win and the chart buckets all
  * be read off the same list — where five aggregate queries could disagree with
  * each other about which games were in the window.
@@ -79,7 +79,8 @@ class GamePerformanceService(
             games = current.size,
             wins = current.count { it.won == true },
             losses = current.count { it.won == false },
-            draws = current.count { it.won == null },
+            // An annulled round is a game played and neither (EG-445).
+            draws = current.count { it.won == null && !it.annulled },
             ratingDelta = current.sumOf { it.ratingDelta ?: 0 },
             rating = rating,
             title = playerTitleLabel(storedTitle, rating),
@@ -117,7 +118,7 @@ class GamePerformanceService(
             .toInt()
     }
 
-    /** Wins in a row counting back from the newest game; a draw breaks it. */
+    /** Wins in a row counting back from the newest round; a draw or an annulled round breaks it. */
     private fun currentWinStreak(rows: List<PerformanceGameRow>): Int = rows.reversed().takeWhile { it.won == true }.size
 
     private fun bestWinStreak(rows: List<PerformanceGameRow>): Int =

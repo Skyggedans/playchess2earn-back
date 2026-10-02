@@ -355,5 +355,6 @@ class WatchHighlightsRepositoryTest : PostgresRepositoryTest() {
         )
 
         entityManager.flush()
+        entityManager.mirrorRound(gameId)
     }
 }

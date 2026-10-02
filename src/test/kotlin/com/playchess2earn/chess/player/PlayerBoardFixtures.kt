@@ -3,6 +3,7 @@ package com.playchess2earn.chess.player
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.game.mirrorRound
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -75,6 +76,8 @@ fun EntityManager.board(
     )
 
     flush()
+    // The read models count rounds (EG-490); a single game is its round 1.
+    mirrorRound(gameId)
 }
 
 fun catalogUser(

@@ -9,10 +9,10 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 /**
- * Keeps the players catalog's read model in step with the games behind it.
+ * Keeps the players catalog's read model in step with the rounds behind it.
  *
  * Two paths, and the second is not a fallback nobody exercises: the listener
- * makes a finished game visible on the board within a heartbeat, and the nightly
+ * makes a finished round visible on the board within a heartbeat, and the nightly
  * rebuild repairs whatever a dropped event, a restart mid-publication or a
  * hand-edited row left behind. Both call the same idempotent recompute, so
  * running them over each other cannot produce a number neither would have.
@@ -26,7 +26,7 @@ class PlayerStatsProjectionService(
     private val finishedStatusNames = GameStatus.FINISHED.map { it.name }
 
     /**
-     * Recomputes both players of a concluded game.
+     * Recomputes both players of a concluded round.
      *
      * No `@Transactional` here, and there must not be one:
      * `@ApplicationModuleListener` already means `REQUIRES_NEW`, and a second

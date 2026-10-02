@@ -236,5 +236,6 @@ class GamePerformanceRepositoryTest : PostgresRepositoryTest() {
         )
 
         entityManager.flush()
+        entityManager.mirrorRound(gameId)
     }
 }

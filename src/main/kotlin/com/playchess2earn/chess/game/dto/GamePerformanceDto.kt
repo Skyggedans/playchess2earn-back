@@ -37,10 +37,12 @@ data class PerformanceBucketDto(
  * where their rating stands.
  *
  * Money and games are counted over different populations on purpose. [games],
- * [wins], [losses] and [draws] cover every finished game, casual included —
- * "games played" that skipped the unstaked ones would be a lie. [net],
- * [previousNet] and [biggestWin] cover only settled, staked games, because they
- * are claims about money that actually moved.
+ * [wins], [losses] and [draws] cover every finished round, casual included —
+ * "games played" that skipped the unstaked ones would be a lie. A round a
+ * fair-play verdict annulled is a game and none of the three (EG-445). [net],
+ * [previousNet] and [biggestWin] cover only staked rounds, read by the money
+ * rule in `RoundSeatSql`: what the ledger moved wherever the game was escrowed,
+ * and otherwise what the round was played for.
  *
  * The nullable fields are nullable because "unknown" and "zero" are different
  * statements: [netPct] has no meaning against an empty previous window,
@@ -93,7 +95,7 @@ data class GamePerformanceDto(
     val nextTitle: String? = null,
     @param:JsonProperty("nextTitleRating")
     val nextTitleRating: Int? = null,
-    /** Largest single-game net. Null when no staked game was won. */
+    /** Largest single-round net. Null when no staked round was won. */
     @param:JsonProperty("biggestWin")
     val biggestWin: BigDecimal? = null,
     /** Wins in a row at the end of the window. */

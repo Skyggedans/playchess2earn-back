@@ -7,98 +7,65 @@ import java.math.BigDecimal
 import java.util.Date
 
 /**
- * One finished game, seen from one player's side of it.
+ * One finished round, seen from the side its player had in it (EG-490).
  *
- * [won] is null for a draw, which is what makes a draw countable in the games
- * played without being counted as either result.
+ * [won] is null for a draw and for a round a fair-play verdict annulled
+ * ([annulled], EG-445), which is what makes them countable in the games played
+ * without being counted as either result.
  */
 interface PerformanceGameRow {
     val playedAt: Date
     val won: Boolean?
+    val annulled: Boolean
 
-    /** What the game moved for this player: 0 for a casual game. */
+    /** What the round moved for this player — `RoundSeatSql` says how that is read. */
     val delta: BigDecimal
     val ratingDelta: Int?
 }
 
 /**
- * The per-game rows a performance panel aggregates.
+ * The per-round rows a performance panel aggregates.
  *
- * A `Repository` rather than a `JpaRepository`: this reads games from a seat's
+ * A `Repository` rather than a `JpaRepository`: this reads rounds from a seat's
  * point of view and has no business saving one.
  */
-interface GamePerformanceRepository : Repository<Game, String> {
+interface GamePerformanceRepository : Repository<GameRound, GameRoundId> {
     /**
-     * Every finished game [userId] played in `[from, to)`, newest last.
+     * Every finished round [userId] played in `[from, to)`, newest last.
      *
-     * The money arm reuses `WatchHighlightsRepository.findTopEarners`' CASE
-     * verbatim -- winner takes the stake less the rake, loser gives up the
-     * stake, a draw moves nothing -- because that expression is what
-     * `MoneyService.settle` actually posts. Summing balance transactions instead
-     * would count a stake as a loss when the escrow is reserved and again when
-     * it is released.
+     * The money is the shared rule in `RoundSeatSql` — the same one the
+     * catalog's `total_won` and the top-earners rails read, which
+     * `PlayerEarningsConsistencyTest` holds them to: what the ledger moved
+     * wherever the game was escrowed, and otherwise what the round was played
+     * for.
      *
-     * Casual games still come back, with a zero delta. They are games the player
-     * played; they are not money that moved, and the caller counts the two
-     * populations separately.
+     * Casual rounds still come back, with a zero delta. They are games the
+     * player played; they are not money that moved, and the caller counts the
+     * two populations separately.
      *
-     * Only the stake gates the money arm -- `settled` does not, for the reason
-     * spelled out on `WatchHighlightsRepository.findTopEarners`: it records
-     * whether the ledger moved, and it is false for every game while
-     * `money.enforce` is off.
-     *
-     * The window is measured on `coalesce(settled_at, updated_at, created_at)`,
-     * the same expression the filter uses, so a casual game -- which never gets
-     * a `settled_at` -- cannot fall out of a window it belongs to.
+     * The window is measured on when the round ended. `played_at` is cast to a
+     * plain timestamp in the session's zone — the JVM's — the conversion
+     * `settled_at` was written with, so the projection reads it back as the
+     * instant it was.
      */
     @Query(
         value = """
-            SELECT p.played_at    AS "playedAt",
-                   p.won          AS "won",
-                   p.delta        AS "delta",
-                   p.rating_delta AS "ratingDelta"
-            FROM (
-                SELECT coalesce(g.settled_at, g.updated_at, g.created_at) AS played_at,
-                       g.winner_side = 'WHITE' AS won,
-                       CASE
-                           WHEN coalesce(g.stake_amount, 0) <= 0 THEN 0
-                           WHEN g.winner_side = 'WHITE'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END AS delta,
-                       g.white_rating_delta AS rating_delta
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE l.white_player_id = :userId
-                  AND g.status IN (:finishedStatuses)
-                  AND coalesce(g.settled_at, g.updated_at, g.created_at) >= :from
-                  AND coalesce(g.settled_at, g.updated_at, g.created_at) < :to
-                UNION ALL
-                SELECT coalesce(g.settled_at, g.updated_at, g.created_at),
-                       g.winner_side = 'BLACK',
-                       CASE
-                           WHEN coalesce(g.stake_amount, 0) <= 0 THEN 0
-                           WHEN g.winner_side = 'BLACK'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END,
-                       g.black_rating_delta
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE l.black_player_id = :userId
-                  AND g.status IN (:finishedStatuses)
-                  AND coalesce(g.settled_at, g.updated_at, g.created_at) >= :from
-                  AND coalesce(g.settled_at, g.updated_at, g.created_at) < :to
-            ) p
-            ORDER BY p.played_at
+            WITH $ROUND_MONEY_OF_USER
+            SELECT cast(m.played_at AS timestamp)                            AS "playedAt",
+                   CASE m.result WHEN 'W' THEN true WHEN 'L' THEN false END AS "won",
+                   m.annulled                                                AS "annulled",
+                   m.delta                                                   AS "delta",
+                   m.rating_delta                                            AS "ratingDelta"
+              FROM money m
+             WHERE m.played_at >= :from
+               AND m.played_at < :to
+             ORDER BY m.played_at, m.game_id, m.round_number
         """,
         nativeQuery = true,
     )
     fun findUserGamesBetween(
         @Param("userId") userId: Long,
-        @Param("finishedStatuses") finishedStatuses: List<String>,
+        @Param("statuses") finishedStatuses: List<String>,
         @Param("from") from: Date,
         @Param("to") to: Date,
     ): List<PerformanceGameRow>

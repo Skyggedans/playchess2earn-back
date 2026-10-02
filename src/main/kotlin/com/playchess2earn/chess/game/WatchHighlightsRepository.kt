@@ -81,20 +81,20 @@ interface WatchHighlightsRepository : Repository<Game, String> {
     ): List<WatchPoolRow>
 
     /**
-     * Who is up the most on money games since [since].
+     * Who is up the most on money games since [since] — counted in rounds
+     * (EG-490): every round of a staked series is a game played and money won
+     * or lost.
      *
-     * Built from the settlement facts on the game row -- stake, rake, winner --
-     * and not from the ledger: `GAME_RESERVE` and `GAME_RESERVE_RELEASE` are
-     * escrow movements, so summing balance transactions counts a stake as a loss
-     * the moment it is posted and again when it is returned.
-     *
-     * Gated on `stake_amount > 0` and deliberately NOT on `settled`. That flag
-     * records whether the ledger moved, not whether the game was reckoned: while
-     * `money.enforce` is off `MoneyService.settle` returns an unsettled summary
-     * (`MoneyService.settle`), so `GameService` stamps `settled = false` onto
-     * every game while still stamping the stake, the rake and the winner. Gating
-     * on it would zero this rail -- and every other money aggregate -- on every
-     * deployment that has not yet turned enforcement on.
+     * The money is the shared rule in `RoundSeatSql`, not a sum over the
+     * ledger: `GAME_RESERVE` and `GAME_RESERVE_RELEASE` are escrow movements, so
+     * summing balance transactions counts a stake as a loss the moment it is
+     * posted and again when it is returned. Where the game was escrowed the rule
+     * reads exactly the GAME_WIN and GAME_LOSS it moved; where it was not —
+     * every game while `money.enforce` is off — what the round was played for,
+     * gated on the stake and deliberately NOT on `settled`, which is false for
+     * every such round. Gating on it would zero this rail -- and every other
+     * money aggregate -- on every deployment that has not yet turned
+     * enforcement on.
      *
      * A draw contributes zero to both sides rather than being skipped, so it
      * still counts towards the games played and the win rate. `HAVING` keeps the
@@ -103,53 +103,26 @@ interface WatchHighlightsRepository : Repository<Game, String> {
      */
     @Query(
         value = """
+            WITH $ROUND_MONEY_SINCE
             SELECT u.id          AS "userId",
                    u.nickname    AS "nickname",
                    u.avatar_url  AS "avatarUrl",
                    count(*)      AS "games",
-                   count(*) FILTER (WHERE p.won) AS "wins",
-                   sum(p.delta)  AS "profit"
-            FROM (
-                SELECT l.white_player_id AS user_id,
-                       g.winner_side = 'WHITE' AS won,
-                       CASE
-                           WHEN g.winner_side = 'WHITE'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END AS delta
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE g.stake_amount > 0
-                  AND g.status IN (:finishedStatuses)
-                  AND g.settled_at >= :since
-                  AND l.white_player_id IS NOT NULL
-                UNION ALL
-                SELECT l.black_player_id,
-                       g.winner_side = 'BLACK',
-                       CASE
-                           WHEN g.winner_side = 'BLACK'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE g.stake_amount > 0
-                  AND g.status IN (:finishedStatuses)
-                  AND g.settled_at >= :since
-                  AND l.black_player_id IS NOT NULL
-            ) p
-            JOIN users u ON u.id = p.user_id
-            GROUP BY u.id, u.nickname, u.avatar_url
-            HAVING sum(p.delta) > 0
-            ORDER BY "profit" DESC, "games" DESC
-            LIMIT :limit
+                   count(*) FILTER (WHERE m.result = 'W') AS "wins",
+                   sum(m.delta)  AS "profit"
+              FROM money m
+              JOIN users u ON u.id = m.user_id
+             WHERE m.bet > 0
+               AND m.played_at >= :since
+             GROUP BY u.id, u.nickname, u.avatar_url
+            HAVING sum(m.delta) > 0
+             ORDER BY "profit" DESC, "games" DESC
+             LIMIT :limit
         """,
         nativeQuery = true,
     )
     fun findTopEarners(
-        @Param("finishedStatuses") finishedStatuses: List<String>,
+        @Param("statuses") finishedStatuses: List<String>,
         @Param("since") since: Date,
         @Param("limit") limit: Int,
     ): List<WatchEarnerRow>
@@ -163,52 +136,27 @@ interface WatchHighlightsRepository : Repository<Game, String> {
      */
     @Query(
         value = """
+            WITH players AS (
+                SELECT u.id AS user_id FROM users u WHERE u.id IN (:userIds)
+            ),
+            $ROUND_MONEY_OF_PLAYERS
             SELECT u.id          AS "userId",
                    u.nickname    AS "nickname",
                    u.avatar_url  AS "avatarUrl",
                    count(*)      AS "games",
-                   count(*) FILTER (WHERE p.won) AS "wins",
-                   sum(p.delta)  AS "profit"
-            FROM (
-                SELECT l.white_player_id AS user_id,
-                       g.winner_side = 'WHITE' AS won,
-                       CASE
-                           WHEN g.winner_side = 'WHITE'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END AS delta
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE g.stake_amount > 0
-                  AND g.status IN (:finishedStatuses)
-                  AND g.settled_at >= :from
-                  AND g.settled_at < :to
-                  AND l.white_player_id IN (:userIds)
-                UNION ALL
-                SELECT l.black_player_id,
-                       g.winner_side = 'BLACK',
-                       CASE
-                           WHEN g.winner_side = 'BLACK'
-                               THEN g.stake_amount - coalesce(g.rake_amount, 0)
-                           WHEN g.winner_side IS NULL THEN 0
-                           ELSE -g.stake_amount
-                       END
-                FROM games g
-                JOIN lobby l ON l.id = g.id
-                WHERE g.stake_amount > 0
-                  AND g.status IN (:finishedStatuses)
-                  AND g.settled_at >= :from
-                  AND g.settled_at < :to
-                  AND l.black_player_id IN (:userIds)
-            ) p
-            JOIN users u ON u.id = p.user_id
-            GROUP BY u.id, u.nickname, u.avatar_url
+                   count(*) FILTER (WHERE m.result = 'W') AS "wins",
+                   sum(m.delta)  AS "profit"
+              FROM money m
+              JOIN users u ON u.id = m.user_id
+             WHERE m.bet > 0
+               AND m.played_at >= :from
+               AND m.played_at < :to
+             GROUP BY u.id, u.nickname, u.avatar_url
         """,
         nativeQuery = true,
     )
     fun findEarningsBetween(
-        @Param("finishedStatuses") finishedStatuses: List<String>,
+        @Param("statuses") finishedStatuses: List<String>,
         @Param("from") from: Date,
         @Param("to") to: Date,
         @Param("userIds") userIds: Collection<Long>,

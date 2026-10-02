@@ -106,6 +106,22 @@ class GamePerformanceServiceTest {
     }
 
     @Test
+    fun `an annulled round is a game played, neither a draw nor a win`() {
+        // EG-445: the verdict made it nobody's result, so it breaks the run too.
+        val result =
+            performance(
+                row(at = "2026-08-18T10:00:00Z", won = true),
+                row(at = "2026-08-19T10:00:00Z", won = null, annulled = true),
+            )
+
+        assertThat(result.games).isEqualTo(2)
+        assertThat(result.wins).isEqualTo(1)
+        assertThat(result.draws).isZero()
+        assertThat(result.losses).isZero()
+        assertThat(result.currentWinStreak).isZero()
+    }
+
+    @Test
     fun `the best streak finds a run in the middle of the window`() {
         val result =
             performance(
@@ -273,9 +289,11 @@ class GamePerformanceServiceTest {
         delta: String = "0",
         won: Boolean? = true,
         ratingDelta: Int? = null,
+        annulled: Boolean = false,
     ) = object : PerformanceGameRow {
         override val playedAt: Date = Date.from(Instant.parse(at))
         override val won: Boolean? = won
+        override val annulled: Boolean = annulled
         override val delta: BigDecimal = BigDecimal(delta)
         override val ratingDelta: Int? = ratingDelta
     }
