@@ -309,10 +309,11 @@ class LobbyService(
     ): LobbyGameDto {
         requireUnlocked(user)
 
+        // Under the row lock, before any money moves: of two accepts the second
+        // waits here for the first to commit, then finds the board taken (EG-507).
         val lobby =
-            lobbyRepository.findById(id).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Lobby game $id not found")
-            }
+            lobbyRepository.findByIdForUpdate(id)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Lobby game $id not found")
 
         if (lobby.status != LobbyGameStatus.WAIT) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Lobby game is accepted")
@@ -497,9 +498,8 @@ class LobbyService(
         requireUnlocked(user)
 
         val lobby =
-            lobbyRepository.findById(priorityDto.id).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
-            }
+            lobbyRepository.findByIdForUpdate(priorityDto.id)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
 
         if (lobby.status != LobbyGameStatus.WAIT) {
             throw ApiException(
@@ -550,9 +550,8 @@ class LobbyService(
         id: String,
     ) {
         val lobby =
-            lobbyRepository.findById(id).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
-            }
+            lobbyRepository.findByIdForUpdate(id)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "Lobby not found")
 
         if (lobby.status != LobbyGameStatus.WAIT) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Lobby is accepted")
@@ -588,8 +587,16 @@ class LobbyService(
                 LobbyGameStatus.WAIT,
             )
 
-        lobbyGames.forEach(
-            Consumer { lobby: LobbyGame ->
+        // The list is read without a lock, and an accept may have taken one of
+        // them since: each is read again under its lock and left alone unless
+        // it is still waiting. In id order, so two of these never lock the same
+        // rows in opposite orders.
+        lobbyGames.sortedBy { it.id }.forEach(
+            Consumer { listed: LobbyGame ->
+                val lobby =
+                    lobbyRepository.findByIdForUpdate(listed.id)?.takeIf { it.status == LobbyGameStatus.WAIT }
+                        ?: return@Consumer
+
                 val _ = moneyService.cancelReserve(lobby.id)
 
                 lobby

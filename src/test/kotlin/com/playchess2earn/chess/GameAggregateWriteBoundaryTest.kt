@@ -2,7 +2,10 @@ package com.playchess2earn.chess
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClasses
+import com.tngtech.archunit.core.domain.JavaMethod
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
@@ -68,15 +71,50 @@ class GameAggregateWriteBoundaryTest {
     fun `only GameService holds the EntityManager`() {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
-        // classes, inlined lambdas) are part of it and stay allowed.
+        // classes, inlined lambdas) are part of it and stay allowed. So is the
+        // lobby's row lock, which only reads through it — see the next test.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
+            .and()
+            .doNotHaveFullyQualifiedName(LobbyRowLockImpl::class.java.name)
             .should()
             .dependOnClassesThat()
             .haveFullyQualifiedName(EntityManager::class.java.name)
             .because("persist/merge of a Game happens in GameService.saveGame and nowhere else")
             .check(production)
+    }
+
+    /**
+     * The one other holder, and why it may hold it: a waiting board has to be
+     * locked before it is read, and read again even when the persistence
+     * context already has it (EG-507) — neither of which a repository query can
+     * do. It may find, lock and refresh. A merge or a persist through it would
+     * be a second way to write a row, which is what the rule above closes.
+     */
+    @Test
+    fun `the lobby's row lock only finds, locks and refreshes`() {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(LobbyRowLockImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(LobbyRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
     }
 
     @Test

@@ -9,7 +9,9 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.Date
 
-interface LobbyRepository : JpaRepository<LobbyGame, String> {
+interface LobbyRepository :
+    JpaRepository<LobbyGame, String>,
+    LobbyRowLock {
     /**
      * The game's place in the waiting list, ranked by the priority bid.
      *

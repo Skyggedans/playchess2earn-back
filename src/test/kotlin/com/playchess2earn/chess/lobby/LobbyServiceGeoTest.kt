@@ -30,7 +30,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
-import java.util.Optional
 
 
 /**
@@ -134,7 +133,7 @@ class LobbyServiceGeoTest {
     @Test
     fun `a refused region stops a join, not the next round of a staked series`() {
         refuse()
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(waiting(bet = "5")))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(waiting(bet = "5"))
         given(moneyService.hasMoneyOnBalance(user, BigDecimal("5"))).willReturn(true)
 
         assertThatCode { service.requireMayStake(user, BigDecimal("5")) }.doesNotThrowAnyException()

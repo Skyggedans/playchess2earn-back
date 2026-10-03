@@ -38,7 +38,6 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.util.Date
-import java.util.Optional
 
 /**
  * `PUT /lobby/commission` is the money half of the lobby's priority auction: it
@@ -125,7 +124,7 @@ class LobbyCommissionTest {
 
     private fun givenBoostable(game: LobbyGame) {
         given(accountLockProvider.lockFor(anyLong())).willReturn(null)
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(game))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(game)
         given(moneyService.hasMoneyOnBalance(anyUser(), anyAmount())).willReturn(true)
         given(lobbyRepository.saveAndFlush(anyLobbyGame())).willAnswer { it.arguments[0] }
         given(lobbyMapper.mapToDto(anyLobbyGame())).willAnswer { dtoFor(it.arguments[0] as LobbyGame) }
@@ -151,7 +150,7 @@ class LobbyCommissionTest {
     @Test
     fun `a stranger cannot boost someone else's game`() {
         given(accountLockProvider.lockFor(8L)).willReturn(null)
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame()))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(lobbyGame())
 
         assertThatThrownBy {
             service.setGameCommission(stranger, LobbyCommissionDto(id = "g1", commission = BigDecimal.ONE))
@@ -185,7 +184,7 @@ class LobbyCommissionTest {
     @Test
     fun `a game that is no longer waiting cannot be boosted`() {
         given(accountLockProvider.lockFor(7L)).willReturn(null)
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame(status = LobbyGameStatus.ACCEPTED)))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(lobbyGame(status = LobbyGameStatus.ACCEPTED))
 
         assertThatThrownBy {
             service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal.ONE))
@@ -199,7 +198,7 @@ class LobbyCommissionTest {
     @Test
     fun `a negative amount is refused instead of paying the caller`() {
         given(accountLockProvider.lockFor(7L)).willReturn(null)
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame()))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(lobbyGame())
 
         assertThatThrownBy {
             service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal("-50")))
@@ -217,7 +216,7 @@ class LobbyCommissionTest {
     @Test
     fun `a zero amount is refused rather than writing a no-op boost`() {
         given(accountLockProvider.lockFor(7L)).willReturn(null)
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobbyGame()))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(lobbyGame())
 
         assertThatThrownBy {
             service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal.ZERO))

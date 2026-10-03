@@ -27,7 +27,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
-import java.util.Optional
 
 /**
  * A service account — the deploy canary's player — plays only the other
@@ -134,14 +133,14 @@ class LobbyServiceServiceAccountTest {
     @Test
     @GameRule("GR-PRES-08")
     fun `a player cannot accept a service account's game`() {
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(waiting(canaryWhite, challenged = "winged004")))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(waiting(canaryWhite, challenged = "winged004"))
 
         assertRefused { service.acceptGame(player, "g1") }
     }
 
     @Test
     fun `a service account cannot accept a player's game`() {
-        given(lobbyRepository.findById("g1")).willReturn(Optional.of(waiting(player, challenged = "canary-black")))
+        given(lobbyRepository.findByIdForUpdate("g1")).willReturn(waiting(player, challenged = "canary-black"))
 
         assertRefused { service.acceptGame(canaryBlack, "g1") }
     }
