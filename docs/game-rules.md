@@ -139,6 +139,7 @@ frozen client, not a rule of the game).
 | GR-PRES-09 | A locked account cannot sit at a board. | LobbyServiceLockTest#a locked account cannot accept a game | app/router/lock_gate_test.dart · `every route is covered, including the catch-all game route` |
 | GR-PRES-10 | A finished game is live for neither seat: the grace windows and the running-games list see only the games a player is still playing. | GamePlayerGamesRepositoryTest#a finished game is live for neither seat | — |
 | GR-PRES-11 | A player gone past the grace window before both sides have moved voids the round against them, as a first move never made does (GR-CLOCK-07): nothing was played, so nothing is lost, the player who stayed pays nothing, and nobody is blamed for a window that ran while the platform was down. | GameServiceForfeitTest#a player gone before the first moves voids the round, and pays for it | game_ending_text_test.dart · `a round voided by a player gone says whose it was` |
+| GR-PRES-12 | A board seats one opponent: of two players accepting it at the same moment, one sits down and the other is refused before any money moves. | LobbyAcceptRaceTest#of two players accepting one board at once, one sits down and the other is refused before any money moves | — |
 
 ## Drops
 

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.lobby.dto.LobbyCommissionDto
 import com.playchess2earn.chess.money.MoneyService
@@ -177,6 +178,7 @@ class LobbyAcceptRaceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    @GameRule("GR-PRES-12")
     fun `of two players accepting one board at once, one sits down and the other is refused before any money moves`() {
         val board = waitingBoard()
 
