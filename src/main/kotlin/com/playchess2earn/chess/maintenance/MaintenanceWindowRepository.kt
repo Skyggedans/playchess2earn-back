@@ -27,4 +27,18 @@ interface MaintenanceWindowRepository : JpaRepository<MaintenanceWindow, Long> {
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): Boolean
+
+    /** The windows that overlap [from]..[to], oldest first; an open one reaches the present. */
+    @Query(
+        """
+        select w from MaintenanceWindow w
+        where w.startedAt <= :to
+          and (w.endedAt is null or w.endedAt >= :from)
+        order by w.startedAt
+        """,
+    )
+    fun findOverlapping(
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<MaintenanceWindow>
 }

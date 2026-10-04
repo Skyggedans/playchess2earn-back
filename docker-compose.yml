@@ -243,6 +243,7 @@ services:
       - MAINTENANCE_ENABLED
       - MAINTENANCE_BACK_AT
       - MAINTENANCE_NOTE
+      - MAINTENANCE_RESUME_GRACE
       # Jurisdiction wall. Listed here or the container never sees them, and the
       # wall silently stays off however the host env is set.
       - GEO_ENABLED

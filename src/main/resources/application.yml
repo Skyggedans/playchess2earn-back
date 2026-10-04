@@ -349,6 +349,10 @@ maintenance:
   # line; unset means the wall shows no estimate rather than inventing one.
   back-at: ${MAINTENANCE_BACK_AT:}
   note: ${MAINTENANCE_NOTE:}
+  # How long the game clocks stay stopped after a recorded window ends (EG-505):
+  # clients notice the wall is gone on their next status recheck (15 s + up to
+  # 10 s of jitter), and a player must not lose on time on the way back.
+  resume-grace: ${MAINTENANCE_RESUME_GRACE:PT30S}
 
 geo:
   # Off by default. Turning the wall on is a legal decision, and a deployment

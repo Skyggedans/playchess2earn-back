@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.shared.maintenance
 
+import java.time.Duration
 import java.time.Instant
 
 
@@ -35,4 +36,20 @@ interface MaintenanceStatePort {
      * must not be scored as one.
      */
     fun wasDownBetween(from: Instant, to: Instant): Boolean
+
+    /**
+     * How long the platform was down between [from] and [to]: the time no game
+     * clock runs (EG-505).
+     *
+     * A recorded window counts from when it was raised until
+     * [MaintenanceProperties.resumeGrace] after it was lowered -- the time the
+     * players need to find their way back to the board. One still open counts
+     * up to [to]. Read from the windows themselves, never from the cache behind
+     * [current]: whether a clock has run out must not depend on which replica
+     * asks, nor on whether it has noticed the wall yet.
+     */
+    fun downtimeBetween(
+        from: Instant,
+        to: Instant,
+    ): Duration
 }

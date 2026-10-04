@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.maintenance
 
+import com.playchess2earn.chess.shared.maintenance.MaintenanceProperties
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 
 
@@ -10,6 +12,9 @@ import java.time.Instant
 @Service
 class MaintenanceWindowService(
     private val maintenanceWindowRepository: MaintenanceWindowRepository,
+    // Defaulted so the tests that build this by hand need not know about it;
+    // Spring injects the bean, which is always there.
+    private val properties: MaintenanceProperties = MaintenanceProperties(),
 ) {
     private val log = LoggerFactory.getLogger(MaintenanceWindowService::class.java)
 
@@ -18,6 +23,36 @@ class MaintenanceWindowService(
 
     fun wasDownBetween(from: Instant, to: Instant): Boolean =
         maintenanceWindowRepository.existsOverlapping(from, to)
+
+    /**
+     * How long the platform was down between [from] and [to] (EG-505): each
+     * window from when it was raised until the resume grace after it was
+     * lowered, one still open up to [to]. A wall raised again before the last
+     * one's grace has run out continues the same stretch, which counts once.
+     */
+    fun downtimeBetween(
+        from: Instant,
+        to: Instant,
+    ): Duration {
+        if (!to.isAfter(from)) return Duration.ZERO
+
+        val grace = properties.resumeGrace
+        var total = Duration.ZERO
+        // Everything before this is counted already, or outside the span.
+        var counted = from
+
+        for (window in maintenanceWindowRepository.findOverlapping(from.minus(grace), to)) {
+            val start = maxOf(window.startedAt, counted)
+            val end = minOf(window.endedAt?.plus(grace) ?: to, to)
+
+            if (end.isAfter(start)) {
+                total += Duration.between(start, end)
+                counted = end
+            }
+        }
+
+        return total
+    }
 
     /**
      * Raises the wall, or updates the estimate on the one already up.

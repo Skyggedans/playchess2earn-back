@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.maintenance
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import java.time.Duration
 import java.time.Instant
 
 
@@ -29,4 +30,13 @@ data class MaintenanceProperties(
 
     /** Optional one-line reason shown under the heading. Blank counts as absent. */
     val note: String? = null,
+
+    /**
+     * How long after a recorded window ends the game clocks stay stopped
+     * (EG-505). A client learns the wall is gone on its next status recheck --
+     * every 15 s plus up to 10 s of jitter -- and another replica's cached state
+     * up to 5 s after that; a player must not lose on time on the way back to
+     * the board.
+     */
+    val resumeGrace: Duration = Duration.ofSeconds(30),
 )

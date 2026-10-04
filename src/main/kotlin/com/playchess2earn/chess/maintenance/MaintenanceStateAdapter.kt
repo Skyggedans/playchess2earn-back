@@ -3,6 +3,7 @@ package com.playchess2earn.chess.maintenance
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.shared.maintenance.MaintenanceWindowSnapshot
 import org.springframework.stereotype.Component
+import java.time.Duration
 import java.time.Instant
 
 
@@ -50,6 +51,16 @@ class MaintenanceStateAdapter(
     /** Never cached: asked once per stale game by an hourly sweep, about the past. */
     override fun wasDownBetween(from: Instant, to: Instant): Boolean =
         maintenanceWindowService.wasDownBetween(from, to)
+
+    /**
+     * Never cached: it decides whether a game is lost on time, so every replica
+     * must give the same answer from the moment a window is committed -- not up
+     * to [ttlMillis] later.
+     */
+    override fun downtimeBetween(
+        from: Instant,
+        to: Instant,
+    ): Duration = maintenanceWindowService.downtimeBetween(from, to)
 
     /** Drops the cache so a toggle on THIS instance takes effect at once. */
     fun invalidate() {

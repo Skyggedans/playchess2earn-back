@@ -6,6 +6,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import java.time.Duration
 import java.time.Instant
 
 
@@ -92,5 +93,28 @@ class MaintenanceStateAdapterTest {
         given(service.wasDownBetween(from, to)).willReturn(true)
 
         assertThat(MaintenanceStateAdapter(service).wasDownBetween(from, to)).isTrue()
+    }
+
+    /**
+     * Whether a clock has run out must not depend on which replica asks: the
+     * cache that lets a second replica see the wall up to five seconds late
+     * would let it settle a game on time behind a wall it has not noticed.
+     */
+    @Test
+    fun `downtime is read from the windows every time, never from the cache`() {
+        val from = Instant.parse("2026-10-04T10:00:00Z")
+        val to = Instant.parse("2026-10-04T10:05:00Z")
+
+        given(service.current()).willReturn(null)
+        given(service.downtimeBetween(from, to)).willReturn(Duration.ofSeconds(40))
+
+        val adapter = MaintenanceStateAdapter(service)
+
+        // The cache says the platform is up; the table says otherwise.
+        assertThat(adapter.current()).isNull()
+
+        repeat(3) { assertThat(adapter.downtimeBetween(from, to)).isEqualTo(Duration.ofSeconds(40)) }
+
+        verify(service, times(3)).downtimeBetween(from, to)
     }
 }
