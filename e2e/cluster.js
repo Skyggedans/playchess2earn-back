@@ -27,7 +27,9 @@
 //   ghost             white's replica dies (no DISCONNECT), white comes back on
 //                     the other, then leaves for good: it must still forfeit
 //   maintenance       the wall goes up mid-game with white to move on a short
-//                     clock: no game may end behind it
+//                     clock: no game may end behind it, and once it is down the
+//                     game goes on with white's time as the wall found it and is
+//                     played to mate (EG-505)
 //   cap               SESSIONS anonymous STOMP sessions held at once, half per
 //                     replica: how many the relay carries
 //   double-accept     one staked public lobby, two acceptors at once on two replicas
@@ -422,6 +424,17 @@ async function play(white, black, ucis, from, rn) {
     if (!both.every(Boolean)) return false;
   }
   return true;
+}
+
+/** When GET /maintenance/status on white's replica first says [enabled]; null if not within [ms]. */
+async function wallSays(enabled, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const res = http.get(WHITE_URL + '/maintenance/status');
+    if (res.status === 200 && res.json('enabled') === enabled) return Date.now();
+    await delay(500);
+  }
+  return null;
 }
 
 function waitStart() {
@@ -848,18 +861,46 @@ const scenarios = {
 
   async maintenance() {
     // The wall goes up mid-game with white to move on a short clock. Nobody
-    // can move behind it; the clock must not run white out while it is up.
+    // can move behind it, and every clock stands still while it is up and for
+    // the resume grace after it (EG-505): no game may end behind it, and once
+    // it is down the game goes on with the time white had when it went up.
     const [we, be] = pairFor(0);
     const white = new Player('white', WHITE_URL, we);
     const black = new Player('black', BLACK_URL, be);
     for (const p of [white, black]) { p.autoReconnect = true; }
-    await startGame(white, black, { time: CLOCK_MS });
+    const gameId = await startGame(white, black, { time: CLOCK_MS });
     must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies played, white to move');
+    const clockFrom = white.msgs.find(white.game((f) => f.hm >= 2)).at;
     const raised = Date.now();
     console.log('CLUSTER_MARK=disrupt maintenance');
-    const end = await black.wait(black.game(isTerminal), CLOCK_MS + 30000, 'an ending behind the wall', 0);
-    say('maintenance: ending ' + (end ? end.body.s + '/' + end.body.cr + ' winner ' + end.body.w + ' +' + (end.at - raised) + ' ms after the wall went up' : 'none'));
-    expect(!end, 'no game ends on the clock or a forfeit while the maintenance wall is up');
+    const up = await wallSays(true, 30000);
+    must(!!up, 'the wall goes up', 'GET /maintenance/status never said enabled');
+    say('maintenance: wall up +' + (up - raised) + ' ms after the mark, white on move for ' + (up - clockFrom) + ' ms of its ' + CLOCK_MS);
+    const down = await wallSays(false, TIMEOUT_MS);
+    must(!!down, 'the wall comes down', 'GET /maintenance/status still says enabled');
+    const behind = [white, black].map((p) => p.msgs.find((m) => p.game(isTerminal)(m) && m.at <= down)).find(Boolean);
+    say('maintenance: wall down +' + (down - raised) + ' ms after the mark; ' +
+      (behind ? 'ENDED behind it: ' + behind.body.s + '/' + behind.body.cr + ' winner ' + behind.body.w : 'nothing ended behind it'));
+    expect(!behind, 'no game ends on the clock or a forfeit while the maintenance wall is up');
+    // The other replica notices the wall is gone up to 5 s later; the clocks
+    // stand still for the resume grace (30 s) after it, which is when the
+    // players find their way back.
+    await delay(6000);
+    for (const p of [white, black]) for (let i = 0; i < 30 && !p.open; i++) await delay(1000);
+    must(white.open && black.open, 'both players are back at the board after the wall', 'white ' + white.open + ', black ' + black.open);
+    const row = http.get(white.url + '/game/' + gameId);
+    say('maintenance: after the wall GET /game ' + row.status + (row.status === 200 ? ' s=' + row.json('s') + ' wt=' + row.json('wt') : ''));
+    expect(row.status === 200 && row.json('s') === 'PROGRESS', 'the game is still being played after the wall');
+    // 3.Qh5 Nc6 4.Bc4 Nf6 5.Qxf7#
+    must(await play(white, black, ['d1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], 3), 'the game goes on after the wall and is played to the end');
+    const first = white.frames().find((f) => f.hm >= 3 && f.wt !== undefined);
+    const wt = first ? first.wt : null;
+    say('maintenance: white\'s first move after the wall leaves wt=' + wt + ' ms; it had at most ' + (CLOCK_MS - (up - clockFrom)) + ' ms when the wall went up');
+    expect(wt !== null && wt > CLOCK_MS - 8000, 'white is charged for its own thinking, not for the wall (wt ' + wt + ')');
+    const end = await black.wait(black.game(isTerminal), 10000, 'the mate', 0);
+    say('maintenance: ending ' + (end ? end.body.s + '/' + end.body.cr + ' winner ' + end.body.w : 'none'));
+    expect(!!end && end.body.cr === 'CHECKMATE' && end.body.w === 'WHITE', 'the game ends on the board: white mates');
+    report(white, black, 'maintenance');
     for (const p of [white, black]) p.close();
   },
 
