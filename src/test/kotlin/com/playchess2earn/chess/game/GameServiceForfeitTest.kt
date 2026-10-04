@@ -443,9 +443,10 @@ class GameServiceForfeitTest {
     }
 
     @Test
-    fun `a player gone before the first moves during an outage is not blamed for it`() {
-        // A restart behind the wall drops every session at once; leaving was
-        // not theirs (GR-PRES-07). Asked about the window they were away in.
+    fun `a player gone before the first moves pays for it even when a wall was up meanwhile`() {
+        // The grace window stands still behind the wall (EG-505): a deadline
+        // that has still run out had the whole window outside it. EG-492's
+        // exemption for a window that merely touched an outage is gone.
         val expired = System.currentTimeMillis() - 1_000
         given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.BLACK to expired))
         given(gameRepository.findById("g1")).willReturn(Optional.of(game(plies = 1)))
@@ -455,13 +456,11 @@ class GameServiceForfeitTest {
         service.checkDisconnectDeadline("g1")
 
         val saved = ArgumentCaptor.forClass(Game::class.java)
-        val from = ArgumentCaptor.forClass(java.time.Instant::class.java)
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
-        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
-        verify(maintenanceState).wasDownBetween(nn(from.capture()), nn(any()))
-        assertThat(from.value.toEpochMilli()).isEqualTo(expired - Duration.ofSeconds(60).toMillis())
+        assertThat(saved.value.concludedBy).isEqualTo("u2")
+        verify(moneyService).takeCommission(nn(any(User::class.java)))
+        verify(reputationPort).recordLeftGame("u2", "g1")
     }
 
     @Test

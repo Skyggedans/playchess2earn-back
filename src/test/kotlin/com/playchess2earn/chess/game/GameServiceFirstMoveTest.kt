@@ -19,6 +19,7 @@ import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -255,11 +256,30 @@ class GameServiceFirstMoveTest {
     }
 
     @Test
-    fun `a first move missed while the platform was down is nobody's fault`() {
-        // The wall was up, or the server restarting: there was nowhere to move
-        // to. The round is void all the same, but nobody pays for our outage
-        // (GR-PRES-07).
-        dueBoard(board(GameStatus.START, deadline = past()))
+    fun `behind the wall a first move is not missed - the window waits for the platform`() {
+        // The wall has been up for 20 s of the window: there was nowhere to
+        // move to. The deadline stands still with the clocks (EG-505), so the
+        // sweep comes back when what was left of the window has run out after
+        // the wall.
+        val deadline = past()
+
+        dueBoard(board(GameStatus.START, deadline = deadline))
+        given(maintenanceState.downtimeBetween(nn(any()), nn(any()))).willReturn(Duration.ofSeconds(20))
+
+        service.checkFirstMoveDeadline(GAME)
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verifyNoInteractions(moneyService, reputationPort)
+        verify(zSet).add(GameService.FIRST_MOVE_DEADLINES, GAME, (deadline.time + 20_000).toDouble())
+    }
+
+    @Test
+    fun `after the wall a first move still not made is missed like any other, and paid for`() {
+        // A wall touched the window, but less of it than the window is overdue:
+        // the player had the whole window outside it. The outage exemption
+        // EG-492 made is gone -- the window itself leaves the wall out now.
+        dueBoard(board(GameStatus.START, deadline = Date(System.currentTimeMillis() - 10_000)))
+        given(maintenanceState.downtimeBetween(nn(any()), nn(any()))).willReturn(Duration.ofSeconds(5))
         given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willReturn(true)
 
         service.checkFirstMoveDeadline(GAME)
@@ -267,41 +287,27 @@ class GameServiceFirstMoveTest {
         val voided = savedGame()
 
         assertThat(voided.status).isEqualTo(GameStatus.CANCEL)
-        // Nobody's absence voided it: nobody is named.
-        assertThat(voided.concludedBy).isNull()
-        verify(moneyService).cancelReserve(GAME)
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
-        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+        assertThat(voided.concludedBy).isEqualTo("alice")
+        verify(moneyService).takeCommission(alice)
+        verify(reputationPort).recordLeftGame("alice", GAME)
     }
 
     @Test
-    fun `a maintenance history that cannot be read blames nobody`() {
+    fun `a maintenance history that cannot be read settles nothing`() {
+        // Not knowing whether the platform was down is no ground to void a
+        // round against a player. The sweep's guard logs it, and the next tick
+        // asks again.
         dueBoard(board(GameStatus.START, deadline = past()))
-        given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willThrow(IllegalStateException("db away"))
+        given(maintenanceState.downtimeBetween(nn(any()), nn(any()))).willThrow(IllegalStateException("db away"))
 
-        service.checkFirstMoveDeadline(GAME)
+        assertThatThrownBy { service.checkFirstMoveDeadline(GAME) }.isInstanceOf(IllegalStateException::class.java)
 
-        assertThat(savedGame().status).isEqualTo(GameStatus.CANCEL)
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
-        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verifyNoInteractions(moneyService, reputationPort)
     }
 
     @Test
-    fun `an arena pairing whose first move fell in an outage is void, not lost`() {
-        dueBoard(board(GameStatus.START, deadline = past(), type = GameType.TOURNAMENT))
-        given(maintenanceState.wasDownBetween(nn(any()), nn(any()))).willReturn(true)
-
-        service.checkFirstMoveDeadline(GAME)
-
-        val voided = savedGame()
-
-        assertThat(voided.status).isEqualTo(GameStatus.CANCEL)
-        assertThat(voided.winnerSide).isNull()
-        verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
-    }
-
-    @Test
-    fun `the outage asked about is the one the window ran in`() {
+    fun `the wall asked about is the one the window ran in`() {
         val deadline = past()
 
         dueBoard(board(GameStatus.START, deadline = deadline))
@@ -310,7 +316,7 @@ class GameServiceFirstMoveTest {
 
         val from = ArgumentCaptor.forClass(Instant::class.java)
 
-        verify(maintenanceState).wasDownBetween(nn(from.capture()), nn(any()))
+        verify(maintenanceState).downtimeBetween(nn(from.capture()), nn(any()))
         assertThat(from.value).isEqualTo(Instant.ofEpochMilli(deadline.time - WINDOW.toMillis()))
     }
 
