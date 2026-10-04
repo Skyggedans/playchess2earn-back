@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
@@ -126,6 +127,7 @@ class GameServiceMaintenanceWallTest {
     // ---- the sweep ----------------------------------------------------------------
 
     @Test
+    @GameRule("GR-CLOCK-09")
     fun `behind the wall a flag that has fallen settles nothing, and the sweep comes back when the time would be up`() {
         // White's clock started 30 s ago with 20 s on it, so by the clock alone
         // the flag fell 10 s ago -- but the wall has been up for the last 25 s.
