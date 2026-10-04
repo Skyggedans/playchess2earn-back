@@ -29,7 +29,11 @@
 //   maintenance       the wall goes up mid-game with white to move on a short
 //                     clock: no game may end behind it, and once it is down the
 //                     game goes on with white's time as the wall found it and is
-//                     played to mate (EG-505)
+//                     played to mate (EG-505); AFTER_WALL=flag: white never
+//                     moves again and loses on time once the resume grace is over;
+//                     WALL_AWAY=black: black leaves as the wall goes up and comes
+//                     back only after it, past its grace window, and must not
+//                     have forfeited
 //   cap               SESSIONS anonymous STOMP sessions held at once, half per
 //                     replica: how many the relay carries
 //   double-accept     one staked public lobby, two acceptors at once on two replicas
@@ -51,7 +55,9 @@
 // FIRST_MOVE_MS (GAME_FIRST_MOVE_TIMEOUT, default 30000), ROUNDS (repeats per
 // VU, default 1), START_AT (epoch ms all VUs wait for, default now), HB (the
 // client's STOMP heart-beat, default 0,0), IDLE_MS (default 45000), PLY_MS
-// (default 3000), DISRUPT_AT_PLY (default 10), TIMEOUT_MS (default 300000).
+// (default 3000), DISRUPT_AT_PLY (default 10), TIMEOUT_MS (default 300000),
+// AFTER_WALL (`play` or `flag`, default play), RESUME_GRACE_MS (the server's
+// MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none).
 //
 // Self-contained, like the other e2e scripts; the framing and helpers are
 // copies. Every check must pass or k6 exits non-zero.
@@ -81,6 +87,9 @@ const DISRUPT_AT_PLY = parseInt(__ENV.DISRUPT_AT_PLY || '10');
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '300000');
 const SUB_SWEEP_MS = parseInt(__ENV.SUB_SWEEP_MS || '0');
 const RACE = (__ENV.RACE || '1') !== '0';
+const AFTER_WALL = (__ENV.AFTER_WALL || 'play').trim();
+const RESUME_GRACE_MS = parseInt(__ENV.RESUME_GRACE_MS || '30000');
+const WALL_AWAY = (__ENV.WALL_AWAY || '').trim();
 
 const TERMINAL = ['FINISH', 'TIMEOUT', 'DRAW', 'RESIGN', 'FORFEIT', 'CANCEL'];
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w';
@@ -876,9 +885,23 @@ const scenarios = {
     const up = await wallSays(true, 30000);
     must(!!up, 'the wall goes up', 'GET /maintenance/status never said enabled');
     say('maintenance: wall up +' + (up - raised) + ' ms after the mark, white on move for ' + (up - clockFrom) + ' ms of its ' + CLOCK_MS);
+    if (WALL_AWAY === 'black') {
+      // A client that stops retrying behind the wall: its grace window would
+      // run out inside a wall longer than GRACE_MS.
+      black.autoReconnect = false;
+      black.close();
+      say('maintenance: black leaves the board as the wall goes up');
+    }
     const down = await wallSays(false, TIMEOUT_MS);
     must(!!down, 'the wall comes down', 'GET /maintenance/status still says enabled');
     const behind = [white, black].map((p) => p.msgs.find((m) => p.game(isTerminal)(m) && m.at <= down)).find(Boolean);
+    if (WALL_AWAY === 'black') {
+      // Only white is at the board to be told; black comes back once the wall is gone.
+      await delay(6000);
+      black.autoReconnect = true;
+      await black.connect();
+      say('maintenance: black back at the board +' + (Date.now() - up) + ' ms after the wall went up (grace ' + GRACE_MS + ' ms)');
+    }
     say('maintenance: wall down +' + (down - raised) + ' ms after the mark; ' +
       (behind ? 'ENDED behind it: ' + behind.body.s + '/' + behind.body.cr + ' winner ' + behind.body.w : 'nothing ended behind it'));
     expect(!behind, 'no game ends on the clock or a forfeit while the maintenance wall is up');
@@ -891,6 +914,21 @@ const scenarios = {
     const row = http.get(white.url + '/game/' + gameId);
     say('maintenance: after the wall GET /game ' + row.status + (row.status === 200 ? ' s=' + row.json('s') + ' wt=' + row.json('wt') : ''));
     expect(row.status === 200 && row.json('s') === 'PROGRESS', 'the game is still being played after the wall');
+    if (AFTER_WALL === 'flag') {
+      // White never moves again. Its clock starts once the resume grace is
+      // over, with what it had when the wall went up, and runs out.
+      const left = CLOCK_MS - (up - clockFrom);
+      const flag = await black.wait(black.game(isTerminal), RESUME_GRACE_MS + CLOCK_MS + 20000, 'the flag after the wall', 0);
+      const after = flag ? flag.at - down : null;
+      say('maintenance: ending ' + (flag ? flag.body.s + '/' + flag.body.cr + ' winner ' + flag.body.w + ' +' + after + ' ms after the wall came down' : 'none') +
+        '; due at +' + (RESUME_GRACE_MS + left) + ' ms (grace ' + RESUME_GRACE_MS + ' + about ' + left + ' left at the wall)');
+      expect(!!flag && flag.body.s === 'TIMEOUT' && flag.body.w === 'BLACK', 'white loses on time once its clock runs again');
+      expect(after !== null && after >= RESUME_GRACE_MS + left - 3000 && after <= RESUME_GRACE_MS + CLOCK_MS + 5000,
+        'not before the resume grace and the time white had at the wall, nor long after (+' + after + ' ms)');
+      report(white, black, 'maintenance');
+      for (const p of [white, black]) p.close();
+      return;
+    }
     // 3.Qh5 Nc6 4.Bc4 Nf6 5.Qxf7#
     must(await play(white, black, ['d1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], 3), 'the game goes on after the wall and is played to the end');
     const first = white.frames().find((f) => f.hm >= 3 && f.wt !== undefined);

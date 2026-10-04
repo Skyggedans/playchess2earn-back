@@ -399,7 +399,7 @@ staked game that settled exactly once reads
 | `idle` | both sockets quiet for `IDLE_MS` with a given `HB` heart-beat, against Artemis's connection TTL |
 | `long` | a whole 87-ply game, a ply every `PLY_MS`, players auto-reconnecting; prints `CLUSTER_MARK=disrupt` so a watcher can kill a replica, restart both, or fail Artemis over mid-game |
 | `ghost` | white's replica is killed (no DISCONNECT), white returns on the other replica, then leaves for good: black must see white go offline and win by forfeit after the grace window |
-| `maintenance` | the wall goes up (`disrupt wall`) with white to move on a short clock: no game may end behind it; once it is down (and through the 30 s resume grace) the game goes on with white's time as the wall found it, and white mates (EG-505) |
+| `maintenance` | the wall goes up (`disrupt wall`) with white to move on a short clock: no game may end behind it; once it is down (and through the 30 s resume grace) the game goes on with white's time as the wall found it, and white mates (EG-505). `AFTER_WALL=flag`: white never moves again and loses on time only after the grace and the time it had at the wall; `WALL_AWAY=black`: black leaves as the wall goes up and returns past its grace window without forfeiting |
 | `cap` | `SESSIONS` anonymous STOMP sessions held at once, half on each replica: how many the relay and the `artemis` balancer carry |
 | `double-accept` | one staked public lobby, two acceptors at the same instant through the two replicas: one seat, one escrow kept |
 | `two-games` | one player resigns two rated games on two replicas at the same instant: their `user_ratings` row must count both |
