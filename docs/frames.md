@@ -126,8 +126,11 @@ carries
   from the start of the round, black's from white's first move, the side to
   move's again after a takeback to fewer than two plies. An instant, not a
   remainder, because `games_cache` serves a frame long after it was built.
-  Absent once both sides have moved, on a finished board and on a board
-  without a clock.
+  Put back by the time the maintenance wall took of the window, as far as it
+  is known when the frame is built (EG-505); a frame built before the wall
+  still names the earlier instant, and the server never settles before the
+  later one. Absent once both sides have moved, on a finished board and on a
+  board without a clock.
 - `fmw` is the window in seconds (`GAME_FIRST_MOVE_TIMEOUT`, default 30),
   absent when `GAME_FIRST_MOVE_ENABLED=false`.
 
@@ -140,8 +143,9 @@ Past the deadline the round ends with `cr` = `NO_FIRST_MOVE`: `s` = `CANCEL`
 and `cb` naming the player who did not move, or, on an arena board, `s` =
 `FORFEIT` with `w` the player who did. A player offline past the grace window
 before both sides have moved ends the round the same way with `cr` =
-`DISCONNECT` (GR-PRES-11). When the platform was down while the window ran,
-the round is a `CANCEL` on every board, and `cb` names nobody (GR-PRES-07).
+`DISCONNECT` (GR-PRES-11). Neither window runs behind the maintenance wall:
+the time it was up, and the resume grace after it, puts the deadline back
+(EG-505), so a deadline missed after the wall is the player's like any other.
 
 ## Drops
 

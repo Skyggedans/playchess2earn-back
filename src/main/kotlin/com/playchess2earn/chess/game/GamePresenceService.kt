@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGamePresenceDto
 import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
@@ -30,6 +31,7 @@ class GamePresenceService(
     private val redisTemplate: RedisTemplate<String, Any>,
     private val eventPublisher: ApplicationEventPublisher,
     private val properties: GameDisconnectProperties,
+    private val maintenanceState: MaintenanceStatePort,
 ) {
     private val log = LoggerFactory.getLogger(GamePresenceService::class.java)
 
@@ -68,17 +70,42 @@ class GamePresenceService(
         }
     }
 
-    /** The sides currently offline in [gameId], with the epoch ms they forfeit at. */
-    fun offlineDeadlines(gameId: String): Map<GameSide, Long> =
-        redisTemplate
+    /**
+     * The sides currently offline in [gameId], with the epoch ms they forfeit at.
+     *
+     * A window stands still behind the maintenance wall (EG-505): nobody can
+     * come back to a board the wall keeps them from, so the time it was up,
+     * and the resume grace after it, puts the deadline back. What is stored is
+     * when the window would end without a wall; the wall is left out on every
+     * read, from the recorded windows, so the sweep, its index and the frame
+     * the table sees all agree.
+     */
+    fun offlineDeadlines(gameId: String): Map<GameSide, Long> {
+        val now = System.currentTimeMillis()
+        val grace = properties.grace.toMillis()
+
+        return redisTemplate
             .opsForHash<String, Any>()
             .entries(gameKey(gameId))
             .mapNotNull { (side, deadline) ->
                 val parsed = runCatching { GameSide.valueOf(side) }.getOrNull()
                 val at = (deadline as? String)?.toLongOrNull() ?: (deadline as? Number)?.toLong()
 
-                if (parsed != null && at != null) parsed to at else null
+                if (parsed != null && at != null) parsed to at + maintenanceState.frozenMs(at - grace, now) else null
             }.toMap()
+    }
+
+    /**
+     * Sweeps [gameId] again at [at]: a deadline the wall put back is not due
+     * where the index said, and an entry left in the past would be swept every
+     * second until it is.
+     */
+    fun sweepAgainAt(
+        gameId: String,
+        at: Long,
+    ) {
+        redisTemplate.opsForZSet().add(DISCONNECT_DEADLINES, gameId, at.toDouble())
+    }
 
     /** Drops all disconnect bookkeeping for a game — it is over, or no longer forfeitable. */
     fun clear(gameId: String) {

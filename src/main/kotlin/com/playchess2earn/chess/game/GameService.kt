@@ -118,7 +118,6 @@ class GameService(
     private val timeoutMetrics: GameTimeoutMetrics = GameTimeoutMetrics(SimpleMeterRegistry(), GameTimeoutProperties()),
     // The same, and for the same reason.
     private val firstMove: GameFirstMoveProperties = GameFirstMoveProperties(),
-    private val disconnect: GameDisconnectProperties = GameDisconnectProperties(),
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -202,6 +201,22 @@ class GameService(
         if (!loaded.status.isInProgress || loaded.status == GameStatus.START) {
             evictGameTimersFromCache(gameId)
             redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+
+            return
+        }
+
+        // The wall stops the clock (EG-505): nobody can move behind it, so the
+        // time it was up, and the resume grace after it, is left out -- read
+        // from the recorded windows, so a replica that has not noticed the
+        // wall yet settles nothing either. Not out of time yet: index the
+        // moment it would be, and let the claim go, or a flag falling inside
+        // its TTL would wait that long to be settled.
+        val now = System.currentTimeMillis()
+        val dueAt = timers.expiration + maintenanceState.frozenMs(loaded.lastMove?.time ?: now, now)
+
+        if (dueAt > now) {
+            redisTemplate.opsForZSet().add(TIMER_DEADLINES, gameId, dueAt.toDouble())
+            redisTemplate.delete("$TIMER_CHECK_LOCK::$gameId")
 
             return
         }
@@ -305,7 +320,14 @@ class GameService(
             return
         }
 
-        val due = offline.filterValues { it <= now }.minByOrNull { it.value } ?: return
+        // A window the wall put back (EG-505) is not due where the index said:
+        // sweep it again when it is.
+        val due =
+            offline.filterValues { it <= now }.minByOrNull { it.value } ?: run {
+                gamePresenceService.sweepAgainAt(gameId, offline.values.min())
+
+                return
+            }
 
         val claimed =
             redisTemplate
@@ -333,7 +355,7 @@ class GameService(
         if (loaded.moves.size < 2) {
             log.info("Game {} settled against {} — offline past the grace window before the first moves", gameId, offlineSide)
 
-            settleBeforeFirstMoves(loaded, offlineSide, GameConclusionReason.DISCONNECT, due.value - disconnect.grace.toMillis())
+            settleBeforeFirstMoves(loaded, offlineSide, GameConclusionReason.DISCONNECT)
 
             return
         }
@@ -396,6 +418,17 @@ class GameService(
         // indexed the new one, which is what brings the sweep back.
         if (deadline.time > System.currentTimeMillis()) return
 
+        // The window stands still behind the wall, as the clocks do (EG-505):
+        // what was left of it when the wall went up runs after the wall.
+        val now = System.currentTimeMillis()
+        val dueAt = deadline.time + maintenanceState.frozenMs(deadline.time - firstMove.timeout.toMillis(), now)
+
+        if (dueAt > now) {
+            redisTemplate.opsForZSet().add(FIRST_MOVE_DEADLINES, gameId, dueAt.toDouble())
+
+            return
+        }
+
         val claimed =
             redisTemplate
                 .opsForValue()
@@ -411,7 +444,7 @@ class GameService(
 
         log.info("Game {} round {}: {} did not make their first move in time", gameId, game.currentRoundNumber, noShow)
 
-        settleBeforeFirstMoves(game, noShow, GameConclusionReason.NO_FIRST_MOVE, deadline.time - firstMove.timeout.toMillis())
+        settleBeforeFirstMoves(game, noShow, GameConclusionReason.NO_FIRST_MOVE)
     }
 
     /**
@@ -421,24 +454,19 @@ class GameService(
      * against them -- on an arena board they lose the pairing instead -- and the
      * reputation hit is theirs.
      *
-     * Unless the platform was down while their window ran, from [windowStartMs]
-     * on: then they had nowhere to move to, or to come back to, and nobody is
-     * blamed for our outage (GR-PRES-07). The round is voided all the same --
-     * an arena pairing too -- with no penalty for anyone.
+     * A window that ran behind the maintenance wall stood still while it was up
+     * (EG-505), so a deadline missed after it is the player's own, as any other.
      */
     private fun settleBeforeFirstMoves(
         game: Game,
         absent: GameSide,
         reason: GameConclusionReason,
-        windowStartMs: Long,
     ) {
-        val isTheirs = !wasDownSince(windowStartMs)
-
         val settled =
-            when {
-                !isTheirs -> voidAgainst(game, null, reason)
-                game.lobby.type == GameType.TOURNAMENT -> forfeitPairing(game, absent, reason)
-                else -> voidAgainst(game, absent, reason)
+            if (game.lobby.type == GameType.TOURNAMENT) {
+                forfeitPairing(game, absent, reason)
+            } else {
+                voidAgainst(game, absent, reason)
             }
 
         val gameDto = self.saveGame(settled)
@@ -446,33 +474,19 @@ class GameService(
         publishGameState(gameMapper.mapToStompShortDto(gameDto))
         runningGamesService.updateCachesAndSend(settled)
 
-        if (isTheirs) nicknameOf(game, absent)?.let { reputationPort.recordLeftGame(it, game.id) }
+        nicknameOf(game, absent)?.let { reputationPort.recordLeftGame(it, game.id) }
     }
 
     /**
-     * Whether the platform was down at some point since [fromMs]. Fails towards
-     * not blaming, as the stale sweep does: a missed penalty costs a little
-     * fairness, a wrong one lands on a player.
-     */
-    private fun wasDownSince(fromMs: Long): Boolean =
-        try {
-            maintenanceState.wasDownBetween(Instant.ofEpochMilli(fromMs), Instant.now())
-        } catch (e: Exception) {
-            log.warn("Could not check maintenance history since {}: {}", fromMs, e.message)
-
-            true
-        }
-
-    /**
-     * Voids the round: both stakes back. With [absent] named, against the
-     * player who was not there: the cancel penalty is theirs. [cancelGame]
-     * charges the player who chose to abort; here nobody chose, and the player
-     * who was waiting must not pay for it. Names the player, since a void has
-     * no winner to say whose it was; null names nobody and charges nobody.
+     * Voids the round against the player who was not there: both stakes back,
+     * and the cancel penalty is theirs. [cancelGame] charges the player who
+     * chose to abort; here nobody chose, and the player who was waiting must
+     * not pay for it. Names the player, since a void has no winner to say
+     * whose it was.
      */
     private fun voidAgainst(
         game: Game,
-        absent: GameSide?,
+        absent: GameSide,
         reason: GameConclusionReason,
     ): Game {
         cleanUp(game)
@@ -485,14 +499,13 @@ class GameService(
         when (absent) {
             GameSide.WHITE -> game.lobby.whitePlayer
             GameSide.BLACK -> game.lobby.blackPlayer
-            null -> null
         }?.let { moneyService.takeCommission(it) }
 
         return stampRefund(
             game.copy(
                 status = GameStatus.CANCEL,
                 conclusionReason = reason,
-                concludedBy = absent?.let { nicknameOf(game, it) },
+                concludedBy = nicknameOf(game, absent),
             ),
             refunded,
         )
@@ -2677,7 +2690,10 @@ class GameService(
         currentTime: Long,
     ): Game =
         if (game.lobby.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size >= 2) {
-            val timeSpentOnMove = currentTime - game.lastMove!!.time
+            // The wall's time, and the grace after it, is nobody's thinking
+            // time (EG-505).
+            val lastMoveAt = game.lastMove!!.time
+            val timeSpentOnMove = currentTime - lastMoveAt - maintenanceState.frozenMs(lastMoveAt, currentTime)
 
             if (side == GameSide.WHITE) {
                 val timeLeft = game.whitePlayerTime - timeSpentOnMove + game.lobby.timeIncrement

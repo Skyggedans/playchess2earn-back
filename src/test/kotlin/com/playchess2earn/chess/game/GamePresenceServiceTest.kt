@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -16,6 +17,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -26,6 +28,7 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ZSetOperations
 import java.math.BigDecimal
 import java.time.Duration
+import java.time.Instant
 
 /**
  * Maps "this user's last session dropped" onto the games they are playing. The
@@ -35,6 +38,7 @@ import java.time.Duration
 class GamePresenceServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+    private val maintenanceState = mock(MaintenanceStatePort::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
@@ -111,6 +115,7 @@ class GamePresenceServiceTest {
             redisTemplate = redisTemplate,
             eventPublisher = eventPublisher,
             properties = GameDisconnectProperties(grace = grace, enabled = enabled),
+            maintenanceState = maintenanceState,
         )
     }
 
@@ -219,6 +224,42 @@ class GamePresenceServiceTest {
         assertThat(hashes).isEmpty()
         assertThat(zSet).isEmpty()
         verify(eventPublisher, never()).publishEvent(nn(any(StompSendEvent::class.java)))
+    }
+
+    @Test
+    fun `behind the maintenance wall a grace window stands still`() {
+        // White went offline 61 s ago with a 60 s window, so by the clock it
+        // ran out a second ago -- but the wall has been up for 25 s of it
+        // (EG-505). Nobody can come back to a board behind the wall: what was
+        // left of the window runs after it.
+        val armedAt = System.currentTimeMillis() - 61_000
+        hashes["game_disconnect:g1"] = mutableMapOf("WHITE" to (armedAt + 60_000).toString())
+        given(maintenanceState.downtimeBetween(nn(any()), nn(any()))).willReturn(Duration.ofSeconds(25))
+        val service = service()
+
+        assertThat(service.offlineDeadlines("g1")).containsEntry(GameSide.WHITE, armedAt + 60_000 + 25_000)
+        verify(maintenanceState).downtimeBetween(nn(eq(Instant.ofEpochMilli(armedAt))), nn(any()))
+    }
+
+    @Test
+    fun `the table is told the forfeit moved with the wall`() {
+        val armedAt = System.currentTimeMillis() - 61_000
+        hashes["game_disconnect:g1"] = mutableMapOf("WHITE" to (armedAt + 60_000).toString())
+        given(maintenanceState.downtimeBetween(nn(any()), nn(any()))).willReturn(Duration.ofSeconds(25))
+        val service = service()
+
+        service.publishSnapshot("g1")
+
+        assertThat(publishedFrames().last().forfeitDeadline).isEqualTo(armedAt + 60_000 + 25_000)
+    }
+
+    @Test
+    fun `the sweep is told to come back for a window the wall put back`() {
+        val service = service()
+
+        service.sweepAgainAt("g1", 1_234L)
+
+        assertThat(zSet).containsEntry("g1", 1_234.0)
     }
 
     @Test

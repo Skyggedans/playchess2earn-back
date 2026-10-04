@@ -396,6 +396,22 @@ class GameServiceForfeitTest {
     }
 
     @Test
+    fun `behind the wall a window put back forfeits nothing, and the sweep comes back for it`() {
+        // The presence service puts a window back by the time the wall was up
+        // (EG-505): the index said due, the window says not yet.
+        val later = System.currentTimeMillis() + 15_000
+        given(gamePresenceService.offlineDeadlines("g1")).willReturn(mapOf(GameSide.WHITE to later))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game()))
+        stubInfrastructure()
+
+        service.checkDisconnectDeadline("g1")
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verify(moneyService, never()).settle(anyString(), nn(any(BigDecimal::class.java)), anyLong(), anyLong(), nn(any()))
+        verify(gamePresenceService).sweepAgainAt("g1", later)
+    }
+
+    @Test
     fun `forfeits whoever ran out of grace first when both sides are dark`() {
         val now = System.currentTimeMillis()
         given(gamePresenceService.offlineDeadlines("g1"))

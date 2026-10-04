@@ -18,6 +18,11 @@ abstract class GameMapper {
     @Autowired
     private val frameSettings: GameFrameSettings? = null
 
+    // The clocks stand still behind the maintenance wall (EG-505); the frame
+    // leaves its time out. Null where a test builds the mapper by hand.
+    @Autowired
+    private val maintenanceDowntime: MaintenanceDowntime? = null
+
     @Mapping(target = "whitePlayerTime", ignore = true)
     @Mapping(target = "blackPlayerTime", ignore = true)
     abstract fun mapToStompDto(game: Game): StompGameDto
@@ -49,15 +54,17 @@ abstract class GameMapper {
                 // your balance"). The settled amounts are sent separately, once
                 // they are facts rather than a projection.
                 settlementRakeBps = frameSettings?.settlementRakeBps,
-                // Both players count down to the first move now due (EG-492).
-                firstMoveDueAt = game.firstMoveDeadline?.time,
+                // Both players count down to the first move now due (EG-492),
+                // put back by what the wall took of its window (EG-505).
+                firstMoveDueAt = game.firstMoveDeadline?.time?.let { it + wallMs(it - firstMoveWindowMs(), System.currentTimeMillis()) },
                 firstMoveSeconds = frameSettings?.firstMoveSeconds,
             ).let {
                 if (game.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size > 1) {
                     val currentTime = System.currentTimeMillis()
 
                     game.lastMove?.let { lastMove ->
-                        val difference = (currentTime - lastMove.time.toInt()).toInt()
+                        // The time on move since the last ply, less the wall's.
+                        val difference = (currentTime - lastMove.time - wallMs(lastMove.time, currentTime)).toInt()
 
                         when (game.currentSide) {
                             GameSide.WHITE -> {
@@ -89,4 +96,15 @@ abstract class GameMapper {
                     it
                 }
             }
+
+    private fun wallMs(
+        fromMs: Long,
+        toMs: Long,
+    ): Long = maintenanceDowntime?.frozenMs(fromMs, toMs) ?: 0L
+
+    private fun firstMoveWindowMs(): Long = (frameSettings?.firstMoveSeconds ?: 0L) * MILLIS_PER_SECOND
+
+    private companion object {
+        const val MILLIS_PER_SECOND = 1_000L
+    }
 }
