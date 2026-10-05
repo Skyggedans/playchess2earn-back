@@ -390,6 +390,7 @@ staked game that settled exactly once reads
 |---|---|
 | `accept-race` | black accepts on its replica; white subscribes on the other at once, before the async listener wrote the row (`SUB_SWEEP_MS` walks the subscribe across the write window) |
 | `timeout` / `first-move` | a staked board per VU, white's clock runs out / nobody moves (EG-492) |
+| `late-move` | a staked board per VU; white's clock runs out and white moves `LATE_MS` after it anyway (`INCREMENT_MS` sets the increment): white is refused `GAME_NOT_STARTED`, both see one TIMEOUT at ply 2 with `wt` 0, and the move is never played (EG-516). With `disrupt-on-mark <log> claim` beside it the sweep's claim on every game is held, as a dead replica's would be, so only the move can find the flag |
 | `disconnect` / `reconnect` | black leaves and never returns / returns on the other replica inside the grace window |
 | `draw-resign` | black accepts white's draw while white resigns (`RACE=0` is the draw-only control) |
 | `takeback-cancel` / `takeback-move` | black grants a takeback while white withdraws it / while a second black tab moves |
@@ -410,7 +411,9 @@ A disruption is timed off the game: `disrupt-on-mark` waits for the
 SIGKILL, no DISCONNECT for its sessions, then started again), `disrupt roll` (a
 deploy: replica 1, then 2, each back to healthy) or `disrupt failover [<s>]`
 (the Artemis primary stopped, the backup takes over, the primary back after
-`<s>` seconds):
+`<s>` seconds). `disrupt-on-mark <log> claim [<s>]` is the one that acts per
+game: for each `late-move` mark it sets `timer_check_lock::<id>` for `<s>`
+seconds (default 15) until k6 has finished:
 
 ```bash
 L=/tmp/long.log; : > "$L"

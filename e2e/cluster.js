@@ -10,6 +10,12 @@
 //                     on the other at once — before the asynchronous listener
 //                     wrote the row — and again when its own topics announce it
 //   timeout           a staked board per pair, white's clock runs out
+//   late-move         a staked board per pair; white's clock runs out and white
+//                     moves LATE_MS after it all the same: lost on time, never
+//                     played (EG-516). HOLD_CLAIM=1 is the caller's: it holds
+//                     the sweep's claim on each game from the mark on
+//                     (`disrupt-on-mark <log> claim`), as a replica that died
+//                     holding it would
 //   first-move        a staked board per pair, nobody moves (EG-492)
 //   disconnect        black leaves after four plies and never comes back
 //   reconnect         black leaves its replica and comes back on the other one
@@ -57,7 +63,10 @@
 // client's STOMP heart-beat, default 0,0), IDLE_MS (default 45000), PLY_MS
 // (default 3000), DISRUPT_AT_PLY (default 10), TIMEOUT_MS (default 300000),
 // AFTER_WALL (`play` or `flag`, default play), RESUME_GRACE_MS (the server's
-// MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none).
+// MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none),
+// INCREMENT_MS (every challenge's increment, default 0), LATE_MS (how long
+// after its flag white moves in late-move, default 1500), HOLD_CLAIM (1 when
+// the caller holds the sweep's claim, for the report; default 0).
 //
 // Self-contained, like the other e2e scripts; the framing and helpers are
 // copies. Every check must pass or k6 exits non-zero.
@@ -90,6 +99,9 @@ const RACE = (__ENV.RACE || '1') !== '0';
 const AFTER_WALL = (__ENV.AFTER_WALL || 'play').trim();
 const RESUME_GRACE_MS = parseInt(__ENV.RESUME_GRACE_MS || '30000');
 const WALL_AWAY = (__ENV.WALL_AWAY || '').trim();
+const INCREMENT_MS = parseInt(__ENV.INCREMENT_MS || '0');
+const LATE_MS = parseInt(__ENV.LATE_MS || '1500');
+const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
 
 const TERMINAL = ['FINISH', 'TIMEOUT', 'DRAW', 'RESIGN', 'FORFEIT', 'CANCEL'];
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w';
@@ -104,7 +116,7 @@ const KASPAROV = (
   'a8a4 d1e1 f3f4 f7f5 b1c1 d3d2 a4a7'
 ).trim().split(/\s+/);
 
-const vus = ['timeout', 'first-move', 'disconnect', 'draw-resign', 'takeback-cancel', 'matchmaking'].indexOf(SCENARIO) >= 0
+const vus = ['timeout', 'late-move', 'first-move', 'disconnect', 'draw-resign', 'takeback-cancel', 'matchmaking'].indexOf(SCENARIO) >= 0
   ? Math.max(1, PAIRS.length) : 1;
 
 export const options = {
@@ -385,9 +397,9 @@ function pairFor(i) {
 
 /** White challenges black, black accepts; resolves once the game row answers. */
 function challenge(white, black, opts) {
-  const o = Object.assign({ bet: BET, time: CLOCK_MS, variant: 'CLASSIC' }, opts || {});
+  const o = Object.assign({ bet: BET, time: CLOCK_MS, increment: INCREMENT_MS, variant: 'CLASSIC' }, opts || {});
   const created = http.post(white.url + '/lobby', JSON.stringify({
-    bet: o.bet, time: o.time, timeIncrement: 0, timeLimit: 'LIMITED',
+    bet: o.bet, time: o.time, timeIncrement: o.increment, timeLimit: 'LIMITED',
     ratingRangeMin: -750, ratingRangeMax: 750, variant: o.variant,
     recordable: o.bet > 0, side: 'WHITE', type: 'CHALLENGE', nicknameToChallenge: black.nickname,
   }), authed(white.token));
@@ -534,6 +546,60 @@ const scenarios = {
       expect(Object.keys(p.endings()).length === 1, p.name + ': one ending, ' + JSON.stringify(p.endings()));
       expect(p.errors().length === 0, p.name + ': no error frames');
     }
+    white.close();
+    black.close();
+  },
+
+  async 'late-move'() {
+    // White's flag falls and white moves LATE_MS after it all the same
+    // (EG-516). Whenever that move beat the 1 s sweep it used to be played:
+    // framed at ply 3 with white's clock below zero, or, with an increment
+    // larger than LATE_MS, above it -- the flag erased. Now it is lost on time:
+    // white is refused GAME_NOT_STARTED, and both players see one TIMEOUT at
+    // ply 2 with white's clock at 0, whoever found the flag first.
+    const [we, be] = pairFor(exec.vu.idInTest - 1);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    await waitStart();
+    const gameId = await startGame(white, black, { time: CLOCK_MS });
+    must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies played, white to move');
+    // White's clock runs from black's reply; white counts from when it landed.
+    const armed = white.msgs.find(white.game((f) => f.hm >= 2)).at;
+    console.log('CLUSTER_MARK=disrupt late-move game=' + gameId);
+    await delay(Math.max(0, armed + CLOCK_MS + LATE_MS - Date.now()));
+    const from = [white.msgs.length, black.msgs.length];
+    const sent = Date.now();
+    white.move('g1f3', 3, 1);
+    const ends = await Promise.all([white, black].map((p) => p.wait(p.game(isTerminal), 10000, 'an ending', 0)));
+    await delay(10000);
+    const refusals = white.msgs.slice(from[0]).filter((m) => m.kind === 'MESSAGE' && m.dest.endsWith('/game/errors')).map((m) => m.body);
+    const played = [white, black].map((p) => p.frames().some((f) => f.rn === 1 && f.hm >= 3));
+    const late = white.frames().filter((f) => f.rn === 1 && f.hm >= 3).map((f) => ({ s: f.s, wt: f.wt, bt: f.bt }));
+    const end = ends[0] && ends[0].body;
+    const after = ends[0] ? ends[0].at - sent : null;
+    const final = white.frames().filter(isTerminal).slice(-1)[0];
+    say('late-move ' + gameId + ' (+' + LATE_MS + ' ms, increment ' + INCREMENT_MS + ', claim held ' + HOLD_CLAIM + '): ' +
+      (played[0] || played[1] ? 'PLAYED ' + JSON.stringify(late) : 'not played') +
+      '; white told ' + JSON.stringify(refusals.map((b) => b && b.code)) +
+      '; ending ' + (end ? short({ s: end.s, w: end.w, cr: end.cr, wt: end.wt, hm: end.hm }) : 'none') +
+      (after === null ? '' : (after >= 0 ? ' +' + after + ' ms after the move was sent' : ' ' + (-after) + ' ms before the move was sent')) +
+      '; final ' + (final ? short({ s: final.s, w: final.w, cr: final.cr, wt: final.wt, bt: final.bt, hm: final.hm }) : 'none'));
+    report(white, black, 'late-move');
+    // Before the fix a played late move left the game running; end it, so the
+    // audit sees the stake settled once whatever happened.
+    if (!isTerminal(white.frames().slice(-1)[0])) {
+      white.act('OFFER', 'RESIGN', { rn: 1 });
+      await white.wait(white.game(isTerminal), 5000, 'the resignation', from[0]);
+    }
+    for (const [i, p] of [white, black].entries()) {
+      const f = ends[i] && ends[i].body;
+      expect(!played[i], p.name + ': the late move was not played');
+      expect(f && f.s === 'TIMEOUT' && f.w === 'BLACK' && f.cr === 'TIMEOUT' && f.wt === 0 && f.hm === 2,
+        p.name + ': white lost on time at ply 2 with its clock at 0, got ' + (f ? short({ s: f.s, w: f.w, cr: f.cr, wt: f.wt, hm: f.hm }) : 'nothing'));
+      expect(Object.keys(p.endings()).length === 1, p.name + ': one ending, ' + JSON.stringify(p.endings()));
+    }
+    expect(refusals.length === 1 && refusals[0] && refusals[0].code === 'GAME_NOT_STARTED',
+      'white is refused GAME_NOT_STARTED, got ' + JSON.stringify(refusals));
     white.close();
     black.close();
   },

@@ -34,7 +34,11 @@
 #                                          # default 60)
 #   scripts/e2e-cluster.sh disrupt-on-mark <k6-log> <action>
 #                                          # waits for e2e/cluster.js's CLUSTER_MARK=disrupt line,
-#                                          # then runs `disrupt <action>` (start it in the background)
+#                                          # then runs `disrupt <action>` (start it in the background);
+#                                          # action `claim [<s>]`: for every game a late-move mark
+#                                          # names, holds the timer sweep's claim (timer_check_lock)
+#                                          # for <s> seconds (default 15), as a replica that died
+#                                          # holding it would, until k6 has finished
 #   scripts/e2e-cluster.sh compose <args>  # docker compose with this project's files and env
 #
 # Reaching it:
@@ -391,7 +395,34 @@ cmd_disrupt_on_mark() {
         sleep 0.2
     done
     grep -q 'CLUSTER_MARK=disrupt' "$log" 2> /dev/null || die "no CLUSTER_MARK=disrupt in $log after 600 s"
-    cmd_disrupt "$@"
+    if [[ "${1:-}" == claim ]]; then
+        claim_on_marks "$log" "${2:-15}"
+    else
+        cmd_disrupt "$@"
+    fi
+}
+
+# Holds the timer sweep's claim on every game a late-move mark names, as a
+# replica that died holding it would (EG-516): while it stands no sweep looks
+# at the game, so only a move can find the flag. Each mark is claimed once,
+# within a poll of it being printed — long before the flag falls. Runs until
+# k6 prints its summary, or 600 s.
+claim_on_marks() {
+    local log="$1" ttl="$2" seen=" " batch id i
+    for ((i = 0; i < 3000; i++)); do
+        batch=""
+        for id in $(grep -o 'CLUSTER_MARK=disrupt late-move game=[A-Za-z0-9_-]*' "$log" 2> /dev/null | sed 's/.*game=//'); do
+            [[ "$seen" == *" $id "* ]] && continue
+            seen+="$id "
+            batch+="SET timer_check_lock::$id 1 EX $ttl"$'\n'
+        done
+        if [[ -n "$batch" ]]; then
+            printf '%s' "$batch" | docker exec -i "$PROJECT-redis-1" redis-cli > /dev/null
+            log "holding the timer sweep's claim for ${ttl}s on $(grep -c . <<< "$batch") game(s)"
+        fi
+        grep -qE 'checks_total|checks\.{3}|iteration_duration' "$log" 2> /dev/null && return 0
+        sleep 0.2
+    done
 }
 
 cmd_psql() {
