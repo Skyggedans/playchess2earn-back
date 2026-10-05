@@ -13,8 +13,11 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
 import org.springframework.messaging.Message
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor
 import org.springframework.messaging.simp.SimpMessageType
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor
 import org.springframework.messaging.support.ChannelInterceptor
+import org.springframework.messaging.support.NativeMessageHeaderAccessor
 import org.springframework.security.authentication.AuthenticationManager
 import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.authorization.AuthorizationManager
@@ -27,6 +30,7 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.messaging.access.intercept.MessageAuthorizationContext
 import org.springframework.security.messaging.access.intercept.MessageMatcherDelegatingAuthorizationManager
+import org.springframework.security.messaging.util.matcher.MessageMatcher
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
@@ -353,6 +357,29 @@ class WebSecurityConfig(
         return http.build()
     }
 
+    /**
+     * Who may do what on the STOMP socket; the rules are in
+     * [buildMessageAuthorization].
+     *
+     * SEND goes to `/app` and nowhere else. The broker takes a client frame
+     * for any destination that starts with `/topic` (the relay hands it to
+     * Artemis, which fans it out to both replicas) and delivers it to every
+     * subscriber exactly like a frame the server published. The server's own
+     * publications never meet these rules: they go to brokerChannel, not
+     * through clientInboundChannel. A client therefore addresses only the
+     * application, where every controller checks what it is told. This is an
+     * allow-list rather than a ban on the `/topic` tree, because the broker's
+     * prefix test has no trailing slash and `/topicx` is a broker destination
+     * too.
+     *
+     * SUBSCRIBE is the list of destinations the client follows, each rule
+     * saying who may read it. Anything unlisted is refused rather than left to
+     * an "any signed-in user" catch-all, which is what let a pattern
+     * subscription read other users' personal topics. The list is a contract
+     * with the client, held by WebSocketMessageAuthorizationTest: a refused
+     * SUBSCRIBE is an ERROR frame that closes the whole socket and every
+     * subscription on it.
+     */
     @Bean
     fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> =
         buildMessageAuthorization(messages)
@@ -386,65 +413,61 @@ class WebSecurityConfig(
  * The STOMP rules, built on the builder Spring Security hands
  * [WebSecurityConfig.messageAuthorizationManager]. Kept outside the bean so a
  * test can build the same chain without a Spring context.
+ *
+ * The first matching rule decides. Every rule that reads a destination also
+ * names its frame type: `simpDestMatchers` matches a SEND as readily as a
+ * SUBSCRIBE, which is how `/topic` came to be open to SEND (EG-523).
  */
 internal fun buildMessageAuthorization(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> =
     messages
-        // Public topics use trailing wildcards so they also cover the
-        // frontend client's companion error queue (<topic>/errors) — an
-        // anonymous SUBSCRIBE to a non-permitted destination gets an
-        // ERROR frame that closes the whole STOMP connection.
-        // The in-game chat rooms (players and spectators) live under
-        // /topic/game/** so they are covered here; sending to /app/game/**
-        // falls through to the USER-authority rule below.
-        .simpDestMatchers("/topic/game/**")
+        // Before anything reads the destination: it must be a plain path, and
+        // the frame must name it once.
+        .matchers(UncheckableDestinationMatcher)
+        .denyAll()
+        // SEND: commands and chat lines, to the application, signed in.
+        .simpMessageDestMatchers("/app/**")
+        .hasAuthority(UserRole.USER.name)
+        // Every other SEND, and ahead of the SUBSCRIBE rules: should one of
+        // them ever lose its type, it still could not open a topic to SEND.
+        .simpTypeMatchers(SimpMessageType.MESSAGE)
+        .denyAll()
+        // SUBSCRIBE: public topics use trailing wildcards so they also cover
+        // the client's companion error topic (<topic>/errors). The in-game chat
+        // rooms (players and spectators) live under /topic/game/**.
+        .simpSubscribeDestMatchers("/topic/game/**")
         .permitAll()
-        .simpDestMatchers("/topic/games/live/**")
+        .simpSubscribeDestMatchers("/topic/games/live/**")
         .permitAll()
         // The players catalog's presence ticker. Public because /players is,
         // and a signed-out visitor browses the same board. It carries only
         // what the board already shows them -- see PlayerPresenceBroadcaster,
         // which is where the decision about *what* goes on it is enforced.
-        .simpDestMatchers("/topic/players/**")
+        .simpSubscribeDestMatchers("/topic/players/**")
         .permitAll()
-        .simpDestMatchers("/topic/lobby/**")
+        .simpSubscribeDestMatchers("/topic/lobby/**")
         .permitAll()
         // The arena scoreboard, watchable by a guest. It carries public data
         // only — no prize, entry fee or pairing — which is why the viewer's
         // own row travels on /topic/user/{id}/tournament instead.
-        .simpDestMatchers("/topic/tournament/**")
+        .simpSubscribeDestMatchers("/topic/tournament/**")
         .permitAll()
-        .simpDestMatchers("/topic/notification/**")
-        .permitAll()
-        .simpDestMatchers("/topic/event/**")
-        .permitAll()
-        .simpDestMatchers("/user/queue/errors")
-        .permitAll()
-        .simpDestMatchers("/app/connect")
-        .permitAll()
-        .simpDestMatchers("/app/message/event")
-        .hasAuthority("ADMIN")
-        // Per-user channels (running games, notifications) carry private data
-        // and are plain topics, so without this any authenticated user could
-        // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
-        // only when {userId} matches the subscriber's own id.
-        .simpDestMatchers("/topic/user/{userId}/**")
+        .simpSubscribeDestMatchers("/topic/puzzle/session/**")
+        .hasAuthority(UserRole.USER.name)
+        // Per-user channels (running games, notifications, direct messages)
+        // carry private data and are plain topics: only the owner may follow
+        // them.
+        .simpSubscribeDestMatchers("/topic/user/{userId}/**")
         .access(ownUserDestination())
-        // Private 1:1 chat is broadcast per recipient on this topic; without a
-        // rule any USER could subscribe to another user's and eavesdrop. Allow
-        // only the owner — match either email or nickname, since the recipient
-        // key convention isn't fixed (the topic is server-broadcast only).
-        .simpDestMatchers("/topic/message/chat/private/{username}")
-        .access(ownChatDestination())
-        .simpTypeMatchers(
-            SimpMessageType.SUBSCRIBE,
-            SimpMessageType.MESSAGE,
-        ).hasAuthority("USER")
+        .simpTypeMatchers(SimpMessageType.SUBSCRIBE)
+        .denyAll()
         .simpTypeMatchers(
             SimpMessageType.CONNECT,
             SimpMessageType.UNSUBSCRIBE,
             SimpMessageType.DISCONNECT,
             SimpMessageType.HEARTBEAT,
         ).permitAll()
+        .anyMessage()
+        .denyAll()
         .build()
 
 /**
@@ -460,15 +483,31 @@ private fun ownUserDestination(): AuthorizationManager<MessageAuthorizationConte
     }
 
 /**
- * Grants a private-chat topic only to its owner — the `{username}` path
- * variable must match the subscriber's email or nickname. Anonymous /
- * non-UserPrincipal principals are denied.
+ * A frame whose destination the rules after it could not vouch for.
+ *
+ * A destination with anything but letters, digits, `/`, `_` and `-`. The
+ * rules compare destinations as strings, while a broker may read more into
+ * one: SimpleBroker matches a subscription as an Ant pattern (`*`, `?`,
+ * `{}`), Artemis as an address wildcard (`#`, `*`). Every destination the
+ * client uses is made of slashes, alphanumeric ids and UUIDs.
+ *
+ * Or a destination header given twice. The rules read the first value, the
+ * relay forwards every value to Artemis, and which one Artemis takes depends
+ * on the STOMP version the client negotiated.
  */
-private fun ownChatDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
-    AuthorizationManager { authentication, context ->
-        val principal = authentication.get()?.principal as? UserPrincipal
-        val name = context.variables["username"]
-        val ok = principal != null && (name == principal.username || name == principal.user.nickname)
+private object UncheckableDestinationMatcher : MessageMatcher<Any> {
+    private val plainPath = Regex("[A-Za-z0-9/_-]*")
 
-        AuthorizationDecision(ok)
+    override fun matches(message: Message<out Any>): Boolean {
+        val destination = SimpMessageHeaderAccessor.getDestination(message.headers)
+
+        return destinationHeaderCount(message) > 1 || (destination != null && !plainPath.matches(destination))
     }
+
+    private fun destinationHeaderCount(message: Message<*>): Int {
+        @Suppress("UNCHECKED_CAST")
+        val native = message.headers[NativeMessageHeaderAccessor.NATIVE_HEADERS] as? Map<String, List<String>>
+
+        return native?.get(StompHeaderAccessor.STOMP_DESTINATION_HEADER)?.size ?: 0
+    }
+}

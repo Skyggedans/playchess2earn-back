@@ -23,8 +23,8 @@ class ChatController(
      * Post to a direct conversation.
      *
      * Membership is checked in the service rather than by a destination rule:
-     * this is an `/app` send, which falls to `simpTypeMatchers(MESSAGE)
-     * .hasAuthority("USER")`, and "is this thread yours" is a database question.
+     * this is an `/app` send, which the STOMP rules allow any signed-in user,
+     * and "is this thread yours" is a database question.
      * Delivery goes out on `/topic/user/{userId}/conversation/{id}`, which
      * inherits the existing own-destination rule — so a private thread needs no
      * new security rule at either end.

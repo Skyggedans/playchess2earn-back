@@ -144,12 +144,17 @@ class WebSocketMessageAuthorizationTest {
      * depends on the protocol version. No client repeats it, so such a frame is
      * refused rather than trusted to mean what was checked.
      */
-    @Test
-    fun `a frame with two destinations is refused`() {
-        val accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE)
+    @ParameterizedTest(name = "{0} {1} + {2}")
+    @MethodSource("repeatedDestinations")
+    fun `a frame with two destinations is refused`(
+        command: StompCommand,
+        first: String,
+        second: String,
+    ) {
+        val accessor = StompHeaderAccessor.create(command)
 
-        accessor.destination = "/topic/game/g1"
-        accessor.addNativeHeader(StompHeaderAccessor.STOMP_DESTINATION_HEADER, "/topic/game/g2")
+        accessor.destination = first
+        accessor.addNativeHeader(StompHeaderAccessor.STOMP_DESTINATION_HEADER, second)
         accessor.user = USER_7
 
         val frame = MessageBuilder.createMessage(ByteArray(0), accessor.messageHeaders)
@@ -394,6 +399,13 @@ class WebSocketMessageAuthorizationTest {
 
         @JvmStatic
         fun ownSubscriptions(): List<String> = OWN
+
+        @JvmStatic
+        fun repeatedDestinations(): List<Arguments> =
+            listOf(
+                Arguments.of(StompCommand.SUBSCRIBE, "/topic/game/g1", "/topic/game/g2"),
+                Arguments.of(StompCommand.SEND, "/app/game/g1/move", "/topic/game/g1"),
+            )
 
         @JvmStatic
         fun patternSubscriptions(): List<Arguments> =

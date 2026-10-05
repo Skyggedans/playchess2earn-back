@@ -74,8 +74,9 @@ class AfterCommitListener(
         // (an email here) while we address by userId, and they rely on the
         // in-memory user-registry — both break under a multi-node STOMP relay.
         // A plain `/topic/user/{userId}/...` is ordinary pub/sub that the relay
-        // fans out across nodes for free. Authorization is enforced where the
-        // client subscribes (WebSocketEventListener checks userId == principal).
+        // fans out across nodes for free. Only the owner may subscribe: the
+        // STOMP rule for /topic/user/{userId}/** compares {userId} with the
+        // subscriber's principal (see buildMessageAuthorization).
         socket.convertAndSend("/topic/user/${event.user}${event.destination}", event.payload)
     }
 }
