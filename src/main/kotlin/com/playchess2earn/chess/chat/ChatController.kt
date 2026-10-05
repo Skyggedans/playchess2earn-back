@@ -1,11 +1,9 @@
 package com.playchess2earn.chess.chat
 
 import com.playchess2earn.chess.chat.dto.ChatMessageDto
-import com.playchess2earn.chess.shared.web.EventMessageDto
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
-import org.springframework.messaging.handler.annotation.SendTo
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Controller
 
@@ -15,10 +13,6 @@ class ChatController(
     private val chatService: ChatService,
     private val directMessageService: DirectMessageService,
 ) {
-    @MessageMapping("/message/event")
-    @SendTo("/topic/event")
-    fun messageEvent(@Payload message: EventMessageDto): EventMessageDto = message
-
     /**
      * Post to a direct conversation.
      *
