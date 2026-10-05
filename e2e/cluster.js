@@ -47,6 +47,11 @@
 //                     two replicas: both settlements hit one user_ratings row
 //   online-flags      the lobby list read through each replica while the
 //                     creator's socket is on one of them
+//   topic-acl         sockets on white's replica, a guest's and white's own,
+//                     try to publish a marker to the game topic and to white's
+//                     own topic, and to subscribe by pattern while the server
+//                     notifies black; black, on the other replica, must hear no
+//                     marker and each of those sockets must be refused (EG-523)
 //   long              a whole game, a ply every PLY_MS, players reconnecting
 //                     (through RECONNECT_URL) whenever their socket drops;
 //                     prints CLUSTER_MARK=disrupt for the caller to kill a
@@ -469,6 +474,37 @@ function report(white, black, label) {
     say(label + ' ' + p.name + ' endings ' + JSON.stringify(p.endings()) + ' errors ' + JSON.stringify(errs) +
       ' closes ' + p.closes.length + ' reconnects ' + p.reconnects);
   }
+}
+
+/**
+ * A bare STOMP session at [url]: a guest's without [token], else that
+ * account's. Records every frame with the destination the broker sent, which
+ * for a pattern subscription is the topic the frame came from.
+ */
+function rawSession(name, url, token) {
+  return new Promise((resolve, reject) => {
+    const s = { name, msgs: [], open: false };
+    const ws = new WebSocket(wsOf(url) + (token ? '?token=' + token : ''));
+    s.ws = ws;
+    s.send = (destination, body) => {
+      try { ws.send(frame('SEND', { destination, 'content-type': 'text/plain' }, body)); } catch (e) {}
+    };
+    s.sub = (destination) => {
+      try { ws.send(frame('SUBSCRIBE', { id: 's' + s.msgs.length, destination }, '')); } catch (e) {}
+    };
+    s.refused = () => s.msgs.some((m) => m.kind === 'ERROR' || m.kind === 'CLOSED');
+    s.close = () => { try { ws.close(); } catch (e) {} };
+    ws.onopen = () => ws.send(frame('CONNECT', { 'accept-version': '1.2', 'heart-beat': '0,0', host: '/' }));
+    ws.onmessage = (e) => {
+      const f = parse(e.data);
+      if (f.command === 'CONNECTED') { s.open = true; resolve(s); } else if (f.command === 'ERROR') {
+        s.msgs.push({ kind: 'ERROR', body: f.headers.message || '' });
+      } else if (f.command === 'MESSAGE') s.msgs.push({ kind: 'MESSAGE', dest: f.headers.destination || '', body: f.body });
+    };
+    ws.onclose = () => { s.open = false; s.msgs.push({ kind: 'CLOSED' }); };
+    ws.onerror = (e) => { if (!s.open) reject(new Error(name + ' could not connect: ' + short(e))); };
+    setTimeout(() => { if (!s.open) reject(new Error(name + ' never got CONNECTED')); }, 10000);
+  });
 }
 
 // --- scenarios ------------------------------------------------------------------
@@ -1006,6 +1042,78 @@ const scenarios = {
     expect(!!end && end.body.cr === 'CHECKMATE' && end.body.w === 'WHITE', 'the game ends on the board: white mates');
     report(white, black, 'maintenance');
     for (const p of [white, black]) p.close();
+  },
+
+  async 'topic-acl'() {
+    // A client publishes only to /app and subscribes only to what it may read
+    // (EG-523). Each probe is its own socket on white's replica, since a
+    // refusal closes the socket it came on; black listens on the other one.
+    const MARK = 'eg523-marker';
+    const [we, be] = pairFor(0);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    white.watchMine();
+    black.watchMine();
+    const gameId = await startGame(white, black);
+    const marked = (p) => p.msgs.filter((m) => m.kind === 'MESSAGE' && short(m.body).indexOf(MARK) >= 0);
+
+    const probes = [];
+    const probe = async (name, token, act) => {
+      const s = await rawSession(name, WHITE_URL, token);
+      probes.push(s);
+      act(s);
+      await delay(3000);
+      say('topic-acl: ' + name + ' ' + (s.refused() ? 'refused' : 'accepted') + ' ' + short(s.msgs.map((m) => m.kind + (m.body ? ' ' + short(m.body).substring(0, 80) : ''))));
+      return s;
+    };
+
+    const guestSend = await probe('guest SEND to the game topic', null, (s) => s.send('/topic/game/' + gameId, MARK));
+    const userSend = await probe('white SEND to the game topic', white.token, (s) => s.send('/topic/game/' + gameId, MARK));
+    const ownSend = await probe('white SEND to its own topic', white.token, (s) => s.send('/topic/user/' + white.id + '/notifications', MARK));
+
+    // Pattern subscriptions, held while the server notifies black the
+    // ordinary way: a friend request from white.
+    const patterns = [];
+    for (const pattern of ['/topic/#', '/topic/**']) {
+      const s = await rawSession('white SUBSCRIBE ' + pattern, WHITE_URL, white.token);
+      probes.push(s);
+      s.sub(pattern);
+      patterns.push({ pattern, s });
+    }
+    await delay(1000);
+    const mark = black.msgs.length;
+    const fr = http.post(white.url + '/friends/' + black.id, null, authed(white.token));
+    const note = await black.wait((m) => m.kind === 'MESSAGE' && m.dest.endsWith('/notifications'), 5000, 'the friend request notification', mark);
+    await delay(2000);
+    http.del(white.url + '/friends/' + black.id + '/request', null, authed(white.token));
+    for (const { pattern, s } of patterns) {
+      const others = s.msgs.filter((m) => m.kind === 'MESSAGE' && m.dest.indexOf('user/' + black.id + '/') >= 0);
+      say('topic-acl: SUBSCRIBE ' + pattern + ' ' + (s.refused() ? 'refused' : 'accepted') + ', ' +
+        s.msgs.filter((m) => m.kind === 'MESSAGE').length + ' frames, ' + others.length + ' of them from black\'s own topics');
+      expect(s.refused(), 'a pattern subscription (' + pattern + ') is refused');
+      expect(others.length === 0, 'a pattern subscription hears nothing of black\'s topics (' + pattern + ')');
+    }
+    say('topic-acl: friend request HTTP ' + fr.status + ', black notified ' + !!note);
+    expect(fr.status !== 200 || !!note, 'the server still reaches black\'s own topic');
+
+    // The game itself goes on: a legal move from white's own socket.
+    const moved = await play(white, black, ['e2e4'], 1);
+    expect(moved, 'a move sent to /app still reaches both replicas');
+
+    say('topic-acl: black heard the marker ' + marked(black).length + ' times, white ' + marked(white).length);
+    expect(guestSend.refused(), 'a guest SEND to the game topic is refused');
+    expect(userSend.refused(), 'a signed-in SEND to the game topic is refused');
+    expect(ownSend.refused(), 'a SEND to one\'s own topic is refused');
+    expect(marked(black).length === 0, 'black never hears the marker');
+    expect(marked(white).length === 0, 'white\'s own socket never hears the marker');
+    expect(white.closes.length === 0 && black.closes.length === 0, 'the players\' own sockets stay open');
+
+    white.act('OFFER', 'CANCEL_GAME', { rn: 1 });
+    await delay(1000);
+    report(white, black, 'topic-acl');
+    for (const s of probes) s.close();
+    white.close();
+    black.close();
   },
 
   async cap() {

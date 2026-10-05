@@ -405,6 +405,7 @@ staked game that settled exactly once reads
 | `double-accept` | one staked public lobby, two acceptors at the same instant through the two replicas: one seat, one escrow kept |
 | `two-games` | one player resigns two rated games on two replicas at the same instant: their `user_ratings` row must count both |
 | `online-flags` | the lobby list read through each replica while the creator's only socket is on one of them |
+| `topic-acl` | sockets on white's replica, a guest's and white's own, try to publish the marker `eg523-marker` to the game topic and to white's own topic, and to subscribe by pattern (`/topic/#`, `/topic/**`) while white's friend request notifies black: each must be refused with an ERROR, black (on the other replica) must hear no marker and no pattern subscriber anything of black's, and the game goes on (EG-523) |
 
 A disruption is timed off the game: `disrupt-on-mark` waits for the
 `CLUSTER_MARK=disrupt` line, then runs one of `disrupt kill <1|2>` (a crash:
