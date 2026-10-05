@@ -355,90 +355,7 @@ class WebSecurityConfig(
 
     @Bean
     fun messageAuthorizationManager(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> =
-        messages
-            // Public topics use trailing wildcards so they also cover the
-            // frontend client's companion error queue (<topic>/errors) — an
-            // anonymous SUBSCRIBE to a non-permitted destination gets an
-            // ERROR frame that closes the whole STOMP connection.
-            // The in-game chat rooms (players and spectators) live under
-            // /topic/game/** so they are covered here; sending to /app/game/**
-            // falls through to the USER-authority rule below.
-            .simpDestMatchers("/topic/game/**")
-            .permitAll()
-            .simpDestMatchers("/topic/games/live/**")
-            .permitAll()
-            // The players catalog's presence ticker. Public because /players is,
-            // and a signed-out visitor browses the same board. It carries only
-            // what the board already shows them -- see PlayerPresenceBroadcaster,
-            // which is where the decision about *what* goes on it is enforced.
-            .simpDestMatchers("/topic/players/**")
-            .permitAll()
-            .simpDestMatchers("/topic/lobby/**")
-            .permitAll()
-            // The arena scoreboard, watchable by a guest. It carries public data
-            // only — no prize, entry fee or pairing — which is why the viewer's
-            // own row travels on /topic/user/{id}/tournament instead.
-            .simpDestMatchers("/topic/tournament/**")
-            .permitAll()
-            .simpDestMatchers("/topic/notification/**")
-            .permitAll()
-            .simpDestMatchers("/topic/event/**")
-            .permitAll()
-            .simpDestMatchers("/user/queue/errors")
-            .permitAll()
-            .simpDestMatchers("/app/connect")
-            .permitAll()
-            .simpDestMatchers("/app/message/event")
-            .hasAuthority("ADMIN")
-            // Per-user channels (running games, notifications) carry private data
-            // and are plain topics, so without this any authenticated user could
-            // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
-            // only when {userId} matches the subscriber's own id.
-            .simpDestMatchers("/topic/user/{userId}/**")
-            .access(ownUserDestination())
-            // Private 1:1 chat is broadcast per recipient on this topic; without a
-            // rule any USER could subscribe to another user's and eavesdrop. Allow
-            // only the owner — match either email or nickname, since the recipient
-            // key convention isn't fixed (the topic is server-broadcast only).
-            .simpDestMatchers("/topic/message/chat/private/{username}")
-            .access(ownChatDestination())
-            .simpTypeMatchers(
-                SimpMessageType.SUBSCRIBE,
-                SimpMessageType.MESSAGE,
-            ).hasAuthority("USER")
-            .simpTypeMatchers(
-                SimpMessageType.CONNECT,
-                SimpMessageType.UNSUBSCRIBE,
-                SimpMessageType.DISCONNECT,
-                SimpMessageType.HEARTBEAT,
-            ).permitAll()
-            .build()
-
-    /**
-     * Grants access to a per-user topic destination only when the `{userId}` path
-     * variable equals the authenticated user's own id, so a user can't subscribe
-     * to (and eavesdrop on) another user's private channels. Anonymous /
-     * non-UserPrincipal principals are denied.
-     */
-    private fun ownUserDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
-        AuthorizationManager { authentication, context ->
-            val principal = authentication.get()?.principal as? UserPrincipal
-            AuthorizationDecision(principal?.id?.toString() == context.variables["userId"])
-        }
-
-    /**
-     * Grants a private-chat topic only to its owner — the `{username}` path
-     * variable must match the subscriber's email or nickname. Anonymous /
-     * non-UserPrincipal principals are denied.
-     */
-    private fun ownChatDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
-        AuthorizationManager { authentication, context ->
-            val principal = authentication.get()?.principal as? UserPrincipal
-            val name = context.variables["username"]
-            val ok = principal != null && (name == principal.username || name == principal.user.nickname)
-
-            AuthorizationDecision(ok)
-        }
+        buildMessageAuthorization(messages)
 
     @Bean
     fun csrfChannelInterceptor(): ChannelInterceptor = object : ChannelInterceptor {}
@@ -464,3 +381,94 @@ class WebSecurityConfig(
     @Bean
     fun authenticationManager(configuration: AuthenticationConfiguration): AuthenticationManager = configuration.authenticationManager
 }
+
+/**
+ * The STOMP rules, built on the builder Spring Security hands
+ * [WebSecurityConfig.messageAuthorizationManager]. Kept outside the bean so a
+ * test can build the same chain without a Spring context.
+ */
+internal fun buildMessageAuthorization(messages: MessageMatcherDelegatingAuthorizationManager.Builder): AuthorizationManager<Message<*>> =
+    messages
+        // Public topics use trailing wildcards so they also cover the
+        // frontend client's companion error queue (<topic>/errors) — an
+        // anonymous SUBSCRIBE to a non-permitted destination gets an
+        // ERROR frame that closes the whole STOMP connection.
+        // The in-game chat rooms (players and spectators) live under
+        // /topic/game/** so they are covered here; sending to /app/game/**
+        // falls through to the USER-authority rule below.
+        .simpDestMatchers("/topic/game/**")
+        .permitAll()
+        .simpDestMatchers("/topic/games/live/**")
+        .permitAll()
+        // The players catalog's presence ticker. Public because /players is,
+        // and a signed-out visitor browses the same board. It carries only
+        // what the board already shows them -- see PlayerPresenceBroadcaster,
+        // which is where the decision about *what* goes on it is enforced.
+        .simpDestMatchers("/topic/players/**")
+        .permitAll()
+        .simpDestMatchers("/topic/lobby/**")
+        .permitAll()
+        // The arena scoreboard, watchable by a guest. It carries public data
+        // only — no prize, entry fee or pairing — which is why the viewer's
+        // own row travels on /topic/user/{id}/tournament instead.
+        .simpDestMatchers("/topic/tournament/**")
+        .permitAll()
+        .simpDestMatchers("/topic/notification/**")
+        .permitAll()
+        .simpDestMatchers("/topic/event/**")
+        .permitAll()
+        .simpDestMatchers("/user/queue/errors")
+        .permitAll()
+        .simpDestMatchers("/app/connect")
+        .permitAll()
+        .simpDestMatchers("/app/message/event")
+        .hasAuthority("ADMIN")
+        // Per-user channels (running games, notifications) carry private data
+        // and are plain topics, so without this any authenticated user could
+        // SUBSCRIBE to another user's /topic/user/{id}/... and eavesdrop. Allow
+        // only when {userId} matches the subscriber's own id.
+        .simpDestMatchers("/topic/user/{userId}/**")
+        .access(ownUserDestination())
+        // Private 1:1 chat is broadcast per recipient on this topic; without a
+        // rule any USER could subscribe to another user's and eavesdrop. Allow
+        // only the owner — match either email or nickname, since the recipient
+        // key convention isn't fixed (the topic is server-broadcast only).
+        .simpDestMatchers("/topic/message/chat/private/{username}")
+        .access(ownChatDestination())
+        .simpTypeMatchers(
+            SimpMessageType.SUBSCRIBE,
+            SimpMessageType.MESSAGE,
+        ).hasAuthority("USER")
+        .simpTypeMatchers(
+            SimpMessageType.CONNECT,
+            SimpMessageType.UNSUBSCRIBE,
+            SimpMessageType.DISCONNECT,
+            SimpMessageType.HEARTBEAT,
+        ).permitAll()
+        .build()
+
+/**
+ * Grants access to a per-user topic destination only when the `{userId}` path
+ * variable equals the authenticated user's own id, so a user can't subscribe
+ * to (and eavesdrop on) another user's private channels. Anonymous /
+ * non-UserPrincipal principals are denied.
+ */
+private fun ownUserDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
+    AuthorizationManager { authentication, context ->
+        val principal = authentication.get()?.principal as? UserPrincipal
+        AuthorizationDecision(principal?.id?.toString() == context.variables["userId"])
+    }
+
+/**
+ * Grants a private-chat topic only to its owner — the `{username}` path
+ * variable must match the subscriber's email or nickname. Anonymous /
+ * non-UserPrincipal principals are denied.
+ */
+private fun ownChatDestination(): AuthorizationManager<MessageAuthorizationContext<*>> =
+    AuthorizationManager { authentication, context ->
+        val principal = authentication.get()?.principal as? UserPrincipal
+        val name = context.variables["username"]
+        val ok = principal != null && (name == principal.username || name == principal.user.nickname)
+
+        AuthorizationDecision(ok)
+    }
