@@ -505,7 +505,10 @@ class GameServiceFirstMoveTest {
                         san = ply.san,
                         uci = ply.from + ply.to,
                         side = if (index % 2 == 0) GameSide.WHITE else GameSide.BLACK,
-                        time = 0L,
+                        // Played just now. A ply stamped 1970 is a flag that
+                        // fell long ago, and any command after the flag
+                        // settles it first (GR-CLOCK-11).
+                        time = System.currentTimeMillis(),
                         whitePlayerTime = 180_000,
                         blackPlayerTime = 180_000,
                     )

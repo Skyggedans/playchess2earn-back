@@ -779,6 +779,19 @@ class GameService(
     ) {
         val outcome = refusingStaleState(gameId) { self.persistInteraction(authentication, gameId, interaction) }
 
+        // Lost on time before the command came (EG-516): told and refused as
+        // a late move is.
+        if (outcome.flagFell) {
+            publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+            runningGamesService.updateCachesAndSend(outcome.updatedGame)
+
+            throw GameException(
+                StompErrorCode.GAME_NOT_STARTED,
+                "The clock ran out before this command arrived",
+                gameId,
+            )
+        }
+
         if (interaction.interaction == GameInteraction.REMATCH &&
             interaction.action == GameAction.CONFIRM &&
             outcome.updatedGame.lobby.recordable
@@ -816,6 +829,36 @@ class GameService(
 
         checkAccess(authenticatedUser, game)
         requireRound(interaction.roundNumber, game)
+
+        // The side to move ran out of time before the command came (EG-516).
+        // Whatever it is -- an answer to an offer, a takeback, a gift of time,
+        // a resignation from either side -- the round is lost on time first,
+        // as the sweep would have settled it, and the command is not applied:
+        // a draw would replace the result, a takeback or +15 s would give the
+        // flag back. Returned, not thrown, so the timeout commits.
+        val onMove = game.currentSide
+        val currentTime = now()
+        val timeLeft = onMove?.let { clockLeft(game, it, currentTime) }
+
+        if (onMove != null && timeLeft != null && timeLeft <= 0) {
+            val settled =
+                settleTimeout(
+                    game,
+                    onMove,
+                    GameTimeout(
+                        gameId = game.id,
+                        roundNumber = game.currentRoundNumber,
+                        loserSide = onMove,
+                        loserClockMs = clockOf(game, onMove),
+                        silentMs = game.lastMove?.let { currentTime - it.time } ?: 0L,
+                        // Not necessarily the sender: classified as the sweep
+                        // would have.
+                        isLoserConnected = onMove !in gamePresenceService.offlineDeadlines(gameId).keys,
+                    ),
+                )
+
+            return InteractionOutcome(game, settled.game, settled.gameDto, flagFell = true)
+        }
 
         val updatedGame =
             when (interaction.interaction) {
