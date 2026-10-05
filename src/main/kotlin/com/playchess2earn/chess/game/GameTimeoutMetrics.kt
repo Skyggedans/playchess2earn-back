@@ -9,7 +9,8 @@ import org.springframework.stereotype.Component
  * One loss on the clock, as the sweep saw it: whose clock ran out, how much
  * was on it when the deadline was armed — the value stored on the last ply,
  * which a player who never moved never spent — how long they had been silent,
- * and whether their session was still up.
+ * and whether their session was still up. [lateByMs] is set when the loser's
+ * own move found the flag (EG-516): how long after it the move came.
  */
 data class GameTimeout(
     val gameId: String,
@@ -18,6 +19,7 @@ data class GameTimeout(
     val loserClockMs: Int,
     val silentMs: Long,
     val isLoserConnected: Boolean,
+    val lateByMs: Long? = null,
 )
 
 /**
@@ -29,7 +31,9 @@ data class GameTimeout(
  * at all: the client froze, which is how 9je9uqI5 was lost with ~154 s on the
  * clock and nothing on the server to say so; `offline` — plenty of time and
  * no session, which the disconnect forfeit should have settled first, so a
- * count here is the two paths disagreeing.
+ * count here is the two paths disagreeing. A move that came after the flag is
+ * `clock` whatever the last ply left (EG-516): the player was playing, a
+ * moment too late.
  *
  * Every series is registered at zero when the bean is built: `increase()` has
  * no baseline for one that appears on its first event, and Prometheus refuses
@@ -56,7 +60,15 @@ class GameTimeoutMetrics(
 
         counters.getValue(kind).increment()
 
-        if (kind == FROZEN) {
+        if (timeout.lateByMs != null) {
+            log.info(
+                "Game {} round {}: {} moved {} ms after the flag and lost on time",
+                timeout.gameId,
+                timeout.roundNumber,
+                timeout.loserSide,
+                timeout.lateByMs,
+            )
+        } else if (kind == FROZEN) {
             log.warn(
                 "Game {} round {}: {} lost on time with {} ms on the clock and no move for {} s, session alive — a frozen client?",
                 timeout.gameId,
@@ -79,6 +91,7 @@ class GameTimeoutMetrics(
 
     private fun kindOf(timeout: GameTimeout): String =
         when {
+            timeout.lateByMs != null -> CLOCK
             timeout.loserClockMs < properties.frozenClock.toMillis() -> CLOCK
             timeout.isLoserConnected -> FROZEN
             else -> OFFLINE

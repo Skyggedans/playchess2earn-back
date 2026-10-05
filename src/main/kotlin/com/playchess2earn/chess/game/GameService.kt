@@ -177,15 +177,18 @@ class GameService(
         // the game with a short-lived Redis lock so only one caller transitions
         // it. The claim goes through redisTemplate (immediate) rather than the
         // transaction-aware cacheManager (whose eviction is deferred to commit,
-        // leaving the scanned key visible during processing). The lock is
-        // intentionally NOT released: it TTLs out, covering the window until the
-        // post-commit eviction removes the timer key. A failed/rolled-back
-        // attempt simply lets the lock expire, so a later tick retries.
+        // leaving the scanned key visible during processing). A committed
+        // attempt keeps the lock: it TTLs out, covering the window until the
+        // post-commit eviction removes the timer key. An attempt that rolled
+        // back lets it go at once, so the next tick on any node retries.
+        val claim = "$TIMER_CHECK_LOCK::$gameId"
         val claimed =
             redisTemplate
                 .opsForValue()
-                .setIfAbsent("$TIMER_CHECK_LOCK::$gameId", "1", Duration.ofSeconds(TIMER_CHECK_LOCK_TTL_SECONDS))
+                .setIfAbsent(claim, "1", Duration.ofSeconds(TIMER_CLAIM_TTL_SECONDS))
         if (claimed != true) return
+
+        releaseUnlessCommitted(claim)
 
         val loaded = loadGame(gameId)
 
@@ -224,8 +227,6 @@ class GameService(
             return
         }
 
-        val winner = timers.side.negate()
-
         // What the metric is told, read now: cleanUp() below clears the game's
         // presence, and the loser's clock is the one on the last ply — which a
         // player who never moved never spent.
@@ -239,15 +240,33 @@ class GameService(
                 isLoserConnected = timers.side !in gamePresenceService.offlineDeadlines(gameId).keys,
             )
 
+        val settled = settleTimeout(loaded, timers.side, timeout)
+
+        publishGameState(gameMapper.mapToStompShortDto(settled.gameDto))
+        runningGamesService.updateCachesAndSend(settled.game)
+    }
+
+    /**
+     * Settles the round as lost on time by [loser], in the caller's
+     * transaction: the sweep's, once a deadline has passed, or a move's that
+     * came after the flag (EG-516). Both settle it the same way, so a flag
+     * ends the round alike whichever finds it first; the row's version lets
+     * one of them commit.
+     */
+    private fun settleTimeout(
+        loaded: Game,
+        loser: GameSide,
+        timeout: GameTimeout,
+    ): SettledTimeout {
         val game =
             loaded
                 .copy(
                     currentSide = null,
-                    winnerSide = winner,
+                    winnerSide = loser.negate(),
                     status = GameStatus.TIMEOUT,
                     conclusionReason = GameConclusionReason.TIMEOUT,
                 ).let {
-                    if (timers.side == GameSide.WHITE) {
+                    if (loser == GameSide.WHITE) {
                         it.copy(
                             whitePlayerTime = 0,
                         )
@@ -270,8 +289,35 @@ class GameService(
         // next tick, and must not have been counted already.
         timeoutMetrics.record(timeout)
 
-        publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        runningGamesService.updateCachesAndSend(game)
+        return SettledTimeout(game, gameDto)
+    }
+
+    /** A round [settleTimeout] ended, and the frame its save produced. */
+    private data class SettledTimeout(
+        val game: Game,
+        val gameDto: StompGameDto,
+    )
+
+    /**
+     * Lets the claim at [key] go when the surrounding transaction ends in
+     * anything but a commit (EG-516). Held for its TTL, the claim of a sweep
+     * that rolled back -- a move or an offer committed first, the money or
+     * Redis failed -- left the flag unjudged on every node. A committed claim
+     * stays: it covers the moment until the post-commit eviction removes the
+     * timer it settled. Outside a transaction there is no end to wait for.
+     */
+    private fun releaseUnlessCommitted(key: String) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return
+
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCompletion(status: Int) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        redisTemplate.delete(key)
+                    }
+                }
+            },
+        )
     }
 
     /**
@@ -813,6 +859,21 @@ class GameService(
     ) {
         val outcome = refusingStaleState(gameId) { self.persistMove(authentication, gameId, gameMoveDto) }
 
+        // Lost on time before the move came (EG-516): the table hears how the
+        // round ended, and the mover is refused as the sweep's loser is --
+        // GAME_NOT_STARTED, met by the client with a silent resync. No clock,
+        // board cache, evaluation or nudge: the round is over.
+        if (outcome.flagFell) {
+            publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
+            runningGamesService.updateCachesAndSend(outcome.updatedGame)
+
+            throw GameException(
+                StompErrorCode.GAME_NOT_STARTED,
+                "The clock ran out before this move arrived",
+                gameId,
+            )
+        }
+
         if (outcome.updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
             outcome.updatedGame.status == GameStatus.PROGRESS
         ) {
@@ -905,6 +966,38 @@ class GameService(
             )
         }
 
+        // The time is read once: the flag is judged on it, and the move is
+        // charged and stamped with it.
+        val currentTime = now()
+        val timeLeft = clockLeft(game, currentMoveSide, currentTime)
+
+        // The mover's flag fell before the move came (EG-516). It is not
+        // played -- nor judged, so an illegal one loses on time too: the flag
+        // was first -- and the round is lost on time in this transaction, as
+        // the sweep would have settled it. Returned, not thrown: an exception
+        // would roll the timeout back with it. Checked after the turn and the
+        // ply number, so a copy out of turn or of an earlier ply settles
+        // nothing.
+        if (timeLeft != null && timeLeft <= 0) {
+            val settled =
+                settleTimeout(
+                    game,
+                    currentMoveSide,
+                    GameTimeout(
+                        gameId = game.id,
+                        roundNumber = game.currentRoundNumber,
+                        loserSide = currentMoveSide,
+                        loserClockMs = clockOf(game, currentMoveSide),
+                        silentMs = game.lastMove?.let { currentTime - it.time } ?: 0L,
+                        // They have just sent a move.
+                        isLoserConnected = true,
+                        lateByMs = -timeLeft,
+                    ),
+                )
+
+            return MoveOutcome(settled.game, settled.gameDto, lichessGame, currentMoveSide.negate(), flagFell = true)
+        }
+
         // A drop names itself by its UCI — scalachess's `P@e3`, a shape no move
         // has ever been sent in — and never by `d`, which clients have set on
         // every move made by dragging a piece.
@@ -919,10 +1012,9 @@ class GameService(
         val uci = lichessGame.lastMoveUci.orElse(null)
         val nextMoveSide = currentMoveSide.negate()
         val sans = lichessGame.sans.joinToString(" ")
-        val currentTime = now()
 
         val updatedGame =
-            updatePlayerTimes(game, currentMoveSide, currentTime)
+            updatePlayerTimes(game, currentMoveSide, timeLeft)
                 .let {
                     val lastMove =
                         GameMove(
@@ -2692,33 +2784,63 @@ class GameService(
         )
     }
 
+    /**
+     * [side]'s clock once its move is made: [timeLeft], exactly what the move
+     * read and judged the flag on ([clockLeft]), plus the increment. Null
+     * while no clock runs: nothing is charged.
+     */
     private fun updatePlayerTimes(
         game: Game,
         side: GameSide,
-        currentTime: Long,
-    ): Game =
-        if (game.lobby.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size >= 2) {
-            // The wall's time, and the grace after it, is nobody's thinking
-            // time (EG-505).
-            val lastMoveAt = game.lastMove!!.time
-            val timeSpentOnMove = currentTime - lastMoveAt - maintenanceState.frozenMs(lastMoveAt, currentTime)
+        timeLeft: Long?,
+    ): Game {
+        if (timeLeft == null) return game
 
-            if (side == GameSide.WHITE) {
-                val timeLeft = game.whitePlayerTime - timeSpentOnMove + game.lobby.timeIncrement
+        val credited = (timeLeft + game.lobby.timeIncrement).toInt()
 
-                game.copy(
-                    whitePlayerTime = timeLeft.toInt(),
-                )
-            } else {
-                val timeLeft = game.blackPlayerTime - timeSpentOnMove + game.lobby.timeIncrement
-
-                game.copy(
-                    blackPlayerTime = timeLeft.toInt(),
-                )
-            }
+        return if (side == GameSide.WHITE) {
+            game.copy(
+                whitePlayerTime = credited,
+            )
         } else {
-            game
+            game.copy(
+                blackPlayerTime = credited,
+            )
         }
+    }
+
+    /**
+     * What [side] has left on its clock at [at]: the time stored on the last
+     * ply, less the time since it, less the wall's -- the wall's time, and the
+     * grace after it, is nobody's thinking time (EG-505). The sweep and the
+     * frames read the clock alike, so a move, a frame and the sweep agree on
+     * when a flag falls. Null while no clock runs: no time limit, the round
+     * over or not under way, or fewer than two plies in it (GR-CLOCK-01); the
+     * first moves have their own deadline (EG-492).
+     */
+    private fun clockLeft(
+        game: Game,
+        side: GameSide,
+        at: Long,
+    ): Long? {
+        if (game.lobby.timeLimit != GameTimeLimit.LIMITED ||
+            !game.status.isInProgress ||
+            game.status == GameStatus.START ||
+            game.moves.size < 2
+        ) {
+            return null
+        }
+
+        val lastMoveAt = game.lastMove!!.time
+
+        return clockOf(game, side) - (at - lastMoveAt - maintenanceState.frozenMs(lastMoveAt, at))
+    }
+
+    /** The time stored for [side], as of the last ply. */
+    private fun clockOf(
+        game: Game,
+        side: GameSide,
+    ): Int = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
 
     private fun computeVideoOffsetMs(
         game: Game,
@@ -2881,6 +3003,12 @@ class GameService(
         // while staying small enough that a crashed holder's game retries quickly.
         private const val TIMER_CHECK_LOCK = "timer_check_lock"
         private const val TIMER_CHECK_LOCK_TTL_SECONDS = 15L
+
+        // The timer sweep's own claim, shorter (EG-516): it only has to outlast
+        // the moment between the sweep's commit and the eviction of the timer
+        // it settled, and while a dead holder's claim stands, nobody judges the
+        // flag. The disconnect and first-move claims keep the 15 s above.
+        private const val TIMER_CLAIM_TTL_SECONDS = 5L
 
         /** Half-moves without a capture or a pawn move that make a draw automatic. */
         private const val FIFTY_MOVE_PLIES = 100

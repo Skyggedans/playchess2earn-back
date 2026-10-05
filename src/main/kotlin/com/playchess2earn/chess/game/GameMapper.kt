@@ -64,27 +64,22 @@ abstract class GameMapper {
 
                     game.lastMove?.let { lastMove ->
                         // The time on move since the last ply, less the wall's.
+                        // A clock that has run out reads zero (EG-516): it
+                        // used to read the whole time stored on the last ply,
+                        // and the flagged player moved into a refusal.
                         val difference = (currentTime - lastMove.time - wallMs(lastMove.time, currentTime)).toInt()
 
                         when (game.currentSide) {
                             GameSide.WHITE -> {
-                                if (game.whitePlayerTime > difference) {
-                                    it.copy(
-                                        whitePlayerTime = game.whitePlayerTime - difference,
-                                    )
-                                } else {
-                                    it
-                                }
+                                it.copy(
+                                    whitePlayerTime = (game.whitePlayerTime - difference).coerceAtLeast(0),
+                                )
                             }
 
                             GameSide.BLACK -> {
-                                if (game.blackPlayerTime > difference) {
-                                    it.copy(
-                                        blackPlayerTime = game.blackPlayerTime - difference,
-                                    )
-                                } else {
-                                    it
-                                }
+                                it.copy(
+                                    blackPlayerTime = (game.blackPlayerTime - difference).coerceAtLeast(0),
+                                )
                             }
 
                             else -> {

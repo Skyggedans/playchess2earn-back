@@ -100,6 +100,13 @@ is the two paths disagreeing). The dashboard's "Frozen clients / 5m" and
 `GAME_DISCONNECT_ENABLED=false` no grace window is ever armed, and every
 timeout with a live-looking session counts as `frozen`.
 
+A move that arrives after the mover's flag has fallen settles the timeout
+itself (EG-516, GR-CLOCK-10) and counts as `clock` whatever the last ply
+left: the player was playing, a moment too late. Its INFO line reads
+`Game … round …: WHITE moved 1500 ms after the flag and lost on time`. A
+frame built after the flag and before the timeout carries `0` for the clock
+on move, never the time stored on the last ply.
+
 ## The start position on a snapshot
 
 A full frame served on SUBSCRIBE carries `sf`, the position the round started
