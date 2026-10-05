@@ -836,11 +836,14 @@ class GameService(
      * What [persistInteraction]'s transaction produces for the post-commit work.
      * [game] is the pre-interaction entity (running-games refresh keys off it,
      * preserving the original behaviour); [updatedGame] is the saved new state.
+     * [flagFell]: the side to move had run out of time, so the command was not
+     * applied and [updatedGame] is the game lost on time.
      */
     data class InteractionOutcome(
         val game: Game,
         val updatedGame: Game,
         val gameDto: StompGameDto,
+        val flagFell: Boolean = false,
     )
 
     /**
