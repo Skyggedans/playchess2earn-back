@@ -118,6 +118,9 @@ class GameService(
     private val timeoutMetrics: GameTimeoutMetrics = GameTimeoutMetrics(SimpleMeterRegistry(), GameTimeoutProperties()),
     // The same, and for the same reason.
     private val firstMove: GameFirstMoveProperties = GameFirstMoveProperties(),
+    // What a move reads as "now". A test sets it, so a clock can run out
+    // exactly at the moment the move arrives.
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -916,7 +919,7 @@ class GameService(
         val uci = lichessGame.lastMoveUci.orElse(null)
         val nextMoveSide = currentMoveSide.negate()
         val sans = lichessGame.sans.joinToString(" ")
-        val currentTime = System.currentTimeMillis()
+        val currentTime = now()
 
         val updatedGame =
             updatePlayerTimes(game, currentMoveSide, currentTime)
@@ -1018,12 +1021,17 @@ class GameService(
         return MoveOutcome(updatedGame, gameDto, lichessGame, nextMoveSide)
     }
 
-    /** What [persistMove]'s transaction produces for the post-commit move work. */
+    /**
+     * What [persistMove]'s transaction produces for the post-commit move work.
+     * [flagFell]: the mover's clock had run out, so the move was not played and
+     * [updatedGame] is the game lost on time.
+     */
     data class MoveOutcome(
         val updatedGame: Game,
         val gameDto: StompGameDto,
         val lichessGame: LichessGame,
         val nextMoveSide: GameSide,
+        val flagFell: Boolean = false,
     )
 
     /** What the board took from a ply, for its row: a drop has no square it came from. */
