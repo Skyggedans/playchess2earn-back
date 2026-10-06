@@ -216,23 +216,6 @@ class UserService(
             .findByEmailIgnoringCase(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
 
-    /**
-     * Sets the denormalized headline rating shown on cards and used by the lobby
-     * rating-range filter. The per-category source of truth lives in
-     * `user_ratings`; this mirrors the most-played category after a rated game.
-     */
-    @Transactional
-    fun updateHeadlineRating(
-        user: User,
-        rating: Int,
-    ): User {
-        if (user.rating == rating) {
-            return user
-        }
-
-        return userRepository.save(user.copy(rating = rating))
-    }
-
     /** Store a verified lichess handle on the user (profile badge). */
     @Transactional
     fun linkLichess(

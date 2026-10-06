@@ -3,10 +3,54 @@ package com.playchess2earn.chess.user
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
+interface UserRepository :
+    JpaRepository<User, Long>,
+    JpaSpecificationExecutor<User>,
+    UserRowRefresh {
+    /**
+     * Locks the rows of [ids] until the transaction ends, lowest id first.
+     *
+     * Every write of a player's ratings takes this before it reads them — a
+     * game's settlement, an onboarding seed, a fair-play credit — so the second
+     * of two waits here and then reads what the first wrote. Read without it,
+     * two of one player's games ending at once both started from the same
+     * `user_ratings` row and the second write erased the first (EG-508). The
+     * users row and not the ratings row, because a player's first game in a
+     * category has no ratings row yet to lock, and the headline is worked out
+     * across all of them.
+     *
+     * Lowest id first because ORDER BY runs before the lock: two settlements
+     * seating the same two players in opposite colours queue instead of
+     * deadlocking. FOR NO KEY UPDATE and not FOR UPDATE: Postgres checks every
+     * insert that refers to this row — a chat line, a ledger entry — with FOR
+     * KEY SHARE, which FOR UPDATE would make wait for the settlement.
+     */
+    @IgnorableReturnValue
+    @Query(value = "select id from users where id in (:ids) order by id for no key update", nativeQuery = true)
+    fun lockInIdOrder(ids: Collection<Long>): List<Long>
 
-interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+    /**
+     * Sets the headline rating and nothing else, unless the row already holds
+     * [rating].
+     *
+     * A merge of a User writes every column from the instance it is given, and
+     * the instances a settlement is given were loaded before it: a lobby seat at
+     * the start of the request, a principal at sign-in. Each such write undid
+     * whatever had been committed to the row since — a reputation change, a
+     * linked account (EG-508). Leaves the persistence context alone, so an
+     * instance it holds keeps the old figure until it is [refreshed].
+     */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query("update User u set u.rating = :rating, u.updatedAt = current_timestamp where u.id = :id and u.rating <> :rating")
+    fun updateRating(
+        id: Long,
+        rating: Int,
+    ): Int
+
     /**
      * The account on [email], whatever case either side is in.
      *

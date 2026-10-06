@@ -4,8 +4,8 @@ import com.playchess2earn.chess.shared.chess.GameCategory
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
-import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -17,8 +17,8 @@ import org.mockito.Mockito.verify
 class RatingServiceTest {
     private val userRatingRepository = mock(UserRatingRepository::class.java)
     private val ratingHistoryRepository = mock(RatingHistoryRepository::class.java)
-    private val userService = mock(UserService::class.java)
-    private val service = RatingService(userRatingRepository, ratingHistoryRepository, userService)
+    private val userRepository = mock(UserRepository::class.java)
+    private val service = RatingService(userRatingRepository, ratingHistoryRepository, userRepository)
 
     private fun user(id: Long) = User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
 
@@ -67,8 +67,8 @@ class RatingServiceTest {
 
         service.settle(white, black, category, scoreWhite = 1.0, gameId = "g2")
 
-        verify(userService).updateHeadlineRating(white, 1530)
-        verify(userService).updateHeadlineRating(black, 1470)
+        verify(userRepository).updateRating(1L, 1530)
+        verify(userRepository).updateRating(2L, 1470)
     }
 
     @Test
@@ -89,7 +89,7 @@ class RatingServiceTest {
         assertThat(blitzRow.peak).isEqualTo(1700.0)
         assertThat(blitzRow.lowest).isEqualTo(1700.0)
 
-        verify(userService).updateHeadlineRating(u, 1700)
+        verify(userRepository).updateRating(1L, 1700)
     }
 
     @Test
@@ -100,7 +100,7 @@ class RatingServiceTest {
         val u = user(1)
         val seeded = user(1)
 
-        given(userService.updateHeadlineRating(u, 1700)).willReturn(seeded)
+        given(userRepository.refreshed(u)).willReturn(seeded)
 
         assertThat(service.seed(u, mapOf(Speed.BLITZ to 1700), headline = 1700)).isSameAs(seeded)
     }
@@ -127,6 +127,6 @@ class RatingServiceTest {
         verify(userRatingRepository, times(1)).save(nn(saved.capture()))
         assertThat(saved.value.speed).isEqualTo(Speed.RAPID)
 
-        verify(userService).updateHeadlineRating(u, 1700)
+        verify(userRepository).updateRating(1L, 1700)
     }
 }

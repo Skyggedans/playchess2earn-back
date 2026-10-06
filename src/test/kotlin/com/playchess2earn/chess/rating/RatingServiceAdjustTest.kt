@@ -3,8 +3,8 @@ package com.playchess2earn.chess.rating
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
-import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -28,8 +28,8 @@ import java.time.Instant
 class RatingServiceAdjustTest {
     private val userRatingRepository = mock(UserRatingRepository::class.java)
     private val ratingHistoryRepository = mock(RatingHistoryRepository::class.java)
-    private val userService = mock(UserService::class.java)
-    private val service = RatingService(userRatingRepository, ratingHistoryRepository, userService)
+    private val userRepository = mock(UserRepository::class.java)
+    private val service = RatingService(userRatingRepository, ratingHistoryRepository, userRepository)
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T

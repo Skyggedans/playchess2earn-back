@@ -3,6 +3,7 @@ package com.playchess2earn.chess
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.playchess2earn.chess.user.UserRowRefreshImpl
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.JavaMethod
@@ -71,13 +72,16 @@ class GameAggregateWriteBoundaryTest {
     fun `only GameService holds the EntityManager`() {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
-        // classes, inlined lambdas) are part of it and stay allowed. So is the
-        // lobby's row lock, which only reads through it — see the next test.
+        // classes, inlined lambdas) are part of it and stay allowed. So are the
+        // lobby's row lock and the users row re-read, which only read through
+        // it — see the next two tests.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
             .and()
             .doNotHaveFullyQualifiedName(LobbyRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(UserRowRefreshImpl::class.java.name)
             .should()
             .dependOnClassesThat()
             .haveFullyQualifiedName(EntityManager::class.java.name)
@@ -115,6 +119,37 @@ class GameAggregateWriteBoundaryTest {
                 .map { it.name }
 
         assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * The third holder: a settlement writes the headline as one column and
+     * then has the lobby's seats read their row again, so the ending frame and
+     * games_cache carry it (EG-508) — a refresh, which a repository query
+     * cannot do. It may ask whether it holds a user, find one and refresh it.
+     */
+    @Test
+    fun `the users row re-read only finds and refreshes`() {
+        val reads = setOf("contains", "find", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(UserRowRefreshImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and re-reads what it exists for.
+        val calls =
+            production
+                .get(UserRowRefreshImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("refresh")
     }
 
     @Test

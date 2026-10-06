@@ -1,33 +1,19 @@
 package com.playchess2earn.chess.rating
 
 import com.playchess2earn.chess.PostgresRepositoryTest
-import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
 import com.playchess2earn.chess.lobby.LobbyRepository
-import com.playchess2earn.chess.presence.OnlinePresenceService
-import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.chess.GameCategory
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
-import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
-import com.playchess2earn.chess.shared.security.jwt.JwtProvider
-import com.playchess2earn.chess.user.AccountLockProvider
-import com.playchess2earn.chess.user.ChatMuteProvider
-import com.playchess2earn.chess.user.TokenRepository
 import com.playchess2earn.chess.user.User
-import com.playchess2earn.chess.user.UserChallengePolicyProvider
-import com.playchess2earn.chess.user.UserFriendshipProvider
-import com.playchess2earn.chess.user.UserGameStatsProvider
-import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserMapperImpl
-import com.playchess2earn.chess.user.UserOnlineVisibilityProvider
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
-import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.AfterEach
@@ -35,10 +21,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.messaging.simp.user.SimpUserRegistry
-import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
@@ -98,7 +82,7 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
 
     @BeforeEach
     fun setUp() {
-        service = RatingService(userRatings, history, userService())
+        service = RatingService(userRatings, history, users)
     }
 
     @AfterEach
@@ -205,6 +189,54 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
             assertThat(row.gamesCount).describedAs(it.nickname).isEqualTo(5)
             assertThat(row.rating).describedAs(it.nickname).isEqualTo(historyOf(it, Speed.RAPID).last().rating)
         }
+    }
+
+    /**
+     * Lowest id first is what keeps any other locker that goes in id order —
+     * a transaction taking two players one after the other — from crossing a
+     * settlement. Without the ORDER BY a settlement takes the rows in whatever
+     * order the table holds them, and a row's latest version sits wherever its
+     * last write put it.
+     */
+    @Test
+    fun `a settlement takes its players lowest id first, whatever order the table holds them in`() {
+        val ann = player("ann")
+        val bob = player("bob")
+        val jdbc = JdbcTemplate(dataSource)
+
+        standing(ann, Speed.RAPID, rating = 1500.0, gamesCount = 3)
+        standing(bob, Speed.RAPID, rating = 1500.0, gamesCount = 3)
+
+        // A write to an indexed column moves ann's row behind bob's, index
+        // entries and all; a write the row can take in place keeps its slot.
+        jdbc.update("update users set email = 'eg508-ann-moved@example.com' where id = ?", ann.id)
+
+        assertThat(jdbc.queryForList("select id from users where id in (?, ?)", Long::class.java, ann.id, bob.id))
+            .describedAs("the table hands back bob's row before ann's")
+            .containsExactly(bob.id, ann.id)
+
+        val annCredited = CountDownLatch(1)
+
+        // Two fair-play credits in one transaction: ann, then — once the
+        // settlement is waiting — bob. Id order, one player at a time.
+        val credits =
+            executor.submit<Any?> {
+                inTransaction {
+                    service.adjust(ann, GameVariant.CLASSIC, Speed.RAPID, points = 10, reasonGameId = "fairplay-restore-1")
+                    annCredited.countDown()
+                    holdUntil { someoneWaitsOnALock() }
+                    service.adjust(bob, GameVariant.CLASSIC, Speed.RAPID, points = 10, reasonGameId = "fairplay-restore-2")
+                }
+            }
+
+        assertThat(annCredited.await(10, TimeUnit.SECONDS)).describedAs("ann was credited").isTrue()
+
+        val settlement = executor.submit<Any?> { inTransaction { service.settle(bob, ann, RAPID, scoreWhite = 1.0, gameId = "eg508-a") } }
+
+        assertThat(outcome { credits.get(20, TimeUnit.SECONDS) }.exceptionOrNull()).isNull()
+        assertThat(outcome { settlement.get(20, TimeUnit.SECONDS) }.exceptionOrNull()).isNull()
+        assertThat(rowOf(ann, Speed.RAPID).gamesCount).isEqualTo(4)
+        assertThat(rowOf(bob, Speed.RAPID).gamesCount).isEqualTo(4)
     }
 
     @Test
@@ -352,27 +384,6 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
         assertThat(race.rival.exceptionOrNull()).isNull()
         assertThat(race.rivalFinishedFirst).describedAs("the insert went through while the settlement held its locks").isTrue()
     }
-
-    /** Today's wiring: the headline is written through UserService, which needs only the repository for it. */
-    private fun userService(): UserService =
-        UserService(
-            userRepository = users,
-            tokenRepository = mock(TokenRepository::class.java),
-            passwordEncoder = mock(PasswordEncoder::class.java),
-            userMapper = mock(UserMapper::class.java),
-            eventPublisher = mock(ApplicationEventPublisher::class.java),
-            fileService = mock(FileService::class.java),
-            jwtProvider = mock(JwtProvider::class.java),
-            userGameStatsProvider = mock(UserGameStatsProvider::class.java),
-            userChallengePolicyProvider = mock(UserChallengePolicyProvider::class.java),
-            sessionService = mock(SessionService::class.java),
-            accountLockProvider = mock(AccountLockProvider::class.java),
-            chatMuteProvider = mock(ChatMuteProvider::class.java),
-            responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
-            onlinePresenceService = mock(OnlinePresenceService::class.java),
-            userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
-            userFriendshipProvider = mock(UserFriendshipProvider::class.java),
-        )
 
     /** [white] beats [black] in a rapid game. */
     private fun win(

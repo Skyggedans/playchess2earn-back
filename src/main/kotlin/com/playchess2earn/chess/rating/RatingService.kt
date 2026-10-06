@@ -4,7 +4,7 @@ import com.playchess2earn.chess.shared.chess.GameCategory
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
-import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.user.UserRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 class RatingService(
     private val userRatingRepository: UserRatingRepository,
     private val ratingHistoryRepository: RatingHistoryRepository,
-    private val userService: UserService,
+    private val userRepository: UserRepository,
 ) {
     /**
      * Per-game integer rating change for each side of a finished rated game,
@@ -50,6 +50,12 @@ class RatingService(
      * As [settle], but stamps the update at [at] instead of now — used by the
      * historical backfill so the RD inflation and rating_history timestamps
      * reflect when each game was actually played.
+     *
+     * Both players are locked before their ratings are read ([lockPlayers]), so
+     * of two of a player's games ending at once the second is settled from the
+     * rating the first left, and a player's first game in a category is
+     * inserted once. Nothing earlier in a game ending reads `user_ratings`, so
+     * the rows read here are the committed ones.
      */
     @Transactional
     fun settleAt(
@@ -60,6 +66,8 @@ class RatingService(
         gameId: String,
         at: Instant,
     ): Settlement {
+        lockPlayers(white, black)
+
         val now = at
         val whiteRow = loadOrDefault(white, category)
         val blackRow = loadOrDefault(black, category)
@@ -98,9 +106,13 @@ class RatingService(
      * denormalized headline. The one-shot guard (onboarding not already completed)
      * is the caller's responsibility.
      *
-     * Returns the user as saved with the headline in place. A caller that writes
-     * the user again in the same flow must write THAT one: the copy it came in
-     * with still carries the old rating, and merging it back would undo the seed.
+     * Returns the user as the row now holds it, headline in place. A caller
+     * that writes the user again in the same flow must write THAT one: the copy
+     * it came in with still carries the old rating, and merging it back would
+     * undo the seed.
+     *
+     * Under the same lock as a settlement, so a game of theirs settled at the
+     * same moment counts in its category and is not seeded over.
      */
     @Transactional
     fun seed(
@@ -108,6 +120,8 @@ class RatingService(
         ratingsBySpeed: Map<Speed, Int>,
         headline: Int,
     ): User {
+        lockPlayers(user)
+
         ratingsBySpeed.forEach { (speed, value) ->
             val existing = userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, GameVariant.CLASSIC, speed)
 
@@ -139,7 +153,7 @@ class RatingService(
             userRatingRepository.save(row)
         }
 
-        return userService.updateHeadlineRating(user, headline)
+        return writeHeadline(user, headline)
     }
 
     /**
@@ -171,6 +185,9 @@ class RatingService(
      *
      * Returns the points actually applied — zero when the player has no rating
      * row in that category, which is a no-op rather than a failure.
+     *
+     * Under the same lock as a settlement, so the credit lands on the rating a
+     * game settled at the same moment left, not on the one before it.
      */
     @Transactional
     fun adjust(
@@ -181,6 +198,8 @@ class RatingService(
         reasonGameId: String,
     ): Int {
         if (points <= 0) return 0
+
+        lockPlayers(user)
 
         val row = userRatingRepository.findByUserIdAndVariantAndSpeed(user.id!!, variant, speed) ?: return 0
         val corrected = row.rating + points
@@ -200,6 +219,23 @@ class RatingService(
         refreshHeadline(user)
 
         return points
+    }
+
+    /**
+     * Locks [players]' users rows until the transaction ends, lowest id first
+     * ([UserRepository.lockInIdOrder]), then re-reads the players this
+     * transaction already holds, so nothing that follows works from what they
+     * were before the wait.
+     *
+     * Every write of a player's ratings takes it first. So does a path that
+     * moves a player's money before it writes their users row, which a
+     * settlement does in the other order: taking this first keeps the two in
+     * one order instead of a deadlock.
+     */
+    @Transactional
+    fun lockPlayers(vararg players: User) {
+        userRepository.lockInIdOrder(players.map { requireNotNull(it.id) { "a locked player has no id" } })
+        players.forEach { val _ = userRepository.refreshed(it) }
     }
 
     private fun loadOrDefault(
@@ -257,8 +293,24 @@ class RatingService(
     private fun refreshHeadline(user: User) {
         val headline = userRatingRepository.findAllByUserId(user.id!!).maxByOrNull { it.gamesCount } ?: return
 
-        // The saved User is not needed: nothing after this chains on it.
-        val _ = userService.updateHeadlineRating(user, headline.rating.roundToInt())
+        // The re-read User is not needed: a caller's managed instance is that one.
+        val _ = writeHeadline(user, headline.rating.roundToInt())
+    }
+
+    /**
+     * Writes the headline as the one column it is, and hands back [user] as the
+     * row now holds it. A game ending maps its frame and its games_cache entry
+     * from the lobby's seats, which are the managed instances passed in here;
+     * re-read, they show the new headline, and a later merge of a copy of one
+     * writes back what is there now.
+     */
+    private fun writeHeadline(
+        user: User,
+        rating: Int,
+    ): User {
+        userRepository.updateRating(user.id!!, rating)
+
+        return userRepository.refreshed(user)
     }
 
     private fun UserRating.toGlicko(): Glicko2Rating = Glicko2Rating(rating, rd, volatility)
