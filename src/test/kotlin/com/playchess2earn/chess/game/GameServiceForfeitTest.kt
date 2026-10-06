@@ -365,6 +365,56 @@ class GameServiceForfeitTest {
         verify(self, never()).saveGame(nn(any(Game::class.java)))
     }
 
+    // ---- the sweep's claim (EG-504) -----------------------------------------------
+
+    @Test
+    fun `the disconnect sweep claims a board for five seconds, not fifteen`() {
+        forfeitDue()
+
+        inTransaction { service.checkDisconnectDeadline("g1") }
+
+        verify(valueOps).setIfAbsent("disconnect_check_lock::g1", "1", Duration.ofSeconds(5))
+    }
+
+    @Test
+    fun `a forfeit that rolled back lets its claim go, so the next tick on any replica retries it`() {
+        // A move committed first (an optimistic-lock clash) or the money
+        // failed: the claim used to stand for its whole TTL, putting the
+        // forfeit off by as long on every replica.
+        forfeitDue()
+        given(self.saveGame(nn(any(Game::class.java)))).willThrow(IllegalStateException("games row moved"))
+
+        inTransaction {
+            assertThatThrownBy { service.checkDisconnectDeadline("g1") }.isInstanceOf(IllegalStateException::class.java)
+
+            complete(TransactionSynchronization.STATUS_ROLLED_BACK)
+        }
+
+        verify(redisTemplate).delete("disconnect_check_lock::g1")
+    }
+
+    @Test
+    fun `a forfeit that committed keeps its claim until the windows it settled are cleared`() {
+        forfeitDue()
+
+        inTransaction {
+            service.checkDisconnectDeadline("g1")
+
+            complete(TransactionSynchronization.STATUS_COMMITTED)
+        }
+
+        verify(self).saveGame(nn(any(Game::class.java)))
+        verify(redisTemplate, never()).delete("disconnect_check_lock::g1")
+    }
+
+    /** What the transaction manager does once the sweep's transaction has ended. */
+    private fun complete(status: Int) {
+        TransactionSynchronizationManager.getSynchronizations().forEach {
+            if (status == TransactionSynchronization.STATUS_COMMITTED) it.afterCommit()
+            it.afterCompletion(status)
+        }
+    }
+
     @Test
     fun `a player at the board can settle the win without waiting for the sweep`() {
         val authentication = mock(Authentication::class.java)

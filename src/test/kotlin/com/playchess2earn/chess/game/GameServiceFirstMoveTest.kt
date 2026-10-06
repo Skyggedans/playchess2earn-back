@@ -40,6 +40,8 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.security.core.Authentication
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -384,6 +386,43 @@ class GameServiceFirstMoveTest {
         verifyNoInteractions(moneyService)
     }
 
+    @Test
+    fun `the first-move sweep claims a board for five seconds, not fifteen`() {
+        dueBoard(board(GameStatus.START, deadline = past()))
+
+        inTransaction { service.checkFirstMoveDeadline(GAME) }
+
+        verify(values).setIfAbsent("first_move_check_lock::$GAME", "1", Duration.ofSeconds(5))
+    }
+
+    @Test
+    fun `a void that rolled back lets its claim go, so the next tick on any replica retries it`() {
+        dueBoard(board(GameStatus.START, deadline = past()))
+        given(self.saveGame(nn(any(Game::class.java)))).willThrow(IllegalStateException("games row moved"))
+
+        inTransaction {
+            assertThatThrownBy { service.checkFirstMoveDeadline(GAME) }.isInstanceOf(IllegalStateException::class.java)
+
+            complete(TransactionSynchronization.STATUS_ROLLED_BACK)
+        }
+
+        verify(redisTemplate).delete("first_move_check_lock::$GAME")
+    }
+
+    @Test
+    fun `a void that committed keeps its claim until the deadline it settled is gone`() {
+        dueBoard(board(GameStatus.START, deadline = past()))
+
+        inTransaction {
+            service.checkFirstMoveDeadline(GAME)
+
+            complete(TransactionSynchronization.STATUS_COMMITTED)
+        }
+
+        verify(self).saveGame(nn(any(Game::class.java)))
+        verify(redisTemplate, never()).delete("first_move_check_lock::$GAME")
+    }
+
     // ---- the save keeps the deadline and its index honest ---------------------
 
     @Test
@@ -425,6 +464,25 @@ class GameServiceFirstMoveTest {
 
     private fun dueBoard(game: Game) {
         given(gameRepository.findById(GAME)).willReturn(Optional.of(game))
+    }
+
+    /** Runs [block] with transaction synchronization on, the way the sweep's transaction has it. */
+    private fun inTransaction(block: () -> Unit) {
+        TransactionSynchronizationManager.initSynchronization()
+
+        try {
+            block()
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization()
+        }
+    }
+
+    /** What the transaction manager does once the sweep's transaction has ended. */
+    private fun complete(status: Int) {
+        TransactionSynchronizationManager.getSynchronizations().forEach {
+            if (status == TransactionSynchronization.STATUS_COMMITTED) it.afterCommit()
+            it.afterCompletion(status)
+        }
     }
 
     private fun move(
