@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.shared.web
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.RedisTest
 import com.playchess2earn.chess.game.GamePresenceService
@@ -70,6 +71,7 @@ class SessionPresenceTest : RedisTest() {
         UserPrincipal(User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER)))
 
     @Test
+    @GameRule("GR-PRES-13")
     fun `a session of a crashed replica is pruned, and the player it kept online goes offline once`() {
         val a = Node()
         val b = Node()
