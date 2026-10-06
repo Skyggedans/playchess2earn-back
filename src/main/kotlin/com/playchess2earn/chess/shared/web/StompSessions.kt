@@ -28,6 +28,9 @@ class StompSessions {
         /** The account behind it, or null for a guest. */
         val userId: Long? get() = principal?.id
 
+        /** Its subscriptions to an audience, by subscription id: what a write-back restores. */
+        internal val audience = LinkedHashMap<String, String>()
+
         internal var closed = false
     }
 

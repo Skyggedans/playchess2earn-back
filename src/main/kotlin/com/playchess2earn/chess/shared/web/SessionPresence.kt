@@ -70,18 +70,48 @@ class SessionPresence(
         val _ = close(replica.id, sessionId, userId, clock.instant(), onlyIfDead = false)
     }
 
-    /** Skeleton (EG-504): the tests come first. */
+    /**
+     * A subscription to a board's audience or an arena chat: counted in under
+     * its session's lock, and remembered, so that a replica pruned while it
+     * lives can write it back.
+     *
+     * SUBSCRIBE is handled on a pool of its own and DISCONNECT where it
+     * happens, so a quick close can overtake the subscribe. Under the lock a
+     * subscribe that comes after its own close writes nothing; before, it
+     * left a viewer no disconnect would ever remove.
+     */
     fun joinAudience(
         sessionId: String,
         subscriptionId: String,
         destination: String,
-    ) = Unit
+    ) {
+        val _ =
+            sessions.whileOpen(sessionId) { session ->
+                session.audience[subscriptionId] = destination
 
-    /** Skeleton (EG-504): the tests come first. */
+                join(session, subscriptionId, destination)
+            }
+    }
+
+    /** A subscription to an audience ended (a tab left the board): forgotten here, then counted out. */
     fun leftAudience(
         sessionId: String,
         subscriptionId: String,
-    ) = Unit
+    ) {
+        val _ = sessions.whileOpen(sessionId) { it.audience.remove(subscriptionId) }
+
+        // The headcount first: the named list's leave pushes the new list, and
+        // a push that throws must not leave a viewer behind.
+        val room = gameViewerCountService.leaveSubscription(sessionId, subscriptionId)
+
+        try {
+            spectatorPresenceService.leaveSubscription(sessionId, subscriptionId)
+        } catch (e: Exception) {
+            log.info("Unable to publish the spectators who stayed: {}", e.message)
+        }
+
+        room?.let(gameViewerCountService::gameIdOf)?.let(::announceAudience)
+    }
 
     /**
      * Prunes the dead replicas' sessions, reconciles this one's, and sweeps
@@ -148,7 +178,7 @@ class SessionPresence(
             .forEach { session ->
                 log.info("Session {} is held here but was missing from presence: writing it back", session.sessionId)
 
-                val _ = guarded("session ${session.sessionId}") { sessions.whileOpen(session.sessionId, ::register) }
+                val _ = guarded("session ${session.sessionId}") { sessions.whileOpen(session.sessionId, ::restore) }
             }
     }
 
@@ -184,6 +214,39 @@ class SessionPresence(
         if (onlinePresenceService.markOnline(userId, session.sessionId)) cameOnline(userId)
     }
 
+    /** Writes back everything [session] had: its index entry, its player and its audience. */
+    private fun restore(session: StompSessions.Held) {
+        register(session)
+
+        session.audience.forEach { (subscriptionId, destination) -> join(session, subscriptionId, destination) }
+    }
+
+    private fun join(
+        session: StompSessions.Held,
+        subscriptionId: String,
+        destination: String,
+    ) {
+        BOARD_AUDIENCE.matchEntire(destination)?.let { match ->
+            val gameId = match.groupValues[1]
+
+            gameViewerCountService.join(GameViewerCountService.gameRoom(gameId), session.sessionId, subscriptionId)
+
+            // A guest arriving moves the headcount without touching the named
+            // list, so nothing else would say so -- and the board they joined
+            // would go on reporting the audience it had before they got there.
+            announceAudience(gameId)
+
+            // The named list only sees accounts: it needs a nickname and a
+            // rating to draw a row.
+            session.principal?.let { spectatorPresenceService.join(gameId, session.sessionId, subscriptionId, it) }
+        }
+
+        // The arena chat is public, so its headcount counts guests too.
+        ARENA_CHAT.matchEntire(destination)?.let { match ->
+            gameViewerCountService.join(GameViewerCountService.tournamentRoom(match.groupValues[1]), session.sessionId, subscriptionId)
+        }
+    }
+
     /**
      * Closes a session, the way a DISCONNECT does: one closed here, one a dead
      * replica held, or one whose own close failed half-way.
@@ -202,8 +265,7 @@ class SessionPresence(
         at: Instant,
         onlyIfDead: Boolean,
     ): Boolean {
-        spectatorPresenceService.leaveSession(sessionId)
-
+        val games = spectatorPresenceService.leaveSession(sessionId)
         val rooms = gameViewerCountService.leaveSession(sessionId)
 
         val left =
@@ -219,7 +281,7 @@ class SessionPresence(
 
         val forgotten = replica.forgetSession(replicaId, sessionId, onlyIfDead)
 
-        rooms.mapNotNull(gameViewerCountService::gameIdOf).distinct().forEach(::announceAudience)
+        (games + rooms.mapNotNull(gameViewerCountService::gameIdOf)).distinct().forEach(::announceAudience)
 
         return forgotten
     }
@@ -267,5 +329,13 @@ class SessionPresence(
         block: () -> Unit,
     ) {
         val _ = guarded(name, block)
+    }
+
+    private companion object {
+        /** Where a board's audience subscribes: only the board page does. */
+        val BOARD_AUDIENCE = Regex("/topic/game/([^/]+)/spectators")
+
+        /** Where an arena's chat subscribes: only the tournament page does. */
+        val ARENA_CHAT = Regex("/topic/tournament/([^/]+)/chat")
     }
 }

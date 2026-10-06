@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
-import java.util.concurrent.TimeUnit
 
 
 /**
@@ -28,8 +27,13 @@ import java.util.concurrent.TimeUnit
  *  - `spectators:session:{sessionId}`  SET of `{gameId}|{sessionId}:{subId}` so a
  *    whole socket dropping (DISCONNECT) can find and clear every game it watched.
  *
- * Both keys carry a TTL refreshed on each join, so presence left behind by a
- * crashed node (no DISCONNECT) eventually evaporates instead of leaking forever.
+ * Neither key has a TTL (EG-504). One used to be the safety net for a node that
+ * died without a DISCONNECT, but every join refreshed it, so a crashed node's
+ * spectators lived on for as long as anyone else came to watch -- and were
+ * credited watch-mission minutes. The replicas' sweep (`SessionPresence`)
+ * now closes a dead replica's sessions, and every replica's own, through
+ * [leaveSession], the way a DISCONNECT does.
+ *
  * Every change re-broadcasts the full list for the affected game; the REST
  * [snapshot] gives reconnecting clients the reliable initial state.
  */
@@ -76,9 +80,6 @@ class SpectatorPresenceService(
         )
         redisTemplate.opsForSet().add(sessionKey, sessionMember(gameId, field))
 
-        redisTemplate.expire(gameKey, TTL_HOURS, TimeUnit.HOURS)
-        redisTemplate.expire(sessionKey, TTL_HOURS, TimeUnit.HOURS)
-
         broadcast(gameId)
     }
 
@@ -105,14 +106,21 @@ class SpectatorPresenceService(
         broadcast(gameId)
     }
 
-    /** Drop every subscription on a closed socket and re-broadcast each game. */
-    fun leaveSession(sessionId: String?) {
-        if (sessionId == null) return
+    /**
+     * Drop every subscription on a closed socket, reporting the games it
+     * watched so the caller can re-announce their audience.
+     *
+     * Announcing is the caller's, after everything else the close does: a
+     * push throws while the broker is down (EG-509), and here it would cost
+     * the close its remaining steps.
+     */
+    fun leaveSession(sessionId: String?): Set<String> {
+        if (sessionId == null) return emptySet()
 
         val sessionKey = sessionKey(sessionId)
         val members = redisTemplate.opsForSet().members(sessionKey).orEmpty().map { it.toString() }
 
-        if (members.isEmpty()) return
+        if (members.isEmpty()) return emptySet()
 
         val affectedGames = mutableSetOf<String>()
 
@@ -126,7 +134,7 @@ class SpectatorPresenceService(
 
         redisTemplate.delete(sessionKey)
 
-        affectedGames.forEach { broadcast(it) }
+        return affectedGames
     }
 
     /**
@@ -134,9 +142,9 @@ class SpectatorPresenceService(
      *
      * A *sample*, not a duration — presence is what this structure holds, and
      * there is no honest "stopped watching" moment in it: a node that dies
-     * without a DISCONNECT leaves entries until the TTL. A caller that wants
-     * minutes should ask repeatedly and count the answers, not subtract two
-     * timestamps.
+     * without a DISCONNECT leaves entries until the next sweep after its mark
+     * lapses, 30–45 s (EG-504). A caller that wants minutes should ask
+     * repeatedly and count the answers, not subtract two timestamps.
      *
      * Players are left out for the same reason [snapshot] leaves them out: they
      * are at the board, not watching it. One person on three tabs is one id,
@@ -213,6 +221,5 @@ class SpectatorPresenceService(
 
         private const val GAME_KEY_PREFIX = "spectators:game:"
         private const val SESSION_KEY_PREFIX = "spectators:session:"
-        private const val TTL_HOURS = 6L
     }
 }

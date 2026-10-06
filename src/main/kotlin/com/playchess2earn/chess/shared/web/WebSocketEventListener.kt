@@ -3,12 +3,10 @@ package com.playchess2earn.chess.shared.web
 import com.playchess2earn.chess.game.GameException
 import com.playchess2earn.chess.game.GamePresenceService
 import com.playchess2earn.chess.game.GameService
-import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.puzzle.PuzzleQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
-import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
@@ -28,8 +26,6 @@ class WebSocketEventListener(
     private val notificationService: NotificationService,
     private val gameService: GameService,
     private val runningGamesService: RunningGamesService,
-    private val gameViewerCountService: GameViewerCountService,
-    private val spectatorPresenceService: SpectatorPresenceService,
     private val gamePresenceService: GamePresenceService,
     private val sessionPresence: SessionPresence,
     private val puzzleQueryService: PuzzleQueryService,
@@ -57,36 +53,23 @@ class WebSocketEventListener(
             }
         }
 
-        // Also outside the authenticated block, and for the same reason: watching
-        // is public, so a signed-out visitor is a viewer like any other. The
-        // named spectator list below still only sees accounts -- this is the
-        // headcount, which has no names in it.
-        if (urlParts != null && areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
-            val gameId = urlParts[urlParts.size - 2]
-
-            gameViewerCountService.join(
-                room = GameViewerCountService.gameRoom(gameId),
-                sessionId = sessionId,
-                subscriptionId = stompAccessor.subscriptionId,
+        // Also outside the authenticated block, and for the same reason:
+        // watching is public, so a signed-out visitor is a viewer like any
+        // other, and the arena chat is public by design -- ChatService does
+        // not check membership, because gating it on registration would
+        // silence the spectators the arena exists to attract. The headcount
+        // counts them; the named spectator list still only sees accounts.
+        // Both under the session's lock (EG-504): a subscribe handled after
+        // its own close must not count anybody.
+        if (destination != null &&
+            sessionId != null &&
+            stompAccessor.subscriptionId != null &&
+            (
+                areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN) ||
+                    areUrlsEqual(destination, TOPIC_TOURNAMENT_CHAT_PATTERN)
             )
-
-            // A guest arriving moves the headcount without touching the named
-            // list, so nothing else would say so — and the board they joined
-            // would go on reporting the audience it had before they got there.
-            announceAudience(gameId)
-        }
-
-        // Also outside the authenticated block: the arena chat is public by
-        // design -- ChatService does not check membership, because gating it on
-        // registration would silence the spectators the arena exists to attract.
-        // Counting only signed-in subscribers would report a number nobody in
-        // the room recognises.
-        if (urlParts != null && areUrlsEqual(destination, TOPIC_TOURNAMENT_CHAT_PATTERN)) {
-            gameViewerCountService.join(
-                room = GameViewerCountService.tournamentRoom(urlParts[urlParts.size - 2]),
-                sessionId = sessionId,
-                subscriptionId = stompAccessor.subscriptionId,
-            )
+        ) {
+            sessionPresence.joinAudience(sessionId, stompAccessor.subscriptionId!!, destination)
         }
 
         if (event.user != null && urlParts != null) {
@@ -140,20 +123,6 @@ class WebSocketEventListener(
                     destination,
                     event.user!!.name,
                 )
-
-                val user = event.user
-
-                if (user is UsernamePasswordAuthenticationToken && user.principal is UserPrincipal) {
-                    // /topic/game/{gameId}/spectators -> gameId is the segment before the leaf
-                    val gameId = urlParts[urlParts.size - 2]
-
-                    spectatorPresenceService.join(
-                        gameId = gameId,
-                        sessionId = sessionId,
-                        subscriptionId = stompAccessor.subscriptionId,
-                        principal = user.principal as UserPrincipal,
-                    )
-                }
             }
 
             if (areUrlsEqual(destination, USER_NOTIFICATIONS_PATTERN)) {
@@ -225,32 +194,10 @@ class WebSocketEventListener(
     @EventListener
     fun handleWebSocketUnsubscribeListener(event: SessionUnsubscribeEvent) {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
+        val sessionId = stompAccessor.sessionId ?: return
+        val subscriptionId = stompAccessor.subscriptionId ?: return
 
-        spectatorPresenceService.leaveSubscription(
-            sessionId = stompAccessor.sessionId,
-            subscriptionId = stompAccessor.subscriptionId,
-        )
-        gameViewerCountService
-            .leaveSubscription(
-                sessionId = stompAccessor.sessionId,
-                subscriptionId = stompAccessor.subscriptionId,
-            )
-            ?.let { gameViewerCountService.gameIdOf(it) }
-            ?.let(::announceAudience)
-    }
-
-    /**
-     * Re-send a board's audience after its headcount changed.
-     *
-     * Best-effort: a failure here costs a stale number on a panel, and is not a
-     * reason to fail a subscribe or leave a socket half-closed.
-     */
-    private fun announceAudience(gameId: String) {
-        try {
-            spectatorPresenceService.publishAudience(gameId)
-        } catch (e: Exception) {
-            log.info("Unable to publish audience for game {}: {}", gameId, e.message)
-        }
+        sessionPresence.leftAudience(sessionId, subscriptionId)
     }
 
     @EventListener

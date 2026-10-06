@@ -4,7 +4,6 @@ import org.springframework.data.redis.core.RedisOperations
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.SessionCallback
 import org.springframework.stereotype.Service
-import java.util.concurrent.TimeUnit
 
 /**
  * How many people are in a room right now, guests included.
@@ -34,8 +33,12 @@ import java.util.concurrent.TimeUnit
  *  - `viewers:session:{sessionId}`  SET of `{room}|{sessionId}:{subId}` so a
  *    dropped socket can clear every room it was in.
  *
- * Both carry a TTL refreshed on join, so viewers left behind by a node that
- * died without a DISCONNECT evaporate instead of inflating the count forever.
+ * Neither has a TTL (EG-504). One used to be the safety net for a node that died
+ * without a DISCONNECT, but every join refreshed it, so a crashed node's viewers
+ * inflated the count -- the reach a sponsor sees, `peakViewers` among it -- for
+ * as long as anyone else kept coming. The replicas' sweep (`SessionPresence`)
+ * now closes a dead replica's sessions, and every replica's own, through
+ * [leaveSession], the way a DISCONNECT does.
  */
 @Service
 class GameViewerCountService(
@@ -51,9 +54,6 @@ class GameViewerCountService(
 
         redisTemplate.opsForSet().add(roomKey, member)
         redisTemplate.opsForSet().add(sessionKey, sessionMember(room, member))
-
-        redisTemplate.expire(roomKey, TTL_HOURS, TimeUnit.HOURS)
-        redisTemplate.expire(sessionKey, TTL_HOURS, TimeUnit.HOURS)
     }
 
     /**
@@ -169,6 +169,5 @@ class GameViewerCountService(
         private const val SESSION_KEY_PREFIX = "viewers:session:"
         const val GAME_ROOM = "game:"
         private const val TOURNAMENT_ROOM = "tournament:"
-        private const val TTL_HOURS = 6L
     }
 }

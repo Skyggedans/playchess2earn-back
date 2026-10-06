@@ -16,11 +16,12 @@ import java.util.concurrent.TimeUnit
  *
  * The platform knows who is watching *now* — a Redis hash of current
  * subscriptions — and it has no honest moment when somebody stopped. A node
- * that dies without a DISCONNECT leaves viewers on the books until a six-hour
- * TTL expires, and `SpectatorPresenceService` says as much. Subtracting a join
- * from a leave would therefore over-credit by hours every time a process
- * restarts. A tick that credits whoever is present over-credits by at most one
- * tick, and only to people who really were there when it fired.
+ * that dies without a DISCONNECT leaves its viewers on the books until the
+ * other replicas notice, 30–45 s later, and prune them (EG-504); until then
+ * `SpectatorPresenceService` still lists them. Subtracting a join from a leave
+ * would therefore over-credit every time a process dies. A tick that credits
+ * whoever is present over-credits by at most one tick, and only to people who
+ * really were there until the crash.
  *
  * The slice credited must equal the tick interval or the numbers stop meaning
  * minutes; both come from [SponsorProperties] so they cannot drift apart in one
