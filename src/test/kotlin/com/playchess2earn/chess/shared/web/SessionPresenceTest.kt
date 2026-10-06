@@ -372,6 +372,7 @@ class SessionPresenceTest : RedisTest() {
         willThrow(IllegalStateException("database away")).willDoNothing().given(b.games).playerWentOffline(7L)
         b.presence.disconnected("s1")
 
+        clock.advance(Duration.ofSeconds(5))
         b.presence.sweep()
 
         verify(b.games, times(1)).playerWentOffline(7L)

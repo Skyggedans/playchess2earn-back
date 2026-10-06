@@ -12,6 +12,7 @@ import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * This JVM among the replicas behind the load balancer (EG-504).
@@ -59,6 +60,9 @@ class Replica(
 
     @Volatile
     private var marked = false
+
+    /** Set by any refresh that found the mark lapsed, until the sweep takes it ([takeLapse]). */
+    private val lapsedUntaken = AtomicBoolean(false)
 
     private val refresher =
         Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -108,7 +112,10 @@ class Replica(
 
         marked = true
 
-        if (lapsed) log.warn("Replica {}: its mark had lapsed; another replica may have pruned its sessions", id)
+        if (lapsed) {
+            log.warn("Replica {}: its mark had lapsed; another replica may have pruned its sessions", id)
+            lapsedUntaken.set(true)
+        }
 
         return lapsed
     }
@@ -121,6 +128,13 @@ class Replica(
             log.warn("Replica {}: could not refresh its mark: {}", id, e.message)
         }
     }
+
+    /**
+     * Whether a refresh, on any thread, found the mark lapsed since the last
+     * call: the sweep then writes back everything this replica holds, since a
+     * prune that stopped half-way leaves no trace it could find otherwise.
+     */
+    fun takeLapse(): Boolean = lapsedUntaken.getAndSet(false)
 
     /** Whether [replicaId]'s mark is alive. */
     fun isAlive(replicaId: String): Boolean = redisTemplate.hasKey(markKey(replicaId))
@@ -150,6 +164,16 @@ class Replica(
             .map { it.toString() }
             .chunked(2)
             .associate { (sessionId, userId) -> sessionId to userId.toLongOrNull()?.takeIf { it != GUEST } }
+
+    /** The user [replicaId] indexed [sessionId] for: null for a guest, or a session it never indexed. */
+    fun sessionUser(
+        replicaId: String,
+        sessionId: String,
+    ): Long? =
+        redisTemplate
+            .runScript(SESSION_USER, listOf(sessionsKey(replicaId)), sessionId)
+            ?.toLongOrNull()
+            ?.takeIf { it != GUEST }
 
     /**
      * Drops [sessionId] from [replicaId]'s index, the last step of closing it.
@@ -194,17 +218,22 @@ class Replica(
     /**
      * Claims the one sweep of the members that name no replica: once the
      * transition is over, by a replica up long enough that no replica of the
-     * version before can still be rolling out. True for one caller, once.
+     * version before can still be rolling out. True for one caller at a time,
+     * until it is [legacySweepDone]. The claim lapses, so a sweep whose
+     * replica died is run again by another; the sweep is idempotent.
      */
     fun claimLegacySweep(): Boolean {
         if (legacyAlive()) return false
         if (Duration.between(startedAt, clock.instant()) < properties.legacySweepUptime) return false
+        if (redisTemplate.hasKey(LEGACY_DONE)) return false
 
-        return redisTemplate.opsForValue().setIfAbsent(LEGACY_SWEPT, id) == true
+        return redisTemplate.opsForValue().setIfAbsent(LEGACY_SWEPT, id, LEGACY_CLAIM_TTL) == true
     }
 
-    /** Skeleton (EG-504 review): the tests come first. */
-    fun legacySweepDone() = Unit
+    /** The legacy sweep is done: no replica runs it again. */
+    fun legacySweepDone() {
+        redisTemplate.opsForValue().set(LEGACY_DONE, id)
+    }
 
     /** Hands the sweep back after it failed, so the next tick retries it. */
     fun releaseLegacySweep() {
@@ -218,7 +247,11 @@ class Replica(
         private const val SESSIONS_PREFIX = "presence:replica-sessions:"
         private const val REGISTRY = "presence:replicas"
         private const val LEGACY_SINCE = "presence:legacy:since"
+
+        /** The claim of the legacy sweep in progress. */
         private const val LEGACY_SWEPT = "presence:legacy:swept"
+        private const val LEGACY_DONE = "presence:legacy:done"
+        private val LEGACY_CLAIM_TTL: Duration = Duration.ofMinutes(10)
 
         /** A guest's session in the index: no account to count online. */
         private const val GUEST = 0L
@@ -260,6 +293,8 @@ class Replica(
         private val REGISTER = RedisScript.of("return redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])", Long::class.java)
 
         private val SESSIONS = RedisScript.of("return redis.call('HGETALL', KEYS[1])", List::class.java)
+
+        private val SESSION_USER = RedisScript.of("return redis.call('HGET', KEYS[1], ARGV[1])", String::class.java)
 
         /** KEYS index, mark; ARGV session, only-if-dead. 1 forgotten, 0 refused: the replica is alive. */
         private val FORGET_SESSION =

@@ -6,7 +6,6 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ScanOptions
 import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
 
@@ -28,7 +27,15 @@ import java.time.Instant
  *
  * Arriving and leaving are each one Lua call that changes the set and reads it
  * in the same step, so of two sessions opening at once exactly one is the user
- * arriving, and of two closing exactly one is the user leaving.
+ * arriving, and of two closing exactly one is the user leaving. A departure is
+ * also written to `presence:departing` in that same call, and stays there
+ * until its grace windows are armed ([departed]): the removal cannot be taken
+ * back, so a departure whose windows failed is retried ([departuresBefore]),
+ * never lost.
+ *
+ * None of these is @Transactional: the last-seen stamp runs in a transaction
+ * of its own (UserPresenceRepository.stamp), so a refused stamp never fails a
+ * commit that comes after Redis has spoken.
  *
  * Activity — the input to IDLE — is a separate, single sorted set keyed by time.
  * Deliberately not a second key family: [onlineUserIds] already pays for a
@@ -43,7 +50,6 @@ class OnlinePresenceService(
     private val clock: Clock = Clock.systemUTC(),
 ) {
     /** Returns true when this was the user's first live session — they just came online. */
-    @Transactional
     fun markOnline(
         userId: Long,
         sessionId: String,
@@ -62,7 +68,6 @@ class OnlinePresenceService(
     }
 
     /** Returns true when this was the user's last live session — they just went offline. */
-    @Transactional
     fun markOffline(
         userId: Long,
         sessionId: String,
@@ -87,7 +92,6 @@ class OnlinePresenceService(
      * stamped at [lastSeen], the dead replica's last refresh: "seen a minute
      * ago" of someone gone since the crash would be wrong.
      */
-    @Transactional
     fun pruneSession(
         replicaId: String,
         userId: Long,
@@ -110,10 +114,24 @@ class OnlinePresenceService(
     ): Long? =
         redisTemplate.runScript(
             REMOVE,
-            listOf(userKey(userId), Replica.markKey(replicaId)),
+            listOf(userKey(userId), Replica.markKey(replicaId), DEPARTING_KEY),
             member(replicaId, sessionId),
             if (onlyIfDead) "1" else "0",
+            Instant.now(clock).toEpochMilli().toString(),
+            userId.toString(),
         )
+
+    /** [userId]'s departure is fully handled: their grace windows are armed. */
+    fun departed(userId: Long) {
+        val _ = redisTemplate.runScript(DEPARTED, listOf(DEPARTING_KEY), userId.toString())
+    }
+
+    /** The users whose departure, recorded before [at], is not handled yet. */
+    fun departuresBefore(at: Instant): List<Long> =
+        redisTemplate
+            .runScript(DEPARTURES, listOf(DEPARTING_KEY), at.toEpochMilli().toString())
+            .orEmpty()
+            .mapNotNull { it.toString().toLongOrNull() }
 
     /**
      * Whether [userId] has a live session right now.
@@ -165,8 +183,15 @@ class OnlinePresenceService(
                     .count(SCAN_BATCH)
                     .build(),
             ).use { keys -> keys.asSequence().toList() }
-            .filter { key -> redisTemplate.runScript(SWEEP, listOf(key)) == 1L }
-            .mapNotNull { it.removePrefix(KEY_PREFIX).toLongOrNull() }
+            .mapNotNull { key -> key.removePrefix(KEY_PREFIX).toLongOrNull()?.let { key to it } }
+            .filter { (key, userId) ->
+                redisTemplate.runScript(
+                    SWEEP,
+                    listOf(key, DEPARTING_KEY),
+                    Instant.now(clock).toEpochMilli().toString(),
+                    userId.toString(),
+                ) == 1L
+            }.map { (_, userId) -> userId }
 
     /**
      * When [userId] was last known to be connected, or null if never.
@@ -240,6 +265,7 @@ class OnlinePresenceService(
     companion object {
         private const val KEY_PREFIX = "presence:online:"
         private const val ACTIVITY_KEY = "presence:activity"
+        private const val DEPARTING_KEY = "presence:departing"
         private const val SCAN_BATCH = 500L
 
         private const val ARRIVED = 1L
@@ -267,20 +293,28 @@ class OnlinePresenceService(
             )
 
         /**
-         * KEYS set, the member's replica's mark; ARGV member, only-if-dead.
-         * -1 refused (the replica is alive), 0 absent, 1 removed, 2 removed
-         * and the set is empty: the user left.
+         * KEYS set, the member's replica's mark, departing; ARGV member,
+         * only-if-dead, now, user. -1 refused (the replica is alive), 0
+         * absent, 1 removed, 2 removed and the set is empty: the user left,
+         * and the departure is recorded.
          */
         private val REMOVE =
             RedisScript.of(
                 """
                 if ARGV[2] == '1' and redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
                 if redis.call('SREM', KEYS[1], ARGV[1]) == 0 then return 0 end
-                if redis.call('SCARD', KEYS[1]) == 0 then return 2 end
+                if redis.call('SCARD', KEYS[1]) == 0 then
+                  redis.call('ZADD', KEYS[3], ARGV[3], ARGV[4])
+                  return 2
+                end
                 return 1
                 """.trimIndent(),
                 Long::class.java,
             )
+
+        private val DEPARTED = RedisScript.of("return redis.call('ZREM', KEYS[1], ARGV[1])", Long::class.java)
+
+        private val DEPARTURES = RedisScript.of("return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1])", List::class.java)
 
         /** KEYS set; ARGV mark prefix, whether untagged members count. 1 when a member is alive. */
         private val LIVE =
@@ -310,7 +344,11 @@ class OnlinePresenceService(
                 List::class.java,
             )
 
-        /** KEYS set. Removes the members that name no replica; 1 when that emptied the set. */
+        /**
+         * KEYS set, departing; ARGV now, user. Removes the members that name
+         * no replica; 1 when that emptied the set, and the departure is
+         * recorded.
+         */
         private val SWEEP =
             RedisScript.of(
                 """
@@ -318,7 +356,10 @@ class OnlinePresenceService(
                 for _, m in ipairs(redis.call('SMEMBERS', KEYS[1])) do
                   if not string.match(m, $TAGGED) then removed = removed + redis.call('SREM', KEYS[1], m) end
                 end
-                if removed > 0 and redis.call('SCARD', KEYS[1]) == 0 then return 1 end
+                if removed > 0 and redis.call('SCARD', KEYS[1]) == 0 then
+                  redis.call('ZADD', KEYS[2], ARGV[1], ARGV[2])
+                  return 1
+                end
                 return 0
                 """.trimIndent(),
                 Long::class.java,

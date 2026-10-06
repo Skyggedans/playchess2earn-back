@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -58,14 +59,21 @@ class SessionPresence(
         sessionId: String,
         principal: UserPrincipal?,
     ) {
-        sessions.open(sessionId, principal)
+        if (!sessions.open(sessionId, principal)) {
+            log.info("Session {} closed before its CONNECTED was handled: nothing to hold", sessionId)
+
+            return
+        }
 
         val _ = sessions.whileOpen(sessionId, ::register)
     }
 
     /** A session closed: let it go here first, then close everything it had in Redis. */
     fun disconnected(sessionId: String) {
-        val userId = sessions.close(sessionId)?.userId ?: replica.sessionsOf(replica.id)[sessionId]
+        val held = sessions.close(sessionId, clock.instant())
+        // Not held: its CONNECTED was never handled here, or its close is a
+        // repeat. Its index entry, if any, says whose it was.
+        val userId = if (held != null) held.userId else replica.sessionUser(replica.id, sessionId)
 
         val _ = close(replica.id, sessionId, userId, clock.instant(), onlyIfDead = false)
     }
@@ -126,10 +134,14 @@ class SessionPresence(
     )
     fun sweep() {
         val _ = replica.refresh()
+        val lapsed = replica.takeLapse()
 
         step("prune", ::pruneDead)
-        step("reconcile", ::reconcile)
+        step("reconcile") { reconcile(restoreAll = lapsed) }
+        step("departures", ::retryDepartures)
         step("legacy sweep", ::sweepLegacy)
+
+        sessions.purgeClosed(clock.instant().minus(TOMBSTONE_KEPT))
     }
 
     private fun pruneDead() {
@@ -156,7 +168,13 @@ class SessionPresence(
         }
     }
 
-    private fun reconcile() {
+    /**
+     * Holds Redis to what this replica really holds. [restoreAll] after its
+     * mark had lapsed: a prune by another replica may have stopped half-way,
+     * the audience gone and the member and index entry left, and nothing
+     * would look missing.
+     */
+    private fun reconcile(restoreAll: Boolean) {
         // The index first, the sessions held after it: a session is held
         // before it is indexed, so an entry whose session is not held is
         // one that closed.
@@ -174,12 +192,31 @@ class SessionPresence(
         val missing = onlinePresenceService.missingSessions(players.filterKeys { it in indexed })
 
         held
-            .filter { it.sessionId !in indexed || it.sessionId in missing }
+            .filter { restoreAll || it.sessionId !in indexed || it.sessionId in missing }
             .forEach { session ->
                 log.info("Session {} is held here but was missing from presence: writing it back", session.sessionId)
 
                 val _ = guarded("session ${session.sessionId}") { sessions.whileOpen(session.sessionId, ::restore) }
             }
+    }
+
+    /**
+     * Arms the windows of every departure a failure left unhandled: the
+     * database or Redis away when [wentOffline] ran, or the replica gone
+     * right after the removal. Only once a departure is old enough that its
+     * first attempt cannot still be running; a player back online by then
+     * needs no window.
+     */
+    private fun retryDepartures() {
+        onlinePresenceService.departuresBefore(clock.instant().minus(DEPARTURE_RETRY_AFTER)).forEach { userId ->
+            if (onlinePresenceService.isOnline(userId)) {
+                onlinePresenceService.departed(userId)
+            } else {
+                log.info("Player {} left without their grace windows armed: arming them now", userId)
+
+                wentOffline(userId)
+            }
+        }
     }
 
     private fun sweepLegacy() {
@@ -193,6 +230,8 @@ class SessionPresence(
 
                 throw e
             }
+
+        replica.legacySweepDone()
 
         log.info("Swept the presence written before EG-504: {} player(s) it held online went offline", gone.size)
 
@@ -286,12 +325,17 @@ class SessionPresence(
         return forgotten
     }
 
-    /** The removal is done and cannot be taken back: one player's failure must not cost the next one theirs. */
+    /**
+     * The removal is done and cannot be taken back: one player's failure must
+     * not cost the next one theirs, and the departure stays recorded until
+     * its windows are armed, for [retryDepartures].
+     */
     private fun wentOffline(userId: Long) {
         try {
             gamePresenceService.playerWentOffline(userId)
+            onlinePresenceService.departed(userId)
         } catch (e: Exception) {
-            log.warn("Player {} went offline, but their grace windows could not be armed: {}", userId, e.message)
+            log.warn("Player {} went offline, but their grace windows could not be armed yet: {}", userId, e.message)
         }
     }
 
@@ -332,6 +376,12 @@ class SessionPresence(
     }
 
     private companion object {
+        /** How long a departure's first attempt is given before the sweep arms its windows. */
+        val DEPARTURE_RETRY_AFTER: Duration = Duration.ofSeconds(30)
+
+        /** How long a closed session's id is kept, against a CONNECTED handled after its close. */
+        val TOMBSTONE_KEPT: Duration = Duration.ofMinutes(10)
+
         /** Where a board's audience subscribes: only the board page does. */
         val BOARD_AUDIENCE = Regex("/topic/game/([^/]+)/spectators")
 

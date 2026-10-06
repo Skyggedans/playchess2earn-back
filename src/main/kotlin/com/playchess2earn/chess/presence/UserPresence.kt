@@ -7,6 +7,8 @@ import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 /**
@@ -42,7 +44,14 @@ interface UserPresenceRepository : JpaRepository<UserPresence, Long> {
      * `findById`-then-`save` race would either lose an update or fail on the
      * primary key. `greatest` keeps the newer of the two stamps whichever order
      * they land in.
+     *
+     * In a transaction of its own (EG-504): the arrival or departure it dates
+     * is a Redis call that cannot be taken back, and a refused statement marks
+     * the transaction it runs in rollback-only even when the exception is
+     * caught. Run in the caller's, it made that caller's commit throw after
+     * Redis had already said "last", and the departure was lost.
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Modifying
     @Query(
         value = """

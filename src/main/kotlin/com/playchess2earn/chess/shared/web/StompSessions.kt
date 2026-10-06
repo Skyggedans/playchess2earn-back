@@ -2,6 +2,7 @@ package com.playchess2earn.chess.shared.web
 
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import org.springframework.stereotype.Component
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -17,6 +18,12 @@ import java.util.concurrent.ConcurrentHashMap
  * write finds the session open or writes nothing, and a close waits for a
  * write already in progress, so nothing is ever written for a session after
  * its cleanup has begun.
+ *
+ * A closed session leaves a tombstone, kept for a while ([purgeClosed]): in
+ * relay mode the CONNECTED event is published on the outbound thread, and the
+ * socket can close on its own thread meanwhile. A CONNECTED handled after its
+ * own DISCONNECT would otherwise hold the session again, for good. Session ids
+ * are never reused, so a tombstone refuses nothing else.
  */
 @Component
 class StompSessions {
@@ -34,14 +41,24 @@ class StompSessions {
         internal var closed = false
     }
 
-    private val held = ConcurrentHashMap<String, Held>()
+    private class Closed(
+        val at: Instant,
+    )
 
-    /** Records [sessionId] as held, by [principal] or by a guest. */
+    /** Each session id: [Held] while open, [Closed] for a while after. */
+    private val entries = ConcurrentHashMap<String, Any>()
+
+    /**
+     * Records [sessionId] as held, by [principal] or by a guest. False when it
+     * has already closed: its CONNECTED came after its DISCONNECT.
+     */
     fun open(
         sessionId: String,
         principal: UserPrincipal?,
-    ) {
-        held[sessionId] = Held(sessionId, principal)
+    ): Boolean {
+        val previous = entries.putIfAbsent(sessionId, Held(sessionId, principal))
+
+        return previous == null || previous is Held
     }
 
     /** Runs [write] under the session's lock if it is still open; null, and nothing run, if not. */
@@ -49,25 +66,30 @@ class StompSessions {
         sessionId: String,
         write: (Held) -> T,
     ): T? {
-        val session = held[sessionId] ?: return null
+        val session = entries[sessionId] as? Held ?: return null
 
         synchronized(session) {
             return if (session.closed) null else write(session)
         }
     }
 
-    /** Forgets [sessionId], once any write in progress for it is done. */
-    fun close(sessionId: String): Held? {
-        val session = held.remove(sessionId) ?: return null
+    /** Forgets [sessionId], once any write in progress for it is done, and leaves its tombstone. */
+    fun close(
+        sessionId: String,
+        at: Instant,
+    ): Held? {
+        val session = entries.put(sessionId, Closed(at)) as? Held ?: return null
 
         synchronized(session) { session.closed = true }
 
         return session
     }
 
-    /** The ids of the sessions held now. */
-    fun ids(): Set<String> = held.keys.toSet()
+    /** Drops the tombstones of sessions closed before [before]. */
+    fun purgeClosed(before: Instant) {
+        val _ = entries.values.removeIf { it is Closed && it.at.isBefore(before) }
+    }
 
     /** The sessions held now. */
-    fun all(): List<Held> = held.values.toList()
+    fun all(): List<Held> = entries.values.filterIsInstance<Held>()
 }
