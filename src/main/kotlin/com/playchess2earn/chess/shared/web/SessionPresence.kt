@@ -70,6 +70,19 @@ class SessionPresence(
         val _ = close(replica.id, sessionId, userId, clock.instant(), onlyIfDead = false)
     }
 
+    /** Skeleton (EG-504): the tests come first. */
+    fun joinAudience(
+        sessionId: String,
+        subscriptionId: String,
+        destination: String,
+    ) = Unit
+
+    /** Skeleton (EG-504): the tests come first. */
+    fun leftAudience(
+        sessionId: String,
+        subscriptionId: String,
+    ) = Unit
+
     /**
      * Prunes the dead replicas' sessions, reconciles this one's, and sweeps
      * the presence written before EG-504.

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
@@ -164,12 +165,14 @@ class GameViewerCountServiceTest {
     }
 
     @Test
-    fun presenceLeftByACrashedNodeIsGivenAnExpiry() {
+    fun aJoinRefreshesNoExpiry() {
+        // The TTL was the safety net for a node that died without a
+        // DISCONNECT, and every join refreshed it, ghosts' included (EG-504).
+        // The replicas' sweep is what clears a dead node's viewers now.
         val service = service()
 
         service.join("g1", "sess-a", "sub-1")
 
-        verify(redisTemplate).expire("viewers:room:g1", 6L, TimeUnit.HOURS)
-        verify(redisTemplate).expire("viewers:session:sess-a", 6L, TimeUnit.HOURS)
+        verify(redisTemplate, never()).expire(anyString(), anyLong(), nn(any(TimeUnit::class.java)))
     }
 }
