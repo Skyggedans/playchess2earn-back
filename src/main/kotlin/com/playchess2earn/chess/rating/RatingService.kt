@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.Instant
@@ -231,8 +232,11 @@ class RatingService(
      * moves a player's money before it writes their users row, which a
      * settlement does in the other order: taking this first keeps the two in
      * one order instead of a deadlock.
+     *
+     * Only inside the caller's transaction: a lock taken in one of its own
+     * would be let go before anything it was taken for.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     fun lockPlayers(vararg players: User) {
         userRepository.lockInIdOrder(players.map { requireNotNull(it.id) { "a locked player has no id" } })
         players.forEach { val _ = userRepository.refreshed(it) }

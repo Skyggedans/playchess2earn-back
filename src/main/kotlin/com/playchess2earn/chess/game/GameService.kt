@@ -511,6 +511,10 @@ class GameService(
         absent: GameSide,
         reason: GameConclusionReason,
     ) {
+        // Both stakes move before the absent player's users row is written; a
+        // rating settlement locks that row before it moves money (EG-508).
+        lockPlayers(game)
+
         val settled =
             if (game.lobby.type == GameType.TOURNAMENT) {
                 forfeitPairing(game, absent, reason)
@@ -1653,6 +1657,10 @@ class GameService(
 
         if (!game.status.isInProgress) return AbandonOutcome.SKIPPED
 
+        // Both stakes move before the abandoner's users row is written; a
+        // rating settlement locks that row before it moves money (EG-508).
+        lockPlayers(game)
+
         cleanUp(game)
 
         // Decided before the save: the merge writes the CANCEL copy onto this very
@@ -2298,6 +2306,19 @@ class GameService(
             // money moved, and updatedAt drifts with every later write.
             settledAt = Date(),
         )
+    }
+
+    /**
+     * Takes the lock a rating settlement takes on [game]'s players
+     * ([RatingService.lockPlayers]), for a path that moves their money before
+     * it writes their users row. A settlement of either player locks the row
+     * first and moves money after; in the other order the two could each hold
+     * what the other wants next, and Postgres would fail one of them.
+     */
+    private fun lockPlayers(game: Game) {
+        val players = listOfNotNull(game.lobby.whitePlayer, game.lobby.blackPlayer)
+
+        if (players.isNotEmpty()) ratingService.lockPlayers(*players.toTypedArray())
     }
 
     /**
