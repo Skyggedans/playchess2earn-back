@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.rating
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
@@ -101,6 +102,7 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    @GameRule("GR-SCORE-12")
     fun `two rated games of one player that end at once both count, the second from the rating the first left`() {
         val ann = player("ann")
         val bob = player("bob")

@@ -87,6 +87,7 @@ frozen client, not a rule of the game).
 | GR-SCORE-09 | Each round keeps what it settled for: the rematch that opens the next round clears the game's settlement, never the round's, and a verdict refunds the round its case names (a case opened before cases named their round: the latest that settled). | GameServiceRoundSettlementTest#a round that settles keeps what it settled for | — |
 | GR-SCORE-10 | A draw credits neither side: every total — the series score and both head-to-head rows, this match and all meetings — counts wins only. | GameServiceSeriesScoreTest#a draw credits neither side | head_to_head_test.dart · `both totals are wins, whole numbers, and a drawn board adds to neither` |
 | GR-SCORE-11 | A round won by a player a fair-play verdict found guilty counts in neither the series score nor head-to-head, and stays listed with a mark; overturned on appeal, it counts again. | RoundAnnulmentServiceTest#a round won by a player found guilty counts nowhere until the verdict is overturned | head_to_head_test.dart · `an annulled round stays listed with its mark, and counts in neither total` |
+| GR-SCORE-12 | Two rated games of one player that end at the same moment both count: the category counts both, and the second is settled from the rating the first left. | RatingSettlementRaceTest#two rated games of one player that end at once both count, the second from the rating the first left | — |
 
 ## Frames
 
