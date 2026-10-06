@@ -9,6 +9,7 @@ import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
+import com.playchess2earn.chess.shared.chess.GameCategory
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -24,8 +25,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyDouble
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -217,7 +220,7 @@ class GameServiceFirstMoveTest {
         verify(moneyService).takeCommission(alice)
         verify(moneyService, never()).takeCommission(bob)
         verify(reputationPort).recordLeftGame("alice", GAME)
-        verifyNoInteractions(ratingService)
+        verifyNothingRated()
     }
 
     @Test
@@ -230,6 +233,26 @@ class GameServiceFirstMoveTest {
         verify(moneyService).takeCommission(bob)
         verify(moneyService, never()).takeCommission(alice)
         verify(reputationPort).recordLeftGame("bob", GAME)
+    }
+
+    /**
+     * A void moves both stakes and only then writes the absent player's users
+     * row, with the reputation hit. A rating settlement of either player locks
+     * their users row first and moves their money after. Taking that same lock
+     * before any money moves keeps the two in one order: one waits for the
+     * other instead of each holding what the other wants (EG-508).
+     */
+    @Test
+    fun `a void locks both players before any money moves`() {
+        dueBoard(board(GameStatus.START, deadline = past()))
+
+        service.checkFirstMoveDeadline(GAME)
+
+        val order = inOrder(ratingService, moneyService)
+
+        order.verify(ratingService).lockPlayers(alice, bob)
+        order.verify(moneyService).cancelReserve(GAME)
+        order.verify(moneyService).takeCommission(alice)
     }
 
     @Test
@@ -252,7 +275,7 @@ class GameServiceFirstMoveTest {
         verify(moneyService, never()).cancelReserve(anyString())
         verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
         verify(reputationPort).recordLeftGame("alice", GAME)
-        verifyNoInteractions(ratingService)
+        verifyNothingRated()
     }
 
     @Test
@@ -421,6 +444,16 @@ class GameServiceFirstMoveTest {
             authentication,
             GAME,
             StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.REVERT_MOVE),
+        )
+    }
+
+    private fun verifyNothingRated() {
+        verify(ratingService, never()).settle(
+            nn(any(User::class.java)),
+            nn(any(User::class.java)),
+            nn(any(GameCategory::class.java)),
+            anyDouble(),
+            anyString(),
         )
     }
 

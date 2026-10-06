@@ -283,6 +283,26 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
     }
 
     /**
+     * Whether the headline needs writing is asked of the row, not of the User
+     * the settlement was handed: that one was loaded before it, and the row may
+     * have moved since.
+     */
+    @Test
+    fun `the headline is compared with the row, not with the player the settlement was handed`() {
+        val bob = player("bob")
+        val headline = Glicko2.update(NEWCOMER, NEWCOMER, 1.0).rating.roundToInt()
+        // Loaded holding the very headline this game gives her...
+        val ann = player("ann", rating = headline)
+
+        // ...while the row has moved on since.
+        JdbcTemplate(dataSource).update("update users set rating = 1700 where id = ?", ann.id)
+
+        inTransaction { win(ann, bob, "eg508-a") }
+
+        assertThat(headlineOf(ann)).isEqualTo(headline)
+    }
+
+    /**
      * The frame a game ending publishes, and the games_cache entry beside it,
      * are mapped from the lobby's seated players in the settling transaction.
      * Whatever writes the headline has to leave those instances holding it.
