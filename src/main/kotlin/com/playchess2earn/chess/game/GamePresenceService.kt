@@ -39,44 +39,78 @@ class GamePresenceService(
 
     private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
 
-    /** Arms a grace window in every live game this player is in. */
+    /**
+     * Arms a grace window in every live game this player is in.
+     *
+     * Every window first, every frame after (EG-504). With the broker down a
+     * push throws where it is made (EG-509), and a window that waited behind
+     * it was never armed: the player was gone, and nothing would forfeit
+     * them. The caller cannot retry either, since the session that made
+     * this the player's departure is already gone.
+     */
     fun playerWentOffline(userId: Long) {
         if (!properties.enabled) return
 
         val deadline = System.currentTimeMillis() + properties.grace.toMillis()
+        val games = liveGamesOf(userId)
 
-        liveGamesOf(userId).forEach { (gameId, side) ->
+        games.forEach { (gameId, side) ->
             redisTemplate.opsForHash<String, Any>().put(gameKey(gameId), side.name, deadline.toString())
             redisTemplate.expire(gameKey(gameId), TTL_HOURS, TimeUnit.HOURS)
 
             armEarliestDeadline(gameId)
-            broadcast(gameId)
 
             log.info("Player {} went offline in game {} as {}, forfeits at {}", userId, gameId, side, deadline)
         }
+
+        games.forEach { (gameId, _) -> broadcastQuietly(gameId) }
     }
 
-    /** Disarms this player's grace window wherever it is running. */
+    /** Disarms this player's grace window wherever it is running; every window first, as above. */
     fun playerCameOnline(userId: Long) {
         if (!properties.enabled) return
 
-        liveGamesOf(userId).forEach { (gameId, side) ->
-            val removed = redisTemplate.opsForHash<String, Any>().delete(gameKey(gameId), side.name)
+        val disarmed =
+            liveGamesOf(userId).filter { (gameId, side) ->
+                val removed = redisTemplate.opsForHash<String, Any>().delete(gameKey(gameId), side.name)
 
-            armEarliestDeadline(gameId)
+                armEarliestDeadline(gameId)
 
-            if (removed > 0) {
-                broadcast(gameId)
-                log.info("Player {} is back online in game {} as {}", userId, gameId, side)
+                if (removed > 0) log.info("Player {} is back online in game {} as {}", userId, gameId, side)
+
+                removed > 0
             }
-        }
+
+        disarmed.forEach { (gameId, _) -> broadcastQuietly(gameId) }
     }
 
-    /** Skeleton (EG-504): the tests come first. */
+    /**
+     * Whether the player on [side] of [game] is connected again, standing
+     * their window down if so: the forfeit's last look, taken under its claim
+     * (EG-504).
+     *
+     * Whatever armed the window -- a "came online" lost in a race, a window
+     * armed while another session still held the player -- a connected player
+     * is not forfeited. A session on a replica that is gone does not count.
+     * The seat is this round's: seats swap every round of a series (EG-501).
+     */
     fun cameBack(
         game: Game,
         side: GameSide,
-    ): Boolean = false
+    ): Boolean {
+        val player = if (side == GameSide.WHITE) game.lobby.whitePlayer else game.lobby.blackPlayer
+        val userId = player?.id ?: return false
+
+        if (!onlinePresenceService.isOnline(userId)) return false
+
+        redisTemplate.opsForHash<String, Any>().delete(gameKey(game.id), side.name)
+        armEarliestDeadline(game.id)
+        broadcastQuietly(game.id)
+
+        log.info("Player {} is connected again in game {} as {}: their window stands down", userId, game.id, side)
+
+        return true
+    }
 
     /**
      * The sides currently offline in [gameId], with the epoch ms they forfeit at.
@@ -140,6 +174,15 @@ class GamePresenceService(
         eventPublisher.publishEvent(
             StompSendEvent(String.format(TOPIC_GAME_ID_PRESENCE, gameId), snapshot(gameId)),
         )
+    }
+
+    /** A frame that cannot go out costs the table a stale dot, never a window. */
+    private fun broadcastQuietly(gameId: String) {
+        try {
+            broadcast(gameId)
+        } catch (e: Exception) {
+            log.warn("Unable to publish presence for game {}: {}", gameId, e.message)
+        }
     }
 
     /**

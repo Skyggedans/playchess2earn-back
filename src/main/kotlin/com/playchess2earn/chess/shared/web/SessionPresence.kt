@@ -6,10 +6,41 @@ import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.shared.replica.Replica
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
+import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Instant
 
-/** Presence of the sessions this replica holds, and of the dead replicas' (EG-504). Skeleton: the tests come first. */
+/**
+ * The presence of every STOMP session: of the ones this replica holds, and of
+ * the ones a dead replica left behind (EG-504).
+ *
+ * A session used to leave presence only when its replica handled its
+ * DISCONNECT. A replica killed without a graceful shutdown handles none, so its
+ * sessions stayed in their players' sets for good, and a player's last real
+ * disconnect read as "another session is still open": no grace window, no
+ * presence frame, no forfeit (GR-PRES-04). Every [sweep] now
+ *
+ *  - prunes the sessions of each dead replica (its mark lapsed) the way a
+ *    DISCONNECT would have closed them;
+ *  - reconciles this replica's own: a session Redis lists as held here that it
+ *    no longer holds is closed -- a disconnect whose handling failed half-way,
+ *    with the broker down (EG-509) -- and a session it holds that Redis has lost
+ *    is written back -- pruned while this replica's mark had lapsed;
+ *  - once, after the transition, sweeps the members written before EG-504.
+ *
+ * Closing a session is the same steps wherever it starts, so a crash's
+ * departure is a departure like any other: the grace window opens from the
+ * moment it is found (owner decision), the frame goes out, last seen is
+ * stamped. Here because this is where presence, the games and the audience
+ * meet, as in [WebSocketEventListener]: `presence` must never call `game` or
+ * `spectator`, which already depend on it.
+ *
+ * The sweep is not locked cluster-wide (ShedLock would not make it run once
+ * per period anyway, EG-530): every removal reports its transition to exactly
+ * one caller, so both replicas may sweep at once.
+ */
 @Component
 class SessionPresence(
     private val replica: Replica,
@@ -20,12 +51,208 @@ class SessionPresence(
     private val gameViewerCountService: GameViewerCountService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(SessionPresence::class.java)
+
+    /** A session's CONNECTED went out: hold it, index it, count its player in. */
     fun connected(
         sessionId: String,
         principal: UserPrincipal?,
-    ) = Unit
+    ) {
+        sessions.open(sessionId, principal)
 
-    fun disconnected(sessionId: String) = Unit
+        val _ = sessions.whileOpen(sessionId, ::register)
+    }
 
-    fun sweep() = Unit
+    /** A session closed: let it go here first, then close everything it had in Redis. */
+    fun disconnected(sessionId: String) {
+        val userId = sessions.close(sessionId)?.userId ?: replica.sessionsOf(replica.id)[sessionId]
+
+        val _ = close(replica.id, sessionId, userId, clock.instant(), onlyIfDead = false)
+    }
+
+    /**
+     * Prunes the dead replicas' sessions, reconciles this one's, and sweeps
+     * the presence written before EG-504.
+     *
+     * Its own mark first: a replica that missed refreshes must not find itself
+     * among the dead, nor be pruned by the others while it sweeps.
+     */
+    @Scheduled(
+        fixedDelayString = "\${presence.replica.sweep-every:PT12S}",
+        initialDelayString = "\${presence.replica.sweep-every:PT12S}",
+    )
+    fun sweep() {
+        val _ = replica.refresh()
+
+        step("prune", ::pruneDead)
+        step("reconcile", ::reconcile)
+        step("legacy sweep", ::sweepLegacy)
+    }
+
+    private fun pruneDead() {
+        replica.deadReplicas().forEach { (deadId, lastAlive) ->
+            val held = replica.sessionsOf(deadId)
+
+            if (held.isNotEmpty()) log.info("Replica {} is gone, last alive at {}: closing its {} session(s)", deadId, lastAlive, held.size)
+
+            for ((sessionId, userId) in held) {
+                // Alive after all: a pause, not a crash. It keeps what is left.
+                // Checked before each session as well as inside each Lua step,
+                // since the audience steps are not Lua.
+                if (replica.isAlive(deadId)) return@forEach
+
+                val closed =
+                    guarded("session $sessionId of replica $deadId") {
+                        close(deadId, sessionId, userId, lastAlive, onlyIfDead = true)
+                    }
+
+                if (closed == false) return@forEach
+            }
+
+            val _ = replica.forgetIfEmpty(deadId)
+        }
+    }
+
+    private fun reconcile() {
+        // The index first, the sessions held after it: a session is held
+        // before it is indexed, so an entry whose session is not held is
+        // one that closed.
+        val indexed = replica.sessionsOf(replica.id)
+        val held = sessions.all()
+        val heldIds = held.map { it.sessionId }.toSet()
+
+        (indexed.keys - heldIds).forEach { sessionId ->
+            log.info("Session {} is closed but was still in presence: closing it now", sessionId)
+
+            val _ = guarded("session $sessionId") { close(replica.id, sessionId, indexed[sessionId], clock.instant(), onlyIfDead = false) }
+        }
+
+        val players = held.mapNotNull { session -> session.userId?.let { session.sessionId to it } }.toMap()
+        val missing = onlinePresenceService.missingSessions(players.filterKeys { it in indexed })
+
+        held
+            .filter { it.sessionId !in indexed || it.sessionId in missing }
+            .forEach { session ->
+                log.info("Session {} is held here but was missing from presence: writing it back", session.sessionId)
+
+                val _ = guarded("session ${session.sessionId}") { sessions.whileOpen(session.sessionId, ::register) }
+            }
+    }
+
+    private fun sweepLegacy() {
+        if (!replica.claimLegacySweep()) return
+
+        val gone =
+            try {
+                onlinePresenceService.sweepUntagged()
+            } catch (e: Exception) {
+                replica.releaseLegacySweep()
+
+                throw e
+            }
+
+        log.info("Swept the presence written before EG-504: {} player(s) it held online went offline", gone.size)
+
+        gone.forEach(::wentOffline)
+    }
+
+    /**
+     * Indexes [session], then counts its player in: the index entry is
+     * written before anything else of a session's, so a crash in between
+     * leaves nothing the prune cannot find.
+     */
+    private fun register(session: StompSessions.Held) {
+        replica.registerSession(session.sessionId, session.userId)
+
+        val userId = session.userId ?: return
+
+        // Only the transition matters: a second tab opening is not a player
+        // coming back from a dropped connection.
+        if (onlinePresenceService.markOnline(userId, session.sessionId)) cameOnline(userId)
+    }
+
+    /**
+     * Closes a session, the way a DISCONNECT does: one closed here, one a dead
+     * replica held, or one whose own close failed half-way.
+     *
+     * The audience first, the player's member next, the index entry last, so
+     * a failure anywhere leaves the session indexed and the next sweep
+     * finishes it. With [onlyIfDead] each Lua step checks, in the same call,
+     * that [replicaId] is still dead.
+     *
+     * Returns false when [replicaId] turned out to be alive.
+     */
+    private fun close(
+        replicaId: String,
+        sessionId: String,
+        userId: Long?,
+        at: Instant,
+        onlyIfDead: Boolean,
+    ): Boolean {
+        spectatorPresenceService.leaveSession(sessionId)
+
+        val rooms = gameViewerCountService.leaveSession(sessionId)
+
+        val left =
+            when {
+                userId == null -> false
+                onlyIfDead -> onlinePresenceService.pruneSession(replicaId, userId, sessionId, at) ?: return false
+                else -> onlinePresenceService.markOffline(userId, sessionId)
+            }
+
+        // Their last session: only then is the player actually gone from the
+        // table, and only then does a grace window start running.
+        if (left && userId != null) wentOffline(userId)
+
+        val forgotten = replica.forgetSession(replicaId, sessionId, onlyIfDead)
+
+        rooms.mapNotNull(gameViewerCountService::gameIdOf).distinct().forEach(::announceAudience)
+
+        return forgotten
+    }
+
+    /** The removal is done and cannot be taken back: one player's failure must not cost the next one theirs. */
+    private fun wentOffline(userId: Long) {
+        try {
+            gamePresenceService.playerWentOffline(userId)
+        } catch (e: Exception) {
+            log.warn("Player {} went offline, but their grace windows could not be armed: {}", userId, e.message)
+        }
+    }
+
+    private fun cameOnline(userId: Long) {
+        try {
+            gamePresenceService.playerCameOnline(userId)
+        } catch (e: Exception) {
+            log.warn("Player {} came online, but their grace windows could not be stood down: {}", userId, e.message)
+        }
+    }
+
+    /** Best-effort, as in [WebSocketEventListener]: a stale number on a panel, never a lost close. */
+    private fun announceAudience(gameId: String) {
+        try {
+            spectatorPresenceService.publishAudience(gameId)
+        } catch (e: Exception) {
+            log.info("Unable to publish audience for game {}: {}", gameId, e.message)
+        }
+    }
+
+    private fun <T> guarded(
+        what: String,
+        block: () -> T,
+    ): T? =
+        try {
+            block()
+        } catch (e: Exception) {
+            log.warn("Presence sweep: {} failed, the next sweep retries it: {}", what, e.toString())
+
+            null
+        }
+
+    private fun step(
+        name: String,
+        block: () -> Unit,
+    ) {
+        val _ = guarded(name, block)
+    }
 }

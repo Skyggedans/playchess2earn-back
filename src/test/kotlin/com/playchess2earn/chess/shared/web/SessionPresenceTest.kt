@@ -212,6 +212,10 @@ class SessionPresenceTest : RedisTest() {
 
         verify(b.games).playerWentOffline(8L)
         assertThat(b.online.isOnline(8L)).isFalse()
+        // The removal was done and cannot be taken back: the session is closed
+        // all the same, and the dead replica struck off in the same sweep.
+        assertThat(b.replica.sessionsOf(a.replica.id)).isEmpty()
+        assertThat(b.replica.deadReplicas()).isEmpty()
     }
 
     @Test

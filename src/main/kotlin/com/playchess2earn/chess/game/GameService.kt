@@ -353,9 +353,9 @@ class GameService(
      * that is what it is: the disconnected player stopped playing.
      *
      * Same multi-instance discipline as [checkGameTimers]: a short-lived Redis
-     * claim so only one node transitions the game, and a re-read of the presence
-     * state under the claim so a player who reconnected in the meantime is not
-     * forfeited by a stale scan entry.
+     * claim so only one node transitions the game, and a last look at the
+     * player's sessions under the claim so a player who reconnected in the
+     * meantime is not forfeited by a stale window.
      */
     @Transactional
     fun checkDisconnectDeadline(gameId: String) {
@@ -399,6 +399,17 @@ class GameService(
         }
 
         val offlineSide = due.key
+
+        // The last look, under the claim (EG-504): a player connected again
+        // keeps the game, whatever armed the window -- a "came online" lost
+        // in a race, or a window armed while another session still held them.
+        // The claim goes too, or the other side's window, if due, would wait
+        // out its TTL.
+        if (gamePresenceService.cameBack(loaded, offlineSide)) {
+            redisTemplate.delete(claim)
+
+            return
+        }
 
         // Gone before both sides had moved: nothing was played, so there is no
         // game to lose. The round is voided against them, as a first move never

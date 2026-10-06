@@ -6,7 +6,6 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
-import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.puzzle.PuzzleQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
@@ -31,8 +30,8 @@ class WebSocketEventListener(
     private val runningGamesService: RunningGamesService,
     private val gameViewerCountService: GameViewerCountService,
     private val spectatorPresenceService: SpectatorPresenceService,
-    private val onlinePresenceService: OnlinePresenceService,
     private val gamePresenceService: GamePresenceService,
+    private val sessionPresence: SessionPresence,
     private val puzzleQueryService: PuzzleQueryService,
     private val tournamentQueryService: TournamentQueryService,
 ) {
@@ -212,16 +211,12 @@ class WebSocketEventListener(
                 sessionId,
                 event.user!!.name,
             )
+        }
 
-            val userId = userIdOf(event.user)
-
-            if (userId != null && sessionId != null) {
-                // Only the transition matters: a second tab opening is not a
-                // player coming back from a dropped connection.
-                if (onlinePresenceService.markOnline(userId, sessionId)) {
-                    gamePresenceService.playerCameOnline(userId)
-                }
-            }
+        // Every session, a guest's too: whatever presence it gets later, its
+        // replica must be able to find it (EG-504).
+        if (sessionId != null) {
+            sessionPresence.connected(sessionId, principalOf(event.user))
         }
 
         return sessionId
@@ -263,39 +258,26 @@ class WebSocketEventListener(
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
         val sessionId = stompAccessor.sessionId
 
-        spectatorPresenceService.leaveSession(sessionId)
-        gameViewerCountService
-            .leaveSession(sessionId)
-            .mapNotNull(gameViewerCountService::gameIdOf)
-            .forEach(::announceAudience)
-
         if (event.user != null) {
             log.info(
                 "Connection socket closed, session: {}, email: {}",
                 sessionId,
                 event.user!!.name,
             )
+        }
 
-            val userId = userIdOf(event.user)
-
-            if (userId != null && sessionId != null) {
-                // Their last session: only then is the player actually gone from
-                // the table, and only then does a grace window start running.
-                if (onlinePresenceService.markOffline(userId, sessionId)) {
-                    gamePresenceService.playerWentOffline(userId)
-                }
-            }
+        // The audience, the player's presence and the grace windows, closed
+        // the way the sweep closes a dead replica's sessions (EG-504).
+        if (sessionId != null) {
+            sessionPresence.disconnected(sessionId)
         }
 
         return sessionId
     }
 
-    /** The authenticated user's id behind a STOMP session, or null. */
-    private fun userIdOf(user: java.security.Principal?): Long? {
-        val principal = (user as? UsernamePasswordAuthenticationToken)?.principal
-
-        return (principal as? UserPrincipal)?.id
-    }
+    /** The authenticated user behind a STOMP session, or null for a guest. */
+    private fun principalOf(user: java.security.Principal?): UserPrincipal? =
+        (user as? UsernamePasswordAuthenticationToken)?.principal as? UserPrincipal
 
     private fun areUrlsEqual(
         destination: String,

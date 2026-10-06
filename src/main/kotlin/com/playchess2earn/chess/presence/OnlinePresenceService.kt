@@ -1,20 +1,34 @@
 package com.playchess2earn.chess.presence
 
 import com.playchess2earn.chess.shared.replica.Replica
+import com.playchess2earn.chess.shared.replica.runScript
 import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.data.redis.core.ScanOptions
+import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
-import java.util.concurrent.TimeUnit
 
 /**
  * Tracks which users are connected right now, derived from STOMP session
  * connect/disconnect (see WebSocketEventListener). One Redis SET per user holds
- * their live session ids, so multiple tabs count as one online user and the last
+ * their live sessions, so multiple tabs count as one online user and the last
  * tab closing marks them offline. Redis (not JVM memory) so presence is shared
- * across instances behind the load balancer; a TTL is the safety net for a node
- * that dies without emitting DISCONNECT.
+ * across instances behind the load balancer.
+ *
+ * Each member is `{replica id}|{session id}`: it names the [Replica] holding the
+ * session (EG-504). A replica that dies without a graceful shutdown never
+ * handles its sessions' DISCONNECT, and their members used to stay for good --
+ * a TTL on the set did not help, because every new session of the user
+ * refreshed it. Now the live replicas prune a dead one's members through its
+ * index, and the set has no TTL at all: one TTL covers every member at once, so
+ * a set kept alive by two tabs would expire with both inside, and the next
+ * close would read "last session" with a tab still open.
+ *
+ * Arriving and leaving are each one Lua call that changes the set and reads it
+ * in the same step, so of two sessions opening at once exactly one is the user
+ * arriving, and of two closing exactly one is the user leaving.
  *
  * Activity — the input to IDLE — is a separate, single sorted set keyed by time.
  * Deliberately not a second key family: [onlineUserIds] already pays for a
@@ -34,21 +48,17 @@ class OnlinePresenceService(
         userId: Long,
         sessionId: String,
     ): Boolean {
-        val key = userKey(userId)
+        val arrived = redisTemplate.runScript(ADD, listOf(userKey(userId)), member(replica.id, sessionId)) == ARRIVED
 
-        redisTemplate.opsForSet().add(key, sessionId)
-        redisTemplate.expire(key, TTL_HOURS, TimeUnit.HOURS)
-
-        // Stamped on the way in as well as on the way out. A node that dies
-        // without emitting DISCONNECT never stamps a departure, and the Redis
-        // key then expires silently — so without this the account's last
-        // sighting would be whenever it happened to disconnect cleanly last,
-        // which can be days before it was actually here.
-        stampLastSeen(userId)
+        // Stamped on the way in as well as on the way out. Without it, an
+        // account whose departure was never stamped -- its replica crashed
+        // and the prune could not -- would read as last seen whenever it
+        // last disconnected cleanly, which can be days before it was here.
+        stampLastSeen(userId, Instant.now(clock))
         // A session that has only just opened is activity in its own right.
         markActive(userId)
 
-        return (redisTemplate.opsForSet().size(key) ?: 0) <= 1
+        return arrived
     }
 
     /** Returns true when this was the user's last live session — they just went offline. */
@@ -59,30 +69,104 @@ class OnlinePresenceService(
     ): Boolean {
         // Redis auto-deletes the key once its set is empty, so a user with no
         // remaining sessions simply disappears from [onlineUserIds].
-        val key = userKey(userId)
+        val result = remove(replica.id, userId, sessionId, onlyIfDead = false)
 
-        redisTemplate.opsForSet().remove(key, sessionId)
-        stampLastSeen(userId)
+        stampLastSeen(userId, Instant.now(clock))
 
-        return (redisTemplate.opsForSet().size(key) ?: 0) == 0L
+        return result == LEFT
     }
 
-    /** Skeleton (EG-504): the tests come first. */
+    /**
+     * Removes the session [replicaId] held for [userId], once that replica is
+     * dead (EG-504): the departure its DISCONNECT never made.
+     *
+     * Returns true when it was the user's last session, false when another
+     * remains or another caller pruned it first, and null when the replica's
+     * mark turned out to be alive -- checked in the same call that removes, so
+     * a replica that refreshed in between keeps its session. The departure is
+     * stamped at [lastSeen], the dead replica's last refresh: "seen a minute
+     * ago" of someone gone since the crash would be wrong.
+     */
+    @Transactional
     fun pruneSession(
         replicaId: String,
         userId: Long,
         sessionId: String,
         lastSeen: Instant,
-    ): Boolean? = null
+    ): Boolean? {
+        val result = remove(replicaId, userId, sessionId, onlyIfDead = true)
 
-    /** Skeleton (EG-504): the tests come first. */
-    fun missingSessions(sessions: Map<String, Long>): Set<String> = emptySet()
+        if (result == REFUSED) return null
+        if (result != ABSENT) stampLastSeen(userId, lastSeen)
 
-    /** Skeleton (EG-504): the tests come first. */
-    fun sweepUntagged(): List<Long> = emptyList()
+        return result == LEFT
+    }
 
-    /** Whether [userId] has a live session right now. */
-    fun isOnline(userId: Long): Boolean = (redisTemplate.opsForSet().size(userKey(userId)) ?: 0) > 0L
+    private fun remove(
+        replicaId: String,
+        userId: Long,
+        sessionId: String,
+        onlyIfDead: Boolean,
+    ): Long? =
+        redisTemplate.runScript(
+            REMOVE,
+            listOf(userKey(userId), Replica.markKey(replicaId)),
+            member(replicaId, sessionId),
+            if (onlyIfDead) "1" else "0",
+        )
+
+    /**
+     * Whether [userId] has a live session right now.
+     *
+     * Only sessions of a replica whose mark is alive count, so a crash's ghost
+     * keeps nobody online even before the prune reaches it. A member written
+     * before EG-504 names no replica and counts as alive while
+     * [Replica.legacyAlive] says so.
+     */
+    fun isOnline(userId: Long): Boolean =
+        redisTemplate.runScript(
+            LIVE,
+            listOf(userKey(userId)),
+            Replica.MARK_PREFIX,
+            if (replica.legacyAlive()) "1" else "0",
+        ) == 1L
+
+    /**
+     * Which of [sessions] (session id → user id), all held by this replica,
+     * have no member in their user's set: pruned while this replica's mark had
+     * lapsed, or never written because the write failed.
+     */
+    fun missingSessions(sessions: Map<String, Long>): Set<String> {
+        if (sessions.isEmpty()) return emptySet()
+
+        val ordered = sessions.entries.toList()
+        val present =
+            redisTemplate
+                .runScript(
+                    HELD,
+                    ordered.map { userKey(it.value) },
+                    *ordered.map { member(replica.id, it.key) }.toTypedArray(),
+                ).orEmpty()
+
+        return ordered.filterIndexed { index, _ -> present.getOrNull(index) != 1L }.map { it.key }.toSet()
+    }
+
+    /**
+     * Removes every member that names no replica, written by a version before
+     * EG-504, and returns the users it took offline: their last member went
+     * with it. Run once, after the transition ([Replica.claimLegacySweep]).
+     */
+    fun sweepUntagged(): List<Long> =
+        redisTemplate
+            .scan(
+                ScanOptions
+                    .scanOptions()
+                    .match("$KEY_PREFIX*")
+                    .count(SCAN_BATCH)
+                    .build(),
+            ).use { keys -> keys.asSequence().toList() }
+            .filter { key -> redisTemplate.runScript(SWEEP, listOf(key)) == 1L }
+            .mapNotNull { it.removePrefix(KEY_PREFIX).toLongOrNull() }
 
     /**
      * When [userId] was last known to be connected, or null if never.
@@ -96,9 +180,12 @@ class OnlinePresenceService(
      * A stamp must never cost a session its connect or disconnect handling —
      * those also start grace windows on live games.
      */
-    private fun stampLastSeen(userId: Long) {
+    private fun stampLastSeen(
+        userId: Long,
+        at: Instant,
+    ) {
         // The Result is dropped on purpose: a failed stamp is swallowed, not reported.
-        val _ = runCatching { userPresenceRepository.stamp(userId, Instant.now(clock)) }
+        val _ = runCatching { userPresenceRepository.stamp(userId, at) }
     }
 
     /** The ids of every currently-connected user. */
@@ -115,16 +202,18 @@ class OnlinePresenceService(
      */
     fun markActive(userId: Long) {
         // The Result is dropped on purpose: a failed stamp is swallowed, not reported.
-        val _ = runCatching {
-            redisTemplate.opsForZSet().add(ACTIVITY_KEY, userId.toString(), Instant.now(clock).toEpochMilli().toDouble())
-        }
+        val _ =
+            runCatching {
+                redisTemplate.opsForZSet().add(ACTIVITY_KEY, userId.toString(), Instant.now(clock).toEpochMilli().toDouble())
+            }
     }
 
     /** The ids of everyone who has been active since [since]. */
     fun activeUserIds(since: Instant): Set<Long> =
-        (redisTemplate.opsForZSet().rangeByScore(ACTIVITY_KEY, since.toEpochMilli().toDouble(), Double.MAX_VALUE)
-            ?: emptySet())
-            .mapNotNull { it.toString().toLongOrNull() }
+        (
+            redisTemplate.opsForZSet().rangeByScore(ACTIVITY_KEY, since.toEpochMilli().toDouble(), Double.MAX_VALUE)
+                ?: emptySet()
+        ).mapNotNull { it.toString().toLongOrNull() }
             .toSet()
 
     /**
@@ -134,16 +223,105 @@ class OnlinePresenceService(
      */
     fun trimActivityBefore(before: Instant) {
         // The Result is dropped on purpose: a failed trim is swallowed, not reported.
-        val _ = runCatching {
-            redisTemplate.opsForZSet().removeRangeByScore(ACTIVITY_KEY, 0.0, before.toEpochMilli().toDouble())
-        }
+        val _ =
+            runCatching {
+                redisTemplate.opsForZSet().removeRangeByScore(ACTIVITY_KEY, 0.0, before.toEpochMilli().toDouble())
+            }
     }
 
     private fun userKey(userId: Long) = "$KEY_PREFIX$userId"
 
+    /** A session as its user's set holds it: plain, not JSON, and naming its replica. */
+    private fun member(
+        replicaId: String,
+        sessionId: String,
+    ) = "$replicaId|$sessionId"
+
     companion object {
         private const val KEY_PREFIX = "presence:online:"
         private const val ACTIVITY_KEY = "presence:activity"
-        private const val TTL_HOURS = 12L
+        private const val SCAN_BATCH = 500L
+
+        private const val ARRIVED = 1L
+        private const val REFUSED = -1L
+        private const val ABSENT = 0L
+        private const val LEFT = 2L
+
+        /**
+         * A member that names its replica: a replica id (a UUID) and a bar. A
+         * member from before EG-504 is a JSON string, quotes first, and never
+         * matches.
+         */
+        private const val TAGGED = "'^([%x%-]+)|'"
+
+        /** KEYS set; ARGV member. 1 when the set was empty before: the user arrived. */
+        private val ADD =
+            RedisScript.of(
+                """
+                local added = redis.call('SADD', KEYS[1], ARGV[1])
+                redis.call('PERSIST', KEYS[1])
+                if added == 1 and redis.call('SCARD', KEYS[1]) == 1 then return 1 end
+                return 0
+                """.trimIndent(),
+                Long::class.java,
+            )
+
+        /**
+         * KEYS set, the member's replica's mark; ARGV member, only-if-dead.
+         * -1 refused (the replica is alive), 0 absent, 1 removed, 2 removed
+         * and the set is empty: the user left.
+         */
+        private val REMOVE =
+            RedisScript.of(
+                """
+                if ARGV[2] == '1' and redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+                if redis.call('SREM', KEYS[1], ARGV[1]) == 0 then return 0 end
+                if redis.call('SCARD', KEYS[1]) == 0 then return 2 end
+                return 1
+                """.trimIndent(),
+                Long::class.java,
+            )
+
+        /** KEYS set; ARGV mark prefix, whether untagged members count. 1 when a member is alive. */
+        private val LIVE =
+            RedisScript.of(
+                """
+                for _, m in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+                  local replica = string.match(m, $TAGGED)
+                  if replica then
+                    if redis.call('EXISTS', ARGV[1] .. replica) == 1 then return 1 end
+                  elseif ARGV[2] == '1' then
+                    return 1
+                  end
+                end
+                return 0
+                """.trimIndent(),
+                Long::class.java,
+            )
+
+        /** KEYS the sets; ARGV the members, pairwise. 1 or 0 for each. */
+        private val HELD =
+            RedisScript.of(
+                """
+                local held = {}
+                for i, key in ipairs(KEYS) do held[i] = redis.call('SISMEMBER', key, ARGV[i]) end
+                return held
+                """.trimIndent(),
+                List::class.java,
+            )
+
+        /** KEYS set. Removes the members that name no replica; 1 when that emptied the set. */
+        private val SWEEP =
+            RedisScript.of(
+                """
+                local removed = 0
+                for _, m in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+                  if not string.match(m, $TAGGED) then removed = removed + redis.call('SREM', KEYS[1], m) end
+                end
+                if removed > 0 and redis.call('SCARD', KEYS[1]) == 0 then return 1 end
+                return 0
+                """.trimIndent(),
+                Long::class.java,
+            )
     }
 }
