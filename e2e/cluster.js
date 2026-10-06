@@ -31,7 +31,10 @@
 //   chat              game chat, a refused line, a friend request, across replicas
 //   idle              both sockets say nothing for IDLE_MS (Artemis's 30 s TTL)
 //   ghost             white's replica dies (no DISCONNECT), white comes back on
-//                     the other, then leaves for good: it must still forfeit
+//                     the other after GHOST_AWAY_MS, then leaves for good: it
+//                     must still forfeit, GRACE_MS after the crash is found
+//                     (within DETECT_MS) at the latest (EG-504); GHOST_AWAY_MS
+//                     past DETECT_MS makes the prune come before the return
 //   maintenance       the wall goes up mid-game with white to move on a short
 //                     clock: no game may end behind it, and once it is down the
 //                     game goes on with white's time as the wall found it and is
@@ -107,6 +110,10 @@ const WALL_AWAY = (__ENV.WALL_AWAY || '').trim();
 const INCREMENT_MS = parseInt(__ENV.INCREMENT_MS || '0');
 const LATE_MS = parseInt(__ENV.LATE_MS || '1500');
 const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
+const GHOST_AWAY_MS = parseInt(__ENV.GHOST_AWAY_MS || '25000');
+// How long the live replicas take to find a crashed one, at most: its mark
+// lapses 30 s after its last refresh, and the sweep runs every 12 s.
+const DETECT_MS = parseInt(__ENV.DETECT_MS || '45000');
 
 const TERMINAL = ['FINISH', 'TIMEOUT', 'DRAW', 'RESIGN', 'FORFEIT', 'CANCEL'];
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w';
@@ -952,19 +959,34 @@ const scenarios = {
     white.autoReconnect = false;
     console.log('CLUSTER_MARK=disrupt ghost');
     await white.wait((m) => m.kind === 'CLOSED', 20000, 'the killed replica dropping white', 0);
-    await delay(25000);
+    const killed = Date.now();
+    const awayFrom = black.msgs.length;
+    await delay(GHOST_AWAY_MS);
     white.url = BLACK_URL;
     white.watchGame(gameId);
     await white.connect(wsOf(BLACK_URL));
     must(await play(white, black, ['g1f3', 'b8c6'], 3), 'the game goes on after white came back on replica 2');
+    const isPresence = (online) => (m) => m.kind === 'MESSAGE' && m.dest.endsWith('/presence') && m.body && m.body.wo === online;
+    const awayDark = black.msgs.slice(awayFrom).find(isPresence(false));
+    const back = awayDark ? black.msgs.slice(awayFrom).find((m) => m.at >= awayDark.at && isPresence(true)(m)) : null;
+    say('ghost: away ' + (Date.now() - killed) + ' ms; ' + (awayDark
+      ? 'the crash was found while white was away (+' + (awayDark.at - killed) + ' ms), ' + (back ? 'back online +' + (back.at - killed) + ' ms' : 'NEVER back online')
+      : 'white was back before the crash was found'));
+    if (awayDark) expect(!!back, 'white coming back stands down the window the crash opened');
+    // Only from here on: a frame from white's time away is not its departure.
+    const from = black.msgs.length;
     const left = Date.now();
     white.close();
-    const dark = await black.wait((m) => m.kind === 'MESSAGE' && m.dest.endsWith('/presence') && m.body && m.body.wo === false, 10000, 'white offline', 0);
-    const end = await black.wait(black.game(isTerminal), GRACE_MS + 20000, 'the forfeit', 0);
+    const dark = await black.wait(isPresence(false), DETECT_MS + 10000, 'white offline', from);
+    const end = await black.wait(black.game(isTerminal), GRACE_MS + DETECT_MS + 20000, 'the forfeit', from);
+    const waited = end ? end.at - left : null;
     say('ghost: white offline frame ' + (dark ? '+' + (dark.at - left) + ' ms' : 'NEVER') +
-      '; ending ' + (end ? end.body.s + ' +' + (end.at - left) + ' ms' : 'NONE within ' + (GRACE_MS + 20000) + ' ms'));
+      '; ending ' + (end ? end.body.s + ' +' + waited + ' ms' : 'NONE within ' + (GRACE_MS + DETECT_MS + 20000) + ' ms') +
+      ' (grace ' + GRACE_MS + ', detection up to ' + DETECT_MS + ')');
     expect(!!dark, 'black is told white went offline after white leaves for good');
     expect(end && end.body.s === 'FORFEIT' && end.body.w === 'BLACK', 'white forfeits after the grace window');
+    expect(waited !== null && waited >= GRACE_MS - 1000 && waited <= GRACE_MS + DETECT_MS + 10000,
+      'the forfeit came a grace window after white left, or after the crash was found (' + waited + ' ms)');
     if (!end) black.act('OFFER', 'RESIGN', { rn: 1 });
     await delay(1000);
     black.close();
