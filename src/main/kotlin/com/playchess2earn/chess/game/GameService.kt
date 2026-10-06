@@ -378,15 +378,17 @@ class GameService(
                 return
             }
 
+        // Released on rollback and short, as the timer sweep's is (EG-504): a
+        // forfeit that rolled back, or a replica that died holding the claim,
+        // must not put the forfeit off on every replica.
+        val claim = "$DISCONNECT_CHECK_LOCK::$gameId"
         val claimed =
             redisTemplate
                 .opsForValue()
-                .setIfAbsent(
-                    "$DISCONNECT_CHECK_LOCK::$gameId",
-                    "1",
-                    Duration.ofSeconds(TIMER_CHECK_LOCK_TTL_SECONDS),
-                )
+                .setIfAbsent(claim, "1", Duration.ofSeconds(TIMER_CLAIM_TTL_SECONDS))
         if (claimed != true) return
+
+        releaseUnlessCommitted(claim)
 
         val loaded = loadGame(gameId)
 
@@ -478,15 +480,15 @@ class GameService(
             return
         }
 
+        // The same claim discipline as the disconnect sweep's (EG-504).
+        val claim = "$FIRST_MOVE_CHECK_LOCK::$gameId"
         val claimed =
             redisTemplate
                 .opsForValue()
-                .setIfAbsent(
-                    "$FIRST_MOVE_CHECK_LOCK::$gameId",
-                    "1",
-                    Duration.ofSeconds(TIMER_CHECK_LOCK_TTL_SECONDS),
-                )
+                .setIfAbsent(claim, "1", Duration.ofSeconds(TIMER_CLAIM_TTL_SECONDS))
         if (claimed != true) return
+
+        releaseUnlessCommitted(claim)
 
         // White has not moved, or white has and black has not.
         val noShow = if (game.moves.isEmpty()) GameSide.WHITE else GameSide.BLACK
@@ -3066,15 +3068,14 @@ class GameService(
         private const val TOPIC_GAME_ID = "/topic/game/%s"
 
         // Per-game timeout-processing lock. Distinct prefix so it is NOT matched
-        // by the deadline scan. TTL only needs to outlast the short transition
-        // while staying small enough that a crashed holder's game retries quickly.
+        // by the deadline scan.
         private const val TIMER_CHECK_LOCK = "timer_check_lock"
-        private const val TIMER_CHECK_LOCK_TTL_SECONDS = 15L
 
-        // The timer sweep's own claim, shorter (EG-516): it only has to outlast
-        // the moment between the sweep's commit and the eviction of the timer
-        // it settled, and while a dead holder's claim stands, nobody judges the
-        // flag. The disconnect and first-move claims keep the 15 s above.
+        // How long each sweep's claim stands (EG-516 for the timer, EG-504 for
+        // the disconnect and first-move ones). It only has to outlast the
+        // moment between the sweep's commit and the cleanup of what it
+        // settled, and while a dead holder's claim stands, nobody judges the
+        // board. The row's version refuses a second settlement anyway.
         private const val TIMER_CLAIM_TTL_SECONDS = 5L
 
         /** Half-moves without a capture or a pawn move that make a draw automatic. */
