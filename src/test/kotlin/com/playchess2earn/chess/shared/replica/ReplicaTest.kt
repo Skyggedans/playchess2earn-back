@@ -188,6 +188,26 @@ class ReplicaTest : RedisTest() {
     }
 
     @Test
+    fun `a legacy sweep whose replica died is claimed again once its claim lapses, and never after it is done`() {
+        val a = replica()
+
+        a.refresh()
+        clock.advance(Duration.ofHours(13))
+
+        assertThat(a.claimLegacySweep()).isTrue()
+        assertThat(redisTemplate.getExpire(LEGACY_CLAIM)).describedAs("the claim lapses").isPositive()
+
+        redisTemplate.delete(LEGACY_CLAIM)
+
+        assertThat(a.claimLegacySweep()).isTrue()
+
+        a.legacySweepDone()
+        redisTemplate.delete(LEGACY_CLAIM)
+
+        assertThat(a.claimLegacySweep()).isFalse()
+    }
+
+    @Test
     fun `before the transition ends nobody sweeps`() {
         val a = replica()
 
@@ -200,5 +220,9 @@ class ReplicaTest : RedisTest() {
     /** The mark expires, as it does when the JVM behind it is gone. */
     private fun lapse(replica: Replica) {
         redisTemplate.delete(Replica.markKey(replica.id))
+    }
+
+    private companion object {
+        const val LEGACY_CLAIM = "presence:legacy:swept"
     }
 }

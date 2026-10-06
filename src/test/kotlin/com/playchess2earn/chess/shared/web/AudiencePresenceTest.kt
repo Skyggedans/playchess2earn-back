@@ -176,6 +176,25 @@ class AudiencePresenceTest : RedisTest() {
     }
 
     @Test
+    fun `a replica whose mark lapsed writes its whole audience back, even what a half-done prune left indexed`() {
+        // The other replica found the mark gone, closed the session's audience
+        // (not a Lua step), and was refused the member and the index entry by
+        // the mark coming back. Nothing looked missing to the reconciliation.
+        val a = Node()
+
+        a.watch("s1", principal(7L), chat = true)
+        a.crash()
+        a.spectators.leaveSession("s1")
+        a.viewers.leaveSession("s1")
+
+        a.presence.sweep()
+
+        assertThat(watchers(a)).containsExactly(7L)
+        assertThat(boardCount(a)).isEqualTo(1)
+        assertThat(chatCount(a)).isEqualTo(1)
+    }
+
+    @Test
     fun `a subscription that was left is not brought back`() {
         val a = Node()
         val b = Node()

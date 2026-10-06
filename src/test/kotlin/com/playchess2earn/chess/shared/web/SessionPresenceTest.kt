@@ -17,12 +17,14 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.never
+import org.mockito.Mockito.spy
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import java.time.Duration
@@ -49,7 +51,7 @@ class SessionPresenceTest : RedisTest() {
     private val repository = mock(UserPresenceRepository::class.java)
 
     private inner class Node {
-        val replica = Replica(redisTemplate, ReplicaProperties(), clock)
+        val replica: Replica = spy(Replica(redisTemplate, ReplicaProperties(), clock))
         val sessions = StompSessions()
         val online = OnlinePresenceService(redisTemplate, repository, replica, clock)
         val games: GamePresenceService = mock(GamePresenceService::class.java)
@@ -301,6 +303,89 @@ class SessionPresenceTest : RedisTest() {
         b.presence.connected("s2", principal(7L))
 
         verify(b.games, times(1)).playerCameOnline(7L)
+    }
+
+    // ---- what review found (EG-504) -------------------------------------------------
+
+    @Test
+    fun `a CONNECTED handled after its own DISCONNECT holds nothing`() {
+        // In relay mode the CONNECTED event is published on the outbound
+        // thread, and the socket can close on its own thread meanwhile. Held
+        // again after its close, the session would keep its player online for
+        // the replica's lifetime, the reconciliation writing it back each time.
+        val b = Node()
+
+        b.presence.disconnected("s1")
+        b.presence.connected("s1", principal(7L))
+        b.presence.sweep()
+
+        verify(b.games, never()).playerCameOnline(anyLong())
+        assertThat(b.online.isOnline(7L)).isFalse()
+        assertThat(b.replica.sessionsOf(b.replica.id)).isEmpty()
+    }
+
+    @Test
+    fun `a departure whose windows could not be armed is armed by a later sweep`() {
+        // The Redis half of the departure cannot be taken back: with the
+        // database away for a moment, the player was gone and nothing would
+        // ever forfeit them.
+        val b = Node()
+
+        b.presence.connected("s1", principal(7L))
+        willThrow(IllegalStateException("database away")).willDoNothing().given(b.games).playerWentOffline(7L)
+
+        b.presence.disconnected("s1")
+
+        verify(b.games, times(1)).playerWentOffline(7L)
+
+        clock.advance(Duration.ofSeconds(31))
+        b.presence.sweep()
+
+        verify(b.games, times(2)).playerWentOffline(7L)
+
+        clock.advance(Duration.ofSeconds(31))
+        b.presence.sweep()
+
+        verify(b.games, times(2)).playerWentOffline(7L)
+    }
+
+    @Test
+    fun `a departure retried after the player came back arms nothing`() {
+        val b = Node()
+
+        b.presence.connected("s1", principal(7L))
+        willThrow(IllegalStateException("database away")).given(b.games).playerWentOffline(7L)
+        b.presence.disconnected("s1")
+        b.presence.connected("s2", principal(7L))
+
+        clock.advance(Duration.ofSeconds(31))
+        b.presence.sweep()
+
+        verify(b.games, times(1)).playerWentOffline(7L)
+    }
+
+    @Test
+    fun `a departure is not retried while its first attempt may still be running`() {
+        val b = Node()
+
+        b.presence.connected("s1", principal(7L))
+        willThrow(IllegalStateException("database away")).willDoNothing().given(b.games).playerWentOffline(7L)
+        b.presence.disconnected("s1")
+
+        b.presence.sweep()
+
+        verify(b.games, times(1)).playerWentOffline(7L)
+    }
+
+    @Test
+    fun `a guest's disconnect reads one index entry, not the whole index`() {
+        val b = Node()
+
+        b.presence.connected("guest", null)
+        b.presence.disconnected("guest")
+
+        verify(b.replica, never()).sessionsOf(anyString())
+        assertThat(b.replica.sessionsOf(b.replica.id)).isEmpty()
     }
 
     private fun wentOffline(

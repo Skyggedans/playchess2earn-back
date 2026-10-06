@@ -203,6 +203,9 @@ class Replica(
         return redisTemplate.opsForValue().setIfAbsent(LEGACY_SWEPT, id) == true
     }
 
+    /** Skeleton (EG-504 review): the tests come first. */
+    fun legacySweepDone() = Unit
+
     /** Hands the sweep back after it failed, so the next tick retries it. */
     fun releaseLegacySweep() {
         redisTemplate.delete(LEGACY_SWEPT)
