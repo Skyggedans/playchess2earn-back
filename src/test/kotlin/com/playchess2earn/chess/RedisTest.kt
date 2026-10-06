@@ -1,0 +1,48 @@
+package com.playchess2earn.chess
+
+import com.playchess2earn.chess.shared.config.JacksonMapper
+import com.playchess2earn.chess.shared.config.RedisConfig
+import org.junit.jupiter.api.BeforeEach
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
+import org.springframework.data.redis.core.RedisTemplate
+import org.testcontainers.containers.GenericContainer
+
+/**
+ * Base class for tests that need a real Redis.
+ *
+ * A Lua script can only be tested where it runs: no fake executes one, and
+ * the atomicity it exists for is invisible to a mock. The template is built
+ * exactly as [RedisConfig] builds the application's, with the same mapper and
+ * serializers, so a test sees the bytes production writes.
+ *
+ * No Spring context: the container is a singleton started once per JVM, as
+ * [PostgresRepositoryTest]'s is, and every test starts from an empty database.
+ * The image name carries no registry: CI pulls through
+ * `TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX`.
+ */
+abstract class RedisTest {
+    @BeforeEach
+    fun flushRedis() {
+        redisTemplate.execute { it.serverCommands().flushDb() }
+    }
+
+    companion object {
+        private val redis: GenericContainer<*> =
+            GenericContainer("redis:8-alpine")
+                .withExposedPorts(6379)
+                .apply { start() }
+
+        private val connectionFactory: LettuceConnectionFactory by lazy {
+            LettuceConnectionFactory(RedisStandaloneConfiguration(redis.host, redis.getMappedPort(6379))).apply {
+                afterPropertiesSet()
+                start()
+            }
+        }
+
+        /** The application's template, against the test container. */
+        val redisTemplate: RedisTemplate<String, Any> by lazy {
+            RedisConfig().redisTemplate(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
+        }
+    }
+}

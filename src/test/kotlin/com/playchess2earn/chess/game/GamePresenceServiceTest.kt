@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGamePresenceDto
 import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
@@ -19,6 +20,7 @@ import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -39,6 +41,7 @@ class GamePresenceServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val maintenanceState = mock(MaintenanceStatePort::class.java)
+    private val onlinePresenceService = mock(OnlinePresenceService::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
@@ -57,28 +60,31 @@ class GamePresenceServiceTest {
 
     private fun user(id: Long) = User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
 
-    private fun game(id: String) =
-        Game(
-            id = id,
-            lobby =
-                LobbyGame(
-                    id = id,
-                    bet = BigDecimal("10"),
-                    timeLimit = GameTimeLimit.LIMITED,
-                    time = 180_000,
-                    variant = GameVariant.CLASSIC,
-                    recordable = true,
-                    side = GameSideSelection.RANDOM,
-                    creatorNickname = "u1",
-                    type = GameType.PUBLIC,
-                    creator = user(1L),
-                    whitePlayer = user(1L),
-                    blackPlayer = user(2L),
-                ),
-            allMoves = emptyList(),
-            timeLimit = GameTimeLimit.LIMITED,
-            status = GameStatus.PROGRESS,
-        )
+    private fun game(
+        id: String,
+        white: Long = 1L,
+        black: Long = 2L,
+    ) = Game(
+        id = id,
+        lobby =
+            LobbyGame(
+                id = id,
+                bet = BigDecimal("10"),
+                timeLimit = GameTimeLimit.LIMITED,
+                time = 180_000,
+                variant = GameVariant.CLASSIC,
+                recordable = true,
+                side = GameSideSelection.RANDOM,
+                creatorNickname = "u1",
+                type = GameType.PUBLIC,
+                creator = user(1L),
+                whitePlayer = user(white),
+                blackPlayer = user(black),
+            ),
+        allMoves = emptyList(),
+        timeLimit = GameTimeLimit.LIMITED,
+        status = GameStatus.PROGRESS,
+    )
 
     private fun service(
         enabled: Boolean = true,
@@ -116,6 +122,7 @@ class GamePresenceServiceTest {
             eventPublisher = eventPublisher,
             properties = GameDisconnectProperties(grace = grace, enabled = enabled),
             maintenanceState = maintenanceState,
+            onlinePresenceService = onlinePresenceService,
         )
     }
 
@@ -272,5 +279,77 @@ class GamePresenceServiceTest {
 
         assertThat(service.offlineDeadlines("g1")).isEmpty()
         assertThat(zSet).isEmpty()
+    }
+
+    // ---- a push that fails costs nobody their window (EG-504) ---------------------
+
+    @Test
+    fun `a push that fails costs no other game its window`() {
+        // With the broker down a push throws where it is made (EG-509). A
+        // window armed after the push of the game before it was lost with it:
+        // the player was gone, and nothing would ever forfeit them.
+        playing(game("g1"), game("g2"))
+        willThrow(IllegalStateException("broker down")).given(eventPublisher).publishEvent(nn(any(StompSendEvent::class.java)))
+        val service = service()
+
+        service.playerWentOffline(1L)
+
+        assertThat(service.offlineDeadlines("g1").keys).containsExactly(GameSide.WHITE)
+        assertThat(service.offlineDeadlines("g2").keys).containsExactly(GameSide.WHITE)
+        assertThat(zSet.keys).containsExactlyInAnyOrder("g1", "g2")
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(nn(any(StompSendEvent::class.java)))
+    }
+
+    @Test
+    fun `a push that fails costs no other game its return`() {
+        playing(game("g1"), game("g2"))
+        val service = service()
+        service.playerWentOffline(1L)
+        willThrow(IllegalStateException("broker down")).given(eventPublisher).publishEvent(nn(any(StompSendEvent::class.java)))
+
+        service.playerCameOnline(1L)
+
+        assertThat(service.offlineDeadlines("g1")).isEmpty()
+        assertThat(service.offlineDeadlines("g2")).isEmpty()
+        assertThat(zSet).isEmpty()
+    }
+
+    // ---- the forfeit's last look (EG-504) -----------------------------------------
+
+    @Test
+    fun `a player connected again by the time their window is judged stands it down`() {
+        playing(game("g1"))
+        val service = service()
+        service.playerWentOffline(1L)
+        given(onlinePresenceService.isOnline(1L)).willReturn(true)
+
+        assertThat(service.cameBack(game("g1"), GameSide.WHITE)).isTrue()
+
+        assertThat(service.offlineDeadlines("g1")).isEmpty()
+        assertThat(zSet).isEmpty()
+        assertThat(publishedFrames().last().whiteOnline).isTrue()
+    }
+
+    @Test
+    fun `a player still away keeps their window`() {
+        playing(game("g1"))
+        val service = service()
+        service.playerWentOffline(1L)
+
+        assertThat(service.cameBack(game("g1"), GameSide.WHITE)).isFalse()
+
+        assertThat(service.offlineDeadlines("g1").keys).containsExactly(GameSide.WHITE)
+    }
+
+    @Test
+    fun `the seat asked about is this round's, not the creator's`() {
+        // Seats swap every round of a series (EG-501): white of round 2 is
+        // the player who was black in round 1.
+        val swapped = game("g1", white = 2L, black = 1L)
+        given(onlinePresenceService.isOnline(2L)).willReturn(true)
+        val service = service()
+
+        assertThat(service.cameBack(swapped, GameSide.WHITE)).isTrue()
+        assertThat(service.cameBack(swapped, GameSide.BLACK)).isFalse()
     }
 }

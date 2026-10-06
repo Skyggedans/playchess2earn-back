@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.presence
 
+import com.playchess2earn.chess.shared.replica.Replica
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.BeforeEach
@@ -42,6 +43,7 @@ class OnlinePresenceActivityTest {
         OnlinePresenceService(
             redisTemplate = redisTemplate,
             userPresenceRepository = repository,
+            replica = mock(Replica::class.java),
             clock = Clock.fixed(now, ZoneOffset.UTC),
         )
 

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGamePresenceDto
+import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import org.slf4j.LoggerFactory
@@ -32,6 +33,7 @@ class GamePresenceService(
     private val eventPublisher: ApplicationEventPublisher,
     private val properties: GameDisconnectProperties,
     private val maintenanceState: MaintenanceStatePort,
+    private val onlinePresenceService: OnlinePresenceService,
 ) {
     private val log = LoggerFactory.getLogger(GamePresenceService::class.java)
 
@@ -69,6 +71,12 @@ class GamePresenceService(
             }
         }
     }
+
+    /** Skeleton (EG-504): the tests come first. */
+    fun cameBack(
+        game: Game,
+        side: GameSide,
+    ): Boolean = false
 
     /**
      * The sides currently offline in [gameId], with the epoch ms they forfeit at.

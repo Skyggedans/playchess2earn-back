@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.presence
 
+import com.playchess2earn.chess.shared.replica.Replica
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 class OnlinePresenceService(
     private val redisTemplate: RedisTemplate<String, Any>,
     private val userPresenceRepository: UserPresenceRepository,
+    private val replica: Replica,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     /** Returns true when this was the user's first live session — they just came online. */
@@ -64,6 +66,20 @@ class OnlinePresenceService(
 
         return (redisTemplate.opsForSet().size(key) ?: 0) == 0L
     }
+
+    /** Skeleton (EG-504): the tests come first. */
+    fun pruneSession(
+        replicaId: String,
+        userId: Long,
+        sessionId: String,
+        lastSeen: Instant,
+    ): Boolean? = null
+
+    /** Skeleton (EG-504): the tests come first. */
+    fun missingSessions(sessions: Map<String, Long>): Set<String> = emptySet()
+
+    /** Skeleton (EG-504): the tests come first. */
+    fun sweepUntagged(): List<Long> = emptyList()
 
     /** Whether [userId] has a live session right now. */
     fun isOnline(userId: Long): Boolean = (redisTemplate.opsForSet().size(userKey(userId)) ?: 0) > 0L

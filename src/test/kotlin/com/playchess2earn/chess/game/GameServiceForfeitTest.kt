@@ -25,6 +25,7 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyDouble
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -405,6 +406,32 @@ class GameServiceForfeitTest {
 
         verify(self).saveGame(nn(any(Game::class.java)))
         verify(redisTemplate, never()).delete("disconnect_check_lock::g1")
+    }
+
+    // ---- the last look before the forfeit (EG-504) -----------------------------------
+
+    @Test
+    fun `a player connected again by the time the window is judged keeps the game`() {
+        // A "came online" lost in a race, or a window armed while the player
+        // still had a session: whatever armed it, a connected player is not
+        // forfeited.
+        forfeitDue()
+        given(gamePresenceService.cameBack(nn(any(Game::class.java)), nn(eq(GameSide.WHITE)))).willReturn(true)
+
+        service.checkDisconnectDeadline("g1")
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verify(redisTemplate).delete("disconnect_check_lock::g1")
+    }
+
+    @Test
+    fun `the last look is taken under the claim, for the side whose window ran out`() {
+        forfeitDue()
+
+        service.checkDisconnectDeadline("g1")
+
+        verify(gamePresenceService).cameBack(nn(any(Game::class.java)), nn(eq(GameSide.WHITE)))
+        verify(self).saveGame(nn(any(Game::class.java)))
     }
 
     /** What the transaction manager does once the sweep's transaction has ended. */
