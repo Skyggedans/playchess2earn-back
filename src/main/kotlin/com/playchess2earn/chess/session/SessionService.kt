@@ -9,6 +9,8 @@ import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Instant
 import java.util.UUID
 
@@ -87,6 +89,11 @@ class SessionService(
      * refresh can never revive it), then adds the session to the Redis denylist for
      * immediate access-token cutoff. Returns 404 for a missing, not-owned, or
      * malformed id alike — no existence enumeration.
+     *
+     * The session's sockets on this replica close once the revoke commits; the
+     * other replicas close theirs on their next presence sweep (EG-537). Not
+     * before the commit: the device is told at once, and its client tries a
+     * refresh straight away, which must find the row revoked.
      */
     @Transactional
     fun revoke(userId: Long, sessionId: String) {
@@ -99,6 +106,22 @@ class SessionService(
         authSessionRepository.save(session)
 
         tokenDenylistService.revoke(session.id.toString())
+
+        afterCommit { revokedSockets.closeAuthSessions(listOf(session.id.toString())) }
+    }
+
+    private fun afterCommit(action: () -> Unit) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action()
+
+            return
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCommit() = action()
+            },
+        )
     }
 
     private fun persist(userId: Long, deviceName: String?, userAgent: String?, ipAddress: String?): String {

@@ -9,9 +9,10 @@ import java.time.Duration
 /**
  * Immediate access-token revocation via a Redis denylist. Revoking a session
  * writes a per-session key that the [JwtAuthenticationFilter] checks on every
- * authenticated request, and the WebSocket handshake on every new socket, so a
- * revoked device stops being authenticated within one request — long before
- * its (up to 24h) access token would expire.
+ * authenticated request, the WebSocket handshake on every new socket, and the
+ * presence sweep on every socket already open, so a revoked device stops being
+ * authenticated within one request — long before its (up to 24h) access token
+ * would expire.
  *
  * The key's TTL is the full access-token lifetime measured from the revoke
  * instant: worst case an access token was minted moments before the revoke, so
@@ -40,8 +41,21 @@ class TokenDenylistService(
      */
     fun isRevoked(sessionId: String?): Boolean = sessionId != null && redisTemplate.hasKey(key(sessionId))
 
-    /** Which of [sessionIds] are revoked. */
-    fun revokedAmong(sessionIds: Collection<String>): Set<String> = emptySet()
+    /**
+     * Which of [sessionIds] are revoked, by the same rule as [isRevoked]: the
+     * question the presence sweep asks about every socket of its replica, on
+     * every pass (EG-537). One MGET, however many sessions, and nothing at all
+     * for none.
+     */
+    fun revokedAmong(sessionIds: Collection<String>): Set<String> {
+        val asked = sessionIds.distinct()
+
+        if (asked.isEmpty()) return emptySet()
+
+        val values = redisTemplate.opsForValue().multiGet(asked.map(::key)).orEmpty()
+
+        return asked.filterIndexed { index, _ -> values.getOrNull(index) != null }.toSet()
+    }
 
     private fun key(sessionId: String): String = "$KEY_PREFIX$sessionId"
 

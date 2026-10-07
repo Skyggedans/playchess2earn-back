@@ -10,6 +10,7 @@ import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
+import org.springframework.messaging.simp.SimpAttributesContextHolder
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor
 import org.springframework.scheduling.annotation.Async
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -190,9 +191,24 @@ class WebSocketEventListener(
         }
 
         // Every session, a guest's too: whatever presence it gets later, its
-        // replica must be able to find it (EG-504).
+        // replica must be able to find it (EG-504). With the auth session its
+        // token named, which Spring hands this event in the attributes the
+        // handshake left, so that a revoke can find its socket (EG-537).
         if (sessionId != null) {
-            sessionPresence.connected(sessionId, principalOf(event.user))
+            val handshake = SimpAttributesContextHolder.getAttributes()
+
+            sessionPresence.connected(
+                sessionId,
+                principalOf(event.user),
+                handshake?.getAttribute(WebSocketHandshakeHandler.AUTH_SESSION_ATTRIBUTE) as? String,
+            )
+
+            // Revoked before the handshake: a guest's socket, which its client
+            // would reopen with the same token every few seconds, refused its
+            // own topics each time. Told now, it signs out instead.
+            if (handshake?.getAttribute(WebSocketHandshakeHandler.AUTH_SESSION_REVOKED_ATTRIBUTE) == true) {
+                revokedSockets.close(sessionId)
+            }
         }
 
         return sessionId

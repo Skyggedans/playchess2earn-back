@@ -31,6 +31,10 @@ import java.time.Instant
  *    is written back -- pruned while this replica's mark had lapsed;
  *  - once, after the transition, sweeps the members written before EG-504.
  *
+ * Every pass also closes this replica's sockets of auth sessions revoked
+ * meanwhile, wherever the revoke was handled ([RevokedSockets], EG-537): one
+ * denylist request for all of them, first, so a slow prune never holds it up.
+ *
  * Closing a session is the same steps wherever it starts, so a crash's
  * departure is a departure like any other: the grace window opens from the
  * moment it is found (owner decision), the frame goes out, last seen is
@@ -141,6 +145,7 @@ class SessionPresence(
         val _ = replica.refresh()
         val lapsed = replica.takeLapse()
 
+        step("revoked sockets", revokedSockets::closeRevoked)
         step("prune", ::pruneDead)
         step("reconcile") { reconcile(restoreAll = lapsed) }
         step("departures", ::retryDepartures)

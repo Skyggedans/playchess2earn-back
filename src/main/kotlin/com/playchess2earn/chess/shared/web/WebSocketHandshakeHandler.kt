@@ -30,10 +30,25 @@ class WebSocketHandshakeHandler(
             return SecurityContextHolder.getContext().authentication
         }
 
+        if (!jwtProvider.validateToken(token)) {
+            return SecurityContextHolder.getContext().authentication
+        }
+
+        val sessionId = jwtProvider.sessionIdOf(token)
+        val revoked = tokenDenylistService.isRevoked(sessionId)
+
+        // Kept with the socket, so that a revoke can find it later; marked
+        // when the session is revoked already, so that its CONNECTED closes
+        // it at once (EG-537). A token from before sessions names none.
+        if (sessionId != null) {
+            attributes[AUTH_SESSION_ATTRIBUTE] = sessionId
+
+            if (revoked) attributes[AUTH_SESSION_REVOKED_ATTRIBUTE] = true
+        }
+
         // A revoked session's token leaves the socket a guest, as the HTTP filter
-        // leaves its request anonymous (EG-535). A socket opened before the
-        // revoke keeps its user until it closes (EG-537).
-        if (jwtProvider.validateToken(token) && !tokenDenylistService.isRevoked(jwtProvider.sessionIdOf(token))) {
+        // leaves its request anonymous (EG-535).
+        if (!revoked) {
             val authentication = jwtProvider.getAuthentication(token)
 
             SecurityContextHolder.getContext().authentication = authentication
