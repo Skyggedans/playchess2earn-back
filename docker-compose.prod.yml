@@ -333,9 +333,11 @@ services:
       # etc-override/* is copied over the generated config after `artemis create`.
       - ./artemis/broker-primary.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
       - ./artemis/entrypoint.sh:/opt/pc2e/artemis-entrypoint.sh:ro
-    # No data volume: this broker is a pub/sub relay with no durable messages, so
-    # the journal lives in the container layer (owned by the artemis user) and the
-    # backup re-syncs from the active peer on restart.
+    # No named data volume: this broker is a pub/sub relay with no durable
+    # messages. The instance (journal and etc/) sits in the image's anonymous
+    # volume, which compose carries over to a recreated container, so the
+    # entry point re-applies broker.xml and the logins on every start; the
+    # backup re-syncs from the active peer.
     depends_on:
       zookeeper:
         condition: service_started
