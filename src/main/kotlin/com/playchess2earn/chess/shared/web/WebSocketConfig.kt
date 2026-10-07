@@ -75,7 +75,8 @@ class WebSocketConfig(
     }
 
     /**
-     * The maintenance wall and the activity stamp, on the realtime side.
+     * A revoked session's CONNECT refused first (EG-537), then the maintenance
+     * wall and the activity stamp, on the realtime side.
      *
      * Without the first, a player already in a game is the last to know the
      * platform is down — the HTTP interceptor never sees their socket. The second
@@ -83,7 +84,7 @@ class WebSocketConfig(
      * left open, which is what the catalog's idle status is made of.
      */
     override fun configureClientInboundChannel(registration: ChannelRegistration) {
-        registration.interceptors(maintenanceChannelInterceptor, userActivityInterceptor)
+        registration.interceptors(RevokedSessionInterceptor, maintenanceChannelInterceptor, userActivityInterceptor)
     }
 
     @Bean

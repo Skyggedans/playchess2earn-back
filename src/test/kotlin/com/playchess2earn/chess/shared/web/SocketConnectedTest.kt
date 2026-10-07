@@ -6,16 +6,12 @@ import com.playchess2earn.chess.game.RunningGamesService
 import com.playchess2earn.chess.notification.NotificationService
 import com.playchess2earn.chess.puzzle.PuzzleQueryService
 import com.playchess2earn.chess.shared.security.UserPrincipal
-import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import com.playchess2earn.chess.tournament.TournamentQueryService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
-import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
-import org.springframework.messaging.Message
-import org.springframework.messaging.MessageChannel
 import org.springframework.messaging.simp.SimpAttributes
 import org.springframework.messaging.simp.SimpAttributesContextHolder
 import org.springframework.messaging.simp.stomp.StompCommand
@@ -38,16 +34,6 @@ import java.security.Principal
 class SocketConnectedTest {
     private val sessionPresence = mock(SessionPresence::class.java)
 
-    private val sent = mutableListOf<Message<*>>()
-
-    private val outbound =
-        object : MessageChannel {
-            override fun send(
-                message: Message<*>,
-                timeout: Long,
-            ): Boolean = sent.add(message)
-        }
-
     private val listener =
         WebSocketEventListener(
             mock(ControllerAdvice::class.java),
@@ -59,7 +45,6 @@ class SocketConnectedTest {
             mock(PuzzleQueryService::class.java),
             mock(TournamentQueryService::class.java),
             mock(SubscriptionReplies::class.java),
-            RevokedSockets(StompSessions(), mock(TokenDenylistService::class.java), outbound),
         )
 
     private val principal =
@@ -91,11 +76,14 @@ class SocketConnectedTest {
         connected("s1", user, mapOf(WebSocketHandshakeHandler.AUTH_SESSION_ATTRIBUTE to "A"))
 
         verify(sessionPresence).connected("s1", principal, "A")
-        assertThat(sent).isEmpty()
     }
 
     @Test
-    fun `nothing is sent from the CONNECTED of a socket whose token was revoked, as it would race the CONNECTED frame`() {
+    fun `a socket whose token was revoked is held with its auth session, should its CONNECT ever get through`() {
+        // Its CONNECT is refused before this (RevokedSessionInterceptor), and
+        // the listener has nothing to send it with: an ERROR from here would
+        // race the CONNECTED frame. Held with its auth session, a socket that
+        // got through all the same is closed by the next presence sweep.
         connected(
             "s1",
             null,
@@ -106,7 +94,6 @@ class SocketConnectedTest {
         )
 
         verify(sessionPresence).connected("s1", null, "A")
-        assertThat(sent).isEmpty()
     }
 
     @Test
@@ -114,6 +101,5 @@ class SocketConnectedTest {
         connected("s1", null, emptyMap())
 
         verify(sessionPresence).connected("s1", null, null)
-        assertThat(sent).isEmpty()
     }
 }

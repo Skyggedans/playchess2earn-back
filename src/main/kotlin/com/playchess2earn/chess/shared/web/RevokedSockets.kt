@@ -25,7 +25,8 @@ import org.springframework.stereotype.Component
  *  - by every replica's presence sweep, within one pass, whichever replica
  *    handled it ([closeRevoked]) -- each replica closes its own, so nothing
  *    has to cross between them;
- *  - at its CONNECTED, when its token was already revoked at the handshake.
+ *  - and a socket whose token was already revoked at its handshake has its
+ *    CONNECT refused the same way ([RevokedSessionInterceptor]).
  *
  * Closing is a STOMP ERROR frame whose message starts with [SESSION_REVOKED],
  * the way a maintenance refusal starts with `MAINTENANCE`: STOMP 1.2 closes
@@ -111,6 +112,7 @@ class RevokedSockets(
         /** The ERROR frame's `message` starts with it, as a maintenance refusal starts with `MAINTENANCE`. */
         const val SESSION_REVOKED = "SESSION_REVOKED"
 
-        private const val MESSAGE = "$SESSION_REVOKED: this auth session was revoked"
+        /** The whole message, here and at a refused CONNECT ([RevokedSessionInterceptor]). */
+        internal const val MESSAGE = "$SESSION_REVOKED: this auth session was revoked"
     }
 }

@@ -32,7 +32,6 @@ class WebSocketEventListener(
     private val puzzleQueryService: PuzzleQueryService,
     private val tournamentQueryService: TournamentQueryService,
     private val subscriptionReplies: SubscriptionReplies,
-    private val revokedSockets: RevokedSockets,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
@@ -202,13 +201,6 @@ class WebSocketEventListener(
                 principalOf(event.user),
                 handshake?.getAttribute(WebSocketHandshakeHandler.AUTH_SESSION_ATTRIBUTE) as? String,
             )
-
-            // Revoked before the handshake: a guest's socket, which its client
-            // would reopen with the same token every few seconds, refused its
-            // own topics each time. Told now, it signs out instead.
-            if (handshake?.getAttribute(WebSocketHandshakeHandler.AUTH_SESSION_REVOKED_ATTRIBUTE) == true) {
-                revokedSockets.close(sessionId)
-            }
         }
 
         return sessionId
