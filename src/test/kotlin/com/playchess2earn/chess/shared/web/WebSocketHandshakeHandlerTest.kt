@@ -1,0 +1,124 @@
+package com.playchess2earn.chess.shared.web
+
+import com.playchess2earn.chess.shared.security.JwtProperties
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.UserRole
+import io.jsonwebtoken.Jwts
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.springframework.http.server.ServletServerHttpRequest
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.security.authentication.AnonymousAuthenticationToken
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.AuthorityUtils
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.web.socket.WebSocketHandler
+import org.springframework.web.socket.handler.TextWebSocketHandler
+import java.security.Principal
+import java.util.Date
+
+/**
+ * Who a STOMP socket speaks for is decided once, at the handshake, from the
+ * `?token=` access token (EG-535). A token whose session was revoked must not
+ * open an authenticated socket: the HTTP filter leaves such a request
+ * anonymous, and the socket is left a guest the same way.
+ */
+class WebSocketHandshakeHandlerTest {
+    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER))
+
+    private val userRepository = mock(UserRepository::class.java)
+
+    private val jwtProvider =
+        JwtProvider(
+            JwtProperties(secretKey = "k".repeat(64), accessTokenExpireInHours = 24, refreshTokenExpireInHours = 168),
+            userRepository,
+        )
+
+    private val tokenDenylistService = mock(TokenDenylistService::class.java)
+
+    private val handler = Exposed(jwtProvider, tokenDenylistService)
+
+    private val guest =
+        AnonymousAuthenticationToken("key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"))
+
+    @BeforeEach
+    fun signedOutRequest() {
+        given(userRepository.findByEmailIgnoringCase(user.email)).willReturn(user)
+
+        // What the anonymous filter leaves on a request with no Authorization header.
+        SecurityContextHolder.getContext().authentication = guest
+    }
+
+    @AfterEach
+    fun clearContext() = SecurityContextHolder.clearContext()
+
+    @Test
+    fun `a live session's token opens a socket as its user`() {
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(false)
+
+        assertThat(userIdOf(handler.userFor(accessToken(SESSION)))).isEqualTo(7L)
+    }
+
+    @Test
+    fun `a revoked session's token opens a guest socket`() {
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(true)
+
+        val principal = handler.userFor(accessToken(SESSION))
+
+        assertThat(userIdOf(principal)).isNull()
+        assertThat(principal).isSameAs(guest)
+        assertThat(userIdOf(SecurityContextHolder.getContext().authentication)).isNull()
+    }
+
+    @Test
+    fun `a token from before sessions still opens a socket as its user, as on HTTP`() {
+        val sessionless =
+            Jwts
+                .builder()
+                .signWith(jwtProvider.key, Jwts.SIG.HS512)
+                .subject(user.email)
+                .expiration(Date(System.currentTimeMillis() + 60_000))
+                .compact()
+
+        assertThat(userIdOf(handler.userFor(sessionless))).isEqualTo(7L)
+    }
+
+    private fun accessToken(sessionId: String): String {
+        val principal = UserPrincipal(user)
+
+        return jwtProvider.createAccessToken(
+            UsernamePasswordAuthenticationToken(principal, "", principal.authorities),
+            sessionId,
+        )
+    }
+
+    private fun userIdOf(principal: Principal?): Long? =
+        ((principal as? UsernamePasswordAuthenticationToken)?.principal as? UserPrincipal)?.id
+
+    /** The handshake as Spring calls it, for a SockJS WebSocket request carrying [token]. */
+    private class Exposed(
+        jwtProvider: JwtProvider,
+        tokenDenylistService: TokenDenylistService,
+    ) : WebSocketHandshakeHandler(jwtProvider, tokenDenylistService) {
+        private val wsHandler: WebSocketHandler = TextWebSocketHandler()
+
+        fun userFor(token: String): Principal? {
+            val request =
+                MockHttpServletRequest("GET", "/ws/123/abcdefgh/websocket").apply { queryString = "token=$token" }
+
+            return determineUser(ServletServerHttpRequest(request), wsHandler, mutableMapOf())
+        }
+    }
+
+    private companion object {
+        const val SESSION = "5b0c6a8e-1f7e-4b8e-9d55-1d2f3c4b5a69"
+    }
+}

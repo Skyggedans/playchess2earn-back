@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.web
 
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import org.springframework.http.server.ServerHttpRequest
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
@@ -11,7 +12,8 @@ import java.security.Principal
 
 @Component
 class WebSocketHandshakeHandler(
-    private val jwtProvider: JwtProvider
+    private val jwtProvider: JwtProvider,
+    private val tokenDenylistService: TokenDenylistService,
 ) : DefaultHandshakeHandler() {
     override fun determineUser(
         request: ServerHttpRequest, wsHandler: WebSocketHandler, attributes: Map<String, Any>
