@@ -20,4 +20,6 @@ data class StompRelayProperties(
     val port: Int = 61616,
     val user: String = "guest",
     val pass: String = "guest",
+    val clientUser: String = "",
+    val clientPass: String = "",
 )
