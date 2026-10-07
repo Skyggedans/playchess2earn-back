@@ -2,6 +2,7 @@ package com.playchess2earn.chess.session
 
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
+import com.playchess2earn.chess.shared.web.RevokedSockets
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -26,7 +27,7 @@ class SessionUserAgentRepositoryTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var entityManager: EntityManager
 
-    private val service by lazy { SessionService(sessions, mock(TokenDenylistService::class.java)) }
+    private val service by lazy { SessionService(sessions, mock(TokenDenylistService::class.java), mock(RevokedSockets::class.java)) }
 
     private fun signIn(userAgent: String): String {
         val sid = service.create(7, MockHttpServletRequest().apply { addHeader("User-Agent", userAgent) })

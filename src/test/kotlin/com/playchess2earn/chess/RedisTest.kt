@@ -3,10 +3,13 @@ package com.playchess2earn.chess
 import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.config.RedisConfig
 import org.junit.jupiter.api.BeforeEach
+import org.springframework.data.redis.connection.RedisConnection
+import org.springframework.data.redis.connection.RedisConnectionFactory
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.RedisTemplate
 import org.testcontainers.containers.GenericContainer
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Base class for tests that need a real Redis.
@@ -43,6 +46,27 @@ abstract class RedisTest {
         /** The application's template, against the test container. */
         val redisTemplate: RedisTemplate<String, Any> by lazy {
             RedisConfig().redisTemplate(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
+        }
+
+        /**
+         * The application's template, counting its round trips to Redis in
+         * [roundTrips]: the template takes one connection per command, or
+         * one for a whole pipeline.
+         */
+        fun countingTemplate(roundTrips: AtomicInteger): RedisTemplate<String, Any> =
+            RedisConfig()
+                .redisTemplate(CountingConnections(connectionFactory, roundTrips), JacksonMapper().redisMapper())
+                .apply { afterPropertiesSet() }
+    }
+
+    private class CountingConnections(
+        private val delegate: RedisConnectionFactory,
+        private val taken: AtomicInteger,
+    ) : RedisConnectionFactory by delegate {
+        override fun getConnection(): RedisConnection {
+            taken.incrementAndGet()
+
+            return delegate.connection
         }
     }
 }

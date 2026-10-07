@@ -57,7 +57,7 @@ class AudiencePresenceTest : RedisTest() {
         val viewers: GameViewerCountService = spy(GameViewerCountService(redisTemplate))
         val spectators =
             SpectatorPresenceService(gameTables, viewers, mock(ApplicationEventPublisher::class.java), redisTemplate)
-        val presence = SessionPresence(replica, sessions, online, games, spectators, viewers, clock)
+        val presence = SessionPresence(replica, sessions, online, games, spectators, viewers, mock(RevokedSockets::class.java), clock)
 
         init {
             replica.refresh()

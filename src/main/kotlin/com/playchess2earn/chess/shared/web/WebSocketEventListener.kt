@@ -31,6 +31,7 @@ class WebSocketEventListener(
     private val puzzleQueryService: PuzzleQueryService,
     private val tournamentQueryService: TournamentQueryService,
     private val subscriptionReplies: SubscriptionReplies,
+    private val revokedSockets: RevokedSockets,
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 

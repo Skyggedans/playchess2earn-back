@@ -112,6 +112,7 @@ class SubscribeSnapshotTest {
             puzzleQueryService,
             tournamentQueryService,
             SubscriptionReplies(outbound, socket),
+            mock(RevokedSockets::class.java),
         )
 
     @BeforeEach

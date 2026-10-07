@@ -30,6 +30,10 @@ import java.util.Date
  * `?token=` access token (EG-535). A token whose session was revoked must not
  * open an authenticated socket: the HTTP filter leaves such a request
  * anonymous, and the socket is left a guest the same way.
+ *
+ * The token's auth session is kept with the socket, in its session
+ * attributes, so that a later revoke can find the socket and close it, and a
+ * session already revoked at the handshake is marked so (EG-537).
  */
 class WebSocketHandshakeHandlerTest {
     private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER))
@@ -80,16 +84,42 @@ class WebSocketHandshakeHandlerTest {
 
     @Test
     fun `a token from before sessions still opens a socket as its user, as on HTTP`() {
-        val sessionless =
-            Jwts
-                .builder()
-                .signWith(jwtProvider.key, Jwts.SIG.HS512)
-                .subject(user.email)
-                .expiration(Date(System.currentTimeMillis() + 60_000))
-                .compact()
-
-        assertThat(userIdOf(handler.userFor(sessionless))).isEqualTo(7L)
+        assertThat(userIdOf(handler.userFor(sessionlessToken()))).isEqualTo(7L)
     }
+
+    @Test
+    fun `a live session's token leaves its session id with the socket`() {
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(false)
+
+        assertThat(handler.attributesFor(accessToken(SESSION)))
+            .containsExactlyInAnyOrderEntriesOf(mapOf(WebSocketHandshakeHandler.AUTH_SESSION_ATTRIBUTE to SESSION))
+    }
+
+    @Test
+    fun `a revoked session's token leaves its session id with the socket, marked revoked`() {
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(true)
+
+        assertThat(handler.attributesFor(accessToken(SESSION)))
+            .containsExactlyInAnyOrderEntriesOf(
+                mapOf(
+                    WebSocketHandshakeHandler.AUTH_SESSION_ATTRIBUTE to SESSION,
+                    WebSocketHandshakeHandler.AUTH_SESSION_REVOKED_ATTRIBUTE to true,
+                ),
+            )
+    }
+
+    @Test
+    fun `a token from before sessions leaves no session id, as there is nothing to revoke`() {
+        assertThat(handler.attributesFor(sessionlessToken())).isEmpty()
+    }
+
+    private fun sessionlessToken(): String =
+        Jwts
+            .builder()
+            .signWith(jwtProvider.key, Jwts.SIG.HS512)
+            .subject(user.email)
+            .expiration(Date(System.currentTimeMillis() + 60_000))
+            .compact()
 
     private fun accessToken(sessionId: String): String {
         val principal = UserPrincipal(user)
@@ -110,12 +140,18 @@ class WebSocketHandshakeHandlerTest {
     ) : WebSocketHandshakeHandler(jwtProvider, tokenDenylistService) {
         private val wsHandler: WebSocketHandler = TextWebSocketHandler()
 
-        fun userFor(token: String): Principal? {
+        fun userFor(
+            token: String,
+            attributes: MutableMap<String, Any> = mutableMapOf(),
+        ): Principal? {
             val request =
                 MockHttpServletRequest("GET", "/ws/123/abcdefgh/websocket").apply { queryString = "token=$token" }
 
-            return determineUser(ServletServerHttpRequest(request), wsHandler, mutableMapOf())
+            return determineUser(ServletServerHttpRequest(request), wsHandler, attributes)
         }
+
+        /** The session attributes the handshake leaves for a socket opened with [token]. */
+        fun attributesFor(token: String): Map<String, Any> = mutableMapOf<String, Any>().also { userFor(token, it) }
     }
 
     private companion object {

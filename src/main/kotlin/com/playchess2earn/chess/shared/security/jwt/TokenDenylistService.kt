@@ -40,6 +40,9 @@ class TokenDenylistService(
      */
     fun isRevoked(sessionId: String?): Boolean = sessionId != null && redisTemplate.hasKey(key(sessionId))
 
+    /** Which of [sessionIds] are revoked. */
+    fun revokedAmong(sessionIds: Collection<String>): Set<String> = emptySet()
+
     private fun key(sessionId: String): String = "$KEY_PREFIX$sessionId"
 
     companion object {

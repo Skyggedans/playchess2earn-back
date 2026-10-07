@@ -16,7 +16,7 @@ class WebSocketHandshakeHandler(
     private val tokenDenylistService: TokenDenylistService,
 ) : DefaultHandshakeHandler() {
     override fun determineUser(
-        request: ServerHttpRequest, wsHandler: WebSocketHandler, attributes: Map<String, Any>
+        request: ServerHttpRequest, wsHandler: WebSocketHandler, attributes: MutableMap<String, Any>
     ): Principal? {
         val query = request.uri.query ?: ""
 
@@ -44,5 +44,11 @@ class WebSocketHandshakeHandler(
 
     companion object {
         private const val TOKEN_QUERY = "token="
+
+        /** The session attribute naming the auth session the socket's token belongs to (EG-537). */
+        const val AUTH_SESSION_ATTRIBUTE = "authSessionId"
+
+        /** The session attribute set when that auth session was already revoked at the handshake. */
+        const val AUTH_SESSION_REVOKED_ATTRIBUTE = "authSessionRevoked"
     }
 }

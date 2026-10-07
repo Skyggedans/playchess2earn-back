@@ -50,16 +50,21 @@ class SessionPresence(
     private val gamePresenceService: GamePresenceService,
     private val spectatorPresenceService: SpectatorPresenceService,
     private val gameViewerCountService: GameViewerCountService,
+    private val revokedSockets: RevokedSockets,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(SessionPresence::class.java)
 
-    /** A session's CONNECTED went out: hold it, index it, count its player in. */
+    /**
+     * A session's CONNECTED went out: hold it, with the auth session its token
+     * named, index it, count its player in.
+     */
     fun connected(
         sessionId: String,
         principal: UserPrincipal?,
+        authSessionId: String? = null,
     ) {
-        if (!sessions.open(sessionId, principal)) {
+        if (!sessions.open(sessionId, principal, authSessionId)) {
             log.info("Session {} closed before its CONNECTED was handled: nothing to hold", sessionId)
 
             return

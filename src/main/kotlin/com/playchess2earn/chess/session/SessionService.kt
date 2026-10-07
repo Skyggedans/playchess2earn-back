@@ -4,6 +4,7 @@ import com.playchess2earn.chess.session.dto.SessionDto
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.util.ClientIpUtil
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
+import com.playchess2earn.chess.shared.web.RevokedSockets
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -26,6 +27,7 @@ import java.util.UUID
 class SessionService(
     private val authSessionRepository: AuthSessionRepository,
     private val tokenDenylistService: TokenDenylistService,
+    private val revokedSockets: RevokedSockets,
 ) {
     /**
      * Persist a new session for the just-authenticated user and return its id, to

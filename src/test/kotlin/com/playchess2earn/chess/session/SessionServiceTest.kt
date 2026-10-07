@@ -2,6 +2,7 @@ package com.playchess2earn.chess.session
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
+import com.playchess2earn.chess.shared.web.RevokedSockets
 import jakarta.servlet.http.HttpServletRequest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -12,6 +13,9 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.http.HttpStatus
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionSynchronizationUtils
 import java.time.Instant
 import java.util.UUID
 
@@ -21,7 +25,8 @@ class SessionServiceTest {
     private val authSessionRepository = mock(AuthSessionRepository::class.java)
     private val tokenDenylistService = mock(TokenDenylistService::class.java)
     private val request = mock(HttpServletRequest::class.java)
-    private val service = SessionService(authSessionRepository, tokenDenylistService)
+    private val revokedSockets = mock(RevokedSockets::class.java)
+    private val service = SessionService(authSessionRepository, tokenDenylistService, revokedSockets)
 
     // Launders a Mockito captor (platform null) into a non-null type.
     @Suppress("UNCHECKED_CAST")
@@ -42,6 +47,60 @@ class SessionServiceTest {
         assertThat(existing.revoked).isTrue()
         verify(authSessionRepository).save(existing)
         verify(tokenDenylistService).revoke(id.toString())
+    }
+
+    /** Runs [revoke] in a transaction that ends with [completion], as the real one does on commit or rollback. */
+    private fun inTransaction(
+        revoke: () -> Unit,
+        completion: () -> Unit,
+    ) {
+        TransactionSynchronizationManager.initSynchronization()
+
+        try {
+            revoke()
+            completion()
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization()
+        }
+    }
+
+    @Test
+    fun `revoke closes the session's sockets on this replica once the revoke commits, not before`() {
+        // EG-537: the device is told at once, and its client tries a refresh
+        // straight away. Told before the commit, it could find the row not yet
+        // revoked and be handed fresh tokens.
+        val id = UUID.randomUUID()
+
+        given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(session(id, userId = 7))
+
+        inTransaction(
+            revoke = {
+                service.revoke(7, id.toString())
+
+                verifyNoInteractions(revokedSockets)
+            },
+            completion = TransactionSynchronizationUtils::triggerAfterCommit,
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val closed = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<String>>
+
+        verify(revokedSockets).closeAuthSessions(nn(closed.capture()))
+        assertThat(closed.value).containsExactly(id.toString())
+    }
+
+    @Test
+    fun `a revoke that rolls back closes no socket`() {
+        val id = UUID.randomUUID()
+
+        given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(session(id, userId = 7))
+
+        inTransaction(
+            revoke = { service.revoke(7, id.toString()) },
+            completion = { TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK) },
+        )
+
+        verifyNoInteractions(revokedSockets)
     }
 
     @Test

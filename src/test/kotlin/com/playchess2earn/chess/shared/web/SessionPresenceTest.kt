@@ -9,7 +9,9 @@ import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.presence.UserPresenceRepository
 import com.playchess2earn.chess.shared.replica.Replica
 import com.playchess2earn.chess.shared.replica.ReplicaProperties
+import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -27,6 +29,10 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.spy
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.springframework.messaging.Message
+import org.springframework.messaging.MessageChannel
+import org.springframework.messaging.simp.stomp.StompCommand
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CyclicBarrier
@@ -49,6 +55,11 @@ class SessionPresenceTest : RedisTest() {
     private val start = Instant.parse("2026-10-06T12:00:00Z")
     private val clock = MutableClock(start)
     private val repository = mock(UserPresenceRepository::class.java)
+    private val denylist =
+        TokenDenylistService(
+            redisTemplate,
+            JwtProperties(secretKey = "test-secret", accessTokenExpireInHours = 24, refreshTokenExpireInHours = 168),
+        )
 
     private inner class Node {
         val replica: Replica = spy(Replica(redisTemplate, ReplicaProperties(), clock))
@@ -57,11 +68,31 @@ class SessionPresenceTest : RedisTest() {
         val games: GamePresenceService = mock(GamePresenceService::class.java)
         val spectators: SpectatorPresenceService = mock(SpectatorPresenceService::class.java)
         val viewers: GameViewerCountService = mock(GameViewerCountService::class.java)
-        val presence = SessionPresence(replica, sessions, online, games, spectators, viewers, clock)
+
+        /** What this replica sent its own sockets, past the broker. */
+        val sent = mutableListOf<Message<*>>()
+
+        val outbound =
+            object : MessageChannel {
+                override fun send(
+                    message: Message<*>,
+                    timeout: Long,
+                ): Boolean = sent.add(message)
+            }
+
+        val presence =
+            SessionPresence(replica, sessions, online, games, spectators, viewers, RevokedSockets(sessions, denylist, outbound), clock)
 
         init {
             replica.refresh()
         }
+
+        /** The sockets this replica told, with an ERROR frame, that their auth session is revoked. */
+        fun toldRevoked(): List<String?> =
+            sent
+                .map(StompHeaderAccessor::wrap)
+                .filter { it.command == StompCommand.ERROR && it.message.orEmpty().startsWith(RevokedSockets.SESSION_REVOKED) }
+                .map { it.sessionId }
 
         /** The JVM is gone: no DISCONNECT is ever handled, and the mark expires. */
         fun crash() {
@@ -110,6 +141,26 @@ class SessionPresenceTest : RedisTest() {
 
         verify(b.games, times(1)).playerWentOffline(7L)
         assertThat(redisTemplate.hasKey("presence:online:7")).isFalse()
+    }
+
+    @Test
+    fun `a revoked session's socket is closed by the next sweep of the replica that holds it, whichever handled the revoke`() {
+        // EG-537: the revoke is one request to one replica; the device's socket
+        // may sit on the other. Each replica closes its own, so no message has
+        // to cross between them.
+        val a = Node()
+        val b = Node()
+
+        a.presence.connected("on-a", principal(7L), "live")
+        b.presence.connected("on-b", principal(7L), "revoked")
+        b.presence.connected("guest-on-b", null)
+        denylist.revoke("revoked")
+
+        a.presence.sweep()
+        b.presence.sweep()
+
+        assertThat(a.toldRevoked()).isEmpty()
+        assertThat(b.toldRevoked()).containsExactly("on-b")
     }
 
     @Test

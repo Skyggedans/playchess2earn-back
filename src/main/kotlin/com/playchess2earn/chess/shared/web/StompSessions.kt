@@ -31,6 +31,12 @@ class StompSessions {
     class Held(
         val sessionId: String,
         val principal: UserPrincipal?,
+        /**
+         * The auth session its token named at the handshake, or null for a
+         * socket opened without a token or with one from before sessions: what
+         * a revoke closes the socket by (EG-537).
+         */
+        val authSessionId: String? = null,
     ) {
         /** The account behind it, or null for a guest. */
         val userId: Long? get() = principal?.id
@@ -49,14 +55,16 @@ class StompSessions {
     private val entries = ConcurrentHashMap<String, Any>()
 
     /**
-     * Records [sessionId] as held, by [principal] or by a guest. False when it
-     * has already closed: its CONNECTED came after its DISCONNECT.
+     * Records [sessionId] as held, by [principal] or by a guest, opened with
+     * the token of [authSessionId]. False when it has already closed: its
+     * CONNECTED came after its DISCONNECT.
      */
     fun open(
         sessionId: String,
         principal: UserPrincipal?,
+        authSessionId: String? = null,
     ): Boolean {
-        val previous = entries.putIfAbsent(sessionId, Held(sessionId, principal))
+        val previous = entries.putIfAbsent(sessionId, Held(sessionId, principal, authSessionId))
 
         return previous == null || previous is Held
     }
