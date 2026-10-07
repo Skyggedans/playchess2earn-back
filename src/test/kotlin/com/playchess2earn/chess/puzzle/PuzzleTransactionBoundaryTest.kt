@@ -53,17 +53,17 @@ class PuzzleTransactionBoundaryTest {
     }
 
     @Test
-    fun theSnapshotBroadcastRunsInsideATransactionToo() {
-        // Pushed from the websocket subscribe listener on an @Async thread, which
+    fun theSubscribeSnapshotRunsInsideATransactionToo() {
+        // Read by the websocket subscribe listener on an @Async thread, which
         // has no ambient transaction of its own, and it reads every player's
         // nickname and avatar.
         val snapshot =
             PuzzleQueryService::class
                 .memberFunctions
-                .single { it.name == "publishSessionSnapshot" }
+                .single { it.name == "sessionSnapshot" }
 
         assertThat(snapshot.findAnnotation<Transactional>())
-            .describedAs("publishSessionSnapshot is called from an @Async websocket listener")
+            .describedAs("sessionSnapshot is called from an @Async websocket listener")
             .isNotNull()
     }
 

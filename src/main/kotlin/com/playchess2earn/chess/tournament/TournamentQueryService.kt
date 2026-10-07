@@ -95,10 +95,8 @@ class TournamentQueryService(
     private val sponsorBlurbPort: SponsorBlurbPort,
 ) {
     /**
-     * Pushes the live scoreboard to everyone watching the tournament.
-     *
-     * Called both when a result lands and when someone subscribes, so a late
-     * joiner is not left staring at an empty board until the next score change.
+     * Pushes the live scoreboard to everyone watching the tournament, when a
+     * result lands. A late joiner gets [snapshotOf] for itself on subscribing.
      *
      * The payload is public data only — the topic is watchable by a guest, so
      * no prize, entry fee or pairing rides it.
@@ -107,17 +105,7 @@ class TournamentQueryService(
         snapshotOf(tournamentId)?.let(broadcaster::publishStandings)
     }
 
-    /**
-     * The same scoreboard, sent immediately.
-     *
-     * For the subscribe hook: it runs with no business transaction to wait on,
-     * and the after-commit path would try to persist an event publication
-     * inside a read-only transaction.
-     */
-    fun sendSnapshot(tournamentId: String) {
-        snapshotOf(tournamentId)?.let(broadcaster::sendStandingsNow)
-    }
-
+    /** The scoreboard as it stands, null for a tournament that is gone. */
     fun snapshotOf(tournamentId: String): TournamentStandingsStompDto? {
         val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return null
         val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)

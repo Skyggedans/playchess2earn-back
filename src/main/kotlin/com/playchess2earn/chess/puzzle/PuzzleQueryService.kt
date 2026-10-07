@@ -162,17 +162,6 @@ class PuzzleQueryService(
         return mapper.toSessionDto(session, players, user, current)
     }
 
-    /**
-     * Re-publishes a session's scoreboard, for a client that has just
-     * subscribed. Carries no position, so it is safe to push to the whole topic.
-     */
-    @Transactional(readOnly = true)
-    fun publishSessionSnapshot(sessionId: String) {
-        val session = sessionRepository.findById(sessionId).orElse(null) ?: return
-
-        broadcaster.publishSession(session, playerRepository.findBySessionId(sessionId))
-    }
-
     /** A session's scoreboard as a client subscribing to it gets it; null for a session that is gone. */
     @Transactional(readOnly = true)
     fun sessionSnapshot(sessionId: String): PuzzleSessionStompDto? {

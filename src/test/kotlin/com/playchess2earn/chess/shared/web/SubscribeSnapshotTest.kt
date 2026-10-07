@@ -56,8 +56,9 @@ import java.util.Date
  * Wired the way the app is: a real SimpleBroker behind the inbound channel,
  * the server's publications handed straight to it the way brokerChannel does,
  * and one recording channel for everything that leaves for a client. The
- * services' old broadcasts stay wired below, as the real ones publish, so a
- * listener that reached for them again would be heard by the other sessions.
+ * room broadcasts the services still have stay wired below, as the real ones
+ * publish, so a listener that reached for one again would be heard by the
+ * other sessions.
  */
 class SubscribeSnapshotTest {
     private val inbound = ExecutorSubscribableChannel()
@@ -143,9 +144,6 @@ class SubscribeSnapshotTest {
     @Test
     fun `a player joining a puzzle session gets the scoreboard, and the field gets nothing`() {
         given(puzzleQueryService.sessionSnapshot("s1")).willReturn(PUZZLE)
-        willAnswer { socket.convertAndSend("/topic/puzzle/session/s1", PUZZLE) }
-            .given(puzzleQueryService)
-            .publishSessionSnapshot("s1")
 
         newcomerSubscribes("/topic/puzzle/session/s1", USER_8)
 
@@ -157,7 +155,7 @@ class SubscribeSnapshotTest {
         given(tournamentQueryService.snapshotOf("t1")).willReturn(STANDINGS)
         willAnswer { socket.convertAndSend("/topic/tournament/t1", STANDINGS) }
             .given(tournamentQueryService)
-            .sendSnapshot("t1")
+            .publishSnapshot("t1")
 
         newcomerSubscribes("/topic/tournament/t1", GUEST)
 
@@ -167,9 +165,6 @@ class SubscribeSnapshotTest {
     @Test
     fun `a new tab gets the unread notifications, and the user's other tabs get nothing`() {
         given(notificationService.getAllUnread(8L)).willReturn(UNREAD)
-        willAnswer { socket.convertAndSend("/topic/user/8/notifications", UNREAD) }
-            .given(notificationService)
-            .sendAllUnread(8L)
 
         newcomerSubscribes("/topic/user/8/notifications", USER_8)
 
@@ -179,9 +174,6 @@ class SubscribeSnapshotTest {
     @Test
     fun `a new tab gets the running games, and the user's other tabs get nothing`() {
         given(runningGamesService.getRunningGames(8L)).willReturn(listOf(BOARD))
-        willAnswer { socket.convertAndSend("/topic/user/8/running", listOf(BOARD)) }
-            .given(runningGamesService)
-            .sendRunningGames(8L)
 
         newcomerSubscribes("/topic/user/8/running", USER_8)
 

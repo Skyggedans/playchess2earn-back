@@ -33,12 +33,6 @@ class RunningGamesService(
                 gameMapper.mapToStompDto(it)
             }
 
-    fun sendRunningGames(userId: Long) {
-        self.getRunningGames(userId).also {
-            eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_RUNNING, it))
-        }
-    }
-
     fun sendRunningGames(userId: Long, runningGames: List<StompGameDto>) {
         eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_RUNNING, runningGames))
     }

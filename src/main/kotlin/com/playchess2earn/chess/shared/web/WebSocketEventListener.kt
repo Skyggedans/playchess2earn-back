@@ -34,23 +34,34 @@ class WebSocketEventListener(
 ) {
     private val log = LoggerFactory.getLogger(WebSocketEventListener::class.java)
 
+    /**
+     * Answers a SUBSCRIBE with the state of what it subscribed to.
+     *
+     * Every answer goes to this subscription alone ([SubscriptionReplies],
+     * EG-536): the subscriber needs it, the rest of the room already has it.
+     * Published to the topic, it sent each player and spectator a full frame
+     * whenever anybody opened the board or reconnected, a guest included.
+     */
     @EventListener
     @Async("subscribeExecutor")
     fun handleWebSocketConnectListener(event: SessionSubscribeEvent) {
         val stompAccessor = StompHeaderAccessor.wrap(event.message)
-        val sessionId = stompAccessor.sessionId
-        val destination = stompAccessor.destination
-        val urlParts = destination?.split("/")
+        val sessionId = stompAccessor.sessionId ?: return
+        val subscriptionId = stompAccessor.subscriptionId ?: return
+        val destination = stompAccessor.destination ?: return
+        val urlParts = destination.split("/")
+
+        fun reply(payload: Any) = subscriptionReplies.send(sessionId, subscriptionId, destination, payload)
 
         // Deliberately outside the authenticated block below: the arena
         // scoreboard is public, so a guest watching a running tournament needs
         // its bearings too, and would otherwise sit on an empty board until the
         // next score change.
-        if (urlParts != null && areUrlsEqual(destination, TOPIC_TOURNAMENT_PATTERN)) {
+        if (areUrlsEqual(destination, TOPIC_TOURNAMENT_PATTERN)) {
             try {
-                tournamentQueryService.sendSnapshot(urlParts.last())
+                tournamentQueryService.snapshotOf(urlParts.last())?.let(::reply)
             } catch (e: Exception) {
-                log.info("Unable to publish tournament snapshot: {}", e.message)
+                log.info("Unable to send tournament snapshot: {}", e.message)
             }
         }
 
@@ -62,18 +73,13 @@ class WebSocketEventListener(
         // counts them; the named spectator list still only sees accounts.
         // Both under the session's lock (EG-504): a subscribe handled after
         // its own close must not count anybody.
-        if (destination != null &&
-            sessionId != null &&
-            stompAccessor.subscriptionId != null &&
-            (
-                areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN) ||
-                    areUrlsEqual(destination, TOPIC_TOURNAMENT_CHAT_PATTERN)
-            )
+        if (areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN) ||
+            areUrlsEqual(destination, TOPIC_TOURNAMENT_CHAT_PATTERN)
         ) {
-            sessionPresence.joinAudience(sessionId, stompAccessor.subscriptionId!!, destination)
+            sessionPresence.joinAudience(sessionId, subscriptionId, destination)
         }
 
-        if (event.user != null && urlParts != null) {
+        if (event.user != null) {
             if (areUrlsEqual(destination, TOPIC_GAME_ID_PATTERN)) {
                 log.info(
                     "Subscribe to game, session: {}, destination: {}, email: {}",
@@ -85,7 +91,7 @@ class WebSocketEventListener(
                 val gameId = urlParts.last()
 
                 try {
-                    gameService.publishGameState(gameId)
+                    reply(gameService.snapshotOf(gameId))
                 } catch (e: GameException) {
                     log.info("Unable to get game state: $e.message")
 
@@ -96,15 +102,14 @@ class WebSocketEventListener(
             if (areUrlsEqual(destination, TOPIC_PUZZLE_SESSION_PATTERN)) {
                 // A puzzle client that joins mid-session would otherwise sit on
                 // an empty scoreboard until the next move. The snapshot carries
-                // no position — only who is where — so pushing it on subscribe
-                // gives a participant their bearings without giving a rival the
-                // puzzle.
+                // no position — only who is where — so it gives a participant
+                // their bearings without giving a rival the puzzle.
                 val puzzleSessionId = urlParts.last()
 
                 try {
-                    puzzleQueryService.publishSessionSnapshot(puzzleSessionId)
+                    puzzleQueryService.sessionSnapshot(puzzleSessionId)?.let(::reply)
                 } catch (e: Exception) {
-                    log.info("Unable to publish puzzle session snapshot: {}", e.message)
+                    log.info("Unable to send puzzle session snapshot: {}", e.message)
                 }
             }
 
@@ -114,7 +119,7 @@ class WebSocketEventListener(
                 // running against someone — before anything else changes.
                 val gameId = urlParts[urlParts.size - 2]
 
-                gamePresenceService.publishSnapshot(gameId)
+                reply(gamePresenceService.snapshot(gameId))
             }
 
             if (areUrlsEqual(destination, TOPIC_GAME_SPECTATORS_PATTERN)) {
@@ -142,7 +147,7 @@ class WebSocketEventListener(
                     val userPrincipal = user.principal as UserPrincipal
 
                     if (userId == userPrincipal.id) {
-                        notificationService.sendAllUnread(userPrincipal.id)
+                        reply(notificationService.getAllUnread(userPrincipal.id))
                     }
                 }
             }
@@ -163,7 +168,7 @@ class WebSocketEventListener(
                     val userPrincipal = user.principal as UserPrincipal
 
                     if (userId == userPrincipal.id) {
-                        runningGamesService.sendRunningGames(userPrincipal.id)
+                        reply(runningGamesService.getRunningGames(userPrincipal.id))
                     }
                 }
             }

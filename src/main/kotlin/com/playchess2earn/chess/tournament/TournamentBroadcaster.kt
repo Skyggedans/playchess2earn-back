@@ -5,7 +5,6 @@ import com.playchess2earn.chess.shared.event.StompSendToUserEvent
 import com.playchess2earn.chess.tournament.dto.TournamentStandingsStompDto
 import com.playchess2earn.chess.tournament.dto.TournamentUserStompDto
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
 import java.time.Instant
@@ -28,7 +27,6 @@ import java.time.Instant
 @Component
 class TournamentBroadcaster(
     private val eventPublisher: ApplicationEventPublisher,
-    private val socket: SimpMessagingTemplate,
 ) {
     /**
      * Tells everyone watching where the field now stands, once the transaction
@@ -41,20 +39,6 @@ class TournamentBroadcaster(
         eventPublisher.publishEvent(
             StompSendEvent(String.format(TOPIC_TOURNAMENT, payload.id), payload),
         )
-    }
-
-    /**
-     * Sends the same scoreboard immediately, bypassing the after-commit path.
-     *
-     * For the subscribe hook, which runs in a read-only transaction with no
-     * business change to wait for. The event path would be wrong twice over
-     * there: Spring Modulith persists every such event into EVENT_PUBLICATION,
-     * an INSERT that is illegal inside a read-only transaction and pointless
-     * churn for an ephemeral snapshot. Same call `LiveGamesService` makes, for
-     * the same reason.
-     */
-    fun sendStandingsNow(payload: TournamentStandingsStompDto) {
-        socket.convertAndSend(String.format(TOPIC_TOURNAMENT, payload.id), payload)
     }
 
     /**

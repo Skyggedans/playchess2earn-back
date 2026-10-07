@@ -216,12 +216,6 @@ class NotificationService(
         notificationRepository.delete(notification)
     }
 
-    fun sendAllUnread(userId: Long) {
-        val notifications = getAllUnread(userId)
-
-        eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_NOTIFICATIONS, notifications))
-    }
-
     @ApplicationModuleListener
     fun onLobbyGameInvited(event: LobbyGameInvitedEvent) {
         val toUser =
