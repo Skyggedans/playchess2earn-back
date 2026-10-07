@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.Duration
@@ -48,5 +49,12 @@ class TokenDenylistServiceTest {
 
         assertThat(service.isRevoked("abc")).isTrue()
         assertThat(service.isRevoked("xyz")).isFalse()
+    }
+
+    @Test
+    fun `a token from before sessions names no session and is never revoked`() {
+        assertThat(service.isRevoked(null)).isFalse()
+
+        verifyNoInteractions(redisTemplate)
     }
 }

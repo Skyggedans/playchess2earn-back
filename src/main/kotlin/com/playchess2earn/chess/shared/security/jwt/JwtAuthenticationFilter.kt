@@ -24,9 +24,9 @@ class JwtAuthenticationFilter(
                     val sessionId = jwtProvider.sessionIdOf(it)
 
                     // Revoked session → leave the request anonymous; protected routes then 401.
-                    // A null sessionId is a pre-sessions token: authenticate it as before (it
-                    // expires naturally) — never let a missing claim skip a real denylist entry.
-                    if (sessionId != null && tokenDenylistService.isRevoked(sessionId)) {
+                    // A null sessionId is a pre-sessions token: authenticated as before (it
+                    // expires naturally).
+                    if (tokenDenylistService.isRevoked(sessionId)) {
                         filterChain.doFilter(request, response)
 
                         return

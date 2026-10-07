@@ -9,8 +9,9 @@ import java.time.Duration
 /**
  * Immediate access-token revocation via a Redis denylist. Revoking a session
  * writes a per-session key that the [JwtAuthenticationFilter] checks on every
- * authenticated request, so a revoked device stops being authenticated within
- * one request — long before its (up to 24h) access token would expire.
+ * authenticated request, and the WebSocket handshake on every new socket, so a
+ * revoked device stops being authenticated within one request — long before
+ * its (up to 24h) access token would expire.
  *
  * The key's TTL is the full access-token lifetime measured from the revoke
  * instant: worst case an access token was minted moments before the revoke, so
@@ -31,8 +32,13 @@ class TokenDenylistService(
             .set(key(sessionId), "1", Duration.ofHours(jwtProps.accessTokenExpireInHours!!))
     }
 
-    fun isRevoked(sessionId: String): Boolean =
-        redisTemplate.hasKey(key(sessionId))
+    /**
+     * Whether the session a token names (its `sid`) is revoked. A token from
+     * before sessions names none and is not: it expires on its own. The one
+     * rule for the HTTP filter and the WebSocket handshake alike, so the two
+     * cannot drift apart.
+     */
+    fun isRevoked(sessionId: String?): Boolean = sessionId != null && redisTemplate.hasKey(key(sessionId))
 
     private fun key(sessionId: String): String = "$KEY_PREFIX$sessionId"
 
