@@ -1629,22 +1629,25 @@ class GameService(
         return copy(startFen = gameRoundRepository.findByGameIdAndNumber(id, round)?.startFen)
     }
 
-    fun publishGameState(gameId: String) {
+    /**
+     * The board as a client subscribing to it gets it: the game, or the lobby
+     * still waiting for its opponent. Neither one is the game's own refusal.
+     */
+    fun snapshotOf(gameId: String): StompGameDto =
         try {
-            val gameDto = self.getGame(gameId).namingTheStart()
-
-            eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameId), gameDto))
+            self.getGame(gameId).namingTheStart()
         } catch (e: GameException) {
             try {
-                val lobbyGameDto = lobbyService.getGame(gameId)
-
-                getEphemeralGameState(lobbyGameDto).let {
-                    eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, it.id), it))
-                }
+                getEphemeralGameState(lobbyService.getGame(gameId))
             } catch (_: ApiException) {
                 throw e
             }
         }
+
+    fun publishGameState(gameId: String) {
+        val gameDto = snapshotOf(gameId)
+
+        eventPublisher.publishEvent(StompSendEvent(String.format(TOPIC_GAME_ID, gameDto.id), gameDto))
     }
 
     /**

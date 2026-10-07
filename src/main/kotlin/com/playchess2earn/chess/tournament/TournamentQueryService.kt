@@ -118,7 +118,7 @@ class TournamentQueryService(
         snapshotOf(tournamentId)?.let(broadcaster::sendStandingsNow)
     }
 
-    private fun snapshotOf(tournamentId: String): TournamentStandingsStompDto? {
+    fun snapshotOf(tournamentId: String): TournamentStandingsStompDto? {
         val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return null
         val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
 

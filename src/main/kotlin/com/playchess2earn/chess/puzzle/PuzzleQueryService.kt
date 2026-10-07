@@ -9,6 +9,7 @@ import com.playchess2earn.chess.puzzle.dto.PuzzleModeDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleOpenSeatPlayerDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleSessionDto
+import com.playchess2earn.chess.puzzle.dto.PuzzleSessionStompDto
 import com.playchess2earn.chess.puzzle.dto.PuzzleStatsDto
 import com.playchess2earn.chess.rating.Glicko2
 import com.playchess2earn.chess.shared.config.RedisConfig
@@ -170,6 +171,14 @@ class PuzzleQueryService(
         val session = sessionRepository.findById(sessionId).orElse(null) ?: return
 
         broadcaster.publishSession(session, playerRepository.findBySessionId(sessionId))
+    }
+
+    /** A session's scoreboard as a client subscribing to it gets it; null for a session that is gone. */
+    @Transactional(readOnly = true)
+    fun sessionSnapshot(sessionId: String): PuzzleSessionStompDto? {
+        val session = sessionRepository.findById(sessionId).orElse(null) ?: return null
+
+        return broadcaster.toStompDto(session, playerRepository.findBySessionId(sessionId))
     }
 
     /**

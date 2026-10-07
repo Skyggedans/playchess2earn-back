@@ -61,7 +61,7 @@ class PuzzleBroadcaster(
         )
     }
 
-    private fun toStompDto(
+    fun toStompDto(
         session: PuzzleSession,
         players: List<PuzzleSessionPlayer>,
     ) = PuzzleSessionStompDto(
