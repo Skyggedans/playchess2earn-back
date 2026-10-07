@@ -55,6 +55,10 @@
 //                     own topic, and to subscribe by pattern while the server
 //                     notifies black; black, on the other replica, must hear no
 //                     marker and each of those sockets must be refused (EG-523)
+//   revoked-token     white signs in twice, once per replica, and revokes the
+//                     second session from the first: on either replica the
+//                     revoked token's socket is a guest's, refused white's own
+//                     topic, and the live token's is not (EG-535)
 //   long              a whole game, a ply every PLY_MS, players reconnecting
 //                     (through RECONNECT_URL) whenever their socket drops;
 //                     prints CLUSTER_MARK=disrupt for the caller to kill a
@@ -1169,6 +1173,40 @@ const scenarios = {
     say('cap: ' + closedEarly + ' of the connected closed during the hold');
     expect(connected === n, 'all ' + n + ' sessions connected (' + connected + ')');
     for (const ws of socks) { try { ws.close(); } catch (e) {} }
+  },
+
+  async 'revoked-token'() {
+    // A token whose session was revoked opens a guest's socket and nothing
+    // more, on either replica (EG-535): white's own topics refuse it. The
+    // session that revoked it keeps its own socket. White signs in a second
+    // time on black's replica; the first session revokes that one on white's.
+    const [we] = pairFor(0);
+    const live = new Player('white', WHITE_URL, we);
+    const revoked = new Player('white-2', BLACK_URL, we);
+    const listed = http.get(revoked.url + '/user/@me/sessions', authed(revoked.token));
+    must(listed.status === 200, 'GET /user/@me/sessions', 'HTTP ' + listed.status + ' ' + listed.body);
+    const own = listed.json().filter((x) => x.isCurrent === true || x.current === true);
+    must(own.length === 1, 'the second session is listed as the current one', listed.body);
+    const gone = http.del(live.url + '/user/@me/sessions/' + own[0].id, null, authed(live.token));
+    must(gone.status === 200 || gone.status === 204, 'DELETE /user/@me/sessions/{id}', 'HTTP ' + gone.status + ' ' + gone.body);
+    const me = http.get(revoked.url + '/user/@me', authed(revoked.token));
+    say('revoked-token: session ' + own[0].id + ' revoked through white\'s replica; GET /user/@me with its token: HTTP ' + me.status);
+    expect(me.status === 401 || me.status === 403, 'the revoked token is anonymous on HTTP');
+
+    const own_topic = '/topic/user/' + live.id + '/notifications';
+    for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+      for (const [who, token, refusedOk] of [['revoked', revoked.token, true], ['live', live.token, false]]) {
+        const s = await rawSession(who + ' token at ' + label, url, token);
+        s.sub(own_topic);
+        await delay(2000);
+        say('revoked-token: the ' + who + ' token\'s socket at ' + label + ' ' + (s.refused() ? 'was refused' : 'follows') + ' ' + own_topic +
+          ' ' + short(s.msgs.map((m) => m.kind + (m.body ? ' ' + short(m.body).substring(0, 80) : ''))));
+        expect(s.refused() === refusedOk, refusedOk
+          ? 'a revoked token\'s socket may not follow the user\'s own topic (' + label + ')'
+          : 'a live token\'s socket follows the user\'s own topic (' + label + ')');
+        s.close();
+      }
+    }
   },
 
   async 'double-accept'() {
