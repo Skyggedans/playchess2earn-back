@@ -113,6 +113,11 @@ services:
     ports: !reset []
     environment:
       - STOMP_RELAY_ENABLED=true
+      # Each client socket's broker session logs in as this user, which the
+      # brokers let subscribe and nothing more (EG-534). STOMP_RELAY_USER
+      # stays the relay's system login.
+      - STOMP_RELAY_CLIENT_USER=${STOMP_RELAY_CLIENT_USER:-pc2e-client}
+      - STOMP_RELAY_CLIENT_PASS=${STOMP_RELAY_CLIENT_PASS:?set STOMP_RELAY_CLIENT_PASS (EG-534)}
       # Replaces the base value, so the two DNS flags are repeated. Without a
       # heap setting the JVM takes 25 % of the HOST's RAM per replica and never
       # sees the container limit above; MaxRAMPercentage is of the cgroup limit.
@@ -310,9 +315,16 @@ services:
     image: apache/activemq-artemis:2.44.0-alpine
     hostname: artemis-primary
     logging: *default-logging
+    # The image's entry point plus the relay's client login, which may only
+    # subscribe (EG-534; artemis/entrypoint.sh, permissions in broker-*.xml).
+    entrypoint: [ "/bin/bash", "/opt/pc2e/artemis-entrypoint.sh" ]
+    command: [ "run" ]
     environment:
+      # The relay's system login: it publishes.
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
       - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      - ARTEMIS_CLIENT_USER=${STOMP_RELAY_CLIENT_USER:-pc2e-client}
+      - ARTEMIS_CLIENT_PASSWORD=${STOMP_RELAY_CLIENT_PASS:?set STOMP_RELAY_CLIENT_PASS (EG-534)}
       # Artemis ships a JAAS login.config, which makes the ZooKeeper client attempt
       # SASL and fail ("Authentication failed"); ZK here is unauthenticated, so turn
       # the client's SASL off.
@@ -320,6 +332,7 @@ services:
     volumes:
       # etc-override/* is copied over the generated config after `artemis create`.
       - ./artemis/broker-primary.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+      - ./artemis/entrypoint.sh:/opt/pc2e/artemis-entrypoint.sh:ro
     # No data volume: this broker is a pub/sub relay with no durable messages, so
     # the journal lives in the container layer (owned by the artemis user) and the
     # backup re-syncs from the active peer on restart.
@@ -332,12 +345,18 @@ services:
     image: apache/activemq-artemis:2.44.0-alpine
     hostname: artemis-backup
     logging: *default-logging
+    # As on the primary: both must know both logins, whichever is active.
+    entrypoint: [ "/bin/bash", "/opt/pc2e/artemis-entrypoint.sh" ]
+    command: [ "run" ]
     environment:
       - ARTEMIS_USER=${STOMP_RELAY_USER:-guest}
       - ARTEMIS_PASSWORD=${STOMP_RELAY_PASS:-guest}
+      - ARTEMIS_CLIENT_USER=${STOMP_RELAY_CLIENT_USER:-pc2e-client}
+      - ARTEMIS_CLIENT_PASSWORD=${STOMP_RELAY_CLIENT_PASS:?set STOMP_RELAY_CLIENT_PASS (EG-534)}
       - JDK_JAVA_OPTIONS=-Dzookeeper.sasl.client=false
     volumes:
       - ./artemis/broker-backup.xml:/var/lib/artemis-instance/etc-override/broker.xml:ro
+      - ./artemis/entrypoint.sh:/opt/pc2e/artemis-entrypoint.sh:ro
     depends_on:
       zookeeper:
         condition: service_started

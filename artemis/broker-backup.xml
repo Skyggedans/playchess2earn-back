@@ -58,15 +58,30 @@
          <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;anycastPrefix=/queue/;multicastPrefix=/topic/;supportAdvisory=false;suppressInternalManagementObjects=false</acceptor>
       </acceptors>
 
+      <!-- No destination of ours is a pattern: a client SUBSCRIBE to /topic/#
+           would otherwise hear every topic on the broker (EG-523, EG-534). -->
+      <wildcard-addresses>
+         <routing-enabled>false</routing-enabled>
+      </wildcard-addresses>
+
+      <!-- Two logins (EG-534). `amq` is the relay's system session
+           (STOMP_RELAY_USER, created by the image): it publishes. `pc2e-client`
+           is the session the relay opens per client socket
+           (STOMP_RELAY_CLIENT_USER, added by artemis/entrypoint.sh): it only
+           subscribes, so a client frame the application let through by mistake
+           is refused here instead of fanning out to both replicas. A
+           subscription creates its address and non-durable queue; UNSUBSCRIBE
+           removes both, and without deleteAddress Artemis answers it with an
+           ERROR that closes the client's socket. -->
       <security-settings>
          <security-setting match="#">
-            <permission type="createNonDurableQueue" roles="amq"/>
-            <permission type="deleteNonDurableQueue" roles="amq"/>
+            <permission type="createNonDurableQueue" roles="amq,pc2e-client"/>
+            <permission type="deleteNonDurableQueue" roles="amq,pc2e-client"/>
             <permission type="createDurableQueue" roles="amq"/>
             <permission type="deleteDurableQueue" roles="amq"/>
-            <permission type="createAddress" roles="amq"/>
-            <permission type="deleteAddress" roles="amq"/>
-            <permission type="consume" roles="amq"/>
+            <permission type="createAddress" roles="amq,pc2e-client"/>
+            <permission type="deleteAddress" roles="amq,pc2e-client"/>
+            <permission type="consume" roles="amq,pc2e-client"/>
             <permission type="browse" roles="amq"/>
             <permission type="send" roles="amq"/>
             <permission type="manage" roles="amq"/>

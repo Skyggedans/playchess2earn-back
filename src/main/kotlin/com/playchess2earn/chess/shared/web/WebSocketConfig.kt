@@ -31,13 +31,26 @@ class WebSocketConfig(
         // so we deliberately do NOT register Spring's `/user` destination prefix —
         // nothing relies on the user-registry, which keeps relay mode trivial.
         if (relayProps.enabled) {
-            log.info("STOMP: external broker relay enabled -> {}:{}", relayProps.host, relayProps.port)
+            log.info(
+                "STOMP: external broker relay enabled -> {}:{}, client login {}, system login {}",
+                relayProps.host,
+                relayProps.port,
+                relayProps.clientLogin,
+                relayProps.user,
+            )
+
+            if (relayProps.clientLogin == relayProps.user) {
+                log.warn(
+                    "STOMP: client sessions share the system login on the broker, which may publish to every " +
+                        "topic; set STOMP_RELAY_CLIENT_USER and STOMP_RELAY_CLIENT_PASS (EG-534)",
+                )
+            }
 
             config.enableStompBrokerRelay("/topic")
                 .setRelayHost(relayProps.host)
                 .setRelayPort(relayProps.port)
-                .setClientLogin(relayProps.user)
-                .setClientPasscode(relayProps.pass)
+                .setClientLogin(relayProps.clientLogin)
+                .setClientPasscode(relayProps.clientPasscode)
                 .setSystemLogin(relayProps.user)
                 .setSystemPasscode(relayProps.pass)
                 .setSystemHeartbeatSendInterval(15000)

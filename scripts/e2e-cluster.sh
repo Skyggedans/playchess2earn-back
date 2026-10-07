@@ -149,6 +149,7 @@ generate_secrets() {
         umask 077
         [[ -s "$STATE_DIR/jwt.key" ]] || openssl rand -hex 32 > "$STATE_DIR/jwt.key"
         [[ -s "$STATE_DIR/pg.password" ]] || openssl rand -hex 16 > "$STATE_DIR/pg.password"
+        [[ -s "$STATE_DIR/stomp-client.password" ]] || openssl rand -hex 16 > "$STATE_DIR/stomp-client.password"
         if [[ ! -s "$STATE_DIR/gcp.json" ]]; then
             openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$STATE_DIR/gcp-key.pem" 2> /dev/null
             jq -n --arg key "$(cat "$STATE_DIR/gcp-key.pem")" '{
@@ -176,6 +177,8 @@ render_env() {
         echo "POSTGRES_USER=postgres"
         echo "POSTGRES_PASSWORD=$(cat "$STATE_DIR/pg.password")"
         echo "JWT_SECRET_KEY=$(cat "$STATE_DIR/jwt.key")"
+        # The relay's client login (EG-534); the system login stays prod's default.
+        echo "STOMP_RELAY_CLIENT_PASS=$(cat "$STATE_DIR/stomp-client.password")"
         echo "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=e2e-client-id.apps.googleusercontent.com"
         echo "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=e2e"
         echo "LIVEKIT_URL=http://127.0.0.1:7880"
