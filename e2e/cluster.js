@@ -59,6 +59,12 @@
 //                     second session from the first: on either replica the
 //                     revoked token's socket is a guest's, refused white's own
 //                     topic, and the live token's is not (EG-535)
+//   revoked-socket    white signs in twice, A and B, each with a socket on
+//                     both replicas; B revokes A through white's replica: A's
+//                     socket there closes at once and the other within one
+//                     presence sweep (SWEEP_MS), both told SESSION_REVOKED;
+//                     B's still hear white's notifications; a new socket with
+//                     A's token is told and closed at its CONNECTED (EG-537)
 //   subscribe-snapshot guests open the board, one per replica, and black takes
 //                     its subscription again: each subscriber gets one full
 //                     frame, and nobody else in the room any (EG-536)
@@ -81,7 +87,8 @@
 // MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none),
 // INCREMENT_MS (every challenge's increment, default 0), LATE_MS (how long
 // after its flag white moves in late-move, default 1500), HOLD_CLAIM (1 when
-// the caller holds the sweep's claim, for the report; default 0).
+// the caller holds the sweep's claim, for the report; default 0), SWEEP_MS
+// (the server's presence.replica.sweep-every, default 12000).
 //
 // Self-contained, like the other e2e scripts; the framing and helpers are
 // copies. Every check must pass or k6 exits non-zero.
@@ -118,6 +125,7 @@ const INCREMENT_MS = parseInt(__ENV.INCREMENT_MS || '0');
 const LATE_MS = parseInt(__ENV.LATE_MS || '1500');
 const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
 const GHOST_AWAY_MS = parseInt(__ENV.GHOST_AWAY_MS || '25000');
+const SWEEP_MS = parseInt(__ENV.SWEEP_MS || '12000');
 // How long the live replicas take to find a crashed one, at most: its mark
 // lapses 30 s after its last refresh, and the sweep runs every 12 s.
 const DETECT_MS = parseInt(__ENV.DETECT_MS || '45000');
@@ -515,12 +523,15 @@ function rawSession(name, url, token) {
     ws.onmessage = (e) => {
       const f = parse(e.data);
       if (f.command === 'CONNECTED') { s.open = true; resolve(s); } else if (f.command === 'ERROR') {
-        s.msgs.push({ kind: 'ERROR', body: f.headers.message || '' });
+        s.msgs.push({ kind: 'ERROR', body: f.headers.message || '', at: Date.now() });
+        // A CONNECT refused is an answer too (EG-537): the ERROR may even
+        // overtake the CONNECTED it follows.
+        resolve(s);
       } else if (f.command === 'MESSAGE') {
         s.msgs.push({ kind: 'MESSAGE', dest: f.headers.destination || '', sub: f.headers.subscription, body: f.body });
       }
     };
-    ws.onclose = () => { s.open = false; s.msgs.push({ kind: 'CLOSED' }); };
+    ws.onclose = () => { s.open = false; s.msgs.push({ kind: 'CLOSED', at: Date.now() }); };
     ws.onerror = (e) => { if (!s.open) reject(new Error(name + ' could not connect: ' + short(e))); };
     setTimeout(() => { if (!s.open) reject(new Error(name + ' never got CONNECTED')); }, 10000);
   });
@@ -1185,9 +1196,11 @@ const scenarios = {
 
   async 'revoked-token'() {
     // A token whose session was revoked opens a guest's socket and nothing
-    // more, on either replica (EG-535): white's own topics refuse it. The
-    // session that revoked it keeps its own socket. White signs in a second
-    // time on black's replica; the first session revokes that one on white's.
+    // more, on either replica (EG-535): white's own topics refuse it, and
+    // since EG-537 its CONNECTED is answered SESSION_REVOKED and the socket
+    // closed. The session that revoked it keeps its own socket. White signs
+    // in a second time on black's replica; the first session revokes that
+    // one on white's.
     const [we] = pairFor(0);
     const live = new Player('white', WHITE_URL, we);
     const revoked = new Player('white-2', BLACK_URL, we);
@@ -1215,6 +1228,83 @@ const scenarios = {
         s.close();
       }
     }
+  },
+
+  async 'revoked-socket'() {
+    // A revoke closes the sockets its session already had open (EG-537): at
+    // once on the replica that handles it, within one presence sweep on the
+    // other, each told SESSION_REVOKED. White signs in twice: session A, whose
+    // sockets wait on both replicas, and session B, which revokes A through
+    // white's replica and keeps its own sockets on both.
+    const [we, be] = pairFor(0);
+    const b = new Player('white-B', WHITE_URL, we);
+    const a = new Player('white-A', BLACK_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    const listed = http.get(a.url + '/user/@me/sessions', authed(a.token));
+    must(listed.status === 200, 'GET /user/@me/sessions', 'HTTP ' + listed.status + ' ' + listed.body);
+    const own = listed.json().filter((x) => x.isCurrent === true || x.current === true);
+    must(own.length === 1, 'session A is listed as the current one', listed.body);
+
+    const topic = '/topic/user/' + b.id + '/notifications';
+    const sockets = [];
+    for (const [who, token] of [['A', a.token], ['B', b.token]]) {
+      for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+        const s = await rawSession(who + '\'s socket at ' + label, url, token);
+        s.who = who;
+        s.label = label;
+        s.sub(topic);
+        sockets.push(s);
+      }
+    }
+    await delay(2000);
+    for (const s of sockets) must(!s.refused(), s.name + ' follows white\'s own topic before the revoke', short(s.msgs));
+
+    const t0 = Date.now();
+    const gone = http.del(b.url + '/user/@me/sessions/' + own[0].id, null, authed(b.token));
+    must(gone.status === 200 || gone.status === 204, 'DELETE /user/@me/sessions/{id}', 'HTTP ' + gone.status + ' ' + gone.body);
+    const ofA = sockets.filter((s) => s.who === 'A');
+    const ofB = sockets.filter((s) => s.who === 'B');
+    const closedAfter = (s) => {
+      const c = s.msgs.find((m) => m.kind === 'CLOSED');
+      return c ? c.at - t0 : null;
+    };
+    const told = (s) => s.msgs.some((m) => m.kind === 'ERROR' && m.body.indexOf('SESSION_REVOKED') === 0);
+    const deadline = t0 + SWEEP_MS + 5000;
+    while (Date.now() < deadline && ofA.some((s) => closedAfter(s) === null)) await delay(100);
+    for (const s of ofA) {
+      say('revoked-socket: ' + s.name + ' ' + (closedAfter(s) === null ? 'still open' : 'closed ' + closedAfter(s) + ' ms after the revoke') +
+        ', ' + short(s.msgs.filter((m) => m.kind !== 'MESSAGE').map((m) => m.kind + (m.body ? ' ' + m.body : ''))));
+      expect(told(s), s.name + ' is told its session is revoked');
+    }
+    const here = closedAfter(ofA.find((s) => s.label === 'white\'s replica'));
+    const there = closedAfter(ofA.find((s) => s.label === 'black\'s replica'));
+    expect(here !== null && here < 2000, 'A\'s socket on the replica that handled the revoke closes at once');
+    expect(there !== null && there <= SWEEP_MS + 2000, 'A\'s socket on the other replica closes within one presence sweep');
+
+    // B's sockets stay open and still hear white's own topic: a friend
+    // request from black notifies white.
+    const marks = ofB.map((s) => s.msgs.length);
+    const fr = http.post(black.url + '/friends/' + b.id, null, authed(black.token));
+    await delay(3000);
+    http.del(black.url + '/friends/' + b.id + '/request', null, authed(black.token));
+    expect(fr.status === 200, 'black\'s friend request to white (HTTP ' + fr.status + ')');
+    ofB.forEach((s, i) => {
+      const heard = s.msgs.slice(marks[i]).filter((m) => m.kind === 'MESSAGE');
+      say('revoked-socket: ' + s.name + ' is ' + (s.open ? 'open' : 'closed') + ', heard ' + heard.length + ' notification(s) after the revoke');
+      expect(s.open && !s.refused(), s.name + ' stays open');
+      expect(heard.length > 0, s.name + ' still hears white\'s notifications');
+    });
+
+    // A socket opened with A's token now: told and closed at its CONNECTED,
+    // so a client that slept through the revoke signs out instead of looping.
+    for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+      const s = await rawSession('A\'s token again at ' + label, url, a.token);
+      await delay(2000);
+      say('revoked-socket: ' + s.name + ': ' + short(s.msgs.map((m) => m.kind + (m.body ? ' ' + m.body : ''))));
+      expect(told(s) && !s.open, 'a new socket with A\'s token is told its session is revoked, and closed (' + label + ')');
+      s.close();
+    }
+    for (const s of sockets) s.close();
   },
 
   async 'subscribe-snapshot'() {
