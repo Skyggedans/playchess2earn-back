@@ -407,6 +407,7 @@ staked game that settled exactly once reads
 | `online-flags` | the lobby list read through each replica while the creator's only socket is on one of them |
 | `topic-acl` | sockets on white's replica, a guest's and white's own, try to publish the marker `eg523-marker` to the game topic and to white's own topic, and to subscribe by pattern (`/topic/#`, `/topic/**`) while white's friend request notifies black: each must be refused with an ERROR, black (on the other replica) must hear no marker and no pattern subscriber anything of black's, and the game goes on (EG-523) |
 | `revoked-token` | white signs in twice, once per replica, and revokes the second session from the first: the revoked token is anonymous on HTTP, its socket on either replica is a guest's (white's own topic refused), and the live token's socket still follows it (EG-535) |
+| `subscribe-snapshot` | guests open the board and its presence, one per replica, then black takes its board subscription again: each subscriber gets exactly one full frame of the board as it stands, the players (and the guests, for black's) none, and the room still sees the next move (EG-536) |
 
 A disruption is timed off the game: `disrupt-on-mark` waits for the
 `CLUSTER_MARK=disrupt` line, then runs one of `disrupt kill <1|2>` (a crash:

@@ -59,6 +59,9 @@
 //                     second session from the first: on either replica the
 //                     revoked token's socket is a guest's, refused white's own
 //                     topic, and the live token's is not (EG-535)
+//   subscribe-snapshot guests open the board, one per replica, and black takes
+//                     its subscription again: each subscriber gets one full
+//                     frame, and nobody else in the room any (EG-536)
 //   long              a whole game, a ply every PLY_MS, players reconnecting
 //                     (through RECONNECT_URL) whenever their socket drops;
 //                     prints CLUSTER_MARK=disrupt for the caller to kill a
@@ -496,12 +499,15 @@ function rawSession(name, url, token) {
   return new Promise((resolve, reject) => {
     const s = { name, msgs: [], open: false };
     const ws = new WebSocket(wsOf(url) + (token ? '?token=' + token : ''));
+    let nextSub = 0;
     s.ws = ws;
     s.send = (destination, body) => {
       try { ws.send(frame('SEND', { destination, 'content-type': 'text/plain' }, body)); } catch (e) {}
     };
     s.sub = (destination) => {
-      try { ws.send(frame('SUBSCRIBE', { id: 's' + s.msgs.length, destination }, '')); } catch (e) {}
+      const id = 's' + (nextSub++);
+      try { ws.send(frame('SUBSCRIBE', { id, destination }, '')); } catch (e) {}
+      return id;
     };
     s.refused = () => s.msgs.some((m) => m.kind === 'ERROR' || m.kind === 'CLOSED');
     s.close = () => { try { ws.close(); } catch (e) {} };
@@ -510,7 +516,9 @@ function rawSession(name, url, token) {
       const f = parse(e.data);
       if (f.command === 'CONNECTED') { s.open = true; resolve(s); } else if (f.command === 'ERROR') {
         s.msgs.push({ kind: 'ERROR', body: f.headers.message || '' });
-      } else if (f.command === 'MESSAGE') s.msgs.push({ kind: 'MESSAGE', dest: f.headers.destination || '', body: f.body });
+      } else if (f.command === 'MESSAGE') {
+        s.msgs.push({ kind: 'MESSAGE', dest: f.headers.destination || '', sub: f.headers.subscription, body: f.body });
+      }
     };
     ws.onclose = () => { s.open = false; s.msgs.push({ kind: 'CLOSED' }); };
     ws.onerror = (e) => { if (!s.open) reject(new Error(name + ' could not connect: ' + short(e))); };
@@ -1207,6 +1215,79 @@ const scenarios = {
         s.close();
       }
     }
+  },
+
+  async 'subscribe-snapshot'() {
+    // The answer to a SUBSCRIBE goes to the subscriber alone (EG-536). Guests
+    // open the board, one on each replica, then black takes its subscription
+    // again, as a client recovering from a desync does: each of them gets one
+    // full frame of the board as it stands, and nobody else in the room any.
+    const [we, be] = pairFor(0);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    const gameId = await startGame(white, black);
+    must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies across both replicas');
+    await delay(1000);
+    const board = '/topic/game/' + gameId;
+    const presence = board + '/presence';
+    const full = (p, from) => p.msgs.slice(from).filter((m) => m.kind === 'MESSAGE' && m.dest === board && isFull(m.body));
+    const on = (p, dest, from) => p.msgs.slice(from).filter((m) => m.kind === 'MESSAGE' && m.dest === dest);
+    let mark = { white: white.msgs.length, black: black.msgs.length };
+
+    const guests = [];
+    for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+      const g = await rawSession('guest at ' + label, url, null);
+      g.label = label;
+      g.boardSub = g.sub(board);
+      g.presenceSub = g.sub(presence);
+      guests.push(g);
+    }
+    await delay(3000);
+    for (const g of guests) {
+      const boards = g.msgs.filter((m) => m.kind === 'MESSAGE' && m.sub === g.boardSub && isFull(m.body));
+      const tables = g.msgs.filter((m) => m.kind === 'MESSAGE' && m.sub === g.presenceSub);
+      say('subscribe-snapshot: guest at ' + g.label + ' got ' + boards.length + ' board frame(s) at ply ' +
+        boards.map((m) => m.body.hm).join(',') + ', ' + tables.length + ' presence frame(s)');
+      expect(boards.length === 1 && boards[0].body.hm === 2, 'a guest opening the board gets it once, as it stands (' + g.label + ')');
+      expect(tables.length === 1, 'a guest gets the table\'s presence once (' + g.label + ')');
+    }
+    for (const p of [white, black]) {
+      say('subscribe-snapshot: ' + p.name + ' got ' + full(p, mark[p.name]).length + ' board snapshot(s) and ' +
+        on(p, presence, mark[p.name]).length + ' presence frame(s) while the guests subscribed');
+      expect(full(p, mark[p.name]).length === 0, p.name + ' gets no snapshot when guests open the board');
+      expect(on(p, presence, mark[p.name]).length === 0, p.name + ' gets no presence frame when guests open the board');
+    }
+
+    // Black takes its board subscription again, on its own replica.
+    mark = { white: white.msgs.length, black: black.msgs.length };
+    const id = Object.keys(black.subs).filter((k) => black.subs[k] === board)[0];
+    black.ws.send(frame('UNSUBSCRIBE', { id }));
+    black.ws.send(frame('SUBSCRIBE', { id, destination: board }));
+    await delay(3000);
+    say('subscribe-snapshot: on black\'s new subscription black got ' + full(black, mark.black).length + ', white ' +
+      full(white, mark.white).length + ' board snapshot(s)');
+    expect(full(black, mark.black).length === 1, 'black gets its own snapshot on subscribing again');
+    expect(full(white, mark.white).length === 0, 'white gets nothing when black subscribes again');
+    for (const g of guests) {
+      expect(g.msgs.filter((m) => m.kind === 'MESSAGE' && m.sub === g.boardSub && isFull(m.body)).length === 1,
+        'the guest at ' + g.label + ' gets nothing when black subscribes again');
+    }
+
+    // The room still hears the game itself.
+    expect(await play(white, black, ['g1f3'], 3), 'the game goes on across both replicas');
+    await delay(1000);
+    for (const g of guests) {
+      expect(g.msgs.some((m) => m.kind === 'MESSAGE' && m.sub === g.boardSub && m.body && m.body.hm === 3),
+        'the guest at ' + g.label + ' sees the next move');
+    }
+    expect(white.closes.length === 0 && black.closes.length === 0, 'the players\' own sockets stay open');
+
+    white.act('OFFER', 'RESIGN', { rn: 1 });
+    await delay(1000);
+    report(white, black, 'subscribe-snapshot');
+    for (const g of guests) g.close();
+    white.close();
+    black.close();
   },
 
   async 'double-accept'() {
