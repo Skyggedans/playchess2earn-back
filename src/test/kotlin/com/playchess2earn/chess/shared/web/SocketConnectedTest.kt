@@ -31,10 +31,9 @@ import java.security.Principal
  * The handshake leaves the token's auth session in the socket's attributes,
  * which Spring hands the CONNECTED event: the session is held with it, so a
  * later revoke finds the socket. A token whose session was already revoked
- * at the handshake opens a guest's socket (EG-535), and that socket is told
- * so and closed at once: a client left a guest by a revoke it slept through
- * would otherwise reconnect every few seconds for as long as its token lasts,
- * each time refused its own topics.
+ * at the handshake has its CONNECT refused ([RevokedSessionInterceptor]),
+ * not an ERROR after CONNECTED: that one races the CONNECTED frame still
+ * being written, and is dropped with it by the close.
  */
 class SocketConnectedTest {
     private val sessionPresence = mock(SessionPresence::class.java)
@@ -96,7 +95,7 @@ class SocketConnectedTest {
     }
 
     @Test
-    fun `a socket whose token was revoked before its handshake is held as a guest's, then told so and closed`() {
+    fun `nothing is sent from the CONNECTED of a socket whose token was revoked, as it would race the CONNECTED frame`() {
         connected(
             "s1",
             null,
@@ -107,13 +106,7 @@ class SocketConnectedTest {
         )
 
         verify(sessionPresence).connected("s1", null, "A")
-        assertThat(sent).singleElement().satisfies({ message ->
-            val frame = StompHeaderAccessor.wrap(message)
-
-            assertThat(frame.command).isEqualTo(StompCommand.ERROR)
-            assertThat(frame.sessionId).isEqualTo("s1")
-            assertThat(frame.message).startsWith(RevokedSockets.SESSION_REVOKED)
-        })
+        assertThat(sent).isEmpty()
     }
 
     @Test

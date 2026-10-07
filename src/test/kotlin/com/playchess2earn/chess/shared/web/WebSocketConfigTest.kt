@@ -5,8 +5,10 @@ import com.playchess2earn.chess.shared.maintenance.MaintenanceChannelInterceptor
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.springframework.messaging.simp.config.ChannelRegistration
 import org.springframework.messaging.simp.config.MessageBrokerRegistry
 import org.springframework.messaging.simp.stomp.StompBrokerRelayMessageHandler
+import org.springframework.messaging.support.ChannelInterceptor
 import org.springframework.messaging.support.ExecutorSubscribableChannel
 
 /**
@@ -40,18 +42,37 @@ class WebSocketConfigTest {
         assertThat(relay.clientPasscode).isEqualTo("guest")
     }
 
-    private fun relayFor(props: StompRelayProperties): StompBrokerRelayMessageHandler {
-        val registry = Registry()
+    @Test
+    fun `a revoked session's CONNECT is refused before anything else on the inbound channel sees it`() {
+        // EG-537: the refusal must come from the inbound channel, before the
+        // CONNECT reaches the broker, so that no CONNECTED races its ERROR.
+        val registration = Inbound()
 
+        config(StompRelayProperties()).configureClientInboundChannel(registration)
+
+        assertThat(registration.all().first()).isSameAs(RevokedSessionInterceptor)
+    }
+
+    private fun config(props: StompRelayProperties) =
         WebSocketConfig(
             CorsProperties(emptyList()),
             mock(WebSocketHandshakeHandler::class.java),
             props,
             mock(MaintenanceChannelInterceptor::class.java),
             mock(UserActivityInterceptor::class.java),
-        ).configureMessageBroker(registry)
+        )
+
+    private fun relayFor(props: StompRelayProperties): StompBrokerRelayMessageHandler {
+        val registry = Registry()
+
+        config(props).configureMessageBroker(registry)
 
         return registry.relay()
+    }
+
+    /** The inbound channel's registration as the broker configuration reads it back. */
+    private class Inbound : ChannelRegistration() {
+        fun all(): List<ChannelInterceptor> = interceptors
     }
 
     /** The registry as the broker configuration reads it back. */
