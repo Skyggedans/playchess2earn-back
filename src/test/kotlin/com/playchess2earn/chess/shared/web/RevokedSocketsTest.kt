@@ -155,24 +155,6 @@ class RevokedSocketsTest : RedisTest() {
     }
 
     @Test
-    fun `a user's sockets close, except the kept session's`() {
-        openSockets()
-
-        sockets.closeUser(7L, keep = "B")
-
-        assertThat(told()).containsExactlyInAnyOrder("7-on-A", "7-sessionless")
-    }
-
-    @Test
-    fun `with no session kept, every socket of the user closes`() {
-        openSockets()
-
-        sockets.closeUser(7L)
-
-        assertThat(told()).containsExactlyInAnyOrder("7-on-A", "7-on-B", "7-sessionless")
-    }
-
-    @Test
     fun `the ERROR frame reaches the socket, and Spring closes it`() {
         // The whole path, through Spring's own handlers: the frame carries the
         // reason the client acts on, and STOMP 1.2 closes the socket after an

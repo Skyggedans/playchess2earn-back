@@ -17,7 +17,8 @@ import java.util.UUID
 
 /**
  * Auth-session registry: created at login, listed and revoked from Settings →
- * Active sessions, and rotated on token refresh. Device name / User-Agent / IP
+ * Active sessions, rotated on token refresh, ended on sign-out, and revoked all
+ * at once by a password reset or the account's closure. Device name / User-Agent / IP
  * are untrusted client-supplied data, stored truncated for display only — never
  * used in an auth decision.
  *
@@ -85,15 +86,9 @@ class SessionService(
             }
 
     /**
-     * Revoke one of the user's own sessions. Flips the durable DB flag first (so a
-     * refresh can never revive it), then adds the session to the Redis denylist for
-     * immediate access-token cutoff. Returns 404 for a missing, not-owned, or
-     * malformed id alike — no existence enumeration.
-     *
-     * The session's sockets on this replica close once the revoke commits; the
-     * other replicas close theirs on their next presence sweep (EG-537). Not
-     * before the commit: the device is told at once, and its client tries a
-     * refresh straight away, which must find the row revoked.
+     * Revoke one of the user's own sessions, from Settings → Active sessions (see
+     * [revokeLive]). Returns 404 for a missing, not-owned, or malformed id alike —
+     * no existence enumeration.
      */
     @Transactional
     fun revoke(userId: Long, sessionId: String) {
@@ -102,21 +97,62 @@ class SessionService(
         val session = authSessionRepository.findByIdAndUserId(id, userId)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "Session not found")
 
-        session.revoked = true
-        authSessionRepository.save(session)
-
-        tokenDenylistService.revoke(session.id.toString())
-
-        afterCommit { revokedSockets.closeAuthSessions(listOf(session.id.toString())) }
+        revokeLive(listOf(session))
     }
 
-    /** Ends the live sessions among [sessionIds] (EG-538). */
+    /**
+     * Ends the sessions a sign-out names (EG-538): [sessionIds] are the `sid`s of
+     * tokens the caller still holds, so no owner is checked -- the signed token
+     * is the proof. A revoked, missing or malformed one is signed out already
+     * and is left alone, so a second sign-out writes nothing.
+     */
     @Transactional
-    fun end(sessionIds: Collection<String>) {}
+    fun end(sessionIds: Collection<String>) {
+        val ids = sessionIds.mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
 
-    /** Revokes every live session of [userId] (EG-538). */
+        if (ids.isEmpty()) return
+
+        revokeLive(authSessionRepository.findAllById(ids))
+    }
+
+    /**
+     * Revokes every live session of [userId] (EG-538): a password reset, where
+     * the owner expects every device signed out, and a closed account, whose
+     * tokens nothing else stops -- neither the filter nor the refresh looks at
+     * `enabled`.
+     */
     @Transactional
-    fun revokeAll(userId: Long) {}
+    fun revokeAll(userId: Long) {
+        revokeLive(authSessionRepository.findByUserIdAndRevokedFalseOrderByLastActiveAtDesc(userId))
+    }
+
+    /**
+     * The one way a session is revoked. Flips the durable DB flag first (so a
+     * refresh can never revive it), then adds the session to the Redis denylist
+     * for immediate access-token cutoff. A session revoked already is skipped:
+     * its key is not written again, so its expiry is not pushed back.
+     *
+     * The sessions' sockets on this replica close once the revoke commits; the
+     * other replicas close theirs on their next presence sweep (EG-537). Not
+     * before the commit: the device is told at once, and its client tries a
+     * refresh straight away, which must find the row revoked.
+     */
+    private fun revokeLive(sessions: Collection<AuthSession>) {
+        val live = sessions.filterNot { it.revoked }
+
+        if (live.isEmpty()) return
+
+        live.forEach {
+            it.revoked = true
+            authSessionRepository.save(it)
+        }
+
+        val ids = live.map { it.id.toString() }
+
+        ids.forEach(tokenDenylistService::revoke)
+
+        afterCommit { revokedSockets.closeAuthSessions(ids) }
+    }
 
     private fun afterCommit(action: () -> Unit) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {

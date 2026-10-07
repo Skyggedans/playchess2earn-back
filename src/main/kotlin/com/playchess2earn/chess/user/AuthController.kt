@@ -4,8 +4,10 @@ import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.security.jwt.JwtAuthenticationFilter
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.user.dto.LoginDto
+import com.playchess2earn.chess.user.dto.LogoutDto
 import com.playchess2earn.chess.user.dto.TokenDto
 import com.playchess2earn.chess.user.dto.UserCreateDto
 import jakarta.servlet.http.HttpServletRequest
@@ -67,4 +69,34 @@ class AuthController(
     @PostMapping(value = ["/token"])
     fun refreshToken(@RequestBody tokenDto: TokenDto, request: HttpServletRequest): TokenDto =
         userService.updateRefreshToken(tokenDto, request)
+
+    /**
+     * Signs out: ends the auth session the caller's tokens name (EG-538). Until
+     * then the client only forgot its tokens, and a copy of them kept working.
+     *
+     * A session is named by a token that is still good -- correctly signed and
+     * not expired: the Bearer the filter let through ([currentSid]), or the
+     * access or refresh token in the body. Usually the refresh token, the one
+     * that outlives the other. An expired token names nothing: without a live
+     * refresh token it can do nothing any more, and honouring it would let
+     * anybody holding an old leaked access token sign its owner out.
+     *
+     * 204 whatever was sent -- a session revoked already, an unknown one, no
+     * token at all: each is signed out. Never a 401, so a client has no reason
+     * to refresh around a sign-out.
+     */
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun logout(
+        @RequestBody(required = false) logout: LogoutDto?,
+        @RequestAttribute(name = JwtAuthenticationFilter.CURRENT_SESSION_ID_ATTRIBUTE, required = false)
+        currentSid: String?,
+    ) {
+        val named =
+            listOfNotNull(logout?.accessToken, logout?.refreshToken)
+                .filter { it.isNotBlank() && jwtProvider.validateToken(it) }
+                .mapNotNull(jwtProvider::sessionIdOf)
+
+        sessionService.end((listOfNotNull(currentSid) + named).toSet())
+    }
 }

@@ -550,6 +550,11 @@ class UserService(
             ),
         )
 
+        // Here and now, not from a listener after the commit: nothing else stops
+        // a closed account's tokens -- neither the filter nor the refresh looks
+        // at `enabled` (EG-538).
+        sessionService.revokeAll(authenticatedUser.id!!)
+
         // A soft delete here, and a real one wherever somebody is holding
         // something that should not outlive the account. `user` does not need
         // to know who that is.
@@ -678,6 +683,11 @@ class UserService(
         )
 
         tokenRepository.deleteById(token.id!!)
+
+        // Every device signed out, whoever holds a copy of its tokens: a reset
+        // is exactly when the owner expects it (EG-538). The reset itself is not
+        // signed in, so there is no session of its own to keep.
+        sessionService.revokeAll(user.id!!)
     }
 
     fun getAvatar(nickname: String): UserAvatarDto =

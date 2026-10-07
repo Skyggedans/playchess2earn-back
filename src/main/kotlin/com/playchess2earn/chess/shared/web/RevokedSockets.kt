@@ -72,22 +72,6 @@ class RevokedSockets(
     }
 
     /**
-     * Every socket of [userId] this replica holds, except those of the auth
-     * session [keep], at once. Only this replica's: the other replicas close
-     * a socket only once its auth session is on the denylist, and a socket
-     * whose token names none (issued before sessions) only here.
-     */
-    fun closeUser(
-        userId: Long,
-        keep: String? = null,
-    ) {
-        sessions
-            .all()
-            .filter { it.userId == userId && (keep == null || it.authSessionId != keep) }
-            .forEach { close(it.sessionId) }
-    }
-
-    /**
      * Tells the socket of [sessionId] its auth session is revoked, and so
      * closes it. A socket already gone takes nothing; a send that fails is
      * left to the next sweep, which finds the socket still held.
