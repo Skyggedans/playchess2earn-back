@@ -104,6 +104,7 @@ frozen client, not a rule of the game).
 | GR-FRAME-09 | The game row alone rebuilds the board: a takeback rewinds the recorded moves as well as the position. | GameServiceTakebackTest#a granted takeback rewinds the record as well as the board | — |
 | GR-FRAME-10 | A snapshot names the position the round started from, so a board joining mid-round can be rebuilt on the rank the server drew. | GameServiceSnapshotTest#a mid-round snapshot names the position the round started from | board_desync_test.dart · `a mid-round snapshot seeds the board from the start position it names` |
 | GR-FRAME-11 | A granted takeback takes exactly the last ply off the board: the REVERT_MOVE frame undoes one move, and the snapshot that repeats it undoes nothing more. | — | takeback_test.dart · `a takeback frame takes exactly the last ply off the board` |
+| GR-FRAME-12 | A board subscription is answered with the board as it stands, on that subscription alone: the players and the rest of the room are sent nothing. | SubscribeSnapshotTest#a guest opening a board gets the board, and the players get nothing | — |
 
 ## Interactions
 
@@ -174,8 +175,8 @@ task; when its test lands, it joins the table above.
 - A rematch resets both clocks and the board to the lobby's base time and the
   start position.
 - The series score survives a round change (both repositories).
-- What the server sends on SUBSCRIBE; that the client's `requestSnapshot`
-  actually retakes the subscription.
+- That the client's `requestSnapshot` actually retakes the subscription
+  (what the server answers is GR-FRAME-12).
 - Presence is cleared on every ending, not only a forfeit; `POST
   /games/{id}/claim-forfeit` at the controller; the client's "Claim win" tap.
 - The committed `9je9uqI5.jsonl` fixture is not replayed by any client test

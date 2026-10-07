@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.web
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.GamePresenceService
 import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RunningGamesService
@@ -120,6 +121,7 @@ class SubscribeSnapshotTest {
     fun stopBroker() = broker.stop()
 
     @Test
+    @GameRule("GR-FRAME-12")
     fun `a guest opening a board gets the board, and the players get nothing`() {
         given(gameService.snapshotOf("g1")).willReturn(BOARD)
         willAnswer { socket.convertAndSend("/topic/game/g1", BOARD) }.given(gameService).publishGameState("g1")
