@@ -434,6 +434,27 @@ closes every client session after its TTL (`AMQ229014`). And keep the stale
 sweep at its default when a scenario idles on purpose: a short
 `GAME_STALE_ABANDON_AFTER` abandons a board that waits out a restart.
 
+### What the broker itself allows (broker-acl)
+
+The relay's client sessions log in to Artemis as `pc2e-client`, which the
+brokers let subscribe and nothing more; its own system session keeps the system
+login (EG-534). `scripts/e2e-cluster.sh broker-acl` checks that on the active
+broker, past whatever the application's STOMP rules allow. It reads, through the
+broker's Jolokia, which login each STOMP session holds: at most one system
+session per replica, and the client sockets on the client login. So run it while
+a scenario holds sockets open (`CLUSTER_SCENARIO=idle`). Then, as raw STOMP over
+TCP from inside the broker's container (k6 speaks no raw TCP), it checks that:
+- the client login subscribes and unsubscribes;
+- the client login's SEND is refused with an ERROR;
+- the system login publishes;
+- a `/topic/#` subscription hears nothing.
+
+```bash
+scripts/e2e-cluster.sh k6 e2e/cluster.js -e CLUSTER_SCENARIO=idle -e WHITE_URL=$REPLICA_1_URL \
+  -e BLACK_URL=$REPLICA_2_URL -e E2E_WHITE -e E2E_BLACK -e HB=10000,10000 > /tmp/idle.log 2>&1 &
+sleep 20; scripts/e2e-cluster.sh broker-acl; wait
+```
+
 ### Coordinating with other sessions on the host
 
 Two JVMs plus the Artemis/ZooKeeper trio is heavy, and `earlyoom` SIGTERMs the

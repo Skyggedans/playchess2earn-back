@@ -39,6 +39,10 @@
 #                                          # names, holds the timer sweep's claim (timer_check_lock)
 #                                          # for <s> seconds (default 15), as a replica that died
 #                                          # holding it would, until k6 has finished
+#   scripts/e2e-cluster.sh broker-acl      # what the active Artemis broker itself lets each login
+#                                          # do (EG-534): raw STOMP from inside its container, then
+#                                          # the logins of the sessions it holds; run it while a
+#                                          # scenario holds sockets open (e.g. CLUSTER_SCENARIO=idle)
 #   scripts/e2e-cluster.sh compose <args>  # docker compose with this project's files and env
 #
 # Reaching it:
@@ -432,6 +436,132 @@ cmd_psql() {
     docker exec -i "$PROJECT-postgres-1" psql -U postgres -d chess -tA -v ON_ERROR_STOP=1 "$@"
 }
 
+# --- broker-acl --------------------------------------------------------------
+
+# The broker that accepts on 61616 now: the backup keeps its acceptor closed
+# until it is promoted.
+active_broker() {
+    local name id
+    for name in artemis-primary artemis-backup; do
+        id="$(compose ps -q "$name" 2> /dev/null)"
+        [[ -n "$id" ]] && docker exec "$id" nc -z 127.0.0.1 61616 2> /dev/null && { echo "$name $id"; return; }
+    done
+    die "no Artemis broker accepts on 61616"
+}
+
+# One raw STOMP session on the broker container [1], logged in as [2]/[3];
+# each further argument is a frame, `COMMAND|header:value|…|body`. Prints the
+# command and the message/receipt headers of every frame the broker sent back
+# within PROBE_READ_S (default 2) seconds of the last one.
+stomp_probe() {
+    local broker="$1" login="$2" passcode="$3"
+    shift 3
+    docker exec -i -e LOGIN="$login" -e PASSCODE="$passcode" -e READ_S="${PROBE_READ_S:-2}" "$broker" bash -s -- "$@" << 'PROBE'
+# The broker closes the socket after an ERROR: a frame written after that
+# must fail quietly, not kill the probe before it reads what was answered.
+trap '' PIPE
+exec 3<> /dev/tcp/127.0.0.1/61616
+send() {
+    local IFS='|' part head body=""
+    read -ra part <<< "$1"
+    head="${part[0]}"$'\n'
+    for ((i = 1; i < ${#part[@]}; i++)); do
+        if [[ "${part[$i]}" == *:* ]]; then head+="${part[$i]}"$'\n'; else body="${part[$i]}"; fi
+    done
+    printf '%s\n%s\0' "$head" "$body" >&3 2> /dev/null || true
+}
+send "CONNECT|accept-version:1.2|host:/|login:$LOGIN|passcode:$PASSCODE|heart-beat:0,0"
+for f in "$@"; do send "$f"; sleep 0.3; done
+timeout "$READ_S" cat <&3 | tr '\0' '\n' | grep -E '^(CONNECTED|RECEIPT|ERROR|MESSAGE)$|^(message|receipt-id|subscription):' || true
+PROBE
+}
+
+# The logins of the broker's STOMP connections, one per line, from its
+# management API (Jolokia, as the system login).
+broker_logins() {
+    local name="$1" broker="$2" login="$3" passcode="$4" request
+    request="$(jq -nc --arg mbean "org.apache.activemq.artemis:broker=\"$name\"" '{
+        type: "exec", mbean: $mbean, operation: "listConnections(java.lang.String,int,int)",
+        arguments: ["{\"field\":\"protocol\",\"operation\":\"EQUALS\",\"value\":\"STOMP\"}", 1, 10000]
+    }')"
+    docker exec "$broker" wget -q -O - --header 'Content-Type: application/json' --header 'Origin: http://localhost' \
+        --post-data "$request" "http://$login:$passcode@127.0.0.1:8161/console/jolokia/" \
+        | jq -r '.value | fromjson | .data[] | .users'
+}
+
+cmd_broker_acl() {
+    [[ -f "$ENV_FILE" ]] || die "the stack is not up"
+    local name broker sys_user sys_pass client_user client_pass topic out logins fails=0
+    read -r name broker <<< "$(active_broker)"
+    # The logins as the replicas were given them.
+    sys_user="$(docker exec "$(replica 1)" printenv STOMP_RELAY_USER)"
+    sys_pass="$(docker exec "$(replica 1)" printenv STOMP_RELAY_PASS)"
+    client_user="$(docker exec "$(replica 1)" printenv STOMP_RELAY_CLIENT_USER || true)"
+    client_pass="$(docker exec "$(replica 1)" printenv STOMP_RELAY_CLIENT_PASS || true)"
+    [[ -n "$client_user" ]] || die "the replicas have no STOMP_RELAY_CLIENT_USER"
+    topic="/topic/e2e-broker-acl/$(openssl rand -hex 4)"
+    log "broker $name; system login $sys_user, client login $client_user; probe topic $topic"
+    pass() { log "ok: $*"; }
+    flunk() { log "FAIL: $*"; fails=$((fails + 1)); }
+
+    # Which login each STOMP session on the broker holds: one system session
+    # per replica, every other one a client socket's, which must be the
+    # client login. Read before the probes below add sessions of their own.
+    if logins="$(broker_logins "$name" "$broker" "$sys_user" "$sys_pass")" && [[ -n "$logins" ]]; then
+        log "STOMP sessions by login: $(sort <<< "$logins" | uniq -c | tr -s ' ' | tr '\n' ';')"
+        local system clients
+        system="$(grep -cx -- "$sys_user" <<< "$logins" || true)"
+        clients="$(grep -cx -- "$client_user" <<< "$logins" || true)"
+        if [[ "$system" -le 2 ]]; then pass "$system session(s) hold the system login, the relays' own"; else flunk "$system sessions hold the system login: client sockets log in as the system"; fi
+        if [[ "$clients" -ge 1 ]]; then pass "$clients client socket session(s) hold the client login"; else flunk "no session holds the client login (no socket open? run during a scenario)"; fi
+    else
+        flunk "could not read the broker's sessions through Jolokia"
+    fi
+
+    # The system login publishes first, which also creates the probe topic's
+    # address: the client's SEND below is then refused for the SEND alone.
+    out="$(stomp_probe "$broker" "$sys_user" "$sys_pass" "SEND|destination:$topic|receipt:send|eg534-marker")"
+    if grep -qx 'receipt-id:send' <<< "$out" && ! grep -qx ERROR <<< "$out"; then
+        pass "the system login publishes"
+    else
+        flunk "the system login cannot publish: $(tr '\n' ' ' <<< "$out")"
+    fi
+
+    out="$(stomp_probe "$broker" "$client_user" "$client_pass" "SUBSCRIBE|id:1|destination:$topic|receipt:sub" "UNSUBSCRIBE|id:1|receipt:unsub")"
+    if grep -qx 'receipt-id:sub' <<< "$out" && grep -qx 'receipt-id:unsub' <<< "$out" && ! grep -qx ERROR <<< "$out"; then
+        pass "the client login subscribes and takes it back"
+    else
+        flunk "the client login cannot subscribe and unsubscribe: $(tr '\n' ' ' <<< "$out")"
+    fi
+
+    # Artemis names no permission in the ERROR (AMQ339011 Error sending
+    # message), but the same login just created this address and subscribed
+    # to it: what it lacks here is `send`.
+    out="$(stomp_probe "$broker" "$client_user" "$client_pass" "SEND|destination:$topic|receipt:send|eg534-marker")"
+    if grep -qx ERROR <<< "$out" && ! grep -qx RECEIPT <<< "$out"; then
+        pass "the broker refuses the client login a SEND: $(grep '^message:' <<< "$out" | head -1 | cut -c1-60)"
+    else
+        flunk "the broker let the client login SEND: $(tr '\n' ' ' <<< "$out")"
+    fi
+
+    # A pattern subscription held while the system publishes: routing by
+    # wildcard is off, so it hears nothing.
+    PROBE_READ_S=5 stomp_probe "$broker" "$client_user" "$client_pass" "SUBSCRIBE|id:h|destination:/topic/#|receipt:subh" > "$STATE_DIR/broker-acl.hash" &
+    sleep 1.5
+    stomp_probe "$broker" "$sys_user" "$sys_pass" "SEND|destination:$topic|receipt:send2|eg534-marker" > /dev/null
+    wait
+    if ! grep -qx 'receipt-id:subh' "$STATE_DIR/broker-acl.hash"; then
+        flunk "the /topic/# probe was not subscribed: $(tr '\n' ' ' < "$STATE_DIR/broker-acl.hash")"
+    elif [[ "$(grep -cx 'subscription:h' "$STATE_DIR/broker-acl.hash" || true)" == 0 ]]; then
+        pass "a /topic/# subscription hears nothing"
+    else
+        flunk "a /topic/# subscription heard $(grep -cx 'subscription:h' "$STATE_DIR/broker-acl.hash") frame(s)"
+    fi
+
+    [[ "$fails" == 0 ]] || die "broker-acl: $fails check(s) failed"
+    log "broker-acl: all checks passed"
+}
+
 case "${1:-}" in
     build) shift; cmd_build "$@" ;;
     up) cmd_up ;;
@@ -444,7 +574,8 @@ case "${1:-}" in
     audit) shift; cmd_audit "$@" ;;
     disrupt) shift; cmd_disrupt "$@" ;;
     disrupt-on-mark) shift; cmd_disrupt_on_mark "$@" ;;
+    broker-acl) cmd_broker_acl ;;
     compose) shift; [[ -f "$ENV_FILE" ]] || die "the stack is not up"; compose "$@" ;;
-    -h | --help | help) sed -n '2,66p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
-    *) echo "usage: $0 build [<ref>]|up|down|status|env|k6 <script>|psql|players <n>|audit <log>|disrupt <action>|disrupt-on-mark <log> <action>|compose <args>" >&2; exit 2 ;;
+    -h | --help | help) sed -n '2,/^set -euo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: $0 build [<ref>]|up|down|status|env|k6 <script>|psql|players <n>|audit <log>|disrupt <action>|disrupt-on-mark <log> <action>|broker-acl|compose <args>" >&2; exit 2 ;;
 esac
