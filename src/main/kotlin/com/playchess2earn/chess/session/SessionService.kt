@@ -110,6 +110,14 @@ class SessionService(
         afterCommit { revokedSockets.closeAuthSessions(listOf(session.id.toString())) }
     }
 
+    /** Ends the live sessions among [sessionIds] (EG-538). */
+    @Transactional
+    fun end(sessionIds: Collection<String>) {}
+
+    /** Revokes every live session of [userId] (EG-538). */
+    @Transactional
+    fun revokeAll(userId: Long) {}
+
     private fun afterCommit(action: () -> Unit) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             action()

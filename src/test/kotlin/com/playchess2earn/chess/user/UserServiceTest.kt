@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
+import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.shared.security.oauth2.GoogleOAuth2UserInfo
 import com.playchess2earn.chess.user.dto.UserChangePasswordDto
@@ -23,8 +24,11 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.crypto.password.PasswordEncoder
 
 
@@ -34,6 +38,7 @@ class UserServiceTest {
     private val tokenRepository = mock(TokenRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val passwordEncoder = mock(PasswordEncoder::class.java)
+    private val sessionService = mock(SessionService::class.java)
 
     private val service = UserService(
         userRepository = userRepository,
@@ -45,7 +50,7 @@ class UserServiceTest {
         jwtProvider = mock(JwtProvider::class.java),
         userGameStatsProvider = mock(UserGameStatsProvider::class.java),
         userChallengePolicyProvider = mock(UserChallengePolicyProvider::class.java),
-        sessionService = mock(SessionService::class.java),
+        sessionService = sessionService,
         accountLockProvider = mock(AccountLockProvider::class.java),
         chatMuteProvider = mock(ChatMuteProvider::class.java),
         responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
@@ -352,6 +357,68 @@ class UserServiceTest {
 
         assertThat(savedUser().password).isEqualTo("hashed")
         verify(tokenRepository).deleteById(5)
+    }
+
+    @Test
+    fun `changePassword revokes every session of the account, so a copied token dies with the old password`() {
+        // EG-538. A reset is exactly when the owner expects every other device
+        // signed out. The reset itself is not signed in, so no session is kept.
+        given(tokenRepository.findByToken("tok"))
+            .willReturn(Optional.of(token("tok", TokenType.PASSWORD_RESET)))
+        given(userRepository.findById(anyLong())).willReturn(Optional.of(user(1, "alex@x.com")))
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+        given(passwordEncoder.encode("Str0ngPass")).willReturn("hashed")
+
+        service.changePassword("tok", UserChangePasswordDto(password = "Str0ngPass"))
+
+        verify(sessionService).revokeAll(1)
+    }
+
+    @Test
+    fun `a refused reset link revokes no session`() {
+        given(tokenRepository.findByToken("old")).willReturn(
+            Optional.of(
+                token("old", TokenType.PASSWORD_RESET, expiresAt = Date(System.currentTimeMillis() - 1_000)),
+            ),
+        )
+
+        assertThrows(CodedApiException::class.java) {
+            service.changePassword("old", UserChangePasswordDto(password = "Str0ngPass"))
+        }
+
+        verifyNoInteractions(sessionService)
+    }
+
+    @Test
+    fun `asking for a reset link revokes no session, since anybody may ask for anybody's`() {
+        given(userRepository.findByEmailIgnoringCase("alex@x.com")).willReturn(user(1, "alex@x.com"))
+        given(tokenRepository.save(nn(any(Token::class.java))))
+            .willReturn(token("tok-9", TokenType.PASSWORD_RESET))
+
+        service.resetPassword("alex@x.com")
+
+        verifyNoInteractions(sessionService)
+    }
+
+    // ---- account closure ----
+
+    @Test
+    fun `closing an account revokes every session of it`() {
+        // EG-538. The tokens of a closed account used to work for ever: neither
+        // the filter nor the refresh looks at `enabled`.
+        val principal = UserPrincipal(user(1, "alex@x.com"))
+        val authentication = UsernamePasswordAuthenticationToken(principal, "", principal.authorities)
+
+        given(userRepository.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
+        SecurityContextHolder.getContext().authentication = authentication
+
+        try {
+            service.delete(authentication)
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
+
+        verify(sessionService).revokeAll(1)
     }
 
     // ---- Google linking ----

@@ -8,8 +8,11 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyIterable
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.http.HttpStatus
@@ -184,5 +187,145 @@ class SessionServiceTest {
         assertThat(dtos.single { it.isCurrent }.id).isEqualTo(current.toString())
         assertThat(dtos.filter { it.isCurrent }).hasSize(1)
         assertThat(dtos.map { it.lastActiveAt }).containsOnly(1_000L)
+    }
+
+    // ---- ending sessions: sign-out, password reset, account closure (EG-538) ----
+
+    /** The rows `findAllById` answers with: those of [sessions] that were asked for. */
+    private fun rows(vararg sessions: AuthSession) {
+        val byId = sessions.associateBy { it.id }
+
+        given(authSessionRepository.findAllById(nn(anyIterable<UUID>()))).willAnswer { call ->
+            @Suppress("UNCHECKED_CAST")
+            (call.arguments[0] as Iterable<UUID>).mapNotNull(byId::get)
+        }
+    }
+
+    /** The auth sessions whose sockets this replica was told to close. */
+    private fun closedSessions(): Collection<String> {
+        @Suppress("UNCHECKED_CAST")
+        val closed = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<String>>
+
+        verify(revokedSockets).closeAuthSessions(nn(closed.capture()))
+
+        return closed.value
+    }
+
+    @Test
+    fun `end flips the flag and denylists every live session it is given`() {
+        val a = session(UUID.randomUUID(), userId = 7)
+        val b = session(UUID.randomUUID(), userId = 8)
+
+        rows(a, b)
+
+        service.end(setOf(a.id.toString(), b.id.toString()))
+
+        assertThat(a.revoked).isTrue()
+        assertThat(b.revoked).isTrue()
+        verify(authSessionRepository).save(a)
+        verify(authSessionRepository).save(b)
+        verify(tokenDenylistService).revoke(a.id.toString())
+        verify(tokenDenylistService).revoke(b.id.toString())
+    }
+
+    @Test
+    fun `end leaves a revoked, a missing and a malformed session alone, and fails on none`() {
+        // A second sign-out, a session revoked from Settings already, a token
+        // naming a row that is gone: each is signed out already. Its key is not
+        // written again, so its expiry is not pushed back either.
+        val revoked = session(UUID.randomUUID(), userId = 7, revoked = true)
+
+        rows(revoked)
+
+        service.end(setOf(revoked.id.toString(), UUID.randomUUID().toString(), "not-a-uuid"))
+
+        verify(authSessionRepository, never()).save(nn(any(AuthSession::class.java)))
+        verifyNoInteractions(tokenDenylistService, revokedSockets)
+    }
+
+    @Test
+    fun `end of no session asks nothing of anybody`() {
+        service.end(emptySet())
+
+        verifyNoInteractions(authSessionRepository, tokenDenylistService, revokedSockets)
+    }
+
+    @Test
+    fun `end closes the ended sessions' sockets on this replica once it commits, not before`() {
+        val ended = session(UUID.randomUUID(), userId = 7)
+        val revoked = session(UUID.randomUUID(), userId = 7, revoked = true)
+
+        rows(ended, revoked)
+
+        inTransaction(
+            revoke = {
+                service.end(setOf(ended.id.toString(), revoked.id.toString()))
+
+                verifyNoInteractions(revokedSockets)
+            },
+            completion = TransactionSynchronizationUtils::triggerAfterCommit,
+        )
+
+        assertThat(closedSessions()).containsExactly(ended.id.toString())
+    }
+
+    @Test
+    fun `revokeAll ends every live session of the user`() {
+        val a = session(UUID.randomUUID(), userId = 7)
+        val b = session(UUID.randomUUID(), userId = 7)
+
+        given(authSessionRepository.findByUserIdAndRevokedFalseOrderByLastActiveAtDesc(7)).willReturn(listOf(a, b))
+
+        service.revokeAll(7)
+
+        assertThat(a.revoked).isTrue()
+        assertThat(b.revoked).isTrue()
+        verify(authSessionRepository).save(a)
+        verify(authSessionRepository).save(b)
+        verify(tokenDenylistService).revoke(a.id.toString())
+        verify(tokenDenylistService).revoke(b.id.toString())
+    }
+
+    @Test
+    fun `revokeAll closes the user's sockets on this replica once it commits, not before`() {
+        val a = session(UUID.randomUUID(), userId = 7)
+        val b = session(UUID.randomUUID(), userId = 7)
+
+        given(authSessionRepository.findByUserIdAndRevokedFalseOrderByLastActiveAtDesc(7)).willReturn(listOf(a, b))
+
+        inTransaction(
+            revoke = {
+                service.revokeAll(7)
+
+                verifyNoInteractions(revokedSockets)
+            },
+            completion = TransactionSynchronizationUtils::triggerAfterCommit,
+        )
+
+        assertThat(closedSessions()).containsExactlyInAnyOrder(a.id.toString(), b.id.toString())
+    }
+
+    @Test
+    fun `revokeAll that rolls back closes no socket`() {
+        val a = session(UUID.randomUUID(), userId = 7)
+
+        given(authSessionRepository.findByUserIdAndRevokedFalseOrderByLastActiveAtDesc(7)).willReturn(listOf(a))
+
+        inTransaction(
+            revoke = { service.revokeAll(7) },
+            completion = { TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK) },
+        )
+
+        verifyNoInteractions(revokedSockets)
+    }
+
+    @Test
+    fun `revokeAll of a user with no live session writes nothing`() {
+        given(authSessionRepository.findByUserIdAndRevokedFalseOrderByLastActiveAtDesc(7)).willReturn(emptyList())
+
+        service.revokeAll(7)
+
+        verify(authSessionRepository, never()).save(nn(any(AuthSession::class.java)))
+        verifyNoInteractions(tokenDenylistService, revokedSockets)
     }
 }
