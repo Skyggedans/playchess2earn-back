@@ -65,6 +65,12 @@
 //                     presence sweep (SWEEP_MS), both told SESSION_REVOKED;
 //                     B's still hear white's notifications; a new socket with
 //                     A's token is told and closed at its CONNECTED (EG-537)
+//   logout            white signs in twice, A with a socket on both replicas and
+//                     B; A signs out through white's replica: 204, A's sockets
+//                     close (at once there, within one sweep on the other), A's
+//                     token is 401 and its refresh refused on both replicas, a
+//                     new socket with it is refused; B is untouched; a second
+//                     sign-out is 204 too (EG-538)
 //   subscribe-snapshot guests open the board, one per replica, and black takes
 //                     its subscription again: each subscriber gets one full
 //                     frame, and nobody else in the room any (EG-536)
@@ -213,6 +219,7 @@ class Player {
       { headers: { 'Content-Type': 'application/json' } });
     must(res.status === 200, 'login ' + entry.substring(0, colon), 'HTTP ' + res.status + ' ' + res.body);
     this.token = res.json('accessToken');
+    this.refreshToken = res.json('refreshToken');
     const meRes = http.get(url + '/user/@me', authed(this.token));
     must(meRes.status === 200, 'GET /user/@me', 'HTTP ' + meRes.status);
     this.id = meRes.json('id');
@@ -1304,6 +1311,79 @@ const scenarios = {
       expect(told(s) && !s.open, 'a new socket with A\'s token is told its session is revoked, and closed (' + label + ')');
       s.close();
     }
+    for (const s of sockets) s.close();
+  },
+
+  async 'logout'() {
+    // Signing out ends the session (EG-538). It used to end nothing: the
+    // client forgot its tokens and the server never heard of it, so a copy of
+    // them kept working, for as long as the refresh token lasted. White signs
+    // in on black's replica (session A), with a socket on both replicas, and
+    // on white's (session B); A signs out through white's replica.
+    const [we] = pairFor(0);
+    const b = new Player('white-B', WHITE_URL, we);
+    const a = new Player('white-A', BLACK_URL, we);
+    const topic = '/topic/user/' + a.id + '/notifications';
+    const sockets = [];
+    for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+      const s = await rawSession('A\'s socket at ' + label, url, a.token);
+      s.label = label;
+      s.sub(topic);
+      sockets.push(s);
+    }
+    await delay(2000);
+    for (const s of sockets) must(!s.refused(), s.name + ' follows white\'s own topic before the sign-out', short(s.msgs));
+    const before = http.get(a.url + '/user/@me/sessions', authed(a.token));
+    must(before.status === 200, 'A\'s token works before the sign-out', 'HTTP ' + before.status);
+    const own = before.json().filter((x) => x.isCurrent === true || x.current === true);
+    must(own.length === 1, 'session A is listed as the current one', before.body);
+
+    const pair = JSON.stringify({ accessToken: a.token, refreshToken: a.refreshToken });
+    const t0 = Date.now();
+    const out = http.post(WHITE_URL + '/auth/logout', pair, authed(a.token));
+    say('logout: A signed out through white\'s replica: HTTP ' + out.status);
+    expect(out.status === 204, 'POST /auth/logout answers 204');
+
+    const closedAfter = (s) => {
+      const c = s.msgs.find((m) => m.kind === 'CLOSED');
+      return c ? c.at - t0 : null;
+    };
+    const told = (s) => s.msgs.some((m) => m.kind === 'ERROR' && m.body.indexOf('SESSION_REVOKED') === 0);
+    const deadline = t0 + SWEEP_MS + 5000;
+    while (Date.now() < deadline && sockets.some((s) => closedAfter(s) === null)) await delay(100);
+    for (const s of sockets) {
+      say('logout: ' + s.name + ' ' + (closedAfter(s) === null ? 'still open' : 'closed ' + closedAfter(s) + ' ms after the sign-out') +
+        ', ' + short(s.msgs.filter((m) => m.kind !== 'MESSAGE').map((m) => m.kind + (m.body ? ' ' + m.body : ''))));
+      expect(told(s), s.name + ' is told its session is revoked');
+    }
+    const here = closedAfter(sockets.find((s) => s.label === 'white\'s replica'));
+    const there = closedAfter(sockets.find((s) => s.label === 'black\'s replica'));
+    expect(here !== null && here < 2000, 'A\'s socket on the replica that handled the sign-out closes at once');
+    expect(there !== null && there <= SWEEP_MS + 2000, 'A\'s socket on the other replica closes within one presence sweep');
+
+    for (const [label, url] of [['white\'s replica', WHITE_URL], ['black\'s replica', BLACK_URL]]) {
+      const me = http.get(url + '/user/@me/sessions', authed(a.token));
+      const refreshed = http.post(url + '/auth/token', pair, { headers: { 'Content-Type': 'application/json' } });
+      say('logout: at ' + label + ' A\'s token: HTTP ' + me.status + '; its refresh: HTTP ' + refreshed.status);
+      expect(me.status === 401, 'A\'s access token is anonymous on HTTP (' + label + ')');
+      expect(refreshed.status === 401, 'A\'s refresh token is refused (' + label + ')');
+
+      const s = await rawSession('A\'s token again at ' + label, url, a.token);
+      await delay(2000);
+      say('logout: ' + s.name + ': ' + short(s.msgs.map((m) => m.kind + (m.body ? ' ' + m.body : ''))));
+      expect(told(s) && !s.open, 'a new socket with A\'s token is refused (' + label + ')');
+      s.close();
+    }
+
+    // B was not signed out: its token works, and A is gone from its list.
+    const listed = http.get(b.url + '/user/@me/sessions', authed(b.token));
+    say('logout: B\'s sessions: HTTP ' + listed.status + ' ' + short(listed.body));
+    expect(listed.status === 200, 'B\'s token still works');
+    expect(listed.status === 200 && listed.json().every((x) => x.id !== own[0].id), 'A is no longer among white\'s sessions');
+
+    const again = http.post(WHITE_URL + '/auth/logout', pair, { headers: { 'Content-Type': 'application/json' } });
+    say('logout: a second sign-out with A\'s tokens: HTTP ' + again.status);
+    expect(again.status === 204, 'a second sign-out answers 204 too');
     for (const s of sockets) s.close();
   },
 
