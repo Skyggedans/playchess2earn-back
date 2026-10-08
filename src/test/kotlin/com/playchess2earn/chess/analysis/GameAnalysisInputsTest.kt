@@ -15,6 +15,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.AnalyzeGameEvent
+import com.playchess2earn.chess.shared.replica.Replica
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -24,6 +25,7 @@ import org.mockito.Mockito.mock
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import java.math.BigDecimal
+import java.time.Clock
 import java.util.Optional
 
 /**
@@ -51,6 +53,8 @@ class GameAnalysisInputsTest {
             antiCheat = AntiCheatProperties(),
             eventPublisher = mock(ApplicationEventPublisher::class.java),
             analysisExecutor = mock(ThreadPoolTaskExecutor::class.java),
+            replica = mock(Replica::class.java),
+            clock = Clock.systemUTC(),
             self = mock(GameAnalysisService::class.java),
         )
 

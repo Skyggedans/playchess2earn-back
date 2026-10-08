@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.AnalyzeGameEvent
 import com.playchess2earn.chess.shared.event.GameAnalysisReadyEvent
+import com.playchess2earn.chess.shared.replica.Replica
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -20,6 +21,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
+import java.time.Clock
+import java.time.temporal.ChronoUnit
 
 @Service
 class GameAnalysisService(
@@ -34,6 +37,8 @@ class GameAnalysisService(
     private val antiCheat: AntiCheatProperties,
     private val eventPublisher: ApplicationEventPublisher,
     @param:Qualifier("analysisExecutor") private val analysisExecutor: ThreadPoolTaskExecutor,
+    private val replica: Replica,
+    private val clock: Clock,
     @param:Lazy private val self: GameAnalysisService,
 ) {
     private val log = LoggerFactory.getLogger(GameAnalysisService::class.java)
@@ -142,10 +147,12 @@ class GameAnalysisService(
             return
         }
 
+        val claim = AnalysisClaim(by = replica.id, at = clock.instant().truncatedTo(ChronoUnit.MICROS))
+
         try {
             val inputs =
                 self.loadInputs(event) ?: run {
-                    self.markFailed(event)
+                    self.markFailed(event, claim)
                     return
                 }
 
@@ -160,10 +167,10 @@ class GameAnalysisService(
                     ),
                 )
 
-            self.store(event, response, inputs.fens)
+            self.store(event, claim, response, inputs.fens)
         } catch (e: Exception) {
             log.warn("Failed to analyze game {} round {}: {}", event.gameId, event.roundNumber, e.message)
-            self.markFailed(event)
+            self.markFailed(event, claim)
         }
     }
 
@@ -257,6 +264,7 @@ class GameAnalysisService(
     @Transactional
     fun store(
         event: AnalyzeGameEvent,
+        claim: AnalysisClaim,
         response: AnalyzeGameResponse,
         fens: List<String>,
     ) {
@@ -298,7 +306,10 @@ class GameAnalysisService(
     }
 
     @Transactional
-    fun markFailed(event: AnalyzeGameEvent) {
+    fun markFailed(
+        event: AnalyzeGameEvent,
+        claim: AnalysisClaim,
+    ) {
         val analysis =
             gameAnalysisRepository
                 .findById(GameAnalysisId(event.gameId, event.roundNumber))

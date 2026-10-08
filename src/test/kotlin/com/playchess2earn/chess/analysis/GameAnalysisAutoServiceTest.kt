@@ -199,6 +199,6 @@ class GameAnalysisAutoServiceTest {
 
         // The row stays PENDING and the sweep picks it up; nothing is marked
         // FAILED, because shedding load is not an analysis failure.
-        verify(analysisService, never()).markFailed(nn(any()))
+        verify(analysisService, never()).markFailed(nn(any()), nn(any()))
     }
 }

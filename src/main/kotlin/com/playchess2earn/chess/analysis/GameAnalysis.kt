@@ -9,14 +9,33 @@ import jakarta.persistence.Id
 import jakarta.persistence.IdClass
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.io.Serializable
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.Date
 
-enum class GameAnalysisStatus { PENDING, READY, FAILED }
+/**
+ * Where a round's engine pass stands.
+ *
+ * PENDING waits for a replica, RUNNING is one replica's claim on it (EG-529):
+ * only the run holding the claim may move the row on, to READY or FAILED.
+ */
+enum class GameAnalysisStatus { PENDING, RUNNING, READY, FAILED }
+
+/**
+ * One run's hold on a round: the replica that took it and when (EG-529).
+ *
+ * [at] is truncated to the microsecond Postgres keeps, so the claim read back
+ * from the row compares equal to the one the run remembers.
+ */
+data class AnalysisClaim(
+    val by: String,
+    val at: Instant,
+)
 
 /**
  * What asked for a round to be analysed.
@@ -106,6 +125,15 @@ class GameAnalysis(
     /** Language the cached narrative was generated in; regenerate on mismatch. */
     @Column(name = "narrative_lang")
     var narrativeLang: String? = null,
+    /**
+     * When the latest engine pass was claimed (EG-529). Kept after the pass
+     * ends, with [claimedBy], as the record of who ran it.
+     */
+    @Column(name = "claimed_at")
+    var claimedAt: Instant? = null,
+    /** The replica ([com.playchess2earn.chess.shared.replica.Replica.id]) that claimed it. */
+    @Column(name = "claimed_by", length = 64)
+    var claimedBy: String? = null,
 ) : AbstractEntity()
 
 /** One (game, round) the sweep wants analysed. */
@@ -117,6 +145,31 @@ interface RoundRef {
 
 interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId> {
     fun findByStatus(status: GameAnalysisStatus): List<GameAnalysis>
+
+    /**
+     * Takes a PENDING round for one engine pass; 1 if this call took it, 0 if
+     * it was not PENDING (another replica has it, or it is done).
+     *
+     * One conditional UPDATE, so two replicas reaching the same row cannot both
+     * win: the second waits on the first's row lock and then finds the row no
+     * longer PENDING.
+     */
+    @Transactional
+    @Modifying
+    @Query(
+        nativeQuery = true,
+        value = """
+            update game_analyses
+            set status = 'RUNNING', claimed_at = :at, claimed_by = :by
+            where game_id = :gameId and round_number = :roundNumber and status = 'PENDING'
+        """,
+    )
+    fun claim(
+        @Param("gameId") gameId: String,
+        @Param("roundNumber") roundNumber: Int,
+        @Param("by") by: String,
+        @Param("at") at: Instant,
+    ): Int
 
     /**
      * Concluded rounds inside the window that still have no usable analysis,
