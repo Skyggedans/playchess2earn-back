@@ -13,6 +13,14 @@ enum class StompErrorCode {
     MOVE_OUT_OF_ORDER,
 
     /**
+     * The saved game's moves do not replay into a board -- a ply the rules
+     * refuse, or a Chess960 round that recorded no start position -- so the
+     * move is refused rather than judged on a guessed one (EG-542). Nothing
+     * is written; the game needs a repair, not a resend.
+     */
+    BOARD_NOT_REPLAYABLE,
+
+    /**
      * The accept or the decline names another offer than the one standing: a
      * late copy of an answer, sent before the offer it named was withdrawn,
      * declined or answered and another one made (EG-478). Nothing is written.

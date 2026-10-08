@@ -128,6 +128,9 @@ class GameService(
     // The move clocks in Redis (EG-518). Defaulted on the template, so the
     // tests that build this service by hand get one that writes through it.
     private val clockIndex: GameClockIndex = GameClockIndex(redisTemplate),
+    // Boards found out of step with the saved game (EG-542). Defaulted for
+    // the same reason as the timeout metrics.
+    private val boardMetrics: GameBoardMetrics = GameBoardMetrics(SimpleMeterRegistry()),
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
