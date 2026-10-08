@@ -3,6 +3,7 @@ package com.playchess2earn.chess
 import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.config.RedisConfig
 import org.junit.jupiter.api.BeforeEach
+import org.springframework.data.redis.cache.RedisCacheManager
 import org.springframework.data.redis.connection.RedisConnection
 import org.springframework.data.redis.connection.RedisConnectionFactory
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
@@ -46,6 +47,15 @@ abstract class RedisTest {
         /** The application's template, against the test container. */
         val redisTemplate: RedisTemplate<String, Any> by lazy {
             RedisConfig().redisTemplate(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
+        }
+
+        /**
+         * The application's cache manager, against the test container:
+         * transaction-aware, so a write inside a transaction lands at its
+         * commit, as in production.
+         */
+        val cacheManager: RedisCacheManager by lazy {
+            RedisConfig().cacheManager(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
         }
 
         /**
