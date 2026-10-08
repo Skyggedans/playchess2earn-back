@@ -44,7 +44,12 @@
 #                                          # move, puts the same bytes back after it and indexes
 #                                          # the game due at once, as a replica that died between
 #                                          # the commit and Redis leaves it (EG-518); at the check
-#                                          # mark, logs the index entry beside the saved game's clock
+#                                          # mark, logs the index entry beside the saved game's clock;
+#                                          # action `stale-board`: for every game a stale-board mark
+#                                          # names, keeps the board cache's bytes after 1...e5 and
+#                                          # puts them back once more plies are played, as a lost
+#                                          # cache write after a commit leaves it (EG-542); at the
+#                                          # check mark, logs the cache beside the saved game's record
 #   scripts/e2e-cluster.sh broker-acl      # what the active Artemis broker itself lets each login
 #                                          # do (EG-534): raw STOMP from inside its container, then
 #                                          # the logins of the sessions it holds; run it while a
@@ -412,6 +417,8 @@ cmd_disrupt_on_mark() {
         claim_on_marks "$log" "${2:-15}"
     elif [[ "${1:-}" == stale-clock ]]; then
         stale_clock_on_marks "$log"
+    elif [[ "${1:-}" == stale-board ]]; then
+        stale_board_on_marks "$log"
     else
         cmd_disrupt "$@"
     fi
@@ -477,6 +484,45 @@ stale_clock_on_marks() {
                     ;;
             esac
         done < <(grep -o 'CLUSTER_MARK=disrupt stale-clock [a-z]* game=[A-Za-z0-9_-]*' "$log" 2> /dev/null)
+        grep -qE 'checks_total|checks\.{3}|iteration_duration' "$log" 2> /dev/null && return 0
+        sleep 0.2
+    done
+}
+
+# Leaves each stale-board game's board cache as a cache write lost after a
+# commit leaves it (EG-542): at the `snap` mark it keeps the entry's bytes as
+# black's 1...e5 wrote them; at `restore`, once more plies are played, it puts
+# those bytes back with the TTL the key had. At `check` it logs the cache
+# beside the saved game's ply count, SAN record and move rows. Runs until k6
+# prints its summary, or 600 s.
+stale_board_on_marks() {
+    local log="$1" handled=" " mark step id key i ttl
+    for ((i = 0; i < 3000; i++)); do
+        while read -r mark; do
+            [[ -n "$mark" ]] || continue
+            step="${mark#CLUSTER_MARK=disrupt stale-board }"
+            step="${step%% *}"
+            id="${mark##*game=}"
+            key="$step:$id"
+            [[ "$handled" == *" $key "* ]] && continue
+            handled+="$key "
+            case "$step" in
+                snap)
+                    docker exec "$PROJECT-redis-1" redis-cli --raw GET "lichess_cache::$id" > "$STATE_DIR/stale-board-$id.entry"
+                    log "stale-board $id: kept the board cache $(cat "$STATE_DIR/stale-board-$id.entry")"
+                    ;;
+                restore)
+                    ttl="$(docker exec "$PROJECT-redis-1" redis-cli TTL "lichess_cache::$id")"
+                    ((ttl > 0)) || ttl=86400
+                    docker exec "$PROJECT-redis-1" redis-cli SET "lichess_cache::$id" "$(cat "$STATE_DIR/stale-board-$id.entry")" EX "$ttl" > /dev/null
+                    log "stale-board $id: put it back for ${ttl}s: $(docker exec "$PROJECT-redis-1" redis-cli --raw GET "lichess_cache::$id")"
+                    ;;
+                check)
+                    log "stale-board $id: cache $(docker exec "$PROJECT-redis-1" redis-cli --raw GET "lichess_cache::$id")," \
+                        "saved game $(cmd_psql -c "select g.half_moves || ' | ' || coalesce(g.sans, '') || ' | ' || coalesce((select string_agg(m.san, ' ' order by m.number) from moves m where m.game_id = g.id and m.round_number = g.current_round_number), '') from games g where g.id = '$id'")"
+                    ;;
+            esac
+        done < <(grep -o 'CLUSTER_MARK=disrupt stale-board [a-z]* game=[A-Za-z0-9_-]*' "$log" 2> /dev/null)
         grep -qE 'checks_total|checks\.{3}|iteration_duration' "$log" 2> /dev/null && return 0
         sleep 0.2
     done

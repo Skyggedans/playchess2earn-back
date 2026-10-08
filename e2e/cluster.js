@@ -85,6 +85,13 @@
 //                     (through RECONNECT_URL) whenever their socket drops;
 //                     prints CLUSTER_MARK=disrupt for the caller to kill a
 //                     replica, restart them or fail the broker over
+//   stale-board       after 1.e4 e5 the caller (`disrupt-on-mark <log>
+//                     stale-board`) keeps the board cache's bytes, and puts
+//                     them back once STALE_PLIES more plies are played -- the
+//                     cache write after those commits lost; the next move must
+//                     be judged on the saved game: played, the record whole,
+//                     pc2e_game_board_desync_total{reason="cache_behind"} one
+//                     up on the mover's replica (EG-542)
 //
 // Environment: WHITE_URL / BLACK_URL (each player's server; default HTTP_URL),
 // WHITE_WS_URL / BLACK_WS_URL (default the URL as ws + /ws/websocket),
@@ -102,7 +109,8 @@
 // after its flag white moves in late-move, default 1500), STALE_THINK_MS (how
 // long white thinks before 2.Nf3 in stale-clock, default 8000), HOLD_CLAIM (1 when
 // the caller holds the sweep's claim, for the report; default 0), SWEEP_MS
-// (the server's presence.replica.sweep-every, default 12000).
+// (the server's presence.replica.sweep-every, default 12000), STALE_PLIES (how
+// many plies the board cache loses in stale-board, 1 or 2, default 1).
 //
 // Self-contained, like the other e2e scripts; the framing and helpers are
 // copies. Every check must pass or k6 exits non-zero.
@@ -141,6 +149,7 @@ const STALE_THINK_MS = parseInt(__ENV.STALE_THINK_MS || '8000');
 const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
 const GHOST_AWAY_MS = parseInt(__ENV.GHOST_AWAY_MS || '25000');
 const SWEEP_MS = parseInt(__ENV.SWEEP_MS || '12000');
+const STALE_PLIES = parseInt(__ENV.STALE_PLIES || '1');
 // How long the live replicas take to find a crashed one, at most: its mark
 // lapses 30 s after its last refresh, and the sweep runs every 12 s.
 const DETECT_MS = parseInt(__ENV.DETECT_MS || '45000');
@@ -1712,7 +1721,74 @@ const scenarios = {
     white.close();
     black.close();
   },
+
+  async 'stale-board'() {
+    // The board cache's write lost (EG-542): after 1.e4 e5 the caller keeps
+    // the cache's bytes (`snap`), and once white's 2.Nf3 -- and, with
+    // STALE_PLIES=2, black's 2...Nc6 -- is played it puts them back
+    // (`restore`), as a replica that died between the commit and Redis, or a
+    // Redis blip that is only logged, leaves it. The next move was judged on
+    // that board: a ply behind, black's 2...Nc6 was refused NOT_YOUR_TURN; two
+    // behind, white's 3.Bb5 was played on the position after 1...e5 and
+    // recorded as "e4 e5 Bb5". Now it is judged on the saved game: played, on
+    // the right position, and counted as a desync on the replica that took it.
+    must(STALE_PLIES === 1 || STALE_PLIES === 2, 'STALE_PLIES is 1 or 2', String(STALE_PLIES));
+    const [we, be] = pairFor(exec.vu.idInTest - 1);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    await waitStart();
+    const gameId = await startGame(white, black, { time: CLOCK_MS });
+    must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies played, white to move');
+    console.log('CLUSTER_MARK=disrupt stale-board snap game=' + gameId);
+    // The caller polls its log every 0.2 s.
+    await delay(1500);
+    must(await play(white, black, ['g1f3', 'b8c6'].slice(0, STALE_PLIES), 3), STALE_PLIES + ' more plies played');
+    console.log('CLUSTER_MARK=disrupt stale-board restore game=' + gameId);
+    await delay(1500);
+    const ply = 3 + STALE_PLIES;
+    const [uci, mover, url, fen] = STALE_PLIES === 1
+      ? ['b8c6', black, BLACK_URL, 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3']
+      : ['f1b5', white, WHITE_URL, 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3'];
+    const before = boardDesyncs(url);
+    const from = mover.msgs.length;
+    mover.move(uci, ply, 1);
+    const seen = await Promise.all([white, black].map((p) => p.wait(p.game((f) => f.rn === 1 && f.hm >= ply), 5000, 'ply ' + ply, 0)));
+    await delay(1000);
+    console.log('CLUSTER_MARK=disrupt stale-board check game=' + gameId);
+    // The caller reads the cache and the record before the game is ended.
+    await delay(1500);
+    const counted = boardDesyncs(url) - before;
+    const refusals = mover.msgs.slice(from).filter((m) => m.kind === 'MESSAGE' && m.dest.endsWith('/game/errors')).map((m) => m.body && m.body.code);
+    const got = seen.map((m) => m && m.body);
+    say('stale-board ' + gameId + ' (' + STALE_PLIES + ' behind, ' + mover.name + ' plays ' + uci + '): ' +
+      (got[0] ? 'played ' + short({ hm: got[0].hm, f: got[0].f, s: got[0].lm && got[0].lm.s })
+        : 'NOT played at ply ' + ply + ', last frame ' + short((({ hm, f, lm }) => ({ hm, f, s: lm && lm.s }))(white.frames().slice(-1)[0] || {}))) +
+      '; ' + mover.name + ' told ' + JSON.stringify(refusals) + '; cache_behind +' + counted + ' on ' + mover.name + "'s replica");
+    // End it, so the audit sees one ending whatever happened.
+    if (!isTerminal(white.frames().slice(-1)[0])) {
+      const marks = [white.msgs.length, black.msgs.length];
+      white.act('OFFER', 'RESIGN', { rn: 1 });
+      await Promise.all([white, black].map((p, i) => p.wait(p.game(isTerminal), 5000, 'the resignation', marks[i])));
+    }
+    report(white, black, 'stale-board');
+    for (const [i, p] of [white, black].entries()) {
+      expect(got[i] && got[i].hm === ply && got[i].f === fen,
+        p.name + ': ply ' + ply + ' played on the saved position, got ' + (got[i] ? short({ hm: got[i].hm, f: got[i].f }) : 'nothing'));
+      expect(Object.keys(p.endings()).length === 1, p.name + ': one ending, ' + JSON.stringify(p.endings()));
+    }
+    expect(refusals.length === 0, mover.name + ' was refused nothing, got ' + JSON.stringify(refusals));
+    expect(counted === 1, 'one cache_behind desync counted on ' + mover.name + "'s replica, got " + counted);
+    white.close();
+    black.close();
+  },
 };
+
+/** pc2e_game_board_desync_total{reason="cache_behind"} on the replica at [url]; 0 where it is not exported. */
+function boardDesyncs(url) {
+  const res = http.get(url + '/actuator/prometheus');
+  const line = (res.body || '').split('\n').find((l) => l.startsWith('pc2e_game_board_desync_total{') && l.indexOf('reason="cache_behind"') > 0);
+  return line ? parseFloat(line.substring(line.lastIndexOf(' ') + 1)) : 0;
+}
 
 /** Black offers a rematch; white answers it twice at once, from two tabs on two replicas. */
 async function rematchTwoTabs(second) {
