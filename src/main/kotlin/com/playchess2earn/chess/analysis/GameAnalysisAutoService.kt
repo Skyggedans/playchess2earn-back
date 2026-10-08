@@ -50,7 +50,8 @@ class GameAnalysisAutoService(
      *
      * Idempotent by design — the conclusion event is re-published on every
      * terminal save, so a rematch series announces its earlier rounds again, and
-     * the sweep runs over the same rows. A PENDING or READY round is left alone;
+     * the sweep runs over the same rows. A PENDING, RUNNING or READY round is
+     * left alone;
      * a FAILED one is retried only once it is out of its backoff and under the
      * attempt ceiling.
      */
@@ -80,8 +81,8 @@ class GameAnalysisAutoService(
     /**
      * Enqueues a round and hands it to the analysis pool.
      *
-     * A rejected submission is not an error: the row stays PENDING and the sweep
-     * picks it up on its next pass. The real throughput ceiling is the engine
+     * A rejected submission is not an error: the row stays PENDING and the
+     * recovery pass ([GameAnalysisService.recoverPendingAnalyses]) picks it up. The real throughput ceiling is the engine
      * pool behind the analysis service, not this queue, so shedding here is the
      * pressure valve rather than a failure.
      */

@@ -7,8 +7,11 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.IdClass
+import jakarta.persistence.LockModeType
 import jakarta.persistence.Table
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -134,7 +137,10 @@ class GameAnalysis(
     /** The replica ([com.playchess2earn.chess.shared.replica.Replica.id]) that claimed it. */
     @Column(name = "claimed_by", length = 64)
     var claimedBy: String? = null,
-) : AbstractEntity()
+) : AbstractEntity() {
+    /** Whether [claim]'s run still owns this round, and so may finish it. */
+    fun isHeldBy(claim: AnalysisClaim): Boolean = status == GameAnalysisStatus.RUNNING && claimedBy == claim.by && claimedAt == claim.at
+}
 
 /** One (game, round) the sweep wants analysed. */
 interface RoundRef {
@@ -144,8 +150,6 @@ interface RoundRef {
 }
 
 interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId> {
-    fun findByStatus(status: GameAnalysisStatus): List<GameAnalysis>
-
     /**
      * Takes a PENDING round for one engine pass; 1 if this call took it, 0 if
      * it was not PENDING (another replica has it, or it is done).
@@ -172,12 +176,59 @@ interface GameAnalysisRepository : JpaRepository<GameAnalysis, GameAnalysisId> {
     ): Int
 
     /**
+     * Hands back every RUNNING round claimed before [claimedBefore]: its run
+     * outlived the engine call's own timeout, so its replica stopped or hung.
+     * The old claim stays on the row until the next one overwrites it; a late
+     * result from it no longer matches the row and is dropped.
+     */
+    @Transactional
+    @Modifying
+    @Query(
+        nativeQuery = true,
+        value = """
+            update game_analyses
+            set status = 'PENDING'
+            where status = 'RUNNING' and claimed_at < :claimedBefore
+        """,
+    )
+    fun releaseStaleClaims(
+        @Param("claimedBefore") claimedBefore: Instant,
+    ): Int
+
+    /**
+     * PENDING rounds, longest-waiting first. [everySource] false leaves out all
+     * but the ON_DEMAND ones, which a player asked for.
+     */
+    @Query(
+        """
+            select a.gameId as gameId, a.roundNumber as roundNumber
+            from GameAnalysis a
+            where a.status = com.playchess2earn.chess.analysis.GameAnalysisStatus.PENDING
+              and (:everySource = true or a.source = com.playchess2earn.chess.analysis.GameAnalysisSource.ON_DEMAND)
+            order by coalesce(a.updatedAt, a.createdAt)
+        """,
+    )
+    fun findRecoverable(
+        @Param("everySource") everySource: Boolean,
+        limit: Limit,
+    ): List<RoundRef>
+
+    /** The row, locked until the caller's transaction ends. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from GameAnalysis a where a.gameId = :gameId and a.roundNumber = :roundNumber")
+    fun lockById(
+        @Param("gameId") gameId: String,
+        @Param("roundNumber") roundNumber: Int,
+    ): GameAnalysis?
+
+    /**
      * Concluded rounds inside the window that still have no usable analysis,
      * newest first.
      *
-     * Covers three jobs with one query: rounds whose conclusion event was lost,
-     * rounds the executor rejected under load, and the historical backfill of
-     * games played while the engine was switched off.
+     * Covers two jobs with one query: rounds whose conclusion event was lost,
+     * and the historical backfill of games played while the engine was
+     * switched off. A round the executor rejected under load is PENDING, not
+     * missing; the recovery pass ([findRecoverable]) picks that one up.
      *
      * Native because it spans `game_rounds` and `lobby`. [minBet] carries the
      * staked-only switch as data — pass 0 to require a stake, a negative value to

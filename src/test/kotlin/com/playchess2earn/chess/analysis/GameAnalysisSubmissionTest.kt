@@ -14,6 +14,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
@@ -22,6 +23,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.data.domain.Limit
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import java.time.Clock
 import java.time.Instant
@@ -124,6 +126,29 @@ class GameAnalysisSubmissionTest {
         assertThatCode { auto.submit("g1", 1) }.doesNotThrowAnyException()
 
         verify(self, never()).markFailed(nn(any()), nn(any()))
+    }
+
+    @Test
+    fun `a pass reads no more rounds than the pool has room for`() {
+        // Production's shape, 96 of its 104 slots taken.
+        val pool =
+            ThreadPoolTaskExecutor()
+                .apply {
+                    corePoolSize = 2
+                    maxPoolSize = 4
+                    queueCapacity = 100
+                    setWaitForTasksToCompleteOnShutdown(true)
+                    setAwaitTerminationSeconds(10)
+                    initialize()
+                }.also { pool ->
+                    pools += pool
+                    repeat(96) { pool.execute { release.await() } }
+                }
+        given(repository.findRecoverable(anyBoolean(), nn(any(Limit::class.java)))).willReturn(emptyList())
+
+        service(pool).recoverPendingAnalyses()
+
+        verify(repository).findRecoverable(true, Limit.of(8))
     }
 
     // --- the claim ---------------------------------------------------------

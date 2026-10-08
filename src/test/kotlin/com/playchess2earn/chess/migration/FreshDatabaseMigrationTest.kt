@@ -181,7 +181,8 @@ class FreshDatabaseMigrationTest {
         // with FORFEIT; V66 puts MODERATOR into user_roles_roles_check. A
         // bootstrap that carried games_status_check itself would have failed
         // V8 — this pins that the chain, not the bootstrap, owns those lists.
-        // V121 adds SERVICE to user_roles_roles_check the same way.
+        // V121 adds SERVICE to user_roles_roles_check the same way, and V130
+        // gives game_analyses (created by V7, with no CHECK) one with RUNNING.
         fun definition(name: String): String =
             jdbc.queryForObject(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?",
@@ -194,6 +195,7 @@ class FreshDatabaseMigrationTest {
         assertThat(definition("user_roles_roles_check")).contains("MODERATOR", "SERVICE")
         assertThat(definition("notifications_type_check")).contains("KYC_REJECTED")
         assertThat(definition("lobby_type_check")).contains("TOURNAMENT")
+        assertThat(definition("game_analyses_status_check")).contains("RUNNING")
     }
 
     companion object {

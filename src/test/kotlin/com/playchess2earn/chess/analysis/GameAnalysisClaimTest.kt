@@ -18,6 +18,7 @@ import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.core.task.TaskRejectedException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.transaction.PlatformTransactionManager
@@ -204,6 +205,53 @@ class GameAnalysisClaimTest : PostgresRepositoryTest() {
         val service = service(pool = pool, self = blocking())
 
         assertThatCode { service.recoverPendingAnalyses() }.doesNotThrowAnyException()
+
+        assertThat(queued(pool)).isEqualTo(AnalysisProperties.Recovery().batch)
+    }
+
+    @Test
+    fun `a pool that fills up under the pass leaves the rest pending instead of throwing`() {
+        // The room is read before the pass, and a player's request can take a
+        // slot in between: this pool takes three and then refuses.
+        repeat(10) { row(it) }
+        val taken = AtomicInteger()
+        val pool =
+            object : ThreadPoolTaskExecutor() {
+                override fun execute(task: Runnable) {
+                    if (taken.incrementAndGet() > 3) throw TaskRejectedException("filled up meanwhile")
+
+                    super.execute(task)
+                }
+            }.apply {
+                // Bounded like production's, so the room it reports is real.
+                corePoolSize = 2
+                maxPoolSize = 4
+                queueCapacity = 100
+                setWaitForTasksToCompleteOnShutdown(true)
+                initialize()
+            }.also { pools += it }
+        val service = service(pool = pool, self = blocking())
+
+        assertThatCode { service.recoverPendingAnalyses() }.doesNotThrowAnyException()
+
+        assertThat(queued(pool)).isEqualTo(3)
+        assertThat((0 until 10).map { reload(it).status }).containsOnly(GameAnalysisStatus.PENDING)
+    }
+
+    @Test
+    fun `an unbounded pool takes a full batch`() {
+        // ThreadPoolTaskExecutor's defaults: max threads and queue capacity are
+        // both Int.MAX_VALUE, and their sum must not wrap round to "no room".
+        repeat(30) { row(it) }
+        val pool =
+            ThreadPoolTaskExecutor()
+                .apply {
+                    setWaitForTasksToCompleteOnShutdown(true)
+                    initialize()
+                }.also { pools += it }
+        val service = service(pool = pool, self = blocking())
+
+        service.recoverPendingAnalyses()
 
         assertThat(queued(pool)).isEqualTo(AnalysisProperties.Recovery().batch)
     }

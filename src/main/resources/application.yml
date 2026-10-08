@@ -607,6 +607,9 @@ analysis:
   engine-url: ${ANALYSIS_ENGINE_URL:http://analysis-engine:8080}
   move-time-ms: ${ANALYSIS_MOVE_TIME_MS:150}
   request-timeout-ms: ${ANALYSIS_REQUEST_TIMEOUT_MS:1500}
+  # Read timeout of the whole-game call. A RUNNING claim older than this plus
+  # recovery.claim-grace is taken to be dead and handed back (EG-529).
+  game-request-timeout-ms: ${ANALYSIS_GAME_REQUEST_TIMEOUT_MS:180000}
   # Deep post-game analysis of every concluded staked round, without anyone
   # opening the analysis screen — the input fair-play scoring reads. Gated by
   # `analysis.enabled` above, so switching the engine off stops it too.
@@ -626,6 +629,14 @@ analysis:
     sweep-rate: ${ANALYSIS_AUTO_SWEEP_RATE:PT15M}
     sweep-batch: ${ANALYSIS_AUTO_SWEEP_BATCH:20}
     backfill-window: ${ANALYSIS_AUTO_BACKFILL_WINDOW:P30D}
+  # Re-queuing the rounds nobody is analysing (EG-529): PENDING ones, and
+  # RUNNING ones whose claim is older than game-request-timeout-ms plus
+  # claim-grace. One replica per pass (ShedLock), never at boot, and at most
+  # `batch` rounds or the pool's free room, whichever is smaller.
+  recovery:
+    rate: ${ANALYSIS_RECOVERY_RATE:PT1M}
+    batch: ${ANALYSIS_RECOVERY_BATCH:20}
+    claim-grace: ${ANALYSIS_RECOVERY_CLAIM_GRACE:PT1M}
 
 # What a low reputation band actually costs an account. These are the profile's
 # perks table, made enforceable -- until this block existed the band was a

@@ -342,6 +342,13 @@ services:
       - ANALYSIS_EXECUTOR_MAX_POOL_SIZE
       - ANALYSIS_EVALUATION_EXECUTOR_CORE_POOL_SIZE
       - ANALYSIS_EVALUATION_EXECUTOR_MAX_POOL_SIZE
+      # Re-queuing analyses nobody is running (EG-529): one replica per pass,
+      # at most a batch or the pool's free room; a RUNNING claim older than
+      # the game request timeout plus the grace is handed back.
+      - ANALYSIS_GAME_REQUEST_TIMEOUT_MS
+      - ANALYSIS_RECOVERY_RATE
+      - ANALYSIS_RECOVERY_BATCH
+      - ANALYSIS_RECOVERY_CLAIM_GRACE
       # Observability. application.yml hard-codes Spring Security at DEBUG and
       # OAuth2 at TRACE; an OS variable outranks that. Structured logging is
       # Boot's own (ecs | logstash | gelf).

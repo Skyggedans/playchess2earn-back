@@ -11,11 +11,12 @@ import java.util.Date
 /**
  * Finds concluded rounds that still have no usable analysis and queues them.
  *
- * Three different holes, one mechanism: a conclusion event that never reached
- * the listener, a submission the analysis pool shed under load, and the whole
- * history of games played while `analysis.enabled` was off. All three look
- * identical from the database — a finished round with no READY row — so all
- * three are healed by the same query.
+ * Two different holes, one mechanism: a conclusion event that never reached
+ * the listener, and the whole history of games played while `analysis.enabled`
+ * was off. Both look identical from the database — a finished round with no
+ * row, or a FAILED one due a retry — so both are healed by the same query. A
+ * submission the analysis pool shed under load is a PENDING row instead, and
+ * [GameAnalysisService.recoverPendingAnalyses] re-queues it.
  */
 @Service
 class GameAnalysisBackfillService(
