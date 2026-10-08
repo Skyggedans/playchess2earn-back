@@ -127,6 +127,7 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
                     properties = TournamentProperties(),
                     eventPublisher = ApplicationEventPublisher { },
                     viewerCountService = mock(GameViewerCountService::class.java),
+                    transactionManager = transactionManager,
                 ),
             )
 

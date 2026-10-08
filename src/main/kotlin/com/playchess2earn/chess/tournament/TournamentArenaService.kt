@@ -7,7 +7,10 @@ import org.springframework.context.ApplicationEventPublisher
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 
 /**
@@ -21,6 +24,11 @@ import java.time.Instant
  * The decision itself is [TournamentPairer], which is pure. This class does the
  * side effects: it reads the pool, asks for pairings, opens the games and
  * records them.
+ *
+ * Each board is opened in a transaction of its own, inside the tick's (which
+ * holds the arena lock until every board is in). One board the database
+ * refuses would otherwise poison the tick's transaction, and every other board
+ * of the tick would go down with it at commit.
  */
 @Service
 class TournamentArenaService(
@@ -32,7 +40,13 @@ class TournamentArenaService(
     private val properties: TournamentProperties,
     private val eventPublisher: ApplicationEventPublisher,
     private val viewerCountService: GameViewerCountService,
+    transactionManager: PlatformTransactionManager,
 ) {
+    private val eachBoard =
+        TransactionTemplate(transactionManager).apply {
+            propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+        }
+
     /**
      * Pairs whoever is waiting.
      *
@@ -99,8 +113,10 @@ class TournamentArenaService(
 
             sequence += 1
 
+            val boardNumber = boards.next()
+
             runCatching {
-                open(tournament, white, black, sequence, boards.next())
+                eachBoard.executeWithoutResult { open(tournamentId, white.id!!, black.id!!, sequence, boardNumber) }
             }.onFailure {
                 log.warn(
                     "Failed to open a tournament pairing in {}: {}",
@@ -111,19 +127,34 @@ class TournamentArenaService(
         }
     }
 
+    /**
+     * Opens one board and records it, in the board's own transaction.
+     *
+     * Everything is read again here rather than carried over from the tick:
+     * the tick's entities belong to its own session, and `LobbyGame.creator`
+     * cascades a merge, which would write a detached organizer back over the
+     * row as the tick read it.
+     *
+     * The pushes and notifications below are dispatched after this board's
+     * commit, so a board that fails tells nobody to sit down.
+     */
     private fun open(
-        tournament: Tournament,
-        white: TournamentPlayer,
-        black: TournamentPlayer,
+        tournamentId: String,
+        whitePlayerId: Long,
+        blackPlayerId: Long,
         sequence: Int,
         boardNumber: Int,
     ) {
+        val tournament = tournamentRepository.findById(tournamentId).orElseThrow()
+        val white = playerRepository.findById(whitePlayerId).orElseThrow().user
+        val black = playerRepository.findById(blackPlayerId).orElseThrow().user
+
         val game =
             lobbyService.createTournamentPairing(
                 tournamentId = tournament.id,
                 organizer = tournament.organizer,
-                white = white.user,
-                black = black.user,
+                white = white,
+                black = black,
                 variant = tournament.variant,
                 timeLimit = tournament.timeLimit,
                 timeMs = tournament.timeBaseMs,
@@ -137,21 +168,21 @@ class TournamentArenaService(
                 gameId = game.id,
                 sequence = sequence,
                 boardNumber = boardNumber,
-                whiteUserId = white.user.id!!,
-                blackUserId = black.user.id!!,
+                whiteUserId = white.id!!,
+                blackUserId = black.id!!,
                 startedAt = Instant.now(),
             ),
         )
 
         // Colour is per-player, so each side is told their own, not both.
-        broadcaster.publishPaired(white.user.id!!, tournament.id, game.id, boardNumber, isWhite = true)
-        broadcaster.publishPaired(black.user.id!!, tournament.id, game.id, boardNumber, isWhite = false)
+        broadcaster.publishPaired(white.id!!, tournament.id, game.id, boardNumber, isWhite = true)
+        broadcaster.publishPaired(black.id!!, tournament.id, game.id, boardNumber, isWhite = false)
 
         // The STOMP push only reaches a player who has the page open. The
         // tournament FAQ tells them it is safe to wait in another tab, so the
         // notification is what actually keeps that promise.
-        eventPublisher.publishEvent(TournamentGameReadyEvent(white.user.id!!, game.id))
-        eventPublisher.publishEvent(TournamentGameReadyEvent(black.user.id!!, game.id))
+        eventPublisher.publishEvent(TournamentGameReadyEvent(white.id!!, game.id))
+        eventPublisher.publishEvent(TournamentGameReadyEvent(black.id!!, game.id))
     }
 
     /**
