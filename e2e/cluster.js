@@ -16,6 +16,13 @@
 //                     the sweep's claim on each game from the mark on
 //                     (`disrupt-on-mark <log> claim`), as a replica that died
 //                     holding it would
+//   stale-clock       a board per pair; white plays 2.Nf3 STALE_THINK_MS after
+//                     black's reply, and the caller (`disrupt-on-mark <log>
+//                     stale-clock`) puts back the clock Redis had before it --
+//                     the payload's own bytes -- and indexes it due at once,
+//                     as a replica that died between the commit and Redis
+//                     leaves it: white must not lose on time, and black, on
+//                     move with time left, replies (EG-518); CLOCK_MS 20000
 //   first-move        a staked board per pair, nobody moves (EG-492)
 //   disconnect        black leaves after four plies and never comes back
 //   reconnect         black leaves its replica and comes back on the other one
@@ -92,7 +99,8 @@
 // AFTER_WALL (`play` or `flag`, default play), RESUME_GRACE_MS (the server's
 // MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none),
 // INCREMENT_MS (every challenge's increment, default 0), LATE_MS (how long
-// after its flag white moves in late-move, default 1500), HOLD_CLAIM (1 when
+// after its flag white moves in late-move, default 1500), STALE_THINK_MS (how
+// long white thinks before 2.Nf3 in stale-clock, default 8000), HOLD_CLAIM (1 when
 // the caller holds the sweep's claim, for the report; default 0), SWEEP_MS
 // (the server's presence.replica.sweep-every, default 12000).
 //
@@ -129,6 +137,7 @@ const RESUME_GRACE_MS = parseInt(__ENV.RESUME_GRACE_MS || '30000');
 const WALL_AWAY = (__ENV.WALL_AWAY || '').trim();
 const INCREMENT_MS = parseInt(__ENV.INCREMENT_MS || '0');
 const LATE_MS = parseInt(__ENV.LATE_MS || '1500');
+const STALE_THINK_MS = parseInt(__ENV.STALE_THINK_MS || '8000');
 const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
 const GHOST_AWAY_MS = parseInt(__ENV.GHOST_AWAY_MS || '25000');
 const SWEEP_MS = parseInt(__ENV.SWEEP_MS || '12000');
@@ -149,7 +158,7 @@ const KASPAROV = (
   'a8a4 d1e1 f3f4 f7f5 b1c1 d3d2 a4a7'
 ).trim().split(/\s+/);
 
-const vus = ['timeout', 'late-move', 'first-move', 'disconnect', 'draw-resign', 'takeback-cancel', 'matchmaking'].indexOf(SCENARIO) >= 0
+const vus = ['timeout', 'late-move', 'stale-clock', 'first-move', 'disconnect', 'draw-resign', 'takeback-cancel', 'matchmaking'].indexOf(SCENARIO) >= 0
   ? Math.max(1, PAIRS.length) : 1;
 
 export const options = {
@@ -673,6 +682,64 @@ const scenarios = {
     }
     expect(refusals.length === 1 && refusals[0] && refusals[0].code === 'GAME_NOT_STARTED',
       'white is refused GAME_NOT_STARTED, got ' + JSON.stringify(refusals));
+    white.close();
+    black.close();
+  },
+
+  async 'stale-clock'() {
+    // The write of white's move lost (EG-518): the replica that committed
+    // 2.Nf3 died before Redis, so Redis still holds white's clock as black's
+    // reply armed it, and an entry that comes due. The caller does it
+    // (`disrupt-on-mark <log> stale-clock`): it reads the payload before
+    // white's move and, after it, puts those bytes back and indexes the game
+    // as due at once. The sweep used to judge by that payload and time out
+    // white -- who had just moved -- once white's old deadline passed. Now it
+    // judges by the saved game: black is on move with time left, the clock
+    // is armed again as saved, and the game goes on. CLOCK_MS short (20 s),
+    // white thinking STALE_THINK_MS before 2.Nf3.
+    must(CLOCK_MS <= 60000 && CLOCK_MS > STALE_THINK_MS + 8000, 'CLOCK_MS between STALE_THINK_MS + 8 s and 60 s', String(CLOCK_MS));
+    const [we, be] = pairFor(exec.vu.idInTest - 1);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    await waitStart();
+    const gameId = await startGame(white, black, { time: CLOCK_MS });
+    must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies played, white to move');
+    // White's clock runs from black's reply: Redis has it out at about this.
+    const armed = white.msgs.find(white.game((f) => f.hm >= 2)).at;
+    console.log('CLUSTER_MARK=disrupt stale-clock snap game=' + gameId);
+    await delay(Math.max(0, armed + STALE_THINK_MS - Date.now()));
+    must(await play(white, black, ['g1f3'], 3), 'white played 2.Nf3, black to move');
+    const moved = Date.now();
+    console.log('CLUSTER_MARK=disrupt stale-clock restore game=' + gameId);
+    // Past white's old deadline by 3 s, still inside black's real clock.
+    const watchUntil = armed + CLOCK_MS + 3000;
+    const early = await Promise.all([white, black].map((p) => p.wait(p.game(isTerminal), Math.max(0, watchUntil - Date.now()), null, 0)));
+    let replied = false;
+    if (!early[0] && !early[1]) {
+      replied = await play(white, black, ['b8c6'], 4);
+      console.log('CLUSTER_MARK=disrupt stale-clock check game=' + gameId);
+      await delay(2000);
+    }
+    const flagged = early.map((m) => m && m.body);
+    const end = flagged[0] || flagged[1];
+    say('stale-clock ' + gameId + ' (clock ' + CLOCK_MS + ' ms, white thought ' + (moved - armed) + ' ms): ' +
+      (end ? 'ENDED ' + short({ s: end.s, w: end.w, cr: end.cr, wt: end.wt, bt: end.bt, hm: end.hm }) + ' +' +
+        ((early[0] || early[1]).at - moved) + ' ms after white moved' : 'no ending by white\'s old deadline + 3 s') +
+      '; black ' + (replied ? 'replied 2...Nc6' : 'did not reply'));
+    // End it, so the audit sees the stake settled once, and wait for both
+    // to hear it.
+    if (!isTerminal(white.frames().slice(-1)[0])) {
+      const from = [white.msgs.length, black.msgs.length];
+      white.act('OFFER', 'RESIGN', { rn: 1 });
+      await Promise.all([white, black].map((p, i) => p.wait(p.game(isTerminal), 5000, 'the resignation', from[i])));
+    }
+    report(white, black, 'stale-clock');
+    expect(!end, 'white, who had just moved, did not lose on time; got ' + (end ? short({ s: end.s, w: end.w, hm: end.hm }) : 'nothing'));
+    expect(replied, 'black, on move with time left, replied and the game went on');
+    for (const p of [white, black]) {
+      expect(Object.keys(p.endings()).length === 1, p.name + ': one ending, ' + JSON.stringify(p.endings()));
+      expect(p.errors().length === 0, p.name + ': no error frames');
+    }
     white.close();
     black.close();
   },

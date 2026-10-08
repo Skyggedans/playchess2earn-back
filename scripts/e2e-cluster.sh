@@ -38,7 +38,13 @@
 #                                          # action `claim [<s>]`: for every game a late-move mark
 #                                          # names, holds the timer sweep's claim (timer_check_lock)
 #                                          # for <s> seconds (default 15), as a replica that died
-#                                          # holding it would, until k6 has finished
+#                                          # holding it would, until k6 has finished;
+#                                          # action `stale-clock`: for every game a stale-clock
+#                                          # mark names, reads the clock payload before white's
+#                                          # move, puts the same bytes back after it and indexes
+#                                          # the game due at once, as a replica that died between
+#                                          # the commit and Redis leaves it (EG-518); at the check
+#                                          # mark, logs the index entry beside the saved game's clock
 #   scripts/e2e-cluster.sh broker-acl      # what the active Artemis broker itself lets each login
 #                                          # do (EG-534): raw STOMP from inside its container, then
 #                                          # the logins of the sessions it holds; run it while a
@@ -404,6 +410,8 @@ cmd_disrupt_on_mark() {
     grep -q 'CLUSTER_MARK=disrupt' "$log" 2> /dev/null || die "no CLUSTER_MARK=disrupt in $log after 600 s"
     if [[ "${1:-}" == claim ]]; then
         claim_on_marks "$log" "${2:-15}"
+    elif [[ "${1:-}" == stale-clock ]]; then
+        stale_clock_on_marks "$log"
     else
         cmd_disrupt "$@"
     fi
@@ -427,6 +435,48 @@ claim_on_marks() {
             printf '%s' "$batch" | docker exec -i "$PROJECT-redis-1" redis-cli > /dev/null
             log "holding the timer sweep's claim for ${ttl}s on $(grep -c . <<< "$batch") game(s)"
         fi
+        grep -qE 'checks_total|checks\.{3}|iteration_duration' "$log" 2> /dev/null && return 0
+        sleep 0.2
+    done
+}
+
+# Leaves each stale-clock game as a replica that died between white's commit
+# and Redis would (EG-518): at the `snap` mark it reads the clock payload
+# black's reply wrote; at `restore`, after white's move, it puts those bytes
+# back and indexes the game due now -- a member as the template writes it,
+# JSON-quoted. At `check` it logs the index entry and the payload beside the
+# saved game's clock (the last ply's time plus the side on move's time).
+# Runs until k6 prints its summary, or 600 s.
+stale_clock_on_marks() {
+    local log="$1" handled=" " mark step id key i payload now
+    for ((i = 0; i < 3000; i++)); do
+        while read -r mark; do
+            [[ -n "$mark" ]] || continue
+            step="${mark#CLUSTER_MARK=disrupt stale-clock }"
+            step="${step%% *}"
+            id="${mark##*game=}"
+            key="$step:$id"
+            [[ "$handled" == *" $key "* ]] && continue
+            handled+="$key "
+            case "$step" in
+                snap)
+                    docker exec "$PROJECT-redis-1" redis-cli --raw GET "timers_cache::$id" > "$STATE_DIR/stale-clock-$id.payload"
+                    log "stale-clock $id: read the payload $(cat "$STATE_DIR/stale-clock-$id.payload")"
+                    ;;
+                restore)
+                    payload="$(cat "$STATE_DIR/stale-clock-$id.payload")"
+                    now="$(date +%s%3N)"
+                    docker exec "$PROJECT-redis-1" redis-cli SET "timers_cache::$id" "$payload" EX 86400 > /dev/null
+                    docker exec "$PROJECT-redis-1" redis-cli ZADD game_timer_deadlines "$now" "\"$id\"" > /dev/null
+                    log "stale-clock $id: put the payload back and indexed it due at $now"
+                    ;;
+                check)
+                    log "stale-clock $id: index $(docker exec "$PROJECT-redis-1" redis-cli ZSCORE game_timer_deadlines "\"$id\"")," \
+                        "payload $(docker exec "$PROJECT-redis-1" redis-cli --raw GET "timers_cache::$id")," \
+                        "saved game $(cmd_psql -c "select g.current_side || ' ' || ((select max(m.time) from moves m where m.game_id = g.id and m.round_number = g.current_round_number) + case g.current_side when 'WHITE' then g.white_player_time else g.black_player_time end) from games g where g.id = '$id'")"
+                    ;;
+            esac
+        done < <(grep -o 'CLUSTER_MARK=disrupt stale-clock [a-z]* game=[A-Za-z0-9_-]*' "$log" 2> /dev/null)
         grep -qE 'checks_total|checks\.{3}|iteration_duration' "$log" 2> /dev/null && return 0
         sleep 0.2
     done
