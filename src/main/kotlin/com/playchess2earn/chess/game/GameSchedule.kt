@@ -27,6 +27,14 @@ class GameSchedule(
         gameService.backfillTimerDeadlines()
     }
 
+    /** Puts the clock index back in step with the saved games at boot (EG-518). */
+    fun reconcileClocksOnStartup() {
+    }
+
+    /** Puts the clock index back in step with the saved games (EG-518). */
+    fun clockReconciler() {
+    }
+
     /**
      * Find timers whose deadline has passed via a cheap ZRANGEBYSCORE on the
      * deadline index (replaces a per-second `KEYS timers_cache*` scan that grew

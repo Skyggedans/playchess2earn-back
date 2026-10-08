@@ -129,9 +129,26 @@ class GameServiceTimeoutMetricsTest {
             )
 
         // Black's move armed white's deadline; nothing has happened since.
+        // White's ply before it is on the board too: the sweep reads the
+        // clock from the saved game (EG-518), and no clock runs on one ply.
         return game.copy(
             allMoves =
                 listOf(
+                    GameMove(
+                        gameId = "g1",
+                        roundNumber = 2,
+                        number = 17,
+                        game = game,
+                        fromSquare = "e1",
+                        toSquare = "e2",
+                        piece = 'K',
+                        san = "Ke2",
+                        uci = "e1e2",
+                        side = GameSide.WHITE,
+                        time = System.currentTimeMillis() - 160_000,
+                        whitePlayerTime = whitePlayerTime,
+                        blackPlayerTime = 165_738,
+                    ),
                     GameMove(
                         gameId = "g1",
                         roundNumber = 2,

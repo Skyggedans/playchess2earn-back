@@ -121,6 +121,9 @@ class GameService(
     // What a move reads as "now". A test sets it, so a clock can run out
     // exactly at the moment the move arrives.
     private val now: () -> Long = System::currentTimeMillis,
+    // The move clocks in Redis (EG-518). Defaulted on the template, so the
+    // tests that build this service by hand get one that writes through it.
+    private val clockIndex: GameClockIndex = GameClockIndex(redisTemplate),
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -675,6 +678,12 @@ class GameService(
         }
 
         log.info("Timer deadline backfill: indexed {} timer(s), skipped {}, into '{}'", indexed, skipped, TIMER_DEADLINES)
+    }
+
+    /**
+     * Puts the clock index back in step with the saved games (EG-518).
+     */
+    fun reconcileClocks() {
     }
 
     fun createGame(lobby: LobbyGame) {

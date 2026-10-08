@@ -77,6 +77,7 @@ class GameServiceMaintenanceWallTest {
     private val values = mock(ValueOperations::class.java) as ValueOperations<String, Any>
     private val self = mock(GameService::class.java)
     private val authentication = mock(Authentication::class.java)
+    private val clockIndex = mock(GameClockIndex::class.java)
 
     private val service =
         GameService(
@@ -105,6 +106,7 @@ class GameServiceMaintenanceWallTest {
             tournamentPort = mock(TournamentPort::class.java),
             gameLimits = GameLimitsProperties(),
             antiCheat = AntiCheatProperties(),
+            clockIndex = clockIndex,
         )
 
     private val alice = User(id = 1L, email = "alice@example.com", nickname = "alice", roles = listOf(UserRole.USER))
@@ -143,8 +145,9 @@ class GameServiceMaintenanceWallTest {
         verify(self, never()).saveGame(nn(any(Game::class.java)))
         verifyNoInteractions(moneyService, ratingService)
         // The 5 s white had left when the wall went up still stand: the sweep
-        // comes back when they would run out.
-        verify(zSet).add(GameService.TIMER_DEADLINES, GAME, (expiration + 25_000).toDouble())
+        // comes back when they would run out. The deadline itself stays as the
+        // saved game has it (EG-518), the wall left out of it.
+        verify(clockIndex).arm(GAME, 0L, GameSide.WHITE, expiration, expiration + 25_000)
         // And lets go of the claim, or a flag falling within its 15 s would
         // wait that long to be settled.
         verify(redisTemplate).delete("timer_check_lock::$GAME")

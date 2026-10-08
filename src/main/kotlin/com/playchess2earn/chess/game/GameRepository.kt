@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.UserRole
 import org.springframework.data.domain.Page
@@ -15,6 +16,12 @@ import java.util.Date
 interface PlayingSeatRow {
     val userId: Long
     val gameId: String
+}
+
+/** A game whose move clock runs, and the version it was saved at (EG-518). */
+interface GameClockVersion {
+    val id: String
+    val version: Long
 }
 
 
@@ -112,6 +119,24 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findStaleInProgressIds(statuses: List<GameStatus>, threshold: Date): List<String>
+
+    /**
+     * The games whose move clock runs -- [timeLimit] boards in one of
+     * [statuses] with both sides' first moves made -- and the version each was
+     * saved at: what the clock index is put back in step with (EG-518).
+     */
+    @Query(
+        """
+        select g.id as id, g.version as version from Game g
+        where g.timeLimit = :timeLimit
+          and g.status in :statuses
+          and g.halfMoves >= 2
+        """,
+    )
+    fun findClockVersions(
+        timeLimit: GameTimeLimit,
+        statuses: List<GameStatus>,
+    ): List<GameClockVersion>
 
     /**
      * The live feed. A board of the platform's own service accounts — the

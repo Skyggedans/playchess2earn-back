@@ -41,7 +41,8 @@ import java.util.Optional
  * Two things are worth pinning: the time always lands on the other player's
  * clock, and the running deadline moves by exactly what was granted rather than
  * being recomputed — recomputing would quietly hand back whatever the player on
- * move has already spent.
+ * move has already spent. The deadline is GameServiceClockTest's: it is armed
+ * from the saved game once the gift commits (EG-518).
  */
 class GameServiceAddTimeTest {
     private val cacheManager = mock(CacheManager::class.java)
@@ -169,29 +170,6 @@ class GameServiceAddTimeTest {
         val saved = savedGame()
         assertThat(saved.blackPlayerTime).isEqualTo(215_000)
         assertThat(saved.whitePlayerTime).isEqualTo(300_000)
-    }
-
-    @Test
-    fun `pushes the deadline out when the credited clock is the running one`() {
-        stubInfrastructure(runningSide = GameSide.BLACK)
-
-        addTime()
-
-        // Moved by exactly what was granted, not recomputed from now.
-        verify(zSet).incrementScore(GameService.TIMER_DEADLINES, "g1", 15_000.0)
-        verify(self).putGameTimers("g1", GameSide.BLACK, DEADLINE + 15_000)
-    }
-
-    @Test
-    fun `leaves the deadline alone when the other clock is running`() {
-        stubInfrastructure(runningSide = GameSide.WHITE)
-
-        addTime()
-
-        // The waiting side's deadline is computed fresh when the clock reaches
-        // them, so there is nothing here to move.
-        verify(zSet, never()).incrementScore(anyString(), nn(any()), anyDouble())
-        assertThat(savedGame().blackPlayerTime).isEqualTo(215_000)
     }
 
     @Test

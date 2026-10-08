@@ -14,6 +14,7 @@ import org.mockito.ArgumentMatchers.anyDouble
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.slf4j.LoggerFactory
@@ -103,6 +104,25 @@ class GameScheduleTest {
         verify(zSet).rangeByScore(eq(GameService.FIRST_MOVE_DEADLINES), anyDouble(), anyDouble())
         verify(gameService).checkFirstMoveDeadline("g2")
         assertThat(appender.list.single { it.level == Level.WARN }.formattedMessage).contains("g1").contains("redis gone")
+    }
+
+    @Test
+    fun `at boot the clock index is put back from the saved games, not from the payloads in Redis`() {
+        // EG-518: the boot used to index every payload it found, over the
+        // entry a move had just written on the other replica.
+        schedule.reconcileClocksOnStartup()
+
+        verify(gameService).reconcileClocks()
+    }
+
+    @Test
+    fun `the clock index is put back in step on every tick, and a failure is a WARN line`() {
+        willThrow(IllegalStateException("db gone")).given(gameService).reconcileClocks()
+
+        assertThatCode { schedule.clockReconciler() }.doesNotThrowAnyException()
+
+        verify(gameService).reconcileClocks()
+        assertThat(appender.list.single { it.level == Level.WARN }.formattedMessage).contains("db gone")
     }
 
     /** The executor is real; wait for what it was handed. */

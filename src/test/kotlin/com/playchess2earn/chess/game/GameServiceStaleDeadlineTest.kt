@@ -110,6 +110,33 @@ class GameServiceStaleDeadlineTest {
             blackPlayerNickname = "bob",
         )
 
+    /** 1.e4 e5 on a live board, white to move with 5 s from black's reply 6 s ago. */
+    private fun outOfTime(): Game {
+        val board = game(GameStatus.PROGRESS).copy(currentSide = GameSide.WHITE, whitePlayerTime = 5_000)
+        val repliedAt = System.currentTimeMillis() - 6_000
+
+        return board.copy(
+            allMoves =
+                listOf("e2" to "e4", "e7" to "e5").mapIndexed { index, (from, to) ->
+                    GameMove(
+                        gameId = "g1",
+                        roundNumber = 1,
+                        number = index + 1,
+                        game = board,
+                        fromSquare = from,
+                        toSquare = to,
+                        piece = 'P',
+                        san = to,
+                        uci = from + to,
+                        side = if (index == 0) GameSide.WHITE else GameSide.BLACK,
+                        time = repliedAt - (1 - index) * 5_000L,
+                        whitePlayerTime = 5_000,
+                        blackPlayerTime = 180_000,
+                    )
+                },
+        )
+    }
+
     /** An expired deadline for white, still indexed and claimable. */
     private fun stubExpiredDeadline(status: GameStatus) {
         given(gameRepository.findById("g1")).willReturn(Optional.of(game(status)))
@@ -157,6 +184,9 @@ class GameServiceStaleDeadlineTest {
     @Test
     fun `a live game past its deadline is timed out`() {
         stubExpiredDeadline(GameStatus.PROGRESS)
+        // Out of time by the saved game too (EG-518): white had 5 s from
+        // black's reply 6 s ago.
+        given(gameRepository.findById("g1")).willReturn(Optional.of(outOfTime()))
 
         service.checkGameTimers("g1")
 
