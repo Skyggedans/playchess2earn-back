@@ -25,10 +25,18 @@ import java.time.Instant
  * side effects: it reads the pool, asks for pairings, opens the games and
  * records them.
  *
- * Each board is opened in a transaction of its own, inside the tick's (which
- * holds the arena lock until every board is in). One board the database
- * refuses would otherwise poison the tick's transaction, and every other board
- * of the tick would go down with it at commit.
+ * A tick is three kinds of transaction. Its own holds the arena lock and
+ * nothing else, from before the first read until the last board is in. Inside
+ * it, the pairing is decided in a short transaction of its own, and each board
+ * is opened in another: one board the database refuses would otherwise poison
+ * a shared transaction, and every other board of the tick would go down with
+ * it at commit.
+ *
+ * The tick's own transaction must not read a table. It waits for the others in
+ * the application, where Postgres cannot see it: a table it had read would
+ * keep a schema change queued behind it, every later lock on that table would
+ * queue behind the schema change — the next board's included — and the tick
+ * would wait on its board for ever.
  */
 @Service
 class TournamentArenaService(
@@ -42,7 +50,7 @@ class TournamentArenaService(
     private val viewerCountService: GameViewerCountService,
     transactionManager: PlatformTransactionManager,
 ) {
-    private val eachBoard =
+    private val ownTransaction =
         TransactionTemplate(transactionManager).apply {
             propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
         }
@@ -61,12 +69,32 @@ class TournamentArenaService(
     fun tick(tournamentId: String) {
         if (!tournamentRepository.tryLockArena(tournamentId)) return
 
+        val boards = ownTransaction.execute { plan(tournamentId) }.orEmpty()
+
+        boards.forEach { board ->
+            runCatching {
+                ownTransaction.executeWithoutResult { open(tournamentId, board) }
+            }.onFailure {
+                log.warn(
+                    "Failed to open a tournament pairing in {}: {}",
+                    tournamentId,
+                    it.message,
+                )
+            }
+        }
+    }
+
+    /**
+     * Decides who sits where, in a transaction of its own that ends before any
+     * board is opened; see the class note for why the tick's cannot do it.
+     */
+    private fun plan(tournamentId: String): List<Board> {
         val tournament =
-            tournamentRepository.findById(tournamentId).orElse(null) ?: return
+            tournamentRepository.findById(tournamentId).orElse(null) ?: return emptyList()
 
         // FINISHING deliberately does not pair: the clock has run out, and the
         // boards still open are being allowed to finish, not joined by new ones.
-        if (tournament.status != TournamentStatus.RUNNING) return
+        if (tournament.status != TournamentStatus.RUNNING) return emptyList()
 
         val open = pairingRepository.findAllByTournamentIdAndFinishedAtIsNull(tournamentId)
 
@@ -86,7 +114,7 @@ class TournamentArenaService(
                 .content
                 .filter { it.status.isPairable && it.user.id !in busy }
 
-        if (ranked.size < 2) return
+        if (ranked.size < 2) return emptyList()
 
         val pairs =
             TournamentPairer.pair(
@@ -101,29 +129,19 @@ class TournamentArenaService(
                 recentOpponents = recentOpponents(tournamentId, ranked),
             )
 
-        if (pairs.isEmpty()) return
+        if (pairs.isEmpty()) return emptyList()
 
         val byId = ranked.associateBy { it.user.id!! }
         val boards = BoardAllocator(open.map { it.boardNumber }.toSet())
         var sequence = pairingRepository.maxSequence(tournamentId)
 
-        pairs.forEach { pair ->
-            val white = byId[pair.whiteUserId] ?: return@forEach
-            val black = byId[pair.blackUserId] ?: return@forEach
+        return pairs.mapNotNull { pair ->
+            val white = byId[pair.whiteUserId] ?: return@mapNotNull null
+            val black = byId[pair.blackUserId] ?: return@mapNotNull null
 
             sequence += 1
 
-            val boardNumber = boards.next()
-
-            runCatching {
-                eachBoard.executeWithoutResult { open(tournamentId, white.id!!, black.id!!, sequence, boardNumber) }
-            }.onFailure {
-                log.warn(
-                    "Failed to open a tournament pairing in {}: {}",
-                    tournamentId,
-                    it.message,
-                )
-            }
+            Board(white.id!!, black.id!!, sequence, boards.next())
         }
     }
 
@@ -140,14 +158,11 @@ class TournamentArenaService(
      */
     private fun open(
         tournamentId: String,
-        whitePlayerId: Long,
-        blackPlayerId: Long,
-        sequence: Int,
-        boardNumber: Int,
+        board: Board,
     ) {
         val tournament = tournamentRepository.findById(tournamentId).orElseThrow()
-        val white = playerRepository.findById(whitePlayerId).orElseThrow().user
-        val black = playerRepository.findById(blackPlayerId).orElseThrow().user
+        val white = playerRepository.findById(board.whitePlayerId).orElseThrow().user
+        val black = playerRepository.findById(board.blackPlayerId).orElseThrow().user
 
         val game =
             lobbyService.createTournamentPairing(
@@ -166,8 +181,8 @@ class TournamentArenaService(
             TournamentPairing(
                 tournament = tournament,
                 gameId = game.id,
-                sequence = sequence,
-                boardNumber = boardNumber,
+                sequence = board.sequence,
+                boardNumber = board.number,
                 whiteUserId = white.id!!,
                 blackUserId = black.id!!,
                 startedAt = Instant.now(),
@@ -175,8 +190,8 @@ class TournamentArenaService(
         )
 
         // Colour is per-player, so each side is told their own, not both.
-        broadcaster.publishPaired(white.id!!, tournament.id, game.id, boardNumber, isWhite = true)
-        broadcaster.publishPaired(black.id!!, tournament.id, game.id, boardNumber, isWhite = false)
+        broadcaster.publishPaired(white.id!!, tournament.id, game.id, board.number, isWhite = true)
+        broadcaster.publishPaired(black.id!!, tournament.id, game.id, board.number, isWhite = false)
 
         // The STOMP push only reaches a player who has the page open. The
         // tournament FAQ tells them it is safe to wait in another tab, so the
@@ -211,6 +226,14 @@ class TournamentArenaService(
                     .toSet()
         }
     }
+
+    /** One board the tick decided on: who sits where, by tournament-player id. */
+    private class Board(
+        val whitePlayerId: Long,
+        val blackPlayerId: Long,
+        val sequence: Int,
+        val number: Int,
+    )
 
     /**
      * Hands out board numbers, lowest free first, so board 1 is always the top
