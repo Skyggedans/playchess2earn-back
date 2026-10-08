@@ -1925,6 +1925,12 @@ class GameService(
      * rolls back: the Redis side of a game (its deadline, its grace windows) must
      * not run ahead of the row it describes. Outside a transaction there is
      * nothing to wait for, so it runs at once.
+     *
+     * Run on completion, not in `afterCommit`: Spring clears the transaction's
+     * synchronizations only before completion, and the cache manager is
+     * transaction-aware -- a cache write made from `afterCommit` finds them
+     * still open, registers itself for an `afterCommit` that has already run,
+     * and is lost. The takeback's board cache was (EG-539).
      */
     private fun afterCommit(action: () -> Unit) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -1935,7 +1941,9 @@ class GameService(
 
         TransactionSynchronizationManager.registerSynchronization(
             object : TransactionSynchronization {
-                override fun afterCommit() = action()
+                override fun afterCompletion(status: Int) {
+                    if (status == TransactionSynchronization.STATUS_COMMITTED) action()
+                }
             },
         )
     }

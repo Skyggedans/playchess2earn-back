@@ -298,7 +298,11 @@ class GameServiceForfeitTest {
 
             verify(gamePresenceService, never()).clear("g1")
 
-            TransactionSynchronizationManager.getSynchronizations().forEach { it.afterCommit() }
+            // The commit as Spring runs it: after-commit, then completion.
+            TransactionSynchronizationManager.getSynchronizations().forEach {
+                it.afterCommit()
+                it.afterCompletion(TransactionSynchronization.STATUS_COMMITTED)
+            }
 
             verify(gamePresenceService).clear("g1")
         }
