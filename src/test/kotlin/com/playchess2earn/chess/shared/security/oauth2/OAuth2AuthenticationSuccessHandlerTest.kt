@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.shared.security.oauth2
 
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
+import org.springframework.http.HttpStatus
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.security.core.Authentication
@@ -72,6 +75,27 @@ class OAuth2AuthenticationSuccessHandlerTest {
         assertThat(response.status).isEqualTo(302)
         assertThat(response.redirectedUrl)
             .isEqualTo("https://playchess2earn.com/auth.html?accessToken=access&refreshToken=refresh")
+    }
+
+    /**
+     * The session service refuses a closed account (EG-540). Google's own check
+     * comes first (`CustomOAuth2UserService`), so this is the backstop, and it
+     * must still not leave the filter chain as a 500 on the API host: the popup
+     * goes back to the app with the code the failure handler would have sent.
+     */
+    @Test
+    fun `a session refused to a closed account sends the popup back with ACCOUNT_DISABLED, and no tokens`() {
+        val request = callback("web")
+        val response = MockHttpServletResponse()
+
+        given(sessionService.create(7, request))
+            .willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.ACCOUNT_DISABLED, "This account has been closed"))
+
+        handler.onAuthenticationSuccess(request, response, authentication)
+
+        assertThat(response.status).isEqualTo(302)
+        assertThat(response.redirectedUrl).isEqualTo("https://playchess2earn.com/auth.html?error=ACCOUNT_DISABLED")
+        verifyNoInteractions(jwtProvider)
     }
 
     @Test

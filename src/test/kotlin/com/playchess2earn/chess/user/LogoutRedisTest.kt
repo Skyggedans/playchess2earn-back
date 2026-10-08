@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.RedisTest
+import com.playchess2earn.chess.session.AccountStatusProvider
 import com.playchess2earn.chess.session.AuthSession
 import com.playchess2earn.chess.session.AuthSessionRepository
 import com.playchess2earn.chess.session.SessionService
@@ -56,7 +57,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class LogoutRedisTest : RedisTest() {
     private val props = JwtProperties(secretKey = "k".repeat(64), accessTokenExpireInHours = 24, refreshTokenExpireInHours = 168)
 
-    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER))
+    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER), enabled = true)
 
     private val userRepository = mock(UserRepository::class.java)
 
@@ -71,7 +72,8 @@ class LogoutRedisTest : RedisTest() {
 
     private val authSessionRepository = mock(AuthSessionRepository::class.java)
 
-    private val sessionService = SessionService(authSessionRepository, denylist, mock(RevokedSockets::class.java))
+    private val sessionService =
+        SessionService(authSessionRepository, denylist, mock(RevokedSockets::class.java), AccountStatusProvider { true })
 
     private val filter = JwtAuthenticationFilter(jwtProvider, denylist)
 

@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.walletauth
 
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.user.AuthProvider
 import com.playchess2earn.chess.user.User
@@ -89,12 +91,15 @@ class WalletAuthServiceTest {
             "%02x".format(signature.v[0].toInt() and 0xFF)
     }
 
-    private fun user(id: Long) = User(
+    private fun user(
+        id: Long,
+        enabled: Boolean = true,
+    ) = User(
         id = id,
         email = "${addressOf(owner)}@wallet.playchess2earn.invalid",
         nickname = "0xf39f2266",
         roles = listOf(UserRole.USER),
-        enabled = true,
+        enabled = enabled,
         emailConfirmedAt = Date(),
     )
 
@@ -235,6 +240,55 @@ class WalletAuthServiceTest {
         verify(userService).createWalletUser(anyString(), nn(nickname.capture()))
         assertThat(stem.value).isEqualTo("0xf39f2266")
         assertThat(nickname.value).isEqualTo("0xf39f2266beef")
+    }
+
+    // ---- a closed account (EG-540) ----
+
+    /**
+     * A closed account is a soft delete: `enabled = false`, its wallet still
+     * linked. The password and Google paths refuse it; this one used to sign it
+     * straight back in with a fresh session. Refused with the password path's
+     * own answer, which tells nothing to anyone: only the key's holder gets
+     * this far.
+     */
+    @Test
+    fun `a closed account's wallet is refused as closed, and nothing is issued or stamped`() {
+        val stored = message()
+        val address = addressOf(owner).lowercase()
+
+        given(nonceStore.consume("n1")).willReturn(stored)
+        given(userWalletRepository.findByAddress(address))
+            .willReturn(UserWallet(id = 9, userId = 7, address = address, chainId = 1, linkedAt = Date()))
+        given(userService.findById(7)).willReturn(user(7, enabled = false))
+        stubTokens()
+
+        val ex = assertThrows(CodedApiException::class.java) { service.verify("n1", sign(stored), request) }
+
+        assertThat(ex.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
+        verifyNoInteractions(sessionService, jwtProvider)
+        verify(userWalletRepository, never()).save(nn(any(UserWallet::class.java)))
+    }
+
+    /**
+     * The wallet stays linked to the closed account, so it opens no new one:
+     * otherwise closing an account is undone by signing in again. A closed
+     * account's e-mail stays taken the same way, for password and Google.
+     */
+    @Test
+    fun `a closed account's wallet does not open a new account`() {
+        val stored = message()
+        val address = addressOf(owner).lowercase()
+
+        given(nonceStore.consume("n1")).willReturn(stored)
+        given(userWalletRepository.findByAddress(address))
+            .willReturn(UserWallet(id = 9, userId = 7, address = address, chainId = 1, linkedAt = Date()))
+        given(userService.findById(7)).willReturn(user(7, enabled = false))
+        stubTokens()
+
+        assertThrows(CodedApiException::class.java) { service.verify("n1", sign(stored), request) }
+
+        verify(userService, never()).createWalletUser(anyString(), anyString())
     }
 
     // ---- refusals: one answer, no oracle ----

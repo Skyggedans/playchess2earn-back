@@ -35,7 +35,7 @@ import java.util.Date
  * here and has no reason to refresh around a sign-out.
  */
 class AuthControllerLogoutTest {
-    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER))
+    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER), enabled = true)
 
     private val jwtProvider =
         JwtProvider(

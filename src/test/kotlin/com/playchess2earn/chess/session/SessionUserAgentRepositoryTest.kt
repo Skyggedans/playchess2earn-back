@@ -27,7 +27,14 @@ class SessionUserAgentRepositoryTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var entityManager: EntityManager
 
-    private val service by lazy { SessionService(sessions, mock(TokenDenylistService::class.java), mock(RevokedSockets::class.java)) }
+    private val service by lazy {
+        SessionService(
+            sessions,
+            mock(TokenDenylistService::class.java),
+            mock(RevokedSockets::class.java),
+            AccountStatusProvider { true },
+        )
+    }
 
     private fun signIn(userAgent: String): String {
         val sid = service.create(7, MockHttpServletRequest().apply { addHeader("User-Agent", userAgent) })

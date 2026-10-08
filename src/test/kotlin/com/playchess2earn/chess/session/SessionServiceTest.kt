@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.session
 
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import com.playchess2earn.chess.shared.web.RevokedSockets
 import jakarta.servlet.http.HttpServletRequest
@@ -29,7 +31,12 @@ class SessionServiceTest {
     private val tokenDenylistService = mock(TokenDenylistService::class.java)
     private val request = mock(HttpServletRequest::class.java)
     private val revokedSockets = mock(RevokedSockets::class.java)
-    private val service = SessionService(authSessionRepository, tokenDenylistService, revokedSockets)
+
+    /** The users whose account is closed, as the `user` module reports them. */
+    private val closed = mutableSetOf<Long>()
+
+    private val service =
+        SessionService(authSessionRepository, tokenDenylistService, revokedSockets, AccountStatusProvider { it !in closed })
 
     // Launders a Mockito captor (platform null) into a non-null type.
     @Suppress("UNCHECKED_CAST")
@@ -172,6 +179,49 @@ class SessionServiceTest {
         assertThat(saved.value.userId).isEqualTo(7)
         assertThat(saved.value.revoked).isFalse()
         assertThat(result).isEqualTo(saved.value.id.toString())
+    }
+
+    // ---- a closed account (EG-540) ----
+
+    /**
+     * The one rule every sign-in path meets: password, Google and wallet all
+     * mint their session here. The wallet path used to sign a closed account
+     * straight back in, so the rule lives where no path can step around it.
+     */
+    @Test
+    fun `a closed account gets no new session`() {
+        closed += 7
+
+        val ex = assertThrows(CodedApiException::class.java) { service.create(7, request) }
+
+        assertThat(ex.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
+        verifyNoInteractions(authSessionRepository)
+    }
+
+    /** A refresh keeps its session alive here, so a closed account's live session must not get through either. */
+    @Test
+    fun `a closed account's session is not rotated, so a refresh mints nothing`() {
+        val id = UUID.randomUUID()
+
+        closed += 7
+        given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(session(id, userId = 7))
+
+        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, id.toString(), request) }
+
+        assertThat(ex.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
+        verify(authSessionRepository, never()).save(nn(any(AuthSession::class.java)))
+    }
+
+    @Test
+    fun `a closed account's token from before sessions is not upgraded to one`() {
+        closed += 7
+
+        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, null, request) }
+
+        assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
+        verify(authSessionRepository, never()).save(nn(any(AuthSession::class.java)))
     }
 
     @Test

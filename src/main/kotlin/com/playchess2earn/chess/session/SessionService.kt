@@ -31,6 +31,7 @@ class SessionService(
     private val authSessionRepository: AuthSessionRepository,
     private val tokenDenylistService: TokenDenylistService,
     private val revokedSockets: RevokedSockets,
+    private val accountStatus: AccountStatusProvider,
 ) {
     /**
      * Persist a new session for the just-authenticated user and return its id, to

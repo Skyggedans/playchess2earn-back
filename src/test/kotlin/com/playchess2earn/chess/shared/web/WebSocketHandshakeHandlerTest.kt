@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
+import com.playchess2earn.chess.user.copy
 import io.jsonwebtoken.Jwts
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -36,7 +37,7 @@ import java.util.Date
  * session already revoked at the handshake is marked so (EG-537).
  */
 class WebSocketHandshakeHandlerTest {
-    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER))
+    private val user = User(id = 7L, email = "p@example.com", nickname = "p", roles = listOf(UserRole.USER), enabled = true)
 
     private val userRepository = mock(UserRepository::class.java)
 
@@ -78,6 +79,22 @@ class WebSocketHandshakeHandlerTest {
         val principal = handler.userFor(accessToken(SESSION))
 
         assertThat(userIdOf(principal)).isNull()
+        assertThat(principal).isSameAs(guest)
+        assertThat(userIdOf(SecurityContextHolder.getContext().authentication)).isNull()
+    }
+
+    /**
+     * A closed account's token is no better than a revoked one (EG-540). Its
+     * sessions are revoked when it closes (EG-538); this covers a token that
+     * names no session, and any session minted after the closure.
+     */
+    @Test
+    fun `a closed account's token opens a guest socket`() {
+        given(userRepository.findByEmailIgnoringCase(user.email)).willReturn(user.copy(enabled = false))
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(false)
+
+        val principal = handler.userFor(accessToken(SESSION))
+
         assertThat(principal).isSameAs(guest)
         assertThat(userIdOf(SecurityContextHolder.getContext().authentication)).isNull()
     }
