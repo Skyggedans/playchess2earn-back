@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tournament
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.RedisTest
 import com.playchess2earn.chess.game.GameRepository
@@ -208,6 +209,7 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    @GameRule("GR-PRES-14")
     fun `two ticks of one arena at once seat nobody twice, and the second steps aside without waiting`() {
         running(entrants = 4)
         holdTheFirstBoard = true
