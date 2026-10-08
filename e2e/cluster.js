@@ -92,6 +92,27 @@
 //                     be judged on the saved game: played, the record whole,
 //                     pc2e_game_board_desync_total{reason="cache_behind"} one
 //                     up on the mover's replica (EG-542)
+//   broker-outage     the caller fails the broker over (`disrupt-on-mark <log>
+//                     failover <s>`); in each of the relay's two outages, the
+//                     failover and the failback, a fresh pair searches the
+//                     pool, one player on each replica, while the relay has no
+//                     broker: both searches answer 200 with their own state,
+//                     the second with the offer, which its player confirms at
+//                     once; once the relay and their sockets are back both
+//                     read the same state -- the offer, which the first then
+//                     confirms and both are matched, or, when the outage
+//                     outlasted the offer's 8 s, both searching again;
+//                     reports each replica's pc2e_stomp_push_dropped_total
+//                     (EG-509)
+//   arena-outage      white creates an arena starting ARENA_LEAD_MS from now and
+//                     both join; a second before it opens, the caller takes
+//                     the broker away (CLUSTER_MARK=disrupt; the balancer's
+//                     restart is long enough to cover the opening), so the
+//                     PAIRED frames go nowhere. Once the relay is back, what
+//                     each player's resubscribe gets: the arena's snapshot,
+//                     the running games, the unread notifications; then they
+//                     play their first moves inside the first-move window
+//                     (EG-509)
 //
 // Environment: WHITE_URL / BLACK_URL (each player's server; default HTTP_URL),
 // WHITE_WS_URL / BLACK_WS_URL (default the URL as ws + /ws/websocket),
@@ -110,7 +131,8 @@
 // long white thinks before 2.Nf3 in stale-clock, default 8000), HOLD_CLAIM (1 when
 // the caller holds the sweep's claim, for the report; default 0), SWEEP_MS
 // (the server's presence.replica.sweep-every, default 12000), STALE_PLIES (how
-// many plies the board cache loses in stale-board, 1 or 2, default 1).
+// many plies the board cache loses in stale-board, 1 or 2, default 1), ARENA_LEAD_MS
+// (how long until the arena-outage arena opens, default 75000).
 //
 // Self-contained, like the other e2e scripts; the framing and helpers are
 // copies. Every check must pass or k6 exits non-zero.
@@ -150,6 +172,7 @@ const HOLD_CLAIM = (__ENV.HOLD_CLAIM || '0') === '1';
 const GHOST_AWAY_MS = parseInt(__ENV.GHOST_AWAY_MS || '25000');
 const SWEEP_MS = parseInt(__ENV.SWEEP_MS || '12000');
 const STALE_PLIES = parseInt(__ENV.STALE_PLIES || '1');
+const ARENA_LEAD_MS = parseInt(__ENV.ARENA_LEAD_MS || '75000');
 // How long the live replicas take to find a crashed one, at most: its mark
 // lapses 30 s after its last refresh, and the sweep runs every 12 s.
 const DETECT_MS = parseInt(__ENV.DETECT_MS || '45000');
@@ -1781,7 +1804,188 @@ const scenarios = {
     white.close();
     black.close();
   },
+
+  async 'broker-outage'() {
+    const outages = ['failover', 'failback'];
+    const pairs = outages.map((_, i) => {
+      const [ae, be] = pairFor(i);
+      return [new Player('a' + (i + 1), WHITE_URL, ae), new Player('b' + (i + 1), BLACK_URL, be)];
+    });
+    for (const p of pairs.flat()) {
+      p.autoReconnect = true;
+      p.watchMine();
+      await p.connect();
+    }
+    const dropsBefore = [WHITE_URL, BLACK_URL].map(droppedPushes);
+    console.log('CLUSTER_MARK=disrupt broker-outage at=' + Date.now());
+    // A pool of its own per outage of this run: a seek lives 10 minutes, and
+    // one left by an earlier run would meet these players instead.
+    const pool = 2 * (Math.floor(Date.now() / 1000) % 500);
+    for (const [i, outage] of outages.entries()) {
+      const [a, b] = pairs[i];
+      const criteria = { bet: BET, time: 300000, timeIncrement: (pool + i) * 1000, timeLimit: 'LIMITED', variant: 'CLASSIC', recordable: BET > 0, side: 'RANDOM' };
+      const down = await relayAvailable(false, 90000);
+      must(down !== null, 'the relay lost the broker at the ' + outage);
+      // A first, B second: B's search makes the pairing and pushes it to both.
+      const searches = [a, b].map((p) => http.post(p.url + '/matchmaking', JSON.stringify(criteria), authed(p.token)));
+      const stillDown = [WHITE_URL, BLACK_URL].map(brokerAvailable).every((v) => v === 0);
+      say('broker-outage ' + outage + ': relay down for ' + (Date.now() - down) + ' ms when searched (still down after: ' + stillDown + '); ' +
+        searches.map((r, k) => [a, b][k].name + ' HTTP ' + r.status + ' ' + short(r.status === 200 ? { phase: r.json('phase'), pairing: r.json('pairing.id') } : r.body)).join('; '));
+      // B's answer holds the offer, so B confirms it at once, still inside the outage.
+      const offer = searches[1].status === 200 ? searches[1].json('pairing.id') : null;
+      const early = offer ? http.put(b.url + '/matchmaking/' + offer + '/accept', null, authed(b.token)) : null;
+      const up = await relayAvailable(true, 90000);
+      must(up !== null, 'the relay has the broker again after the ' + outage);
+      // A client re-reads its state once its socket is back, and only then
+      // acts on it. Both must read the same offer, open -- PROPOSED to one,
+      // AWAITING_OPPONENT to the one who confirmed -- or, when the outage
+      // outlasted its window (MATCHMAKING_PROPOSAL_TIMEOUT, 8 s), both
+      // searching again.
+      for (let w = 0; w < 150 && !(a.open && b.open); w++) await delay(100);
+      await delay(1000);
+      const read = [a, b].map((p) => http.get(p.url + '/matchmaking', authed(p.token)));
+      const phases = read.map((r) => (r.status === 200 ? r.json('phase') : 'HTTP ' + r.status));
+      const pairing = read.map((r) => (r.status === 200 ? r.json('pairing.id') : null));
+      const open = phases.every((ph) => ph === 'PROPOSED' || ph === 'AWAITING_OPPONENT');
+      const confirm = open && phases[0] === 'PROPOSED' ? http.put(a.url + '/matchmaking/' + pairing[0] + '/accept', null, authed(a.token)) : null;
+      const game = confirm && confirm.status === 200 ? confirm.json('gameId') : null;
+      const matched = game ? await Promise.all([a, b].map((p) => p.wait((x) => x.kind === 'MESSAGE' && x.dest.endsWith('/matchmaking') && x.body && x.body.phase === 'MATCHED', 10000, null, 0))) : [];
+      say('broker-outage ' + outage + ': back after ' + (up - down) + ' ms; ' + b.name + ' confirmed in the outage: ' +
+        (early ? early.status + ' ' + early.json('phase') : 'no offer') + '; read ' + phases.join(', ') +
+        '; ' + a.name + ' confirmed: ' + (confirm ? confirm.status + ' ' + confirm.json('phase') : 'nothing to confirm') + '; game ' + game +
+        '; MATCHED frames ' + matched.filter(Boolean).length + '; reconnects ' + [a, b].map((p) => p.reconnects).join('/'));
+      for (const [k, r] of searches.entries()) expect(r.status === 200, outage + ': ' + [a, b][k].name + "'s search answered 200, got " + r.status);
+      expect(!!offer, outage + ': the second search answered with the offer');
+      expect(!!early && early.status === 200, outage + ': ' + b.name + "'s confirmation in the outage answered 200, got " + (early && early.status));
+      expect((open && !!pairing[0] && pairing[0] === pairing[1]) || phases.every((ph) => ph === 'SEARCHING'),
+        outage + ': both read the same state after the outage, got ' + JSON.stringify({ phases, pairing }));
+      if (open) {
+        expect(!!game, outage + ': ' + a.name + ' confirmed the open offer and the game started');
+        expect(matched.filter(Boolean).length === 2, outage + ': both sockets heard MATCHED once the relay was back');
+      }
+      for (const p of [a, b]) http.del(p.url + '/matchmaking', null, authed(p.token));
+      if (game) {
+        console.log('CLUSTER_GAME=' + game);
+        for (const p of [a, b]) p.watchGame(game);
+        await delay(1500);
+        a.act('OFFER', 'CANCEL_GAME', { rn: 1 });
+        b.act('OFFER', 'CANCEL_GAME', { rn: 1 });
+        await delay(1500);
+      }
+    }
+    const drops = [WHITE_URL, BLACK_URL].map(droppedPushes);
+    say('broker-outage: pushes dropped per replica ' + JSON.stringify(drops.map((d, k) => d - dropsBefore[k])) +
+      ' (pc2e_stomp_push_dropped_total, absent before EG-509)');
+    for (const p of pairs.flat()) p.close();
+  },
+
+  async 'arena-outage'() {
+    const [we, be] = pairFor(0);
+    const players = [new Player('white', WHITE_URL, we), new Player('black', BLACK_URL, be)];
+    const startsAt = Date.now() + ARENA_LEAD_MS;
+    const created = http.post(WHITE_URL + '/tournaments',
+      JSON.stringify({ name: 'eg509 ' + players[0].nickname, startsAt, durationMins: 10, maxPlayers: 20, minPlayers: 2 }),
+      authed(players[0].token));
+    must(created.status >= 200 && created.status < 300, 'the arena was created', 'HTTP ' + created.status + ' ' + created.body);
+    const tid = created.json('id');
+    for (const p of players) {
+      const joined = http.post(p.url + '/tournaments/' + tid + '/join', null, authed(p.token));
+      must(joined.status >= 200 && joined.status < 300, p.name + ' joined', 'HTTP ' + joined.status + ' ' + joined.body);
+      p.autoReconnect = true;
+      p.sub('/topic/tournament/' + tid);
+      p.sub('/topic/user/' + p.id + '/tournament');
+      p.sub('/topic/user/' + p.id + '/running');
+      p.sub('/topic/user/' + p.id + '/notifications');
+      await p.connect();
+    }
+    // The relay's state, sampled through the whole run.
+    const relay = [];
+    let sampling = true;
+    (async () => {
+      while (sampling) {
+        const v = [WHITE_URL, BLACK_URL].map(brokerAvailable).join('');
+        if (!relay.length || relay[relay.length - 1].v !== v) relay.push({ at: Date.now(), v });
+        await delay(200);
+      }
+    })();
+    await delay(Math.max(0, startsAt - 1000 - Date.now()));
+    console.log('CLUSTER_MARK=disrupt arena-outage tournament=' + tid + ' startsAt=' + startsAt);
+    let board = null;
+    for (let i = 0; i < 300 && !board; i++) {
+      const res = http.get(WHITE_URL + '/tournaments/' + tid + '/boards', authed(players[0].token));
+      const boards = res.status === 200 ? res.json() : [];
+      board = (boards || []).find((b) => !b.isFinished) || null;
+      if (!board) await delay(200);
+    }
+    must(!!board, 'the arena seated the two players');
+    const back = await relayAvailable(true, 60000);
+    must(back !== null, 'the relay has the broker again');
+    // Both sockets back, and the answers to their resubscribes in.
+    for (let i = 0; i < 150 && !players.every((p) => p.open); i++) await delay(200);
+    await delay(3000);
+    const learned = players.map((p) => {
+      const lastConnect = p.msgs.map((m) => m.kind).lastIndexOf('CONNECTED');
+      const after = p.msgs.slice(lastConnect + 1).filter((m) => m.kind === 'MESSAGE');
+      const paired = p.msgs.filter((m) => m.kind === 'MESSAGE' && m.dest.endsWith('/tournament') && m.body && m.body.kind === 'PAIRED');
+      const running = after.filter((m) => m.dest.endsWith('/running') && Array.isArray(m.body)).map((m) => m.body.map((g) => g.id));
+      const unread = after.filter((m) => m.dest.endsWith('/notifications') && Array.isArray(m.body)).map((m) => m.body.map((n) => n.t));
+      const standings = after.filter((m) => m.dest === '/topic/tournament/' + tid).length;
+      return { p, paired: paired.length, running, unread, standings, reconnects: p.reconnects };
+    });
+    say('arena-outage ' + tid + ': opened at +' + (board.startedAt - startsAt) + ' ms, board ' + board.gameId +
+      '; relay ' + JSON.stringify(relay.map((r) => ({ at: r.at - startsAt, v: r.v }))));
+    for (const l of learned) {
+      say('arena-outage ' + l.p.name + ': PAIRED frames ' + l.paired + '; after its last CONNECTED: arena snapshots ' + l.standings +
+        ', running ' + JSON.stringify(l.running) + ', unread ' + JSON.stringify(l.unread) + '; reconnects ' + l.reconnects);
+    }
+    // They play: the first move of each side, inside the first-move window.
+    for (const p of players) p.watchGame(board.gameId);
+    await delay(1500);
+    const white = board.white.userId === players[0].id ? players[0] : players[1];
+    const black = white === players[0] ? players[1] : players[0];
+    const opened = await play(white, black, ['e2e4', 'e7e5'], 1);
+    const g = http.get(WHITE_URL + '/game/' + board.gameId);
+    say('arena-outage: first moves ' + (opened ? 'played' : 'NOT played') + ' at +' + (Date.now() - board.startedAt) + ' ms after the opening; game ' +
+      (g.status === 200 ? g.json('s') + ' hm=' + g.json('hm') : 'HTTP ' + g.status));
+    sampling = false;
+    for (const l of learned) {
+      expect(l.running.some((ids) => ids.indexOf(board.gameId) >= 0) || l.unread.some((ts) => ts.indexOf('TOURNAMENT_GAME_READY') >= 0),
+        l.p.name + ' learned its board from its resubscribe');
+    }
+    expect(opened, 'both first moves were played on the board the arena opened');
+    if (opened && !isTerminal(white.frames().slice(-1)[0])) white.act('OFFER', 'RESIGN', { rn: 1 });
+    await delay(1500);
+    console.log('CLUSTER_GAME=' + board.gameId);
+    console.log('CLUSTER_TOURNAMENT=' + tid);
+    for (const p of players) p.close();
+  },
 };
+
+/** pc2e_stomp_broker_available on the replica at [url]: 1, 0, or null when unreadable. */
+function brokerAvailable(url) {
+  const res = http.get(url + '/actuator/prometheus', { timeout: '2s' });
+  const line = (res.body || '').split('\n').find((l) => l.startsWith('pc2e_stomp_broker_available'));
+  return line ? parseFloat(line.substring(line.lastIndexOf(' ') + 1)) : null;
+}
+
+/** Resolves with the time both replicas' relays said [available], or null after [ms]. */
+async function relayAvailable(available, ms) {
+  const want = available ? 1 : 0;
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const now = [WHITE_URL, BLACK_URL].map(brokerAvailable);
+    if (available ? now.every((v) => v === want) : now.some((v) => v === want)) return Date.now();
+    await delay(100);
+  }
+  return null;
+}
+
+/** Every pc2e_stomp_push_dropped_total series on the replica at [url], summed; 0 where it is not exported. */
+function droppedPushes(url) {
+  const res = http.get(url + '/actuator/prometheus');
+  return (res.body || '').split('\n').filter((l) => l.startsWith('pc2e_stomp_push_dropped_total{'))
+    .reduce((sum, l) => sum + parseFloat(l.substring(l.lastIndexOf(' ') + 1)), 0);
+}
 
 /** pc2e_game_board_desync_total{reason="cache_behind"} on the replica at [url]; 0 where it is not exported. */
 function boardDesyncs(url) {
