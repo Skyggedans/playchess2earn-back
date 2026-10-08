@@ -19,7 +19,9 @@ import java.time.Instant
  * - the **pairing tick** runs on every node with no scheduler lock. A one-second
  *   clock that skips a beat because another node held the lock leaves players
  *   sitting idle, which is worse than a duplicate attempt — and the duplicate is
- *   already a no-op, because [TournamentGuard] claims each tick in Redis.
+ *   a no-op, because the tick takes the arena's database lock and steps aside
+ *   when another node holds it. The Redis claim in [TournamentGuard] only
+ *   spares the database most of those attempts.
  * - the **lifecycle tick** has the same shape at a slower rate: starting and
  *   finishing are cheap and idempotent, and a missed beat delays an event.
  * - the **stale sweep** is rare and cluster-wide, so it takes a `@SchedulerLock`.

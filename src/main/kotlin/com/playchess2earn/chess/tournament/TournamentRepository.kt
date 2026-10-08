@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 interface TournamentRepository : JpaRepository<Tournament, String> {
@@ -144,6 +146,32 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
         from: Instant,
         to: Instant,
     ): List<Instant>
+
+    /**
+     * Takes the arena lock of tournament [id] for the rest of the current
+     * transaction, or reports that somebody else holds it.
+     *
+     * The pairing tick and the move out of pairing (`finish`) take it first,
+     * so no two of them ever run at once, whatever node they are on and however
+     * long one takes. Released only when the transaction ends — it cannot lapse
+     * halfway through a tick the way a Redis TTL does.
+     *
+     * Never waits: a holder may be pairing a whole opening field, and every
+     * `@Scheduled` job on a node shares one thread. The caller skips instead,
+     * and the clock that called it comes round again.
+     *
+     * An advisory lock and not a row lock on the tournament, so nothing else
+     * that writes the row (a result, a peak-viewer count) queues behind a long
+     * tick. The two-key form: the single-key space is the schema bootstrap's.
+     * Two tournaments whose ids hash alike share a lock, which costs one of
+     * them a beat, never a double seat.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(
+        nativeQuery = true,
+        value = "select pg_try_advisory_xact_lock(hashtext('tournament-arena'), hashtext(:id))",
+    )
+    fun tryLockArena(id: String): Boolean
 
     /**
      * Cluster-safe status change: moves [id] from [expected] to [next] and

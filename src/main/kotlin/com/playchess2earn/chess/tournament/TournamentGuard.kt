@@ -55,11 +55,11 @@ class TournamentGuard(
      * Claims the right to run one tournament's tick.
      *
      * Deliberately never released — it TTLs out just after the tick interval.
-     * The tick runs on every node with no scheduler lock (a one-second clock
-     * that skips a beat because another node held the lock is worse than a
-     * duplicate attempt), so this claim is what makes the duplicate a no-op.
-     * The unique index on `tournament_pairings.game_id` is the backstop beneath
-     * it.
+     * A filter, not a fence: it keeps most duplicate attempts from reaching the
+     * database, but a tick that outlives the TTL is overlapped by the next
+     * node's. What keeps two ticks from pairing at once is the arena lock the
+     * tick takes in the database ([TournamentRepository.tryLockArena]), which
+     * lasts exactly as long as the tick's transaction.
      */
     fun claimTick(tournamentId: String): Boolean =
         redisTemplate

@@ -138,9 +138,17 @@ class TournamentLifecycleService(
      *
      * Called repeatedly by the lifecycle tick, so it is written to be safe to
      * run at any point in either phase.
+     *
+     * Takes the arena lock first, as the pairing tick does: a tick that read
+     * RUNNING must not still be seating players after this has moved the
+     * tournament on. When a tick holds it, this steps aside rather than wait
+     * on the shared scheduler thread; the tournament is still due on the
+     * lifecycle clock, which comes round again in a few seconds.
      */
     @Transactional
     fun finish(tournamentId: String) {
+        if (!tournamentRepository.tryLockArena(tournamentId)) return
+
         val tournament = tournamentRepository.findById(tournamentId).orElse(null) ?: return
         val now = Instant.now()
 

@@ -36,12 +36,17 @@ class TournamentArenaService(
     /**
      * Pairs whoever is waiting.
      *
-     * Idempotent in the sense that matters: a second run in the same second
-     * finds everyone it just paired already on a board and does nothing. The
-     * unique index on `tournament_pairings.game_id` is the backstop under that.
+     * Runs under the arena lock ([TournamentRepository.tryLockArena]), taken
+     * before anything is read: two ticks that both read the free players before
+     * either committed would seat them twice, and the board a player could not
+     * play would score a forfeit against them. A tick that finds the lock held
+     * does nothing — the holder is pairing this arena right now — and the next
+     * one reads what the holder committed.
      */
     @Transactional
     fun tick(tournamentId: String) {
+        if (!tournamentRepository.tryLockArena(tournamentId)) return
+
         val tournament =
             tournamentRepository.findById(tournamentId).orElse(null) ?: return
 
