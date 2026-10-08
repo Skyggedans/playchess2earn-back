@@ -30,7 +30,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
  */
 class StompErrorRoutingTest {
     private val socket = mock(SimpMessagingTemplate::class.java)
-    private val advice = ControllerAdvice(socket)
+    private val advice = ControllerAdvice(pushesOver(socket))
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T

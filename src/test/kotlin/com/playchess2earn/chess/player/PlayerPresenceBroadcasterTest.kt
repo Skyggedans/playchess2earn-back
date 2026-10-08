@@ -8,6 +8,7 @@ import com.playchess2earn.chess.presence.PresenceProperties
 import com.playchess2earn.chess.settings.UserSettings
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.web.pushesOver
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -154,7 +155,7 @@ class PlayerPresenceBroadcasterTest {
             userSettingsRepository,
             PresenceProperties(),
             redis,
-            socket,
+            pushesOver(socket),
             clock,
         )
 

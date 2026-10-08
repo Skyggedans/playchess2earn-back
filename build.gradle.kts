@@ -126,6 +126,9 @@ dependencies {
     testRuntimeOnly("org.postgresql:postgresql")
     testImplementation("org.springframework.modulith:spring-modulith-starter-test")
     testImplementation("org.springframework.modulith:spring-modulith-docs")
+    // The event registry and its repository type, for StompPushPublicationTest:
+    // the starters put them on the runtime classpath only.
+    testImplementation("org.springframework.modulith:spring-modulith-events-core")
     kapt("org.mapstruct:mapstruct-processor:1.5.3.Final")
 }
 

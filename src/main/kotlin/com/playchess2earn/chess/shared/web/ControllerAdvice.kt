@@ -17,7 +17,6 @@ import org.springframework.security.core.AuthenticationException
 import org.springframework.messaging.Message
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ControllerAdvice
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -27,7 +26,7 @@ import java.util.function.Consumer
 
 @ControllerAdvice
 class ControllerAdvice(
-    private val socket: SimpMessagingTemplate,
+    private val pushes: StompPushes,
 ) : ResponseEntityExceptionHandler() {
     private val log = LoggerFactory.getLogger(ControllerAdvice::class.java)
 
@@ -217,7 +216,7 @@ class ControllerAdvice(
             return
         }
 
-        socket.convertAndSend(destination, StompExceptionDto(exception.code.name, exception.message))
+        pushes.publish(destination, StompExceptionDto(exception.code.name, exception.message))
     }
 
     /** The signed-in user behind the command's session, or null. */

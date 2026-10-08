@@ -3,8 +3,8 @@ package com.playchess2earn.chess.shared.event
 import com.playchess2earn.chess.email.EmailService
 import com.playchess2earn.chess.livekit.LiveKitService
 import com.playchess2earn.chess.livekit.RecordingService
+import com.playchess2earn.chess.shared.web.StompPushes
 import org.slf4j.LoggerFactory
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
@@ -15,7 +15,7 @@ class AfterCommitListener(
     private val emailService: EmailService,
     private val liveKitService: LiveKitService,
     private val recordingService: RecordingService,
-    private val socket: SimpMessagingTemplate
+    private val pushes: StompPushes,
 ) {
     private val log = LoggerFactory.getLogger(AfterCommitListener::class.java)
 
@@ -64,7 +64,7 @@ class AfterCommitListener(
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onStompSend(event: StompSendEvent) {
-        socket.convertAndSend(event.destination, event.payload)
+        pushes.publish(event.destination, event.payload)
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -77,6 +77,6 @@ class AfterCommitListener(
         // fans out across nodes for free. Only the owner may subscribe: the
         // STOMP rule for /topic/user/{userId}/** compares {userId} with the
         // subscriber's principal (see buildMessageAuthorization).
-        socket.convertAndSend("/topic/user/${event.user}${event.destination}", event.payload)
+        pushes.publish("/topic/user/${event.user}${event.destination}", event.payload)
     }
 }

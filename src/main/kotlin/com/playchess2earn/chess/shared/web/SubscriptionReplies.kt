@@ -1,10 +1,7 @@
 package com.playchess2earn.chess.shared.web
 
-import org.springframework.beans.factory.annotation.Qualifier
-import org.springframework.messaging.MessageChannel
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor
 import org.springframework.messaging.simp.SimpMessageType
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
 
 /**
@@ -24,15 +21,8 @@ import org.springframework.stereotype.Component
  */
 @Component
 class SubscriptionReplies(
-    @Qualifier("clientOutboundChannel") clientOutboundChannel: MessageChannel,
-    brokerMessagingTemplate: SimpMessagingTemplate,
+    private val pushes: StompPushes,
 ) {
-    // The broker template's converter: the same JSON the topic carried.
-    private val template =
-        SimpMessagingTemplate(clientOutboundChannel).apply {
-            messageConverter = brokerMessagingTemplate.messageConverter
-        }
-
     fun send(
         sessionId: String,
         subscriptionId: String,
@@ -45,6 +35,6 @@ class SubscriptionReplies(
         headers.subscriptionId = subscriptionId
         headers.setLeaveMutable(true)
 
-        template.convertAndSend(destination, payload, headers.messageHeaders)
+        pushes.reply(destination, payload, headers.messageHeaders)
     }
 }

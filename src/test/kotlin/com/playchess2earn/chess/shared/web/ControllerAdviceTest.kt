@@ -18,7 +18,7 @@ import org.springframework.security.authentication.DisabledException
 
 class ControllerAdviceTest {
 
-    private val advice = ControllerAdvice(mock(SimpMessagingTemplate::class.java))
+    private val advice = ControllerAdvice(pushesOver(mock(SimpMessagingTemplate::class.java)))
 
     private fun body(response: org.springframework.http.ResponseEntity<Any>) =
         response.body as ApiExceptionDto

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.WatchPulseDto
+import com.playchess2earn.chess.shared.web.pushesOver
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -61,7 +62,7 @@ class LiveGamesServiceTest {
             given(gameMapper.mapToStompDto(entity)).willReturn(dto(games[index]))
         }
 
-        return LiveGamesService(gameMapper, gameRepository, viewerCounts, socket, verifiedGames)
+        return LiveGamesService(gameMapper, gameRepository, viewerCounts, pushesOver(socket), verifiedGames)
     }
 
     @Suppress("UNCHECKED_CAST")

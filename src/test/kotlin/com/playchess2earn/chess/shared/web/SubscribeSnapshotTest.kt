@@ -111,7 +111,7 @@ class SubscribeSnapshotTest {
             mock(SessionPresence::class.java),
             puzzleQueryService,
             tournamentQueryService,
-            SubscriptionReplies(outbound, socket),
+            SubscriptionReplies(pushesOver(socket, outbound)),
         )
 
     @BeforeEach

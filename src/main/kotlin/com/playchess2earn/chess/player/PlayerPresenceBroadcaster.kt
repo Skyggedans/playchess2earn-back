@@ -8,9 +8,9 @@ import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.presence.PresenceProperties
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
+import com.playchess2earn.chess.shared.web.StompPushes
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import java.time.Clock
@@ -53,7 +53,7 @@ class PlayerPresenceBroadcaster(
     private val userSettingsRepository: UserSettingsRepository,
     private val presenceProperties: PresenceProperties,
     private val redis: StringRedisTemplate,
-    private val socket: SimpMessagingTemplate,
+    private val pushes: StompPushes,
     private val clock: Clock,
 ) {
     private val inProgressStatusNames = GameStatus.entries.filter { it.isInProgress }.map { it.name }
@@ -77,7 +77,7 @@ class PlayerPresenceBroadcaster(
 
         if (batch.isEmpty()) return
 
-        socket.convertAndSend(TOPIC_PLAYERS_PRESENCE, PlayersPresenceDto(changes = batch))
+        pushes.publish(TOPIC_PLAYERS_PRESENCE, PlayersPresenceDto(changes = batch))
     }
 
     /** Everyone whose presence this topic is allowed to carry, and what it is. */

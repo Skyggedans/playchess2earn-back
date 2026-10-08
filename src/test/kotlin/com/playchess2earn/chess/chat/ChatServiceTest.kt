@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.web.ControllerAdvice
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.shared.web.StompExceptionDto
+import com.playchess2earn.chess.shared.web.pushesOver
 import com.playchess2earn.chess.user.ChatMuteProvider
 import com.playchess2earn.chess.user.ChatMuteSnapshot
 import com.playchess2earn.chess.user.User
@@ -431,7 +432,7 @@ class ChatServiceTest {
 
         assertThat(error).isNotNull()
 
-        ControllerAdvice(socket).handleMessageException(error, SimpMessageHeaderAccessor.create(), mock(Message::class.java))
+        ControllerAdvice(pushesOver(socket)).handleMessageException(error, SimpMessageHeaderAccessor.create(), mock(Message::class.java))
 
         val destination = ArgumentCaptor.forClass(String::class.java)
         val payload = ArgumentCaptor.forClass(StompExceptionDto::class.java)

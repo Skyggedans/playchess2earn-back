@@ -1,9 +1,9 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.WatchPulseDto
+import com.playchess2earn.chess.shared.web.StompPushes
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.springframework.data.domain.PageRequest
-import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional
  * new subscribers never wait for a change; per-move realtime is available by
  * additionally subscribing to /topic/game/{id} (already permitAll).
  *
- * Sends through SimpMessagingTemplate directly rather than StompSendEvent:
+ * Sends through [StompPushes] directly rather than StompSendEvent:
  * the after-commit event path exists to defer sends until a writing business
  * transaction commits, and Spring Modulith persists every such event into
  * EVENT_PUBLICATION — an INSERT that is both illegal inside this read-only
@@ -26,7 +26,7 @@ class LiveGamesService(
     private val gameMapper: GameMapper,
     private val gameRepository: GameRepository,
     private val viewerCounts: GameViewerCountService,
-    private val socket: SimpMessagingTemplate,
+    private val pushes: StompPushes,
     private val verifiedGames: VerifiedGamesProvider,
 ) {
     @Transactional(readOnly = true)
@@ -48,11 +48,11 @@ class LiveGamesService(
         val byRoom = viewerCounts.counts(rooms.values.toList())
         val viewers = rooms.mapValues { byRoom[it.value] ?: 0 }
 
-        socket.convertAndSend(TOPIC_GAMES_LIVE, games.map { it.copy(viewers = viewers[it.id] ?: 0) })
+        pushes.publish(TOPIC_GAMES_LIVE, games.map { it.copy(viewers = viewers[it.id] ?: 0) })
 
         // The masthead's own frame: the snapshot above is capped at thirty, so
         // it cannot say how many boards are actually live, and carries no total.
-        socket.convertAndSend(
+        pushes.publish(
             TOPIC_GAMES_LIVE_PULSE,
             WatchPulseDto(
                 boards = gameRepository.countRunning(RUNNING_STATUSES),

@@ -14,7 +14,12 @@ import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.event.AfterCommitListener
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
+import com.playchess2earn.chess.shared.web.BrokerDown
+import com.playchess2earn.chess.email.EmailService
+import com.playchess2earn.chess.livekit.LiveKitService
+import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.AccountLockSnapshot
@@ -31,6 +36,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willAnswer
 import org.mockito.Mockito.atLeastOnce
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -465,7 +471,83 @@ class MatchmakingServiceTest {
         assertThat(service.assignSides(one, two)).isEqualTo(service.assignSides(two, one))
     }
 
+    // ---------- the broker is down (EG-509) ----------
+    //
+    // While the relay has no broker it refuses every push. A pairing lives in
+    // Redis and no transaction holds the push back, so it ran inside the
+    // request: thrown, it answered 500 with the pairing already made, the
+    // client was told the search failed, and the offer expired unseen. The
+    // answer is the caller's own state; the other side re-reads theirs when
+    // its socket comes back.
+
+    @Test
+    fun `a pairing made while the broker is down is answered with the offer, and both sides hold it`() =
+        whileTheBrokerIsDown {
+            service.startSearch(alice, search())
+
+            val state = service.startSearch(bob, search())
+
+            assertThat(state.phase).isEqualTo(MatchmakingPhase.PROPOSED)
+            assertThat(store.pairingOfUser(alice.id!!)?.id).isEqualTo(state.pairing?.id)
+            assertThat(store.pairingOfUser(bob.id!!)?.id).isEqualTo(state.pairing?.id)
+            // What alice's client reads once it is connected again.
+            assertThat(service.currentState(alice).pairing?.id).isEqualTo(state.pairing?.id)
+        }
+
+    @Test
+    fun `both confirmations go through while the broker is down, and the second one starts the game`() =
+        whileTheBrokerIsDown {
+            val pairingId = pairUp()
+
+            given(settlement.start(nn(ArgumentMatchers.any()))).willReturn("g4me")
+
+            assertThat(service.accept(alice, pairingId).phase).isEqualTo(MatchmakingPhase.AWAITING_OPPONENT)
+
+            val state = service.accept(bob, pairingId)
+
+            assertThat(state.phase).isEqualTo(MatchmakingPhase.MATCHED)
+            assertThat(state.gameId).isEqualTo("g4me")
+        }
+
+    @Test
+    fun `a decline while the broker is down still puts both sides back to searching`() =
+        whileTheBrokerIsDown {
+            val pairingId = pairUp()
+
+            givenUnwindRequeues()
+
+            val state = service.decline(alice, pairingId)
+
+            assertThat(state.phase).isEqualTo(MatchmakingPhase.SEARCHING)
+            assertThat(store.pairingOfUser(bob.id!!)).isNull()
+            assertThat(store.seekOfUser(bob.id!!)).isNotNull()
+        }
+
     // ---------- helpers ----------
+
+    /**
+     * Runs [test] with the pushes going where the app sends them: published
+     * outside a transaction, so the after-commit listener runs at once, into a
+     * relay that has no broker. Every push it makes must reach that relay.
+     */
+    private fun whileTheBrokerIsDown(test: () -> Unit) {
+        val broker = BrokerDown()
+        val listener =
+            AfterCommitListener(
+                mock(EmailService::class.java),
+                mock(LiveKitService::class.java),
+                mock(RecordingService::class.java),
+                broker.pushes,
+            )
+
+        willAnswer { listener.onStompSendToUser(it.getArgument(0)) }
+            .given(eventPublisher)
+            .publishEvent(nn(ArgumentMatchers.any(StompSendToUserEvent::class.java)))
+
+        test()
+
+        assertThat(broker.dropped()).`as`("pushes the relay refused").isEqualTo(pushedEvents().size.toDouble())
+    }
 
     private fun pairUp(): String {
         service.startSearch(alice, search())
