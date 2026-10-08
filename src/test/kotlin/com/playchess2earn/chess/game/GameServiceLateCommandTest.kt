@@ -186,7 +186,6 @@ class GameServiceLateCommandTest {
 
         assertThat(outcome.flagFell).isTrue()
         assertThat(savedGame().moves).hasSize(2)
-        verify(self, never()).putGameTimers(anyString(), nn(any()), anyLong())
         verify(zSet, never()).add(anyString(), nn(any()), anyDouble())
     }
 

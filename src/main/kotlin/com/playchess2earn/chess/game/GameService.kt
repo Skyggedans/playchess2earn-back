@@ -54,7 +54,6 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
-import org.springframework.data.redis.core.ScanOptions
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
@@ -70,6 +69,11 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
+/**
+ * A move clock's payload in Redis: the side on move and when its time runs
+ * out. Written by [GameClockIndex] beside the deadline index, in the bytes the
+ * cache always wrote; the sweep judges by the saved game, not by this (EG-518).
+ */
 @JsonTypeName("GameTimers")
 data class GameTimers(
     @param:JsonProperty("side")
@@ -129,6 +133,9 @@ class GameService(
 
     private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
 
+    /** Where a move clock may run: under way, past START (GR-CLOCK-01). */
+    private val clockStatuses = inProgressStatuses - GameStatus.START
+
     @JsonTypeName("LichessCacheEntry")
     data class LichessCacheEntry(
         val variant: String,
@@ -162,18 +169,20 @@ class GameService(
         createGame(lobby)
     }
 
+    /**
+     * Judges a clock the index found due -- by the saved game, never by Redis
+     * (EG-518). The index only says when to look: its entry, and the payload
+     * beside it, can be the previous move's (a replica that died between the
+     * commit and Redis) or ahead of the saved clock, and judged by them the
+     * sweep timed out the player who had just moved, from a clock that move
+     * had reset. The side on move, the time stored on the last ply and when it
+     * was made decide, with the arithmetic the frames and a late move use
+     * ([clockDeadline], [clockLeft]): not out of time, the clock is armed again
+     * as saved and nothing is settled; out of time, the side the saved game
+     * has on move loses.
+     */
     @Transactional
     fun checkGameTimers(gameId: String) {
-        val timers =
-            getGameTimersFromCache(gameId) ?: run {
-                // Orphaned deadline (payload gone, e.g. value TTL lapsed) — drop it so
-                // it stops showing up in the due-scan.
-                redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
-                return
-            }
-
-        if (timers.expiration > System.currentTimeMillis()) return
-
         // Multi-instance safety: the timer scan (GameSchedule) runs on every
         // node, so without coordination an expired game would be processed once
         // per node — double scoring/payout, unacceptable for a money game. Claim
@@ -193,7 +202,15 @@ class GameService(
 
         releaseUnlessCommitted(claim)
 
-        val loaded = loadGame(gameId)
+        // A deadline whose game is not there at all (a database reset under a
+        // live Redis) is dropped, or it would be claimed every tick for good.
+        val loaded =
+            gameRepository.findById(gameId).orElse(null) ?: run {
+                evictGameTimersFromCache(gameId)
+                redisTemplate.opsForZSet().remove(TIMER_DEADLINES, gameId)
+
+                return
+            }
 
         // Defense-in-depth: the game may have ended (resign/draw/rematch) between
         // the scan and the claim — never overwrite a finished game with a TIMEOUT.
@@ -214,18 +231,31 @@ class GameService(
             return
         }
 
+        val onMove = loaded.currentSide
+        val deadline = onMove?.let { clockDeadline(loaded, it) }
+
+        // No clock runs on the saved game -- taken back to before both sides
+        // had moved, say: whatever Redis had is disarmed, as of this version.
+        if (onMove == null || deadline == null) {
+            armClock(loaded)
+            redisTemplate.delete(claim)
+
+            return
+        }
+
         // The wall stops the clock (EG-505): nobody can move behind it, so the
         // time it was up, and the resume grace after it, is left out -- read
         // from the recorded windows, so a replica that has not noticed the
-        // wall yet settles nothing either. Not out of time yet: index the
-        // moment it would be, and let the claim go, or a flag falling inside
-        // its TTL would wait that long to be settled.
-        val now = System.currentTimeMillis()
-        val dueAt = timers.expiration + maintenanceState.frozenMs(loaded.lastMove?.time ?: now, now)
+        // wall yet settles nothing either. Not out of time yet: arm the clock
+        // as saved, looked at the moment it would run out, and let the claim
+        // go, or a flag falling inside its TTL would wait that long.
+        val now = now()
+        val lastMoveAt = loaded.lastMove!!.time
+        val dueAt = deadline + maintenanceState.frozenMs(lastMoveAt, now)
 
         if (dueAt > now) {
-            redisTemplate.opsForZSet().add(TIMER_DEADLINES, gameId, dueAt.toDouble())
-            redisTemplate.delete("$TIMER_CHECK_LOCK::$gameId")
+            armClock(loaded, sweepAt = dueAt)
+            redisTemplate.delete(claim)
 
             return
         }
@@ -237,13 +267,13 @@ class GameService(
             GameTimeout(
                 gameId = gameId,
                 roundNumber = loaded.currentRoundNumber,
-                loserSide = timers.side,
-                loserClockMs = if (timers.side == GameSide.WHITE) loaded.whitePlayerTime else loaded.blackPlayerTime,
-                silentMs = loaded.lastMove?.let { System.currentTimeMillis() - it.time } ?: 0L,
-                isLoserConnected = timers.side !in gamePresenceService.offlineDeadlines(gameId).keys,
+                loserSide = onMove,
+                loserClockMs = clockOf(loaded, onMove),
+                silentMs = now - lastMoveAt,
+                isLoserConnected = onMove !in gamePresenceService.offlineDeadlines(gameId).keys,
             )
 
-        val settled = settleTimeout(loaded, timers.side, timeout)
+        val settled = settleTimeout(loaded, onMove, timeout)
 
         publishGameState(gameMapper.mapToStompShortDto(settled.gameDto))
         runningGamesService.updateCachesAndSend(settled.game)
@@ -636,54 +666,32 @@ class GameService(
         }
 
     /**
-     * One-time migration on startup: index any pre-existing timer payloads into
-     * the deadline ZSET. Games already running when the KEYS->ZSET switch is
-     * deployed have a `timers_cache::{id}` payload but no ZSET entry yet, so
-     * without this their timeouts would never fire. Idempotent (ZADD just sets
-     * the score), so it is safe to run on every node at every boot. Uses SCAN,
-     * not KEYS, to avoid blocking Redis.
-     */
-    fun backfillTimerDeadlines() {
-        val options =
-            ScanOptions
-                .scanOptions()
-                .match("$CACHE_GAME_TIMERS::*")
-                .count(256)
-                .build()
-        var indexed = 0
-        var skipped = 0
-
-        try {
-            redisTemplate.scan(options).use { cursor ->
-                cursor.forEach { key ->
-                    val gameId = key.substringAfter("::")
-
-                    try {
-                        getGameTimersFromCache(gameId)?.let { timers ->
-                            redisTemplate.opsForZSet().add(TIMER_DEADLINES, gameId, timers.expiration.toDouble())
-                            indexed++
-                        }
-                    } catch (e: Exception) {
-                        // A single unreadable/legacy payload must neither abort the
-                        // backfill nor crash startup — skip it; the game re-arms its
-                        // timer on the next move.
-                        skipped++
-                        log.warn("Timer deadline backfill: skipping unreadable timer '{}': {}", key, e.message)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            // Backfill is a best-effort migration aid; never let it fail the boot.
-            log.error("Timer deadline backfill aborted; continuing startup without it", e)
-        }
-
-        log.info("Timer deadline backfill: indexed {} timer(s), skipped {}, into '{}'", indexed, skipped, TIMER_DEADLINES)
-    }
-
-    /**
-     * Puts the clock index back in step with the saved games (EG-518).
+     * Puts the clock index back in step with the saved games (EG-518): every
+     * board whose move clock runs, and whose entry in Redis is missing or was
+     * written from an older version, is armed again from its saved row. That
+     * is a write lost to a replica that died between its commit and Redis, one
+     * that failed, one the previous build made, or an entry something removed
+     * since.
+     *
+     * At boot and every few seconds, on every replica. It used to be a boot
+     * migration indexing every payload it found, over whatever entry was
+     * there: in a rolling deploy, over the one a move had just written on the
+     * other replica. The versions keep a write here from undoing a newer one,
+     * and a current entry is not touched at all -- not even read from the
+     * database.
      */
     fun reconcileClocks() {
+        val running = gameRepository.findClockVersions(GameTimeLimit.LIMITED, clockStatuses)
+
+        if (running.isEmpty()) return
+
+        val stale = clockIndex.stale(running.associate { it.id to it.version })
+
+        stale.forEach { gameId -> gameRepository.findById(gameId).ifPresent { armClock(it) } }
+
+        if (stale.isNotEmpty()) {
+            log.info("Clock index: armed {} of {} running clocks again from their saved games", stale.size, running.size)
+        }
     }
 
     fun createGame(lobby: LobbyGame) {
@@ -783,15 +791,6 @@ class GameService(
                 ),
         )
     }
-
-    /** A cache write that returns its payload for `@CachePut`; callers drop it. */
-    @IgnorableReturnValue
-    @CachePut(value = [CACHE_GAME_TIMERS], key = "#gameId")
-    fun putGameTimers(
-        gameId: String,
-        side: GameSide,
-        expiration: Long,
-    ): GameTimers = GameTimers(side, expiration)
 
     /**
      * Same split as [move]: the DB-critical work runs in [persistInteraction]
@@ -946,12 +945,8 @@ class GameService(
             )
         }
 
-        if (outcome.updatedGame.lobby.timeLimit == GameTimeLimit.LIMITED &&
-            outcome.updatedGame.status == GameStatus.PROGRESS
-        ) {
-            updateGameTimersCache(outcome.updatedGame, outcome.nextMoveSide)
-        }
-
+        // The clock for the side now on move was armed by the save's commit
+        // (EG-518), from the time of the ply.
         updateLichessGamesCache(outcome.updatedGame, outcome.lichessGame)
 
         publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
@@ -1500,6 +1495,10 @@ class GameService(
 
         entityManager.flush()
         indexFirstMoveDeadline(saved.id, firstMoveDeadline, wasIndexed = game.firstMoveDeadline != null)
+        // The move clock, as this row has it, once it is committed (EG-518):
+        // every save of a timed game arms or disarms it, from the version the
+        // save wrote. A save that rolls back writes nothing.
+        if (saved.lobby.timeLimit == GameTimeLimit.LIMITED) afterCommit { armClock(saved) }
         syncCurrentRound(saved)
         creditReferrals(saved)
         creditTrophies(saved)
@@ -2073,9 +2072,6 @@ class GameService(
             LichessGame.create(variant, sans)
         }
 
-    private fun getGameTimersFromCache(gameId: String): GameTimers? =
-        cacheManager.getCache(CACHE_GAME_TIMERS)!!.get(gameId, GameTimers::class.java)
-
     private fun getSideByNickname(
         game: Game,
         user: User,
@@ -2119,8 +2115,8 @@ class GameService(
                 game.copy(blackPlayerTime = game.blackPlayerTime + bonus)
             }
 
-        extendGameTimerDeadline(game.id, target, bonus.toLong())
-
+        // The deadline moves with the stored clock once the gift commits: the
+        // save arms it from the row (EG-518), never inside this transaction.
         return credited
     }
 
@@ -2149,32 +2145,6 @@ class GameService(
 
             true
         }
-
-    /**
-     * Pushes a running clock's deadline out without restarting it.
-     *
-     * [updateGameTimersCache] recomputes `now + timeLeft`, which is right at the
-     * instant a move hands the clock over and wrong at every other instant — it
-     * would hand back the time the mover has already spent on the current move.
-     * A credit moves the deadline by exactly what was granted and leaves the
-     * elapsed part alone.
-     *
-     * Only the running clock has a deadline at all, so crediting the waiting
-     * side needs nothing here: the stored field is enough, and their deadline is
-     * computed fresh when the clock reaches them.
-     */
-    private fun extendGameTimerDeadline(
-        gameId: String,
-        side: GameSide,
-        byMs: Long,
-    ) {
-        val timers = getGameTimersFromCache(gameId) ?: return
-
-        if (timers.side != side) return
-
-        self.putGameTimers(gameId, side, timers.expiration + byMs)
-        redisTemplate.opsForZSet().incrementScore(TIMER_DEADLINES, gameId, byMs.toDouble())
-    }
 
     private fun resign(
         user: User,
@@ -2830,13 +2800,7 @@ class GameService(
                         firstMoveDeadline =
                             firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis())
                                 .takeIf { movesNoLast.size < 2 },
-                    ).also {
-                        if (it.timeLimit == GameTimeLimit.LIMITED && movesNoLast.size >= 2) {
-                            updateGameTimersCache(it, currentSide)
-                        } else {
-                            evictGameTimersFromCache(it.id)
-                        }
-                    }
+                    )
             } else {
                 processedGame
             }
@@ -2883,29 +2847,34 @@ class GameService(
         redisTemplate.expire(CACHE_LICHESS_GAMES + "::" + game.id, ttl, TimeUnit.SECONDS)
     }
 
-    private fun updateGameTimersCache(
+    /**
+     * Puts [game]'s move clock in Redis as this saved row has it (EG-518): the
+     * side on move, out of time at [clockDeadline], written with the row's
+     * version so an older write never lands over it; disarmed when no clock
+     * runs. [sweepAt] is when the sweep looks, later than the deadline only by
+     * the wall's time (EG-505), which the deadline itself never carries.
+     *
+     * Redis failing here fails nothing: the commit is done, and the reconcile
+     * ([reconcileClocks]) arms the clock again within seconds.
+     */
+    private fun armClock(
         game: Game,
-        side: GameSide,
+        sweepAt: Long? = null,
     ) {
-        val currentTime = System.currentTimeMillis()
-        val timeLeft = if (side == GameSide.WHITE) game.whitePlayerTime else game.blackPlayerTime
-        val timeExpiration = currentTime + timeLeft
+        if (game.lobby.timeLimit != GameTimeLimit.LIMITED) return
 
-        // Write the payload first, then index its deadline — so a due-scan can
-        // never observe a deadline whose payload isn't there yet.
-        self.putGameTimers(game.id, side, timeExpiration)
+        val onMove = game.currentSide
+        val deadline = onMove?.let { clockDeadline(game, it) }
 
-        // Deadline index for cheap O(log N + M) due-scans (replaces KEYS). The
-        // ZSET is the durable trigger, so the payload no longer self-expires on a
-        // tight grace TTL; it gets a long safety TTL only to avoid leaks if an
-        // explicit cleanup is ever missed.
-        redisTemplate.opsForZSet().add(TIMER_DEADLINES, game.id, timeExpiration.toDouble())
-
-        redisTemplate.expire(
-            CACHE_GAME_TIMERS + "::" + game.id,
-            Duration.ofDays(1).toSeconds(),
-            TimeUnit.SECONDS,
-        )
+        try {
+            if (onMove == null || deadline == null) {
+                clockIndex.disarm(game.id, game.version)
+            } else {
+                clockIndex.arm(game.id, game.version, onMove, deadline, sweepAt ?: deadline)
+            }
+        } catch (e: Exception) {
+            log.warn("Game {}: its clock could not be written to Redis; the reconcile arms it again: {}", game.id, e.toString())
+        }
     }
 
     /**
@@ -2938,14 +2907,30 @@ class GameService(
      * ply, less the time since it, less the wall's -- the wall's time, and the
      * grace after it, is nobody's thinking time (EG-505). The sweep and the
      * frames read the clock alike, so a move, a frame and the sweep agree on
-     * when a flag falls. Null while no clock runs: no time limit, the round
-     * over or not under way, or fewer than two plies in it (GR-CLOCK-01); the
-     * first moves have their own deadline (EG-492).
+     * when a flag falls. Null while no clock runs ([clockDeadline]).
      */
     private fun clockLeft(
         game: Game,
         side: GameSide,
         at: Long,
+    ): Long? {
+        val deadline = clockDeadline(game, side) ?: return null
+        val lastMoveAt = game.lastMove!!.time
+
+        return deadline + maintenanceState.frozenMs(lastMoveAt, at) - at
+    }
+
+    /**
+     * When [side]'s clock runs out, the wall left aside: the moment of the
+     * last ply plus the time stored on it -- after a takeback, the ply taken
+     * back to, so the time spent on the move undone is not given back
+     * (EG-518, the owner's decision of 2026-10-08). Null while no clock runs:
+     * no time limit, the round over or not under way, or fewer than two plies
+     * in it (GR-CLOCK-01); the first moves have their own deadline (EG-492).
+     */
+    private fun clockDeadline(
+        game: Game,
+        side: GameSide,
     ): Long? {
         if (game.lobby.timeLimit != GameTimeLimit.LIMITED ||
             !game.status.isInProgress ||
@@ -2955,9 +2940,7 @@ class GameService(
             return null
         }
 
-        val lastMoveAt = game.lastMove!!.time
-
-        return clockOf(game, side) - (at - lastMoveAt - maintenanceState.frozenMs(lastMoveAt, at))
+        return game.lastMove!!.time + clockOf(game, side)
     }
 
     /** The time stored for [side], as of the last ply. */

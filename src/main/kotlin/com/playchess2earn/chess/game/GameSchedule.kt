@@ -18,21 +18,27 @@ class GameSchedule(
     private val log = LoggerFactory.getLogger(GameSchedule::class.java)
 
     /**
-     * Index any timers that predate the KEYS->ZSET switch once the context is
-     * up, so games already running at deploy time still time out. Idempotent and
-     * safe to run on every node.
+     * Puts the clock index back in step with the saved games once the context
+     * is up (EG-518): a running clock whose write was lost while no replica
+     * was there to make it is armed again before the first tick of the sweep.
      */
     @EventListener(ApplicationReadyEvent::class)
-    fun backfillTimerDeadlinesOnStartup() {
-        gameService.backfillTimerDeadlines()
-    }
-
-    /** Puts the clock index back in step with the saved games at boot (EG-518). */
     fun reconcileClocksOnStartup() {
+        reconcileClocks()
     }
 
-    /** Puts the clock index back in step with the saved games (EG-518). */
+    /**
+     * The same, every [CLOCK_RECONCILE_MS], on every replica. A crash between
+     * a move's commit and Redis, or a Redis write that failed, otherwise left a
+     * running clock with no entry at all -- a flag never settled -- or with
+     * the previous move's, until the next move. One query for the running
+     * clocks' ids and versions, of the same weight as the live-games count
+     * (every 5 s) and the presence broadcast (every 15 s); one script call
+     * per 500 of them; a database read only for the ones out of step.
+     */
+    @Scheduled(fixedRate = CLOCK_RECONCILE_MS, initialDelay = CLOCK_RECONCILE_MS)
     fun clockReconciler() {
+        reconcileClocks()
     }
 
     /**
@@ -113,5 +119,18 @@ class GameSchedule(
         } catch (e: Exception) {
             log.warn("{} check for game {} failed; the deadline stays and the next tick retries: {}", kind, gameId, e.toString())
         }
+    }
+
+    private fun reconcileClocks() {
+        try {
+            gameService.reconcileClocks()
+        } catch (e: Exception) {
+            log.warn("Clock reconcile failed; the next tick tries again: {}", e.toString())
+        }
+    }
+
+    private companion object {
+        /** How often the clock index is put back in step with the saved games. */
+        const val CLOCK_RECONCILE_MS = 10_000L
     }
 }
