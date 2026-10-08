@@ -4,6 +4,7 @@ import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.RedisTest
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameViewerCountService
+import com.playchess2earn.chess.lobby.GameIdGenerator
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyGameStatus
 import com.playchess2earn.chess.lobby.LobbyService
@@ -15,6 +16,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -98,6 +100,11 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
 
     private val boardsOpened = AtomicInteger()
 
+    /** A game id the lobby hands out a second time, to make the database refuse that board. */
+    @Volatile private var reuseTheFirstGameIdOnBoard: Int? = null
+
+    @Volatile private var refusedPair: Pair<Long, Long>? = null
+
     private lateinit var arena: TournamentArenaService
     private lateinit var lifecycle: TournamentLifecycleService
     private lateinit var organizer: User
@@ -139,6 +146,8 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
                 ),
             )
 
+        var firstGameId: String? = null
+
         doAnswer { call ->
             val white = call.getArgument<User>(2)
             val black = call.getArgument<User>(3)
@@ -149,7 +158,11 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
                 holdUntilTheRivalHasTried()
             }
 
-            lobbyGame(white, black)
+            val reused = if (board == reuseTheFirstGameIdOnBoard) firstGameId else null
+
+            if (reused != null) refusedPair = white.id!! to black.id!!
+
+            lobbyGame(white, black, id = reused).also { if (board == 1) firstGameId = it.id }
         }.`when`(lobby).createTournamentPairing(
             anyText(),
             anyUser(),
@@ -175,6 +188,12 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
     @AfterEach
     fun tearDown() {
         executor.shutdownNow()
+
+        if (!::tournament.isInitialized) {
+            users.deleteAll(people + organizer)
+
+            return
+        }
 
         val jdbc = JdbcTemplate(dataSource)
 
@@ -289,6 +308,20 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
         assertThat(tournaments.findById(tournament.id).get().status).isEqualTo(TournamentStatus.FINISHING)
     }
 
+    @Test
+    fun `a board the database refuses does not take the tick's other boards with it`() {
+        running(entrants = 6)
+        reuseTheFirstGameIdOnBoard = 2
+
+        assertThatCode { arena.tick(tournament.id) }.doesNotThrowAnyException()
+
+        val (refusedWhite, refusedBlack) = refusedPair!!
+        val seated = openBoards().flatMap { listOf(it.whiteUserId, it.blackUserId) }
+
+        assertThat(openBoards()).hasSize(2)
+        assertThat(seated).doesNotContain(refusedWhite, refusedBlack)
+    }
+
     /** A RUNNING arena with [entrants] registered players, nobody on a board. */
     private fun running(
         entrants: Int,
@@ -384,7 +417,9 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
     private fun lobbyGame(
         white: User,
         black: User,
+        id: String?,
     ) = LobbyGame(
+        id = id ?: GameIdGenerator.generateId(),
         bet = BigDecimal.ZERO,
         timeLimit = GameTimeLimit.LIMITED,
         time = 180_000,
