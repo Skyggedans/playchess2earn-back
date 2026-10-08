@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.GameService.LichessCacheEntry
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
@@ -170,6 +171,7 @@ class GameServiceBoardFromRowTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("staleCaches")
+    @GameRule("GR-INTER-20")
     fun `a board cache behind the row or ahead of it does not decide the move`(
         case: String,
         row: List<Ply>,

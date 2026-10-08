@@ -130,6 +130,7 @@ frozen client, not a rule of the game).
 | GR-INTER-17 | An answer to an offer names the offer it answers; an answer naming another offer than the one standing is refused before it writes anything. | GameCommandIdempotencyTest#a late answer naming an offer since replaced is refused before it writes | game_command_echo_test.dart · `an answer names the offer it answers` |
 | GR-INTER-18 | Every command names the round it was sent in; one for a round the board has left — a resignation, an abort, a gift of time, an accepted rematch, a move — is refused before it writes anything. | GameCommandIdempotencyTest#a late command for a round the board has left is refused before it writes | game_command_echo_test.dart · `every command names the round it was sent in` |
 | GR-INTER-19 | A granted takeback takes back exactly the last ply — in the record, on the board and on the clocks — however soon it comes after that ply. | GameServiceTakebackTest#a takeback granted right after the requester's move takes back exactly that move | — |
+| GR-INTER-20 | A move is judged on the saved game's position: a cached board that lags behind it or runs ahead of it is rebuilt from the game's moves, and the move is played on that. | GameServiceBoardFromRowTest#a board cache behind the row or ahead of it does not decide the move | — |
 
 ## Presence
 
