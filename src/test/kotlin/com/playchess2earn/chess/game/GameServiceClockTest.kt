@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.RedisTest
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
@@ -122,6 +123,7 @@ class GameServiceClockTest : RedisTest() {
     // ---- the sweep judges the saved game -----------------------------------------
 
     @Test
+    @GameRule("GR-CLOCK-12")
     fun `a clock left over from the last move does not flag the player who just made it`() {
         // White played 2.Nf3 a second ago; the replica died between its commit
         // and Redis, so Redis still has white's clock as black's reply armed
