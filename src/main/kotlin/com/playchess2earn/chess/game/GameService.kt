@@ -1008,7 +1008,8 @@ class GameService(
             )
         }
 
-        val lichessGame = getLichessGame(gameId)
+        // The saved game's board, never the cache's (GR-INTER-20).
+        val lichessGame = boardOf(game)
         val currentMoveSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
 
         // Whose move it is comes from the board; who is sending comes from the
@@ -1022,10 +1023,9 @@ class GameService(
         }
 
         // The ply the client thinks it is playing, against the plies the row
-        // holds — not the board, which is a cache that can lag the commit by a
-        // moment. A duplicate landing in that moment, or a frame replayed from
-        // an earlier position, names a ply the game has moved past. Zero is a
-        // client that sends none: not checked.
+        // holds -- the plies the board was replayed from. A duplicate, or a
+        // frame replayed from an earlier position, names a ply the game has
+        // moved past. Zero is a client that sends none: not checked.
         val expectedNumber = game.moves.size + 1
 
         if (gameMoveDto.number > 0 && gameMoveDto.number != expectedNumber) {
@@ -2060,19 +2060,54 @@ class GameService(
             whitePlayerTime = lobbyGameDto.time,
         )
 
-    private fun getLichessGame(gameId: String): LichessGame =
+    /**
+     * The position a move is judged on: the saved game's (GR-INTER-20,
+     * EG-542), replayed from the current round's move rows.
+     *
+     * The board cache is written after a commit -- by [move] once the move's
+     * row is saved, by a takeback once it commits -- and a write that fails
+     * there is only logged, or is lost. Judged on the cache, the next move
+     * whose ply number matched the row was played, and recorded, on a position
+     * the row had left. The cache holds nothing the row does not, its SANs,
+     * and replaying the row costs what replaying the cache did; so the row is
+     * the board, and the cache is only compared with it. So is the game's SAN
+     * record, which the rows outrank too: the move writes it again from them,
+     * as [move] writes the cache.
+     */
+    private fun boardOf(game: Game): LichessGame {
+        val moves = game.moves.sortedBy { it.number }
+        val plies = moves.map { it.san }
+        val recorded =
+            game.sans
+                .orEmpty()
+                .split(" ")
+                .filterNot(String::isEmpty)
+
+        if (recorded != plies) boardMetrics.desync(game.id, BoardDesync.RECORD_DIVERGED, recorded, plies)
+
+        val cached = cachedPlies(game.id)
+        val desync = cached?.let { desyncOf(it, plies) }
+
+        if (cached != null && desync != null) boardMetrics.desync(game.id, desync, cached, plies)
+
+        return boardAfter(game, moves)
+    }
+
+    private fun cachedPlies(gameId: String): List<String>? =
         cacheManager
             .getCache(CACHE_LICHESS_GAMES)!!
             .get(gameId, LichessCacheEntry::class.java)
-            ?.let { LichessGame.create(it.variant, it.sans) }
-            ?: getDefaultLichessGame(gameId)
+            ?.sans
 
-    private fun getDefaultLichessGame(gameId: String): LichessGame =
-        loadGame(gameId).let {
-            val variant = lichessMapper.mapToLichessVariant(it.lobby.variant)
-            val sans = it.sans?.split(" ".toRegex()) ?: emptyList()
-
-            LichessGame.create(variant, sans)
+    private fun desyncOf(
+        cached: List<String>,
+        plies: List<String?>,
+    ): BoardDesync? =
+        when {
+            cached == plies -> null
+            cached.size < plies.size && plies.take(cached.size) == cached -> BoardDesync.CACHE_BEHIND
+            cached.size > plies.size && cached.take(plies.size) == plies -> BoardDesync.CACHE_AHEAD
+            else -> BoardDesync.CACHE_DIVERGED
         }
 
     private fun getSideByNickname(
@@ -2810,18 +2845,65 @@ class GameService(
         }
 
     /**
-     * The position after [moves], replayed from their SANs from the variant's
-     * start -- what the cache's own `undoMove` replays, and what a cold cache
-     * is rebuilt from. Every ply row carries the SAN it was played as.
+     * The position after [moves] of [game]'s current round, from where the
+     * round started. For every variant but Chess960 that is the variant's own
+     * start, and the plies are replayed by the SAN each row was played as. A
+     * Chess960 round starts from the back rank drawn for it, which the wrapper
+     * cannot know -- `Game(Chess960)` draws another on every build -- so it is
+     * replayed from the round's recorded start, square to square, as it was
+     * played.
+     *
+     * Never a guess: the wrapper answers a SAN list that does not replay with
+     * the start position, at ply 0 and without a word. A board short of the
+     * row's plies, or a Chess960 round with no recorded start, refuses the
+     * command instead.
      */
     private fun boardAfter(
         game: Game,
         moves: List<GameMove>,
-    ): LichessGame =
-        LichessGame.create(
-            lichessMapper.mapToLichessVariant(game.lobby.variant),
-            moves.map { requireNotNull(it.san) { "Ply ${it.number} of game ${game.id} has no SAN" } },
+    ): LichessGame {
+        val variant = lichessMapper.mapToLichessVariant(game.lobby.variant)
+        val board =
+            try {
+                if (game.lobby.variant == GameVariant.CHESS_960) {
+                    val start =
+                        roundStart(game)
+                            ?: throw IllegalStateException("round ${game.currentRoundNumber} recorded no start position")
+
+                    LichessGame.create(variant, start).also { board -> moves.forEach { board.play(it) } }
+                } else {
+                    LichessGame.create(variant, moves.map { requireNotNull(it.san) { "ply ${it.number} has no SAN" } })
+                }
+            } catch (e: RuntimeException) {
+                refuseUnreplayable(game, moves.size, e.message)
+            }
+
+        if (board.ply != moves.size) refuseUnreplayable(game, moves.size, "the replay stopped at ply ${board.ply}")
+
+        return board
+    }
+
+    /**
+     * Where the current round started: the round's recorded start, or, before
+     * a ply is on it, the game's own position.
+     */
+    private fun roundStart(game: Game): String? =
+        gameRoundRepository.findByGameIdAndNumber(game.id, game.currentRoundNumber)?.startFen
+            ?: game.fen.takeIf { game.halfMoves == 0 }
+
+    private fun refuseUnreplayable(
+        game: Game,
+        plies: Int,
+        cause: String?,
+    ): Nothing {
+        boardMetrics.unreplayable(game.id, plies, cause)
+
+        throw GameException(
+            StompErrorCode.BOARD_NOT_REPLAYABLE,
+            "The saved game's moves do not replay into a board",
+            game.id,
         )
+    }
 
     private fun updateLichessGamesCache(
         game: Game,

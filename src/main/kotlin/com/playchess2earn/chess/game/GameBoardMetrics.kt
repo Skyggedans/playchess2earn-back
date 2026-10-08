@@ -74,14 +74,30 @@ class GameBoardMetrics(
         reason: BoardDesync,
         kept: List<String>,
         plies: List<String?>,
-    ) = Unit
+    ) {
+        desyncs.getValue(reason).increment()
+
+        log.warn(
+            "Game {}: board {} -- {} plies [{}] against the row's {} [{}]; the move is judged on the row",
+            gameId,
+            reason.tag,
+            kept.size,
+            kept.joinToString(" "),
+            plies.size,
+            plies.joinToString(" "),
+        )
+    }
 
     /** The move is refused; [cause] says where the replay stopped. */
     fun unreplayable(
         gameId: String,
         plies: Int,
         cause: String?,
-    ) = Unit
+    ) {
+        unreplayable.increment()
+
+        log.error("Game {}: its {} plies do not replay into a board ({}); the command is refused", gameId, plies, cause)
+    }
 
     companion object {
         const val DESYNC_METER = "pc2e.game.board.desync"
