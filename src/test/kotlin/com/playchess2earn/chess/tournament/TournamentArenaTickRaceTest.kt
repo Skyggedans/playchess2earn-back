@@ -21,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThatCode
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyInt
@@ -323,6 +325,48 @@ class TournamentArenaTickRaceTest : PostgresRepositoryTest() {
 
         assertThat(openBoards()).hasSize(2)
         assertThat(seated).doesNotContain(refusedWhite, refusedBlack)
+    }
+
+    /**
+     * A schema change asks for the whole table, and Postgres queues every
+     * later reader and writer behind it. A tick whose own transaction kept
+     * the tables it had read while a board's transaction waited in that queue
+     * would be a deadlock Postgres cannot see — the tick waits for its board
+     * in the application, not in the database — and a migration on deploy, or
+     * Hibernate's own schema update, would hang the arena and the node's
+     * scheduler thread with it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["tournaments", "tournament_players", "tournament_pairings"])
+    fun `a schema change on the arena's tables is not stuck behind a tick opening its boards`(table: String) {
+        running(entrants = 4)
+        holdTheFirstBoard = true
+
+        val tick = executor.submit { arena.tick(tournament.id) }
+
+        awaitTheFirstActor()
+
+        val schemaChange =
+            executor.submit {
+                dataSource.connection.use { connection ->
+                    connection.autoCommit = false
+                    connection.createStatement().use {
+                        it.execute("set local lock_timeout = '3s'")
+                        it.execute("lock table $table in access exclusive mode")
+                    }
+                    connection.rollback()
+                }
+            }
+
+        rival = schemaChange
+
+        assertThatCode { schemaChange.get(15, TimeUnit.SECONDS) }
+            .describedAs("the schema change got $table")
+            .doesNotThrowAnyException()
+
+        tick.get(15, TimeUnit.SECONDS)
+
+        assertThat(openBoards()).hasSize(2)
     }
 
     /** A RUNNING arena with [entrants] registered players, nobody on a board. */
