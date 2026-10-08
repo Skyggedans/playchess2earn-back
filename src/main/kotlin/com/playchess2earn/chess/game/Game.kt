@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.MapsId
 import jakarta.persistence.OneToMany
 import jakarta.persistence.OneToOne
+import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
 import jakarta.persistence.Transient
 import jakarta.persistence.Version
@@ -51,12 +52,19 @@ class Game(
     val halfMoves: Int = 0,
     @Column
     val fullMoves: Int = 0,
+    // In ply order, said in the query: without it the rows come back in the
+    // order they lie on disk, and a move lands on whichever page the inserting
+    // connection's backend holds -- with two replicas taking turns ply by ply,
+    // ply 2 can lie before ply 1. Whatever reads the list by position (a
+    // takeback's "last kept ply", a snapshot's `m`) then reads the wrong ply
+    // (EG-539).
     @OneToMany(
         mappedBy = "game",
         cascade = [CascadeType.ALL, CascadeType.DETACH],
         fetch = FetchType.EAGER,
         orphanRemoval = true,
     )
+    @OrderBy("roundNumber ASC, number ASC")
     val allMoves: List<GameMove>,
     @Column
     val whitePlayerNickname: String? = null,
