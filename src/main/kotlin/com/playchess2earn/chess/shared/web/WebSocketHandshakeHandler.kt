@@ -47,11 +47,11 @@ class WebSocketHandshakeHandler(
         }
 
         // A revoked session's token leaves the socket a guest, as the HTTP filter
-        // leaves its request anonymous (EG-535).
+        // leaves its request anonymous (EG-535); so does a closed account's (EG-540).
         if (!revoked) {
             val authentication = jwtProvider.getAuthentication(token)
 
-            SecurityContextHolder.getContext().authentication = authentication
+            if (authentication != null) SecurityContextHolder.getContext().authentication = authentication
         }
 
         return SecurityContextHolder.getContext().authentication

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.session
 
 import com.playchess2earn.chess.session.dto.SessionDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.util.ClientIpUtil
 import com.playchess2earn.chess.shared.security.jwt.TokenDenylistService
 import com.playchess2earn.chess.shared.web.RevokedSockets
@@ -35,16 +36,21 @@ class SessionService(
 ) {
     /**
      * Persist a new session for the just-authenticated user and return its id, to
-     * be embedded as the `sid` in both tokens. Called from the login and OAuth
-     * success paths (OAuth has no device-name header — that stays null).
+     * be embedded as the `sid` in both tokens. Called from the login, OAuth and
+     * wallet success paths (OAuth has no device-name header — that stays null).
+     * A closed account gets none (see [requireOpen]).
      */
     @Transactional
-    fun create(userId: Long, request: HttpServletRequest): String = persist(
-        userId = userId,
-        deviceName = request.getHeader(DEVICE_NAME_HEADER)?.take(MAX_DEVICE_NAME),
-        userAgent = request.getHeader("User-Agent")?.take(MAX_USER_AGENT),
-        ipAddress = ClientIpUtil.resolve(request),
-    )
+    fun create(userId: Long, request: HttpServletRequest): String {
+        requireOpen(userId)
+
+        return persist(
+            userId = userId,
+            deviceName = request.getHeader(DEVICE_NAME_HEADER)?.take(MAX_DEVICE_NAME),
+            userAgent = request.getHeader("User-Agent")?.take(MAX_USER_AGENT),
+            ipAddress = ClientIpUtil.resolve(request),
+        )
+    }
 
     /**
      * Rotate the session on token refresh. An existing, non-revoked session is
@@ -59,6 +65,8 @@ class SessionService(
     fun rotate(userId: Long, sessionId: String?, request: HttpServletRequest): String {
         val id = sessionId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return create(userId, request)
+
+        requireOpen(userId)
 
         val session = authSessionRepository.findByIdAndUserId(id, userId)
 
@@ -119,8 +127,9 @@ class SessionService(
     /**
      * Revokes every live session of [userId] (EG-538): a password reset, where
      * the owner expects every device signed out, and a closed account, whose
-     * tokens nothing else stops -- neither the filter nor the refresh looks at
-     * `enabled`.
+     * sockets close and whose tokens are cut off at once. The filter and the
+     * refresh refuse a closed account's tokens too (EG-540), from the moment
+     * the closure commits.
      */
     @Transactional
     fun revokeAll(userId: Long) {
@@ -153,6 +162,16 @@ class SessionService(
         ids.forEach(tokenDenylistService::revoke)
 
         afterCommit { revokedSockets.closeAuthSessions(ids) }
+    }
+
+    /**
+     * A closed account gets no session and keeps none alive (EG-540). Every way
+     * in comes through here -- password, Google and wallet through [create], a
+     * refresh through [rotate] -- so no sign-in path can step around it,
+     * however it found the user.
+     */
+    private fun requireOpen(userId: Long) {
+        if (!accountStatus.isOpen(userId)) throw CodedApiException.accountClosed()
     }
 
     private fun afterCommit(action: () -> Unit) {

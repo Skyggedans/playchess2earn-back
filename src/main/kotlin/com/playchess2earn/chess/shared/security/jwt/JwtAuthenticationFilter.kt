@@ -34,6 +34,13 @@ class JwtAuthenticationFilter(
 
                     val authentication = jwtProvider.getAuthentication(it)
 
+                    // A closed account's token → anonymous too, as a revoked one (EG-540).
+                    if (authentication == null) {
+                        filterChain.doFilter(request, response)
+
+                        return
+                    }
+
                     SecurityContextHolder.getContext().authentication = authentication
                     request.setAttribute(CURRENT_SESSION_ID_ATTRIBUTE, sessionId)
                 }

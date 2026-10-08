@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.shared.security.oauth2
 
 import com.playchess2earn.chess.session.SessionService
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import jakarta.servlet.http.HttpServletRequest
@@ -49,7 +51,27 @@ class OAuth2AuthenticationSuccessHandler(
 
         // Browser redirect — no X-Device-Name header; the session's device label
         // is derived client-side from the stored User-Agent instead.
-        val sessionId = sessionService.create(userId, request)
+        val sessionId =
+            try {
+                sessionService.create(userId, request)
+            } catch (refusal: CodedApiException) {
+                // A closed account (EG-540). `CustomOAuth2UserService` refuses it
+                // first, so this is the backstop: sent back like any refused
+                // sign-in, never thrown out of the filter chain as a 500.
+                if (refusal.code != ApiErrorCode.ACCOUNT_DISABLED) throw refusal
+
+                val refusedUrl =
+                    UriComponentsBuilder
+                        .fromUriString(endpoint)
+                        .queryParam("error", OAuth2RefusalCodes.ACCOUNT_DISABLED)
+                        .build()
+                        .toUriString()
+
+                redirectStrategy.sendRedirect(request, response, refusedUrl)
+
+                return
+            }
+
         val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
         val refreshToken = jwtProvider.createRefreshToken(sessionId)
 

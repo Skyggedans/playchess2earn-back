@@ -12,5 +12,5 @@ import org.springframework.stereotype.Component
 class AccountStatusAdapter(
     private val userRepository: UserRepository,
 ) : AccountStatusProvider {
-    override fun isOpen(userId: Long): Boolean = true
+    override fun isOpen(userId: Long): Boolean = userRepository.findById(userId).map { it.enabled }.orElse(false)
 }

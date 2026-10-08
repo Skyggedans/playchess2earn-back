@@ -2,6 +2,7 @@ package com.playchess2earn.chess.walletauth
 
 import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
 import com.playchess2earn.chess.user.User
@@ -77,7 +78,9 @@ class WalletAuthService(
      *
      * Every failure answers the same 401 with the same words. A caller who gets
      * "unknown nonce" for one input and "bad signature" for another learns which
-     * of their guesses was closer.
+     * of their guesses was closer. A closed account is told so, the way the
+     * password path tells it -- but only once the signature is proven, so that
+     * answer reaches nobody but the key's holder (EG-540).
      */
     @Transactional
     fun verify(
@@ -109,6 +112,14 @@ class WalletAuthService(
             if (existing == null) {
                 register(recovered)
             } else {
+                val owner = userService.findById(existing.userId) ?: throw rejected()
+
+                // Before the stamp and the session, so a closed account gets
+                // neither. Its wallet stays linked, so it never reaches
+                // [register] either: closing an account is not undone by
+                // signing in again (EG-540).
+                if (!owner.enabled) throw CodedApiException.accountClosed()
+
                 userWalletRepository.save(
                     UserWallet(
                         id = existing.id,
@@ -120,7 +131,7 @@ class WalletAuthService(
                     ),
                 )
 
-                userService.findById(existing.userId) ?: throw rejected()
+                owner
             }
 
         return issueTokens(user, request)

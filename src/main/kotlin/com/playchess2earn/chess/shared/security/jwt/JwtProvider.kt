@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.shared.security.jwt
 
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.JwtProperties
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.user.UserRepository
@@ -111,12 +112,21 @@ class JwtProvider(
                 "User not found"
             )
 
+        // The password path's answer: a closed account's refresh mints nothing (EG-540).
+        if (!user.enabled) throw CodedApiException.accountClosed()
+
         val userPrincipal = UserPrincipal(user)
 
         return UsernamePasswordAuthenticationToken(userPrincipal, "", userPrincipal.authorities)
     }
 
-    fun getAuthentication(accessToken: String): Authentication {
+    /**
+     * The user a live access token stands for, for the HTTP filter and the
+     * WebSocket handshake. Null when that account is closed (EG-540): both
+     * treat it like a revoked session's token -- an anonymous request, a guest
+     * socket.
+     */
+    fun getAuthentication(accessToken: String): Authentication? {
         val email = Jwts
             .parser()
             .verifyWith(key)
@@ -128,6 +138,8 @@ class JwtProvider(
         val user = userRepository
             .findByEmailIgnoringCase(email)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "User not found")
+
+        if (!user.enabled) return null
 
         val userPrincipal = UserPrincipal(user)
 

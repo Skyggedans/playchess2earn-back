@@ -550,9 +550,10 @@ class UserService(
             ),
         )
 
-        // Here and now, not from a listener after the commit: nothing else stops
-        // a closed account's tokens -- neither the filter nor the refresh looks
-        // at `enabled` (EG-538).
+        // Here and now, not from a listener after the commit: its sockets close
+        // and its tokens are cut off at once (EG-538). The filter and the
+        // refresh refuse a closed account too (EG-540), but only once this
+        // commits.
         sessionService.revokeAll(authenticatedUser.id!!)
 
         // A soft delete here, and a real one wherever somebody is holding
