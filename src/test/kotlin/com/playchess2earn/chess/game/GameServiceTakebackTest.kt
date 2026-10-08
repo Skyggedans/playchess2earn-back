@@ -19,7 +19,6 @@ import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.scalachesswrapper.LichessGame
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -36,12 +35,16 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
+import org.springframework.cache.concurrent.ConcurrentMapCache
+import org.springframework.cache.transaction.TransactionAwareCacheDecorator
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.security.core.Authentication
-import org.springframework.transaction.support.TransactionSynchronization
-import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.AbstractPlatformTransactionManager
+import org.springframework.transaction.support.DefaultTransactionStatus
+import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
 import java.util.Optional
 import java.util.concurrent.TimeUnit
@@ -61,10 +64,16 @@ import java.util.concurrent.TimeUnit
  * right after the requester's move kept the wrong ply on a stand where the
  * rows lay e5, e4, Nf3 -- the record lost e5 and Nf3 while the board lost
  * only Nf3, and the next move was refused as out of order.
+ *
+ * The board cache here is what production runs: transaction-aware, so a write
+ * made inside a transaction lands after its commit -- and one made from an
+ * after-commit callback, while the transaction's synchronizations are still
+ * open, is registered for a second after-commit that never comes. The commits
+ * are Spring's own, over no resource.
  */
 class GameServiceTakebackTest {
     private val cacheManager = mock(CacheManager::class.java)
-    private val boardCache = mock(Cache::class.java)
+    private val boardCache = TransactionAwareCacheDecorator(ConcurrentMapCache(BOARD_CACHE))
     private val gameRepository = mock(GameRepository::class.java)
     private val userService = mock(UserService::class.java)
 
@@ -73,6 +82,22 @@ class GameServiceTakebackTest {
     private val self = mock(GameService::class.java)
     private val authentication = mock(Authentication::class.java)
     private val bobsAuthentication = mock(Authentication::class.java)
+
+    private val transactions =
+        TransactionTemplate(
+            object : AbstractPlatformTransactionManager() {
+                override fun doGetTransaction(): Any = Any()
+
+                override fun doBegin(
+                    transaction: Any,
+                    definition: TransactionDefinition,
+                ) = Unit
+
+                override fun doCommit(status: DefaultTransactionStatus) = Unit
+
+                override fun doRollback(status: DefaultTransactionStatus) = Unit
+            },
+        )
 
     private val service =
         GameService(
@@ -113,20 +138,14 @@ class GameServiceTakebackTest {
         given(userService.getAuthenticatedUser(bobsAuthentication)).willReturn(bob)
         // An empty board cache unless a test fills it: the position is rebuilt
         // from the game's SAN list.
-        given(cacheManager.getCache(anyString())).willReturn(boardCache)
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(cacheManager.getCache(BOARD_CACHE)).willReturn(boardCache)
 
         @Suppress("UNCHECKED_CAST")
         val zSet = mock(ZSetOperations::class.java) as ZSetOperations<String, Any>
 
         given(redisTemplate.opsForZSet()).willReturn(zSet)
         given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
-    }
-
-    @AfterEach
-    fun leaveNoTransaction() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.clearSynchronization()
-        }
     }
 
     @Test
@@ -165,7 +184,7 @@ class GameServiceTakebackTest {
             .willReturn(Optional.of(board(listOf(e4, e5, nf3), white = "bob", loadOrder = listOf(2, 1, 3))))
         cacheHolds("e4", "e5", "Nf3")
 
-        val synchronizations = inTransaction { grant() }
+        committed { grant() }
 
         val saved = savedGame()
         assertThat(saved.moves.sortedBy { it.number }.map { it.uci }).containsExactly("e2e4", "e7e5")
@@ -176,13 +195,11 @@ class GameServiceTakebackTest {
         // The clocks as they stood after e5, not after e4.
         assertThat(saved.whitePlayerTime).isEqualTo(299_000)
         assertThat(saved.blackPlayerTime).isEqualTo(298_000)
-
-        synchronizations.forEach { it.afterCommit() }
         assertThat(cachedSans()).containsExactly("e4", "e5")
 
-        // White plays again from ply 3, and the move is accepted as ply 3.
+        // White plays again from ply 3, on the board the takeback cached, and
+        // the move is accepted as ply 3.
         given(gameRepository.findById(GAME)).willReturn(Optional.of(saved))
-        cacheHolds("e4", "e5")
         clearInvocations(self)
 
         service.persistMove(
@@ -205,7 +222,7 @@ class GameServiceTakebackTest {
         given(gameRepository.findById(GAME)).willReturn(Optional.of(board(listOf(e4, e5, nf3), white = "bob")))
         cacheHolds(*cached.split(" ").toTypedArray())
 
-        val synchronizations = inTransaction { grant() }
+        committed { grant() }
 
         val saved = savedGame()
         assertThat(saved.moves.sortedBy { it.number }.map { it.uci }).containsExactly("e2e4", "e7e5")
@@ -213,30 +230,32 @@ class GameServiceTakebackTest {
         assertThat(saved.fen).isEqualTo(positionAfter("e4", "e5"))
         assertThat(saved.halfMoves).isEqualTo(2)
         assertThat(saved.currentSide).isEqualTo(GameSide.WHITE)
-
         // The row wins, and the cache is rebuilt from it.
-        synchronizations.forEach { it.afterCommit() }
         assertThat(cachedSans()).containsExactly("e4", "e5")
     }
 
     @Test
-    fun `nothing reaches the board cache before the takeback commits`() {
+    fun `nothing reaches the board cache before the takeback commits, and a rollback leaves it alone`() {
         given(gameRepository.findById(GAME)).willReturn(Optional.of(board(listOf(e4, e5, nf3), white = "bob")))
         cacheHolds("e4", "e5", "Nf3")
 
-        val synchronizations = inTransaction { grant() }
-
         // A takeback that rolls back -- a stale write, a failed flush -- must
         // leave the cache on the position the row still holds.
-        verify(boardCache, never()).put(eq(GAME), any())
-        verify(redisTemplate, never()).expire(eq("lichess_cache::$GAME"), anyLong(), nn(any(TimeUnit::class.java)))
+        transactions.executeWithoutResult { status ->
+            grant()
 
-        synchronizations.forEach { it.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK) }
-        verify(boardCache, never()).put(eq(GAME), any())
+            assertThat(cachedSans()).containsExactly("e4", "e5", "Nf3")
+            verify(redisTemplate, never()).expire(eq("$BOARD_CACHE::$GAME"), anyLong(), nn(any(TimeUnit::class.java)))
+            status.setRollbackOnly()
+        }
 
-        synchronizations.forEach { it.afterCommit() }
+        assertThat(cachedSans()).containsExactly("e4", "e5", "Nf3")
+        verify(redisTemplate, never()).expire(eq("$BOARD_CACHE::$GAME"), anyLong(), nn(any(TimeUnit::class.java)))
+
+        committed { grant() }
+
         assertThat(cachedSans()).containsExactly("e4", "e5")
-        verify(redisTemplate).expire(eq("lichess_cache::$GAME"), anyLong(), nn(any(TimeUnit::class.java)))
+        verify(redisTemplate).expire(eq("$BOARD_CACHE::$GAME"), anyLong(), nn(any(TimeUnit::class.java)))
     }
 
     private fun grant() {
@@ -247,25 +266,13 @@ class GameServiceTakebackTest {
         )
     }
 
-    /** Runs [block] as if inside a transaction; returns what it left to run on its completion. */
-    private fun inTransaction(block: () -> Unit): List<TransactionSynchronization> {
-        TransactionSynchronizationManager.initSynchronization()
-        block()
+    /** Runs [block] in a transaction that commits, as the STOMP command's does. */
+    private fun committed(block: () -> Unit) = transactions.executeWithoutResult { block() }
 
-        return TransactionSynchronizationManager.getSynchronizations()
-    }
+    /** Fills the board cache outside any transaction, so it lands at once. */
+    private fun cacheHolds(vararg sans: String) = boardCache.put(GAME, LichessCacheEntry(variant = VARIANT, sans = sans.toList()))
 
-    private fun cacheHolds(vararg sans: String) {
-        given(boardCache.get(GAME, LichessCacheEntry::class.java))
-            .willReturn(LichessCacheEntry(variant = VARIANT, sans = sans.toList()))
-    }
-
-    private fun cachedSans(): List<String> {
-        val entry = ArgumentCaptor.forClass(LichessCacheEntry::class.java)
-        verify(boardCache).put(eq(GAME), entry.capture())
-
-        return entry.value.sans
-    }
+    private fun cachedSans(): List<String>? = boardCache.get(GAME, LichessCacheEntry::class.java)?.sans
 
     private fun positionAfter(vararg sans: String): String = LichessGame.create(VARIANT, sans.toList()).fen
 
@@ -359,6 +366,7 @@ class GameServiceTakebackTest {
     companion object {
         private const val GAME = "g1"
         private const val VARIANT = "standard"
+        private const val BOARD_CACHE = "lichess_cache"
         private const val NOW = 1_800_000_000_000L
     }
 }
