@@ -2753,6 +2753,16 @@ class GameService(
             }
         }
 
+    /**
+     * A granted takeback takes back the last ply of the row this transaction
+     * read -- in the record, on the board and on the clocks -- however soon it
+     * comes after that ply (GR-INTER-19). Everything comes from that row: the
+     * plies by number, the position replayed from them, the clocks of the ply
+     * kept. The board cache is not read: it is written after a commit, so a
+     * takeback right after a move can find it a ply behind the row, or a ply
+     * ahead, and undoing its last ply took back the wrong one (EG-539). It is
+     * written from the row once the takeback commits, as [move] does.
+     */
     private fun revertMove(
         interaction: StompGameInteractionDto,
         user: User,
@@ -2760,7 +2770,7 @@ class GameService(
     ): Game =
         processOffer(interaction, user, game, GameStatus.OFFER_REVERT_MOVE).let { processedGame ->
             if (interaction.action == GameAction.CONFIRM) {
-                val moves = processedGame.moves
+                val moves = processedGame.moves.sortedBy { it.number }
 
                 if (moves.isEmpty()) {
                     throw GameException(
@@ -2770,14 +2780,14 @@ class GameService(
                     )
                 }
 
-                val lichessGame = getLichessGame(processedGame.id)
-
-                lichessGame.undoMove()
-                updateLichessGamesCache(processedGame, lichessGame)
-
                 val movesNoLast = moves.dropLast(1)
                 val gameMove = movesNoLast.lastOrNull()
+                val lichessGame = boardAfter(processedGame, movesNoLast)
                 val currentSide = lichessMapper.mapToGameSide(lichessGame.currentColor)
+
+                // A takeback that rolls back leaves the cache on the position
+                // the row still holds.
+                afterCommit { updateLichessGamesCache(processedGame, lichessGame) }
 
                 processedGame
                     .copy(
@@ -2814,6 +2824,20 @@ class GameService(
                 processedGame
             }
         }
+
+    /**
+     * The position after [moves], replayed from their SANs from the variant's
+     * start -- what the cache's own `undoMove` replays, and what a cold cache
+     * is rebuilt from. Every ply row carries the SAN it was played as.
+     */
+    private fun boardAfter(
+        game: Game,
+        moves: List<GameMove>,
+    ): LichessGame =
+        LichessGame.create(
+            lichessMapper.mapToLichessVariant(game.lobby.variant),
+            moves.map { requireNotNull(it.san) { "Ply ${it.number} of game ${game.id} has no SAN" } },
+        )
 
     private fun updateLichessGamesCache(
         game: Game,
