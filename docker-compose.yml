@@ -144,6 +144,10 @@ services:
       - LIVEKIT_URL=${LIVEKIT_URL:-}
       - LIVEKIT_KEY=${LIVEKIT_KEY:-}
       - LIVEKIT_SECRET=${LIVEKIT_SECRET:-}
+      # Each LiveKit API attempt gives up after these (EG-524). Unset: 2 s to
+      # connect and 5 s per read, three attempts per call.
+      - LIVEKIT_CONNECT_TIMEOUT
+      - LIVEKIT_READ_TIMEOUT
       # Recording storage. The backend passes these to Egress as the S3 upload
       # destination. Blank endpoint/credentials => AWS default chain (IMDS);
       # set them to the local MinIO for self-hosted recordings.
