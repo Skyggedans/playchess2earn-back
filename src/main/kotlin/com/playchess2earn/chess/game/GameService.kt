@@ -839,14 +839,6 @@ class GameService(
         }
 
         if (interaction.interaction == GameInteraction.REMATCH &&
-            interaction.action == GameAction.CONFIRM &&
-            outcome.updatedGame.lobby.recordable
-        ) {
-            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
-            eventPublisher.publishEvent(StartRecordingEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
-        }
-
-        if (interaction.interaction == GameInteraction.REMATCH &&
             interaction.action == GameAction.CONFIRM
         ) {
             publishEvaluationEvent(outcome.updatedGame, null)
@@ -862,6 +854,19 @@ class GameService(
         }
 
         runningGamesService.updateCachesAndSend(outcome.game)
+
+        // The video service last, as at round 1 (EG-524): the CONFIRM has
+        // already armed the new white's first-move deadline, and the START
+        // frame above is what tells them to move. Asked first, a LiveKit
+        // that never answered held that frame while the deadline ran, and
+        // the round was voided against a player who never saw it start.
+        if (interaction.interaction == GameInteraction.REMATCH &&
+            interaction.action == GameAction.CONFIRM &&
+            outcome.updatedGame.lobby.recordable
+        ) {
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
+            eventPublisher.publishEvent(StartRecordingEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
+        }
     }
 
     @Transactional

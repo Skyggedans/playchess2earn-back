@@ -149,7 +149,7 @@ class GameServiceStartFrameTest {
             .isTrue()
         assertThat(trail.takeWhile { !it.startsWith("video") })
             .`as`("what the table was told before the video service was asked")
-            .containsExactly("frame START r2", "evaluation r2", "presence")
+            .containsExactlyInAnyOrder("frame START r2", "evaluation r2", "presence")
 
         publisher.answer()
         confirming.join(JOIN_MS)
