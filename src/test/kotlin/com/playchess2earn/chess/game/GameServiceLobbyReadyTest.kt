@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyGameStatus
@@ -148,6 +149,7 @@ class GameServiceLobbyReadyTest {
     }
 
     @ParameterizedTest
+    @GameRule("GR-PRES-15")
     @EnumSource(LobbyGameStatus::class, names = ["WAIT", "CANCELED"])
     fun `a ready event for a lobby that is not accepted creates nothing, with a WARN`(status: LobbyGameStatus) {
         given(gameRepository.existsById("g1")).willReturn(false)

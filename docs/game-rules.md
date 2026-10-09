@@ -150,6 +150,7 @@ frozen client, not a rule of the game).
 | GR-PRES-12 | A board seats one opponent: of two players accepting it at the same moment, one sits down and the other is refused before any money moves. | LobbyAcceptRaceTest#of two players accepting one board at once, one sits down and the other is refused before any money moves | — |
 | GR-PRES-13 | A player whose replica crashed is disconnected like any other: once the crash is found, within 45 s, their grace window opens if no other session holds them, and a session of a dead replica keeps nobody online. | SessionPresenceTest#a session of a crashed replica is pruned, and the player it kept online goes offline once | — |
 | GR-PRES-14 | An arena seats a player at one open board at most: two pairing ticks of one arena never run at once, on any replica and however long a tick takes. | TournamentArenaTickRaceTest#two ticks of one arena at once seat nobody twice, and the second steps aside without waiting | — |
+| GR-PRES-15 | A board's game starts once, and only while the accepted board waits for it: a start that comes round again (after its game was made, for a board no longer accepted, or for one that is gone) starts nothing. An accepted board with no game still gets one, however late: its stakes wait in escrow for a game to settle or void them. | GameServiceLobbyReadyTest#a ready event for a lobby that is not accepted creates nothing, with a WARN | — |
 
 ## Drops
 
