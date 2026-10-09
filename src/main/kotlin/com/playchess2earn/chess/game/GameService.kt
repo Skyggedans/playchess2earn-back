@@ -752,7 +752,7 @@ class GameService(
         runningGamesService.updateCachesAndSend(game)
 
         if (game.lobby.recordable) {
-            eventPublisher.publishEvent(CreateLiveKitRoomEvent(game.id))
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(game.id, game.currentRoundNumber))
             eventPublisher.publishEvent(StartRecordingEvent(game.id, game.currentRoundNumber))
         }
     }
@@ -842,7 +842,7 @@ class GameService(
             interaction.action == GameAction.CONFIRM &&
             outcome.updatedGame.lobby.recordable
         ) {
-            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id))
+            eventPublisher.publishEvent(CreateLiveKitRoomEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
             eventPublisher.publishEvent(StartRecordingEvent(outcome.updatedGame.id, outcome.updatedGame.currentRoundNumber))
         }
 
@@ -1932,7 +1932,7 @@ class GameService(
         // Stop first so the Egress finalizes the mp4 cleanly before the
         // room goes away. Both events run AFTER_COMMIT, in publish order.
         eventPublisher.publishEvent(StopRecordingEvent(game.id, game.currentRoundNumber))
-        eventPublisher.publishEvent(DeleteLiveKitRoomEvent(game.id))
+        eventPublisher.publishEvent(DeleteLiveKitRoomEvent(game.id, game.currentRoundNumber))
 
         evictLichessGameFromCache(game.id)
         evictGameTimersFromCache(game.id)

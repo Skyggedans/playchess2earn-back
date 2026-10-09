@@ -50,6 +50,23 @@ class RecordingService(
      * while startRoomCompositeEgress is in flight can therefore update it.
      */
     fun start(gameId: String, roundNumber: Int) {
+        // A start can run long after it was published (EG-546). A recording
+        // of a round the board has left would record the next round, which
+        // plays in the same room, under this round's name.
+        val game = gameRepository.findById(gameId).orElse(null)
+
+        if (game == null || !game.isPlaying(roundNumber)) {
+            log.warn(
+                "Recording start for game {} round {} came when that round is not being played (the board is on round {}, {}); nothing started",
+                gameId,
+                roundNumber,
+                game?.currentRoundNumber,
+                game?.status,
+            )
+
+            return
+        }
+
         val id = recordingId(gameId, roundNumber)
         val created = transactions.execute {
             val existing = repo.findById(id).orElse(null)
@@ -107,8 +124,25 @@ class RecordingService(
         val recording = repo.findByGameIdAndRoundNumber(gameId, roundNumber) ?: return
         if (recording.status == RecordingStatus.COMPLETED || recording.status == RecordingStatus.FAILED) return
 
-        recording.egressId?.let(liveKitService::stopRecording)
-            ?: liveKitService.stopRecordingForGame(gameId)
+        val egressId = recording.egressId
+
+        if (egressId != null) {
+            liveKitService.stopRecording(egressId)
+        } else if (gameRepository.findById(gameId).orElse(null)?.currentRoundNumber == roundNumber) {
+            // Which egress is this round's is not known: stop the room's,
+            // which only this round plays in.
+            liveKitService.stopRecordingForGame(gameId)
+        } else {
+            // A later round plays in the room now (EG-546): stopping the
+            // room's egresses would stop its recording.
+            log.warn(
+                "Recording stop for game {} round {} has no egress of its own, and a later round plays in the room; its egresses are left alone",
+                gameId,
+                roundNumber,
+            )
+
+            return
+        }
 
         transactions.execute {
             repo.findById(recording.id).orElse(null)?.let {

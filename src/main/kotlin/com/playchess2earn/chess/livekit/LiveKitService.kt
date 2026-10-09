@@ -123,6 +123,83 @@ class LiveKitService(
         executeWithRetry("listRooms") { roomServiceClient.listRooms(emptyList()) }
             .map { it.name }
 
+    /**
+     * Creates the room for round [roundNumber] of [gameId], while that round
+     * is the one being played (EG-546, see RoomRounds.kt). The Room itself is
+     * not kept: tokens find it by name (== game id).
+     *
+     * A round the board has left, or one already over, gets no room, with a
+     * WARN. A publication stored before the round was carried names none; it
+     * is judged by the board alone, with a WARN.
+     */
+    fun createRoomForRound(
+        gameId: String,
+        roundNumber: Int?,
+    ) {
+        val game = gameRepository.findById(gameId).orElse(null)
+        val playing = game != null && if (roundNumber != null) game.isPlaying(roundNumber) else game.status.isInProgress
+
+        if (roundNumber == null) {
+            log.warn(
+                "A room create for game {} names no round (stored before EG-546); the board is {}, so {}",
+                gameId,
+                game?.status,
+                if (playing) "it is created" else "none is",
+            )
+        } else if (!playing) {
+            log.warn(
+                "A room create for game {} round {} came when that round is not being played (the board is on round {}, {}); none is created",
+                gameId,
+                roundNumber,
+                game?.currentRoundNumber,
+                game?.status,
+            )
+        }
+
+        if (!playing) return
+
+        val _ = createRoomForGame(gameId)
+    }
+
+    /**
+     * Deletes [gameId]'s room once round [roundNumber] has ended and no later
+     * round has begun in it (EG-546, see RoomRounds.kt). A rematch plays its
+     * next round in the same room, so a delete that comes after the rematch
+     * began leaves the room alone, with a WARN.
+     *
+     * A publication stored before the round was carried names none: the room
+     * goes only if the board is over, with a WARN. A game that is gone has
+     * nothing left to play in its room.
+     */
+    fun deleteRoomAfterRound(
+        gameId: String,
+        roundNumber: Int?,
+    ) {
+        val game = gameRepository.findById(gameId).orElse(null)
+        val ended = game == null || if (roundNumber != null) game.hasEnded(roundNumber) else !game.status.isInProgress
+
+        if (roundNumber == null) {
+            log.warn(
+                "A room delete for game {} names no round (stored before EG-546); the board is {}, so {}",
+                gameId,
+                game?.status,
+                if (ended) "it is deleted" else "it stays",
+            )
+        } else if (!ended) {
+            log.warn(
+                "A room delete for game {} round {} came after the board moved on (round {}, {}); the room stays",
+                gameId,
+                roundNumber,
+                game?.currentRoundNumber,
+                game?.status,
+            )
+        }
+
+        if (!ended) return
+
+        deleteGameRoom(gameId)
+    }
+
     fun deleteGameRoom(gameId: String) {
         log.info("Deleting LiveKit room for game {}", gameId)
 

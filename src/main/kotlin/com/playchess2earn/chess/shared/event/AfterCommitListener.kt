@@ -27,8 +27,7 @@ class AfterCommitListener(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onCreateLiveKitRoom(event: CreateLiveKitRoomEvent) {
         try {
-            // The Room is not needed here: tokens find it by name (== game id).
-            val _ = liveKitService.createRoomForGame(event.gameId)
+            liveKitService.createRoomForRound(event.gameId, event.roundNumber)
         } catch (e: Exception) {
             // Fail-soft: a LiveKit outage must not break the game start path.
             // The room can be lazily (re)created when the first participant requests a token.
@@ -38,7 +37,7 @@ class AfterCommitListener(
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onDeleteLiveKitRoom(event: DeleteLiveKitRoomEvent) {
-        liveKitService.deleteGameRoom(event.gameId)
+        liveKitService.deleteRoomAfterRound(event.gameId, event.roundNumber)
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
