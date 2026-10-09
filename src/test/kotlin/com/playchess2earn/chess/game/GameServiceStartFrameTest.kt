@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -128,6 +129,7 @@ class GameServiceStartFrameTest {
     }
 
     @Test
+    @GameRule("GR-FRAME-13")
     fun `a rematch's round starts on the board while the video service has not answered`() {
         // Round 2 of a recordable board, as the CONFIRM committed it: the seats
         // swapped, the board at START and the new white's deadline running.

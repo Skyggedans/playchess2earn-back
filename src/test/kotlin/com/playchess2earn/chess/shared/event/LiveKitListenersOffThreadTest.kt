@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.email.EmailService
 import com.playchess2earn.chess.livekit.LiveKitService
 import com.playchess2earn.chess.livekit.RecordingService
@@ -113,6 +114,7 @@ class LiveKitListenersOffThreadTest {
     }
 
     @Test
+    @GameRule("GR-FRAME-14")
     fun `a game's ending is told while LiveKit has not answered`() {
         runner.run { context ->
             val transactions = TransactionTemplate(context.getBean(PlatformTransactionManager::class.java))

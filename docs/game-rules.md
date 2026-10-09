@@ -106,6 +106,8 @@ frozen client, not a rule of the game).
 | GR-FRAME-10 | A snapshot names the position the round started from, so a board joining mid-round can be rebuilt on the rank the server drew. | GameServiceSnapshotTest#a mid-round snapshot names the position the round started from | board_desync_test.dart · `a mid-round snapshot seeds the board from the start position it names` |
 | GR-FRAME-11 | A granted takeback takes exactly the last ply off the board: the REVERT_MOVE frame undoes one move, and the snapshot that repeats it undoes nothing more. | — | takeback_test.dart · `a takeback frame takes exactly the last ply off the board` |
 | GR-FRAME-12 | A board subscription is answered with the board as it stands, on that subscription alone: the players and the rest of the room are sent nothing. | SubscribeSnapshotTest#a guest opening a board gets the board, and the players get nothing | — |
+| GR-FRAME-13 | A round's START frame does not wait for the video service: the table is told the round has started before its room and recording are asked for, so a LiveKit that hangs costs the round its video, never the new white's first-move deadline. | GameServiceStartFrameTest#a rematch's round starts on the board while the video service has not answered | — |
+| GR-FRAME-14 | The frame that ends a round does not wait for the video service either: the recording is stopped and the room deleted on a thread of their own, never on the commit that tells the table. | LiveKitListenersOffThreadTest#a game's ending is told while LiveKit has not answered | — |
 
 ## Interactions
 
