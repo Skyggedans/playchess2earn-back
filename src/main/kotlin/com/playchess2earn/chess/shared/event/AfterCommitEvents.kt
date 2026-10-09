@@ -8,12 +8,24 @@ data class SendEmailEvent(
     val email: EmailDto,
 )
 
+/**
+ * The game's room, for round [roundNumber]. Every round of a rematch series
+ * plays in the one room named after the game (EG-546). Null only in a
+ * publication stored before the field existed.
+ */
 data class CreateLiveKitRoomEvent(
     val gameId: String,
+    val roundNumber: Int? = null,
 )
 
+/**
+ * Round [roundNumber] of the game has ended; its room can go, unless the next
+ * round has begun in it (EG-546). Null only in a publication stored before the
+ * field existed.
+ */
 data class DeleteLiveKitRoomEvent(
     val gameId: String,
+    val roundNumber: Int? = null,
 )
 
 data class StartRecordingEvent(
