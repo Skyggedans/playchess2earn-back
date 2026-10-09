@@ -140,19 +140,28 @@ data class NotificationInviteDeclinedEvent(
     val lobbyGameId: String,
 )
 
+/**
+ * [friendshipId]: the request's row, which tells this request from one sent
+ * again after a decline. Null only in a publication stored before the field existed (EG-544).
+ */
 data class FriendshipRequestedEvent(
     val requesterId: Long,
     val addresseeId: Long,
+    val friendshipId: Long? = null,
 )
 
+/** [friendshipId]: the request's row. Null only in a publication stored before the field existed (EG-544). */
 data class FriendshipRequestAcceptedEvent(
     val requesterId: Long,
     val addresseeId: Long,
+    val friendshipId: Long? = null,
 )
 
+/** [friendshipId]: the declined request's row, now deleted. Null only in a publication stored before the field existed (EG-544). */
 data class FriendshipRequestDeclinedEvent(
     val requesterId: Long,
     val addresseeId: Long,
+    val friendshipId: Long? = null,
 )
 
 /**
@@ -168,14 +177,18 @@ data class FriendshipRequestCancelledEvent(
     val addresseeId: Long,
 )
 
+/** [friendshipId]: the ended friendship's row, now deleted. Null only in a publication stored before the field existed (EG-544). */
 data class FriendshipRemovedEvent(
     val removedByUserId: Long,
     val otherUserId: Long,
+    val friendshipId: Long? = null,
 )
 
+/** [followId]: the follow's row; following again after an unfollow is a new one. Null only in a publication stored before the field existed (EG-544). */
 data class FollowedEvent(
     val followerId: Long,
     val followeeId: Long,
+    val followId: Long? = null,
 )
 
 data class TribunalCaseOpenedEvent(
@@ -280,11 +293,12 @@ data class AutoWithdrawalFiledEvent(
  * [failed] mirrors the withdrawal's resulting status without this event — or
  * its `notification`-module consumer — importing `crypto`'s own status type:
  * `true` when the on-chain transaction reverted, `false` when an admin
- * rejected the request.
+ * rejected the request. [withdrawalId]: the withdrawal that paused it. Null only in a publication stored before the field existed (EG-544).
  */
 data class AutoWithdrawalPausedEvent(
     val userId: Long,
     val failed: Boolean,
+    val withdrawalId: Long? = null,
 )
 
 /**
@@ -299,6 +313,13 @@ data class YourMoveEvent(
     val userId: Long,
     val lobbyGameId: String,
     val fromUserId: Long,
+    /**
+     * The round and the ply the move made, which tell one nudge from the
+     * next. Null only in a publication stored before the fields existed
+     * (EG-544).
+     */
+    val roundNumber: Int? = null,
+    val ply: Int? = null,
 )
 
 /**
@@ -336,6 +357,8 @@ data class GameStakeSettledEvent(
     val stake: BigDecimal,
     val rake: BigDecimal,
     val isDraw: Boolean,
+    /** The round that settled. Null only in a publication stored before the field existed (EG-544). */
+    val roundNumber: Int? = null,
 )
 
 /**
@@ -350,6 +373,8 @@ data class DepositCreditedEvent(
     val amountUsd: BigDecimal,
     val token: String,
     val network: String,
+    /** The deposit's row. Null only in a publication stored before the field existed (EG-544). */
+    val depositId: Long? = null,
 )
 
 /**
@@ -397,6 +422,8 @@ data class ResponsibleLimitRaiseAppliedEvent(
     val userId: Long,
     val field: String,
     val toUsd: BigDecimal?,
+    /** The change row that landed. Null only in a publication stored before the field existed (EG-544). */
+    val changeId: Long? = null,
 )
 
 /**
@@ -408,6 +435,8 @@ data class ResponsibleLimitRaiseAppliedEvent(
  */
 data class ResponsibleBreakEndedEvent(
     val userId: Long,
+    /** The timeout that ran out. Null only in a publication stored before the field existed (EG-544). */
+    val breakId: Long? = null,
 )
 
 /**
@@ -528,6 +557,8 @@ data class SponsorMemberInvitedEvent(
     val sponsorName: String,
     val invitedByUserId: Long,
     val role: String,
+    /** The membership row; added again after a removal is a new one. Null only in a publication stored before the field existed (EG-544). */
+    val memberId: Long? = null,
 )
 
 /**
@@ -543,6 +574,8 @@ data class SponsorMemberInvitedEvent(
 data class KycDecidedEvent(
     val userId: Long,
     val isApproved: Boolean,
+    /** The verification decided; a new submission is a new one. Null only in a publication stored before the field existed (EG-544). */
+    val verificationId: Long? = null,
 )
 
 /**

@@ -84,6 +84,7 @@ class NotificationServiceTest {
         friendService = mock(FriendService::class.java),
         userSettingsRepository = userSettingsRepository,
         pushService = pushService,
+        notificationDeliveries = mock(NotificationDeliveries::class.java).also { given(it.claim(anyString())).willReturn(true) },
         webClientBaseUrl = "https://web.test",
         self = self,
     )

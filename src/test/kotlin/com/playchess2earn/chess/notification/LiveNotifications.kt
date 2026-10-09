@@ -10,6 +10,8 @@ import com.playchess2earn.chess.shared.event.InMemoryOutbox
 import com.playchess2earn.chess.shared.event.NoTransactions
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.context.ApplicationEventPublisher
@@ -35,6 +37,10 @@ class LiveNotifications {
     val lobbies: LobbyRepository = mock(LobbyRepository::class.java)
     val games: GameRepository = mock(GameRepository::class.java)
 
+    /** Every delivery its own: the repeat check is EG-544's tests' business, not these. */
+    val deliveries: NotificationDeliveries =
+        mock(NotificationDeliveries::class.java).also { given(it.claim(anyString())).willReturn(true) }
+
     val runner: ApplicationContextRunner =
         ApplicationContextRunner()
             .withUserConfiguration(Outbox::class.java)
@@ -51,6 +57,7 @@ class LiveNotifications {
                     friendService = mock(FriendService::class.java),
                     userSettingsRepository = mock(UserSettingsRepository::class.java),
                     pushService = mock(PushService::class.java),
+                    notificationDeliveries = deliveries,
                     webClientBaseUrl = "https://web.test",
                     self = self,
                 )

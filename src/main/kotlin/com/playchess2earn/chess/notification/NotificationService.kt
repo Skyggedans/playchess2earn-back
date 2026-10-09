@@ -49,6 +49,7 @@ class NotificationService(
     private val friendService: FriendService,
     private val userSettingsRepository: UserSettingsRepository,
     private val pushService: PushService,
+    private val notificationDeliveries: NotificationDeliveries,
     @param:Value("\${urls.web-client:https://dev.playchess2earn.com}")
     private val webClientBaseUrl: String,
     @param:Lazy private val self: NotificationService,
