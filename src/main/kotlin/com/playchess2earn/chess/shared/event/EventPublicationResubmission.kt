@@ -37,6 +37,10 @@ import java.time.temporal.ChronoUnit
  *   so what a replica is still running is left alone;
  * - at most a batch, oldest first, and never more than the async pool has
  *   room for: the module listeners run there, next to live work;
+ * - never a push ([StompSendEvent], [StompSendToUserEvent]): a frame is worth
+ *   something only when it is sent (EG-509), and one minutes old would show
+ *   a table a board it has left. Its publication is deleted instead, with a
+ *   WARN (the owner's decision, 2026-10-09);
  * - each resubmission claimed in [EventPublicationAttempts] first, by one
  *   statement, so passes that overlap (ShedLock does not promise one per
  *   period, EG-530) resubmit a publication once;
@@ -115,6 +119,14 @@ class EventPublicationResubmission(
         if (batch.taken > 0) {
             log.info("Resubmitted {} event publication(s) older than {}", batch.taken, properties.olderThan)
         }
+
+        if (batch.dropped > 0) {
+            log.warn(
+                "Dropped {} push publication(s) older than {} instead of resubmitting them: a frame is worth something only when it is sent",
+                batch.dropped,
+                properties.olderThan,
+            )
+        }
     }
 
     private fun reportDead(dead: DeadEventPublication) {
@@ -149,8 +161,23 @@ class EventPublicationResubmission(
         var taken = 0
             private set
 
+        var dropped = 0
+            private set
+
         fun take(publication: EventPublication): Boolean {
-            if (room <= 0 || publication.publicationDate.isAfter(cutoff)) {
+            if (publication.publicationDate.isAfter(cutoff)) {
+                return false
+            }
+
+            if (publication.event is StompSendEvent || publication.event is StompSendToUserEvent) {
+                if (attempts.discard(publication.identifier)) {
+                    dropped++
+                }
+
+                return false
+            }
+
+            if (room <= 0) {
                 return false
             }
 

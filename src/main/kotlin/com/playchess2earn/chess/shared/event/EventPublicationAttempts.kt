@@ -92,6 +92,16 @@ class EventPublicationAttempts(
         )
     }
 
+    /**
+     * Deletes the incomplete publication [publication] without running it, and
+     * says whether it was there. Its attempts are forgotten with the next pass.
+     */
+    fun discard(publication: UUID): Boolean =
+        jdbc.update(
+            "delete from event_publication where id = :publication and completion_date is null",
+            mapOf("publication" to publication),
+        ) > 0
+
     /** The dead publications, oldest death first, at most [limit]. */
     fun findDead(limit: Int): List<DeadEventPublication> =
         jdbc.query(

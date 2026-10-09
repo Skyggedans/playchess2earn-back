@@ -3,6 +3,7 @@ package com.playchess2earn.chess.notification
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.friend.FriendService
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
@@ -22,6 +23,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Lazy
@@ -42,7 +44,7 @@ class NotificationService(
     private val userService: UserService,
     private val userRepository: UserRepository,
     private val lobbyRepository: LobbyRepository,
-    @Suppress("unused") private val gameRepository: GameRepository,
+    private val gameRepository: GameRepository,
     private val lobbyService: LobbyService,
     private val friendService: FriendService,
     private val userSettingsRepository: UserSettingsRepository,
@@ -51,6 +53,8 @@ class NotificationService(
     private val webClientBaseUrl: String,
     @param:Lazy private val self: NotificationService,
 ) {
+    private val log = LoggerFactory.getLogger(NotificationService::class.java)
+
     fun getById(
         authentication: Authentication,
         id: Long,
@@ -353,7 +357,44 @@ class NotificationService(
         val fromUser = userRepository.findById(event.fromUserId).orElse(null) ?: return
         val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
 
+        if (!isOnMove(event.lobbyGameId, user)) {
+            log.warn("Your-move nudge to {} on {} came after the turn passed; nothing delivered", user.id, event.lobbyGameId)
+
+            return
+        }
+
         self.deliverYourMove(user, fromUser, lobbyGame)
+    }
+
+    /**
+     * Whether it is still [user]'s move on [lobbyGameId] (EG-510).
+     *
+     * A nudge arrives late: `GameService.move` publishes it after the move's
+     * transaction has committed, Spring skips a module listener when no
+     * transaction is running, and Modulith keeps the publication, so only the
+     * resubmission job delivers it -- five minutes or more after the move.
+     * By then the player may have moved or the game be over, and the nudge
+     * would say the opposite of the board (the owner's decision, 2026-10-09:
+     * no effect, a WARN).
+     */
+    private fun isOnMove(
+        lobbyGameId: String,
+        user: User,
+    ): Boolean {
+        val game = gameRepository.findById(lobbyGameId).orElse(null) ?: return false
+
+        if (!game.status.isInProgress) {
+            return false
+        }
+
+        val onMove =
+            when (game.currentSide) {
+                GameSide.WHITE -> game.lobby.whitePlayer
+                GameSide.BLACK -> game.lobby.blackPlayer
+                null -> null
+            }
+
+        return onMove?.id == user.id
     }
 
     /**

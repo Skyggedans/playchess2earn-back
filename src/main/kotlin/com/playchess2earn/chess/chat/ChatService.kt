@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.UserService
+import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
@@ -25,6 +26,8 @@ class ChatService(
     private val limits: ChatLimitsProperties,
     private val postingGuard: ChatPostingGuard,
 ) {
+    private val log = LoggerFactory.getLogger(ChatService::class.java)
+
     /** @see ChatPostingGuard — the order of these checks is load-bearing. */
     private fun guard(
         userId: Long,
@@ -111,10 +114,33 @@ class ChatService(
         eventPublisher.publishEvent(StompSendEvent(spectatorChatTopic(gameId), payload))
     }
 
-    /** Greet the table with a system note as soon as it opens for an opponent. */
+    /**
+     * Greet the table with a system note as soon as it opens for an opponent:
+     * once, and only while it is still open.
+     *
+     * The event can come round again, minutes late -- resubmitted after this
+     * failed, or after the replica running it stopped before Modulith marked
+     * it complete (EG-510). A second greeting would repeat the first, and one
+     * that lands after the game has started would tell the players they are
+     * still waiting (the owner's decision, 2026-10-09: no effect, a WARN).
+     */
     @ApplicationModuleListener
     fun onLobbyGameCreated(event: LobbyGameCreatedEvent) {
-        sendSystemMessage(event.lobbyGameId, ChatSystemCode.WAITING_FOR_OPPONENT)
+        val code = ChatSystemCode.WAITING_FOR_OPPONENT
+
+        if (gameRepository.existsById(event.lobbyGameId)) {
+            log.warn("Lobby {} already has its game; no {} line", event.lobbyGameId, code.code)
+
+            return
+        }
+
+        if (chatRepository.existsByLobbyGameIdAndTypeAndSystemCode(event.lobbyGameId, ChatMessageType.SYSTEM, code.code)) {
+            log.warn("Lobby {} already has its {} line; its event was delivered again", event.lobbyGameId, code.code)
+
+            return
+        }
+
+        sendSystemMessage(event.lobbyGameId, code)
     }
 
     /** Persist a spectator message and broadcast it to the spectators' topic. */

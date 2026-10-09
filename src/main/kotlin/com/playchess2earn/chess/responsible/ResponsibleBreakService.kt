@@ -3,6 +3,7 @@ package com.playchess2earn.chess.responsible
 import com.playchess2earn.chess.shared.event.SelfExclusionStartedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.responsible.ResponsibleBreakKind
+import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -28,6 +29,8 @@ class ResponsibleBreakService(
     private val responsibleProperties: ResponsibleProperties,
     private val eventPublisher: ApplicationEventPublisher,
 ) {
+    private val log = LoggerFactory.getLogger(ResponsibleBreakService::class.java)
+
     /**
      * The pause in force, or null.
      *
@@ -158,6 +161,17 @@ class ResponsibleBreakService(
         amountUsd: BigDecimal?,
     ) {
         val standing = responsibleBreakRepository.findById(breakId).orElse(null) ?: return
+
+        // The first settlement stands (EG-510). The crypto side can run twice
+        // for one exclusion -- resubmitted after a replica stopped before
+        // Modulith marked its run complete -- and the second run finds the
+        // money already reserved and the day's cap spent: its BELOW_MINIMUM
+        // would write over the withdrawal the first one filed.
+        if (standing.payoutState != ResponsibleBreakPayoutState.PENDING) {
+            log.warn("Payout of break {} is already {}; {} left unrecorded", breakId, standing.payoutState, state)
+
+            return
+        }
 
         responsibleBreakRepository.save(
             standing.copy(
