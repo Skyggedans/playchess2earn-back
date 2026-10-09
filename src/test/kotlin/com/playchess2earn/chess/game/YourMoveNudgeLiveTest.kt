@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
@@ -87,6 +88,7 @@ class YourMoveNudgeLiveTest {
     }
 
     @Test
+    @GameRule("GR-INTER-21")
     fun `a move on a correspondence board has nudged the player now on move by the time it returns`() {
         notifications.runner.run { context ->
             val outbox = context.getBean(InMemoryOutbox::class.java)
