@@ -111,9 +111,54 @@ class AsyncConfig : AsyncConfigurer {
     }
 
     /**
+     * The one thread the LiveKit listeners of `AfterCommitListener` run on
+     * (EG-524): the room, the recording's start and stop, the room's delete.
+     *
+     * They ran where their event was published: on the thread that commits a
+     * game's ending, before the frame that tells the table, and for a rematch
+     * on the STOMP inbound thread, before the START frame and with the new
+     * white's first-move deadline already running. A LiveKit that hung held
+     * those frames for the full client timeouts.
+     *
+     * One thread, because a game's calls must keep the order they were
+     * published in: the room before its recording, the recording stopped
+     * before the room goes. A second thread would start a game's recording
+     * while its room was still being made. The calls take tens of ms while
+     * LiveKit is well; when it is not, each waits out the same timeouts
+     * (`livekit.read-timeout`), and more threads would only hold more sockets
+     * to a LiveKit that does not answer.
+     *
+     * Full, it refuses a call with a WARN ([WarnOnRefusal]) and nothing reaches
+     * the publisher. The call's event publication stays incomplete, for the
+     * resubmission job (EG-510).
+     */
+    @Bean(name = [LIVEKIT_EXECUTOR])
+    fun livekitExecutor(
+        @Value("\${livekit.executor.queue-capacity:100}") queue: Int,
+    ): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+
+        with(executor) {
+            corePoolSize = 1
+            maxPoolSize = 1
+            queueCapacity = queue
+            setThreadNamePrefix("livekit-")
+            setRejectedExecutionHandler(WarnOnRefusal(LIVEKIT_EXECUTOR))
+            initialize()
+        }
+
+        return executor
+    }
+
+    /**
      * Keep [asyncExecutor] as the default for @Async / @ApplicationModuleListener;
      * without this, adding more TaskExecutor beans makes Spring fall back to an
      * unbounded SimpleAsyncTaskExecutor for unqualified @Async.
      */
     override fun getAsyncExecutor(): Executor = asyncExecutor()
+
+    companion object {
+        /** The pool the LiveKit listeners name in `@Async` (EG-524). */
+        const val LIVEKIT_EXECUTOR = "livekitExecutor"
+    }
 }

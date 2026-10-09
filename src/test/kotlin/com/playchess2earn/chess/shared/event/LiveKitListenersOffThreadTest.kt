@@ -129,6 +129,9 @@ class LiveKitListenersOffThreadTest {
 
             assertThat(ending.isAlive).`as`("the ending's commit is still in LiveKit (trail %s)", trail).isFalse()
             assertThat(trail).`as`("the terminal frame").anyMatch { it.startsWith("push publish") }
+
+            // Before the context closes: the pool waits for a running call.
+            answered.countDown()
         }
     }
 

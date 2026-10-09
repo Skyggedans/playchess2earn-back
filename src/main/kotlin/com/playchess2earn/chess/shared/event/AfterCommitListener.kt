@@ -3,13 +3,23 @@ package com.playchess2earn.chess.shared.event
 import com.playchess2earn.chess.email.EmailService
 import com.playchess2earn.chess.livekit.LiveKitService
 import com.playchess2earn.chess.livekit.RecordingService
+import com.playchess2earn.chess.shared.config.AsyncConfig
 import com.playchess2earn.chess.shared.web.StompPushes
 import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
 
 
+/**
+ * What a change does once it has committed, or at once when it was published
+ * outside a transaction (`fallbackExecution`).
+ *
+ * The four LiveKit listeners run on [AsyncConfig.LIVEKIT_EXECUTOR] (EG-524):
+ * no frame, commit or STOMP inbound thread waits for LiveKit, and its one
+ * thread keeps a game's calls in the order they were published.
+ */
 @Component
 class AfterCommitListener(
     private val emailService: EmailService,
@@ -24,6 +34,7 @@ class AfterCommitListener(
         emailService.sendHtml(event.email)
     }
 
+    @Async(AsyncConfig.LIVEKIT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onCreateLiveKitRoom(event: CreateLiveKitRoomEvent) {
         try {
@@ -35,11 +46,13 @@ class AfterCommitListener(
         }
     }
 
+    @Async(AsyncConfig.LIVEKIT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onDeleteLiveKitRoom(event: DeleteLiveKitRoomEvent) {
         liveKitService.deleteRoomAfterRound(event.gameId, event.roundNumber)
     }
 
+    @Async(AsyncConfig.LIVEKIT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onStartRecording(event: StartRecordingEvent) {
         try {
@@ -50,6 +63,7 @@ class AfterCommitListener(
         }
     }
 
+    @Async(AsyncConfig.LIVEKIT_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     fun onStopRecording(event: StopRecordingEvent) {
         try {

@@ -148,6 +148,9 @@ services:
       # connect and 5 s per read, three attempts per call.
       - LIVEKIT_CONNECT_TIMEOUT
       - LIVEKIT_READ_TIMEOUT
+      # The LiveKit calls waiting for their one thread (EG-524). Past this a
+      # call is refused with a WARN, left for the resubmission job. Unset: 100.
+      - LIVEKIT_EXECUTOR_QUEUE_CAPACITY
       # Recording storage. The backend passes these to Egress as the S3 upload
       # destination. Blank endpoint/credentials => AWS default chain (IMDS);
       # set them to the local MinIO for self-hosted recordings.
