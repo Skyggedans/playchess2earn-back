@@ -68,7 +68,14 @@ class StompPushes(
                 .register(registry)
         }
 
-    /** As the relay last announced it; down until it says otherwise, as before its system session connects. */
+    /**
+     * As the relay last announced it; down until it says otherwise, as before
+     * its system session connects. Read by [com.playchess2earn.chess.shared.event.EventPublicationResubmission],
+     * which resubmits nothing a listener could only push into the void (EG-510).
+     */
+    val isBrokerAvailable: Boolean
+        get() = brokerAvailable
+
     @Volatile
     private var brokerAvailable = false
 

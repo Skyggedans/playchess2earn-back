@@ -8,6 +8,7 @@ import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.lobby.LobbyGameStatus
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
@@ -151,24 +152,41 @@ class GameService(
     }
 
     /**
-     * Creates the lobby's game, once. Spring Modulith republishes outstanding
-     * events on restart, and a ready event whose listener had committed but was
-     * not yet marked complete comes round again; creating the game a second
-     * time failed on `games_pkey` on every restart until somebody completed the
-     * event by hand (EG-460). A row already there means the first delivery ran
-     * to its commit, so there is nothing left to do.
+     * Creates the lobby's game, once, and only while the lobby still waits for
+     * it.
+     *
+     * A ready event can come round again, minutes late: resubmitted after its
+     * listener failed, or after the replica running it stopped between the
+     * listener's commit and Modulith marking it complete (EG-510). Creating
+     * the game a second time failed on `games_pkey` at every resubmission
+     * (EG-460). By then the lobby may have its game, or be no accepted lobby
+     * at all, and such an event completes with no effect and a WARN (the
+     * owner's decision, 2026-10-09) instead of failing until it is dead.
+     *
+     * An accepted lobby with no game still waits for one: its stakes are in
+     * escrow, and only a game settles or voids them, however late it comes.
      */
     private fun createGameForLobby(lobbyGameId: String) {
         if (gameRepository.existsById(lobbyGameId)) {
-            log.info("Game {} already exists; its ready event was delivered again", lobbyGameId)
+            log.warn("Game {} already exists; its ready event was delivered again and starts nothing", lobbyGameId)
 
             return
         }
 
-        val lobby =
-            lobbyRepository.findById(lobbyGameId).orElseThrow {
-                ApiException(HttpStatus.NOT_FOUND, "Lobby game $lobbyGameId not found")
-            }
+        val lobby = lobbyRepository.findById(lobbyGameId).orElse(null)
+
+        if (lobby == null) {
+            log.warn("Lobby game {} is gone; its ready event starts nothing", lobbyGameId)
+
+            return
+        }
+
+        if (lobby.status != LobbyGameStatus.ACCEPTED) {
+            log.warn("Lobby game {} is {}, not ACCEPTED; its ready event starts nothing", lobbyGameId, lobby.status)
+
+            return
+        }
+
         createGame(lobby)
     }
 

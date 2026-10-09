@@ -1,27 +1,179 @@
 package com.playchess2earn.chess.shared.event
 
+import com.playchess2earn.chess.shared.config.room
 import com.playchess2earn.chess.shared.web.StompPushes
+import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.boot.context.event.ApplicationReadyEvent
+import org.springframework.context.event.EventListener
+import org.springframework.modulith.events.EventPublication
 import org.springframework.modulith.events.IncompleteEventPublications
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
-/** Scaffolding (EG-510, RED): resubmits everything incomplete, as Modulith's replay at boot did. */
+/**
+ * Resubmits the event publications a listener left incomplete (EG-510).
+ *
+ * Modulith's own replay (`republish-outstanding-events-on-restart`, off in
+ * application.yml) ran at every boot while the context was still being
+ * refreshed. It took every incomplete row whatever its age -- in a rolling
+ * deploy, the events the other replica was running, which then ran twice --,
+ * it ran before the STOMP relay was up, so a replayed push was lost and its
+ * publication marked done, and it retried a row that always fails at every
+ * boot, for good.
+ *
+ * Here, every [EventResubmissionProperties.rate], on one replica at a time:
+ * - only once the application is ready and while this replica's broker relay
+ *   is up, so what a listener pushes reaches somebody;
+ * - only publications older than [EventResubmissionProperties.olderThan], and
+ *   none resubmitted within it either: well past the longest a listener runs,
+ *   so what a replica is still running is left alone;
+ * - at most a batch, oldest first, and never more than the async pool has
+ *   room for: the module listeners run there, next to live work;
+ * - each resubmission claimed in [EventPublicationAttempts] first, by one
+ *   statement, so passes that overlap (ShedLock does not promise one per
+ *   period, EG-530) resubmit a publication once;
+ * - after [EventResubmissionProperties.maxAttempts] resubmissions, a
+ *   publication still incomplete a threshold later is dead (the owner's
+ *   decision, 2026-10-09): never resubmitted again, one WARN and
+ *   `pc2e_event_publication_dead_total{listener}`. Its row stays for an admin
+ *   to read and delete ([AdminEventPublicationController]).
+ *
+ * A resubmission counts as an attempt whatever comes of it. A listener that
+ * returns deletes its publication (`completion-mode: DELETE`), and the next
+ * pass forgets its attempts; one still incomplete a threshold later failed,
+ * hung, or was refused by the pool.
+ *
+ * What it cannot prevent: Modulith marks a publication complete after the
+ * listener's own transaction has committed, in a transaction of its own, so a
+ * replica that stops in between leaves a publication whose effects are done.
+ * Its listener runs again here. The listeners whose second run would show
+ * guard themselves, or EG-510 says why they need not.
+ */
 @Component
 class EventPublicationResubmission(
     private val publications: IncompleteEventPublications,
-    @Suppress("unused") private val attempts: EventPublicationAttempts,
-    @Suppress("unused") private val pushes: StompPushes,
-    @param:Qualifier("asyncExecutor") @Suppress("unused") private val asyncExecutor: ThreadPoolTaskExecutor,
-    @Suppress("unused") private val properties: EventResubmissionProperties,
-    @Suppress("unused") registry: MeterRegistry,
-    @Suppress("unused") private val clock: Clock,
+    private val attempts: EventPublicationAttempts,
+    private val pushes: StompPushes,
+    @param:Qualifier("asyncExecutor") private val asyncExecutor: ThreadPoolTaskExecutor,
+    private val properties: EventResubmissionProperties,
+    private val registry: MeterRegistry,
+    private val clock: Clock,
 ) {
-    fun onApplicationReady() = Unit
+    private val log = LoggerFactory.getLogger(EventPublicationResubmission::class.java)
 
+    /** Not before the application is up: scheduled jobs start while the boot's own work still runs. */
+    @Volatile
+    private var ready = false
+
+    @EventListener(ApplicationReadyEvent::class)
+    fun onApplicationReady() {
+        ready = true
+    }
+
+    @Scheduled(
+        fixedRateString = "\${events.resubmission.rate:PT1M}",
+        initialDelayString = "\${events.resubmission.rate:PT1M}",
+    )
+    @SchedulerLock(name = "eventPublicationResubmission", lockAtLeastFor = "PT15S", lockAtMostFor = "PT5M")
     fun resubmit() {
-        publications.resubmitIncompletePublications { true }
+        if (!ready || !pushes.isBrokerAvailable) {
+            return
+        }
+
+        try {
+            pass()
+        } catch (e: Exception) {
+            log.warn("Event publication resubmission pass failed: {}", e.message, e)
+        }
+    }
+
+    private fun pass() {
+        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
+        val cutoff = now.minus(properties.olderThan)
+
+        attempts.forgetFinished()
+        attempts.markDead(now, cutoff, properties.maxAttempts).forEach(::reportDead)
+
+        val room = minOf(properties.batch, asyncExecutor.room())
+
+        if (room <= 0) {
+            return
+        }
+
+        val batch = Batch(room, now, cutoff)
+
+        publications.resubmitIncompletePublications(batch::take)
+
+        if (batch.taken > 0) {
+            log.info("Resubmitted {} event publication(s) older than {}", batch.taken, properties.olderThan)
+        }
+    }
+
+    private fun reportDead(dead: DeadEventPublication) {
+        val listener = shortName(dead.listenerId)
+
+        Counter
+            .builder(DEAD)
+            .description("Event publications left incomplete after every resubmission they were allowed")
+            .tag("listener", listener)
+            .register(registry)
+            .increment()
+
+        log.warn(
+            "Event publication {} to {} is still incomplete after {} resubmissions and will not be resubmitted again; " +
+                "it stays for an admin (GET /admin/event-publications/dead)",
+            dead.id,
+            listener,
+            dead.attempts,
+        )
+    }
+
+    /**
+     * One pass's share: Modulith asks about each incomplete publication in
+     * turn, oldest first, and dispatches the ones this takes before it asks
+     * about the next.
+     */
+    private inner class Batch(
+        private var room: Int,
+        private val now: Instant,
+        private val cutoff: Instant,
+    ) {
+        var taken = 0
+            private set
+
+        fun take(publication: EventPublication): Boolean {
+            if (room <= 0 || publication.publicationDate.isAfter(cutoff)) {
+                return false
+            }
+
+            if (attempts.claim(publication.identifier, now, cutoff, properties.maxAttempts) == null) {
+                return false
+            }
+
+            room--
+            taken++
+
+            return true
+        }
+    }
+
+    private companion object {
+        const val DEAD = "pc2e.event.publication.dead"
+
+        /** `com.x.GameService.onLobbyGameReadyToStart(com.x.Event)` → `GameService.onLobbyGameReadyToStart`. */
+        fun shortName(listenerId: String): String =
+            listenerId
+                .substringBefore('(')
+                .split('.')
+                .takeLast(2)
+                .joinToString(".")
     }
 }

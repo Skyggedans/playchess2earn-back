@@ -41,7 +41,14 @@ spring:
           use_second_level_cache: false
   modulith:
     events:
-      republish-outstanding-events-on-restart: true
+      # Off (EG-510). On, every booting replica resubmitted every incomplete
+      # publication during context refresh: the other replica's events in
+      # flight ran twice in a rolling deploy, pushes were replayed before the
+      # STOMP relay ran and lost, and a publication that always fails was
+      # retried at every boot for good. EventPublicationResubmission does it
+      # now: after ApplicationReadyEvent, with the broker up, publications
+      # older than events.resubmission.older-than, claimed, at most 5 times.
+      republish-outstanding-events-on-restart: false
       completion-mode: DELETE
       jdbc:
         # Let Modulith create `event_publication` on its own if it isn't there

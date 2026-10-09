@@ -7,6 +7,7 @@ import com.playchess2earn.chess.game.GameMove
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.config.room
 import com.playchess2earn.chess.shared.event.AnalyzeGameEvent
 import com.playchess2earn.chess.shared.event.GameAnalysisReadyEvent
 import com.playchess2earn.chess.shared.replica.Replica
@@ -185,18 +186,6 @@ class GameAnalysisService(
      * plus a grace for the reads and writes around it.
      */
     private fun claimTimeout(): Duration = Duration.ofMillis(properties.gameRequestTimeoutMs.toLong()).plus(properties.recovery.claimGrace)
-
-    /**
-     * Tasks the pool can still take before it refuses one: its idle threads'
-     * worth is left out, so this errs low. Summed as a Long: an unbounded pool
-     * reports Int.MAX_VALUE for both, and the Int sum would wrap to "no room".
-     */
-    private fun ThreadPoolTaskExecutor.room(): Int {
-        val threads = (maxPoolSize - poolSize).coerceAtLeast(0).toLong()
-        val queue = (queueCapacity - queueSize).coerceAtLeast(0).toLong()
-
-        return (threads + queue).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    }
 
     /**
      * Runs on [analysisExecutor]; holds no DB connection during the engine call.

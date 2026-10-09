@@ -92,6 +92,9 @@ class WebSecurityConfig(
                 // The journal of boot-time repairs and a dry run on demand: what a
                 // deploy changed in the data, and what the next one would.
                 authorize("/admin/backfills/**", hasAuthority(UserRole.ADMIN.name))
+                // The event publications no resubmission could complete (EG-510):
+                // what they carried, and deleting one for good.
+                authorize("/admin/event-publications/**", hasAuthority(UserRole.ADMIN.name))
                 // The jurisdiction wall is the first thing a blocked visitor sees,
                 // before any account exists.
                 authorize("/geo/status", permitAll)

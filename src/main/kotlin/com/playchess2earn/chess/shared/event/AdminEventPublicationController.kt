@@ -11,7 +11,17 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
-/** Scaffolding (EG-510, RED). */
+/**
+ * The event publications that failed every resubmission they were allowed
+ * (EG-510), for an admin to read and delete. ADMIN-only (`WebSecurityConfig`).
+ *
+ * A dead publication is never resubmitted again; its row stays in
+ * `event_publication` until somebody has looked at it. The list carries the
+ * event as Modulith serialized it -- what the listener would have been given
+ * -- and is capped: a listener broken for a day can leave thousands.
+ * Deleting one drops the event for good; only a dead one can be deleted, so a
+ * publication still being resubmitted is never lost here.
+ */
 @RestController
 @RequestMapping("/admin/event-publications")
 class AdminEventPublicationController(
@@ -19,7 +29,7 @@ class AdminEventPublicationController(
 ) {
     @GetMapping("/dead")
     fun dead(): List<DeadEventPublicationDto> =
-        attempts.findDead().map {
+        attempts.findDead(LIST_LIMIT).map {
             DeadEventPublicationDto(
                 id = it.id.toString(),
                 listener = it.listenerId,
@@ -40,5 +50,9 @@ class AdminEventPublicationController(
         if (!attempts.deleteDead(id)) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND, "No dead event publication $id")
         }
+    }
+
+    private companion object {
+        const val LIST_LIMIT = 200
     }
 }
