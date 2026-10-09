@@ -181,7 +181,7 @@ class KycService(
                 ),
             )
 
-        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = true))
+        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = true, verificationId = approved.id))
 
         // Mapped inside the transaction — see [queue].
         return approved.toAdminDto()
@@ -223,7 +223,7 @@ class KycService(
                 ),
             )
 
-        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = false))
+        eventPublisher.publishEvent(KycDecidedEvent(userId = verification.user.id!!, isApproved = false, verificationId = rejected.id))
 
         return rejected.toAdminDto()
     }

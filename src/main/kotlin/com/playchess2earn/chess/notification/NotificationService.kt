@@ -34,6 +34,8 @@ import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
 
 @Service
@@ -234,7 +236,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "Lobby game ${event.lobbyGameId} not found")
             }
 
-        self.sendInviteToGame(toUser, game)
+        self.sendInviteToGame(toUser, game, listOf(game.id))
     }
 
     @ApplicationModuleListener
@@ -249,7 +251,7 @@ class NotificationService(
             }
 
         self.deleteInviteNotifications(game.id)
-        self.sendGameAccepted(byUser, game)
+        self.sendGameAccepted(byUser, game, listOf(game.id))
     }
 
     @ApplicationModuleListener
@@ -269,7 +271,7 @@ class NotificationService(
                     ApiException(HttpStatus.NOT_FOUND, "User ${event.canceledByUserId} not found")
                 }
 
-            self.sendGameDeclined(byUser, game)
+            self.sendGameDeclined(byUser, game, listOf(game.id))
         }
     }
 
@@ -285,13 +287,14 @@ class NotificationService(
         val user = userRepository.findById(event.userId).orElse(null) ?: return
         val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
 
-        self.deliverTournamentGameReady(user, lobbyGame)
+        self.deliverTournamentGameReady(user, lobbyGame, listOf(lobbyGame.id))
     }
 
     @Transactional
     fun deliverTournamentGameReady(
         user: User,
         lobbyGame: LobbyGame,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -299,6 +302,7 @@ class NotificationService(
                 toUser = user,
                 lobbyGame = lobbyGame,
             ),
+            about,
         )
     }
 
@@ -306,7 +310,7 @@ class NotificationService(
     fun onTournamentPrizeWon(event: TournamentPrizeWonEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverTournamentPrizeWon(user, event.tournamentId, event.tournamentName, event.place)
+        self.deliverTournamentPrizeWon(user, event.tournamentId, event.tournamentName, event.place, listOf(event.tournamentId))
     }
 
     @Transactional
@@ -315,6 +319,7 @@ class NotificationService(
         tournamentId: String,
         tournamentName: String,
         place: Int,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -323,6 +328,7 @@ class NotificationService(
                 targetId = tournamentId,
                 message = "$tournamentName · #$place",
             ),
+            about,
         )
     }
 
@@ -331,7 +337,13 @@ class NotificationService(
         event.userIds.forEach { userId ->
             val user = userRepository.findById(userId).orElse(null) ?: return@forEach
 
-            self.deliverTournamentStarting(user, event.tournamentId, event.tournamentName, event.startsInMinutes)
+            self.deliverTournamentStarting(
+                user,
+                event.tournamentId,
+                event.tournamentName,
+                event.startsInMinutes,
+                listOf(event.tournamentId, event.startsInMinutes),
+            )
         }
     }
 
@@ -341,6 +353,7 @@ class NotificationService(
         tournamentId: String,
         tournamentName: String,
         startsInMinutes: Long,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -349,6 +362,7 @@ class NotificationService(
                 targetId = tournamentId,
                 message = "$tournamentName starts in $startsInMinutes min",
             ),
+            about,
         )
     }
 
@@ -364,7 +378,8 @@ class NotificationService(
             return
         }
 
-        self.deliverYourMove(user, fromUser, lobbyGame)
+        // The ply tells one nudge from the next one on the same board.
+        self.deliverYourMove(user, fromUser, lobbyGame, listOf(lobbyGame.id, event.roundNumber, event.ply))
     }
 
     /**
@@ -411,6 +426,7 @@ class NotificationService(
         user: User,
         fromUser: User,
         lobbyGame: LobbyGame,
+        about: List<Any?>,
     ) {
         notificationRepository
             .findAllByLobbyGameIdAndType(lobbyGame.id, NotificationType.YOUR_MOVE)
@@ -424,6 +440,7 @@ class NotificationService(
                 fromUser = fromUser,
                 lobbyGame = lobbyGame,
             ),
+            about,
         )
     }
 
@@ -446,6 +463,7 @@ class NotificationService(
                 type = NotificationType.GAME_STAKE_WON,
                 // What actually landed: the opponent's stake less the house cut.
                 amount = event.stake.subtract(event.rake),
+                about = listOf(lobbyGame.id, event.roundNumber),
             )
         }
 
@@ -455,6 +473,7 @@ class NotificationService(
                 lobbyGame = lobbyGame,
                 type = NotificationType.GAME_STAKE_LOST,
                 amount = event.stake.negate(),
+                about = listOf(lobbyGame.id, event.roundNumber),
             )
         }
     }
@@ -465,6 +484,7 @@ class NotificationService(
         lobbyGame: LobbyGame,
         type: NotificationType,
         amount: BigDecimal,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -473,6 +493,7 @@ class NotificationService(
                 lobbyGame = lobbyGame,
                 message = formatSignedUsd(amount),
             ),
+            about,
         )
     }
 
@@ -480,7 +501,7 @@ class NotificationService(
     fun onDepositCredited(event: DepositCreditedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverDepositCredited(user, event.amountUsd, event.token, event.network)
+        self.deliverDepositCredited(user, event.amountUsd, event.token, event.network, listOf(event.depositId))
     }
 
     @Transactional
@@ -489,6 +510,7 @@ class NotificationService(
         amountUsd: BigDecimal,
         token: String,
         network: String,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -496,6 +518,7 @@ class NotificationService(
                 toUser = user,
                 message = "${formatSignedUsd(amountUsd)} · $token $network",
             ),
+            about,
         )
     }
 
@@ -519,16 +542,21 @@ class NotificationService(
     fun onKycDecided(event: KycDecidedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverKycDecision(user, event.isApproved)
+        self.deliverKycDecision(user, event.isApproved, listOf(event.verificationId))
     }
 
     @Transactional
-    fun deliverKycDecision(user: User, isApproved: Boolean) {
+    fun deliverKycDecision(
+        user: User,
+        isApproved: Boolean,
+        about: List<Any?>,
+    ) {
         deliverInApp(
             Notification(
                 type = if (isApproved) NotificationType.KYC_APPROVED else NotificationType.KYC_REJECTED,
                 toUser = user,
             ),
+            about,
         )
     }
 
@@ -541,6 +569,7 @@ class NotificationService(
             event.amountUsd,
             event.autoApproved,
             event.withdrawalId,
+            listOf(event.withdrawalId),
         )
     }
 
@@ -550,6 +579,7 @@ class NotificationService(
         amountUsd: BigDecimal,
         autoApproved: Boolean,
         withdrawalId: Long,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -569,6 +599,7 @@ class NotificationService(
                 // screen that renders this very request already exists.
                 targetId = withdrawalId.toString(),
             ),
+            about,
         )
     }
 
@@ -583,7 +614,7 @@ class NotificationService(
     fun onResponsibleLimitRaiseApplied(event: ResponsibleLimitRaiseAppliedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverResponsibleLimitRaised(user, event.field, event.toUsd)
+        self.deliverResponsibleLimitRaised(user, event.field, event.toUsd, listOf(event.changeId))
     }
 
     @Transactional
@@ -591,6 +622,7 @@ class NotificationService(
         user: User,
         field: String,
         toUsd: BigDecimal?,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -598,6 +630,7 @@ class NotificationService(
                 toUser = user,
                 message = "${responsibleLimitLabel(field)} of ${responsibleLimitValue(toUsd)}",
             ),
+            about,
         )
     }
 
@@ -605,17 +638,21 @@ class NotificationService(
     fun onResponsibleBreakEnded(event: ResponsibleBreakEndedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverResponsibleBreakEnded(user)
+        self.deliverResponsibleBreakEnded(user, listOf(event.breakId))
     }
 
     @Transactional
-    fun deliverResponsibleBreakEnded(user: User) {
+    fun deliverResponsibleBreakEnded(
+        user: User,
+        about: List<Any?>,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.RESPONSIBLE_BREAK_ENDED,
                 toUser = user,
                 message = "your timeout has run out",
             ),
+            about,
         )
     }
 
@@ -623,7 +660,7 @@ class NotificationService(
     fun onSponsorMemberInvited(event: SponsorMemberInvitedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverSponsorInvite(user, event.sponsorSlug, event.sponsorName)
+        self.deliverSponsorInvite(user, event.sponsorSlug, event.sponsorName, listOf(event.memberId))
     }
 
     @Transactional
@@ -631,6 +668,7 @@ class NotificationService(
         user: User,
         sponsorSlug: String,
         sponsorName: String,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -639,6 +677,7 @@ class NotificationService(
                 targetId = sponsorSlug,
                 message = sponsorName,
             ),
+            about,
         )
     }
 
@@ -646,13 +685,14 @@ class NotificationService(
     fun onTournamentSponsorSettled(event: TournamentSponsorSettledEvent) {
         val user = userRepository.findById(event.funderUserId).orElse(null) ?: return
 
-        self.deliverSponsorshipSettled(user, event)
+        self.deliverSponsorshipSettled(user, event, listOf(event.tournamentId, event.sponsorId))
     }
 
     @Transactional
     fun deliverSponsorshipSettled(
         user: User,
         event: TournamentSponsorSettledEvent,
+        about: List<Any?>,
     ) {
         // Paid and returned, both named. A brand reconciles against the pair,
         // and a single net figure answers neither question.
@@ -666,6 +706,7 @@ class NotificationService(
                 targetId = event.sponsorSlug,
                 message = "${event.sponsorName} paid $$paid to the winners; $$refunded came back",
             ),
+            about,
         )
     }
 
@@ -705,6 +746,12 @@ class NotificationService(
             ).forEach(notificationRepository::delete)
     }
 
+    /**
+     * Nothing new while the thread's notice is still unread (EG-544): the run
+     * it announces is the same one, whether this is the next line of it or the
+     * same line heard again. The event names no message, so the notice itself
+     * is the check.
+     */
     @Transactional
     fun deliverDirectMessage(
         fromUser: User,
@@ -712,6 +759,17 @@ class NotificationService(
         conversationId: Long,
         preview: String,
     ) {
+        val announced =
+            notificationRepository
+                .findAllByToUserIdAndTypeAndTargetId(toUser.id!!, NotificationType.DIRECT_MESSAGE, conversationId.toString())
+                .any { !it.read }
+
+        if (announced) {
+            log.warn("Conversation {} is announced to {} already, unread; no second notice", conversationId, toUser.id)
+
+            return
+        }
+
         deliverInApp(
             Notification(
                 type = NotificationType.DIRECT_MESSAGE,
@@ -720,6 +778,7 @@ class NotificationService(
                 targetId = conversationId.toString(),
                 message = preview,
             ),
+            about = null,
         )
     }
 
@@ -727,13 +786,14 @@ class NotificationService(
     fun onAutoWithdrawalPaused(event: AutoWithdrawalPausedEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
 
-        self.deliverAutoWithdrawalPaused(user, event.failed)
+        self.deliverAutoWithdrawalPaused(user, event.failed, listOf(event.withdrawalId))
     }
 
     @Transactional
     fun deliverAutoWithdrawalPaused(
         user: User,
         failed: Boolean,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -741,6 +801,7 @@ class NotificationService(
                 toUser = user,
                 message = if (failed) "the on-chain send failed" else "it was rejected on review",
             ),
+            about,
         )
     }
 
@@ -755,7 +816,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
             }
 
-        self.sendFriendshipRequest(fromUser, toUser)
+        self.sendFriendshipRequest(fromUser, toUser, listOf(event.friendshipId))
     }
 
     @ApplicationModuleListener
@@ -771,7 +832,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.addresseeId} not found")
             }
 
-        self.sendFriendshipAccepted(addressee, requester)
+        self.sendFriendshipAccepted(addressee, requester, listOf(event.friendshipId))
     }
 
     @ApplicationModuleListener
@@ -787,7 +848,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.requesterId} not found")
             }
 
-        self.sendFriendshipDeclined(byUser, toUser)
+        self.sendFriendshipDeclined(byUser, toUser, listOf(event.friendshipId))
     }
 
     /**
@@ -810,7 +871,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.otherUserId} not found")
             }
 
-        self.sendFriendshipRemoved(byUser, toUser)
+        self.sendFriendshipRemoved(byUser, toUser, listOf(event.friendshipId))
     }
 
     @ApplicationModuleListener
@@ -824,7 +885,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.followeeId} not found")
             }
 
-        self.sendFollowed(fromUser, toUser)
+        self.sendFollowed(fromUser, toUser, listOf(event.followId))
     }
 
     /**
@@ -846,6 +907,7 @@ class NotificationService(
     fun sendFriendshipRequest(
         fromUser: User,
         toUser: User,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -853,6 +915,7 @@ class NotificationService(
                 fromUser = fromUser,
                 toUser = toUser,
             ),
+            about,
         )
     }
 
@@ -860,6 +923,7 @@ class NotificationService(
     fun sendFriendshipAccepted(
         byUser: User,
         toUser: User,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -867,6 +931,7 @@ class NotificationService(
                 fromUser = byUser,
                 toUser = toUser,
             ),
+            about,
         )
     }
 
@@ -874,6 +939,7 @@ class NotificationService(
     fun sendFriendshipRemoved(
         byUser: User,
         toUser: User,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -881,6 +947,7 @@ class NotificationService(
                 fromUser = byUser,
                 toUser = toUser,
             ),
+            about,
         )
     }
 
@@ -888,6 +955,7 @@ class NotificationService(
     fun sendFriendshipDeclined(
         byUser: User,
         toUser: User,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -895,6 +963,7 @@ class NotificationService(
                 fromUser = byUser,
                 toUser = toUser,
             ),
+            about,
         )
     }
 
@@ -902,6 +971,7 @@ class NotificationService(
     fun sendFollowed(
         byUser: User,
         toUser: User,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -909,6 +979,7 @@ class NotificationService(
                 fromUser = byUser,
                 toUser = toUser,
             ),
+            about,
         )
     }
 
@@ -919,7 +990,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
             }
 
-        self.sendTribunalVerdict(accused, event.guilty)
+        self.sendTribunalVerdict(accused, event.guilty, listOf(event.caseId))
     }
 
     /**
@@ -934,7 +1005,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
             }
 
-        self.sendTribunalAppealDecided(accused, event.overturned)
+        self.sendTribunalAppealDecided(accused, event.overturned, listOf(event.appealCaseId))
     }
 
     /** No `@Transactional` — `@ApplicationModuleListener` already implies REQUIRES_NEW. */
@@ -945,7 +1016,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.victimUserId} not found")
             }
 
-        self.sendFairPlayRefund(victim, event.gameId, event.amountUsd, event.ratingRestored)
+        self.sendFairPlayRefund(victim, event.gameId, event.amountUsd, event.ratingRestored, listOf(event.caseId, event.gameId))
     }
 
     @ApplicationModuleListener
@@ -953,7 +1024,7 @@ class NotificationService(
         event.reviewerUserIds.forEach { reviewerId ->
             val reviewer = userRepository.findById(reviewerId).orElse(null) ?: return@forEach
 
-            self.sendTribunalCaseOpened(reviewer)
+            self.sendTribunalCaseOpened(reviewer, listOf(event.caseId))
         }
     }
 
@@ -961,6 +1032,7 @@ class NotificationService(
     fun sendTribunalVerdict(
         toUser: User,
         guilty: Boolean,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -973,6 +1045,7 @@ class NotificationService(
                         "A Tribunal dismissed a case about you."
                     },
             ),
+            about,
         )
     }
 
@@ -980,6 +1053,7 @@ class NotificationService(
     fun sendTribunalAppealDecided(
         toUser: User,
         overturned: Boolean,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -992,6 +1066,7 @@ class NotificationService(
                         "Your appeal was reviewed by a fresh panel, and the original verdict stands."
                     },
             ),
+            about,
         )
     }
 
@@ -1001,6 +1076,7 @@ class NotificationService(
         gameId: String,
         amountUsd: java.math.BigDecimal,
         ratingRestored: Int?,
+        about: List<Any?>,
     ) {
         // "Credited back", never "corrected": rd, volatility, games played and
         // every game since are untouched — see RatingService.adjust.
@@ -1013,17 +1089,22 @@ class NotificationService(
                 targetId = gameId,
                 message = "A Tribunal confirmed cheating in one of your games — \$$amountUsd is back on your balance$rating.",
             ),
+            about,
         )
     }
 
     @Transactional
-    fun sendTribunalCaseOpened(toUser: User) {
+    fun sendTribunalCaseOpened(
+        toUser: User,
+        about: List<Any?>,
+    ) {
         deliverInApp(
             Notification(
                 type = NotificationType.TRIBUNAL_CASE_OPENED,
                 toUser = toUser,
                 message = "A new Tribunal case is awaiting your review.",
             ),
+            about,
         )
     }
 
@@ -1045,6 +1126,7 @@ class NotificationService(
     fun sendGameDeclined(
         byUser: User,
         game: LobbyGame,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -1053,6 +1135,7 @@ class NotificationService(
                 toUser = game.creator,
                 lobbyGame = game,
             ),
+            about,
         )
     }
 
@@ -1060,6 +1143,7 @@ class NotificationService(
     fun sendGameAccepted(
         byUser: User,
         game: LobbyGame,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -1068,6 +1152,7 @@ class NotificationService(
                 toUser = game.creator,
                 lobbyGame = game,
             ),
+            about,
         )
     }
 
@@ -1075,6 +1160,7 @@ class NotificationService(
     fun sendInviteToGame(
         toUser: User,
         game: LobbyGame,
+        about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
@@ -1083,6 +1169,7 @@ class NotificationService(
                 toUser = toUser,
                 lobbyGame = game,
             ),
+            about,
         )
     }
 
@@ -1093,8 +1180,29 @@ class NotificationService(
      * bell nor is re-pushed on reconnect. The **Email** toggle is independent.
      * Types with no category ([NotificationType.category] == null) always
      * deliver in-app and never email.
+     *
+     * Once per notice (EG-544). [about] is what makes the notice that notice
+     * -- a friend request's row, a deposit's id, a round -- and with its type
+     * and recipient it keys the delivery in [NotificationDeliveries], before
+     * anything goes out: a listener heard again finds the key taken and
+     * delivers nothing, neither row nor e-mail nor push. A null in [about] is
+     * a publication stored before its event carried the id; nothing else in
+     * it tells a repeat from the next notice of the kind, so it is delivered
+     * without the check, with a WARN. [about] itself is null only where the
+     * caller has a check of its own.
+     *
+     * The device push goes out once the transaction has committed: it cannot
+     * be taken back, and one sent before a rollback was sent again by the
+     * retry.
      */
-    private fun deliverInApp(notification: Notification) {
+    private fun deliverInApp(
+        notification: Notification,
+        about: List<Any?>?,
+    ) {
+        if (about != null && !isFirstDelivery(notification, about)) {
+            return
+        }
+
         val category = notification.type.category
 
         if (category != null) {
@@ -1123,8 +1231,57 @@ class NotificationService(
         // apps. The client dedups by id, so a doubly-delivered notification is
         // harmless.
         val (title, body) = pushCopyFor(saved)
+        val push = pushService.prepare(saved.toUser.id!!, dto, title, body) ?: return
 
-        pushService.sendToUser(saved.toUser.id!!, dto, title, body)
+        afterCommit { pushService.send(push) }
+    }
+
+    private fun isFirstDelivery(
+        notification: Notification,
+        about: List<Any?>,
+    ): Boolean {
+        val recipientId = notification.toUser.id
+
+        if (about.any { it == null }) {
+            log.warn(
+                "A {} to {} names nothing to tell a repeat by (published before EG-544); delivered without the repeat check",
+                notification.type,
+                recipientId,
+            )
+
+            return true
+        }
+
+        val key = (listOf(notification.type.name, recipientId) + about).joinToString(":")
+
+        if (notificationDeliveries.claim(key)) {
+            return true
+        }
+
+        log.warn("Notification {} was delivered already; the repeat delivers nothing", key)
+
+        return false
+    }
+
+    /**
+     * Runs [action] once the surrounding transaction commits, and never if it
+     * rolls back; outside a transaction, at once. On completion rather than in
+     * `afterCommit`, as `GameService` does it.
+     */
+    private fun afterCommit(action: () -> Unit) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action()
+
+            return
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCompletion(status: Int) {
+                    if (status == TransactionSynchronization.STATUS_COMMITTED) action()
+                }
+            },
+        )
     }
 
     /**

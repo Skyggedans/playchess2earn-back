@@ -148,6 +148,7 @@ class NotificationServiceTest {
             BigDecimal("42.50"),
             autoApproved = false,
             withdrawalId = 88,
+            about = listOf(88L),
         )
 
         val saved = savedNotification()
@@ -166,6 +167,7 @@ class NotificationServiceTest {
             BigDecimal("42.50"),
             autoApproved = true,
             withdrawalId = 88,
+            about = listOf(88L),
         )
 
         val saved = savedNotification()
@@ -178,10 +180,10 @@ class NotificationServiceTest {
     fun `push on persists, pushes over STOMP and to devices, and sends no email`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(friendsSocial(7, push = true, email = false))
 
-        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"))
+        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"), listOf(41L))
 
         verify(notificationRepository).saveAndFlush(nn(any(Notification::class.java)))
-        verify(pushService).sendToUser(eq(7L), nn(any(StompNotificationDto::class.java)), anyString(), anyString())
+        verify(pushService).prepare(eq(7L), nn(any(StompNotificationDto::class.java)), anyString(), anyString())
 
         val events = publishedEvents()
 
@@ -193,7 +195,7 @@ class NotificationServiceTest {
     fun `push off suppresses the in-app notification entirely`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(friendsSocial(7, push = false, email = false))
 
-        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"))
+        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"), listOf(41L))
 
         verify(notificationRepository, never()).saveAndFlush(nn(any(Notification::class.java)))
         verify(eventPublisher, never()).publishEvent(nn(any()))
@@ -204,7 +206,7 @@ class NotificationServiceTest {
     fun `email on sends an email independently of a muted push channel`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(friendsSocial(7, push = false, email = true))
 
-        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"))
+        service.sendFriendshipRequest(user(3, "alice"), user(7, "bob"), listOf(41L))
 
         // Push muted: no persistence, no STOMP, no device push...
         verify(notificationRepository, never()).saveAndFlush(nn(any(Notification::class.java)))
@@ -304,7 +306,7 @@ class NotificationServiceTest {
         given(notificationRepository.findAllByLobbyGameIdAndType("g1", NotificationType.YOUR_MOVE))
             .willReturn(listOf(stale))
 
-        service.deliverYourMove(bob, alice, game)
+        service.deliverYourMove(bob, alice, game, listOf("g1", 1, 2))
 
         verify(notificationRepository).delete(stale)
         assertThat(savedNotification().type).isEqualTo(NotificationType.YOUR_MOVE)
@@ -325,7 +327,7 @@ class NotificationServiceTest {
         given(notificationRepository.findAllByLobbyGameIdAndType("g1", NotificationType.YOUR_MOVE))
             .willReturn(listOf(theirs))
 
-        service.deliverYourMove(bob, alice, game)
+        service.deliverYourMove(bob, alice, game, listOf("g1", 1, 2))
 
         verify(notificationRepository, never()).delete(theirs)
     }
@@ -339,6 +341,7 @@ class NotificationServiceTest {
             lobbyGame = lobbyGame("g1"),
             type = NotificationType.GAME_STAKE_WON,
             amount = BigDecimal("10.00").subtract(BigDecimal("1.00")),
+            about = listOf("g1", 1),
         )
 
         assertThat(savedNotification().message).isEqualTo("+$9.00")
@@ -353,6 +356,7 @@ class NotificationServiceTest {
             lobbyGame = lobbyGame("g1"),
             type = NotificationType.GAME_STAKE_LOST,
             amount = BigDecimal("10.00").negate(),
+            about = listOf("g1", 1),
         )
 
         assertThat(savedNotification().message).isEqualTo("-$10.00")
@@ -384,7 +388,7 @@ class NotificationServiceTest {
     fun `a credited deposit names the amount, token and network`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
 
-        service.deliverDepositCredited(user(7, "bob"), BigDecimal("50.00"), "USDT", "TRON")
+        service.deliverDepositCredited(user(7, "bob"), BigDecimal("50.00"), "USDT", "TRON", listOf(5L))
 
         assertThat(savedNotification().message).isEqualTo("+$50.00 · USDT TRON")
     }
@@ -397,7 +401,7 @@ class NotificationServiceTest {
         // starts.
         given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
 
-        service.deliverTournamentStarting(user(7, "bob"), "t9", "Saturday Blitz Arena", 10)
+        service.deliverTournamentStarting(user(7, "bob"), "t9", "Saturday Blitz Arena", 10, listOf("t9", 10L))
 
         val saved = savedNotification()
 
@@ -410,7 +414,7 @@ class NotificationServiceTest {
     fun `a prize notification carries the tournament id too`() {
         given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
 
-        service.deliverTournamentPrizeWon(user(7, "bob"), "t9", "Saturday Blitz Arena", 2)
+        service.deliverTournamentPrizeWon(user(7, "bob"), "t9", "Saturday Blitz Arena", 2, listOf("t9"))
 
         assertThat(linkFor(savedNotification())).isEqualTo("/tournament/t9")
     }
@@ -461,7 +465,7 @@ class NotificationServiceTest {
 
         service.onYourMove(YourMoveEvent(userId = 7, lobbyGameId = "g1", fromUserId = 3))
 
-        verify(self).deliverYourMove(nn(board.whitePlayer), nn(board.blackPlayer), board)
+        verify(self).deliverYourMove(nn(board.whitePlayer), nn(board.blackPlayer), board, listOf("g1", null, null))
     }
 
     @Test

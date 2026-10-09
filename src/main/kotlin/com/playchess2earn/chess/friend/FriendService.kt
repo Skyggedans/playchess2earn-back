@@ -122,9 +122,9 @@ class FriendService(
             throw ApiException(HttpStatus.CONFLICT, "Already friends or request pending")
         }
 
-        friendRepository.save(Friendship(requester = viewer, addressee = target))
+        val requested = friendRepository.save(Friendship(requester = viewer, addressee = target))
 
-        eventPublisher.publishEvent(FriendshipRequestedEvent(viewer.id!!, targetId))
+        eventPublisher.publishEvent(FriendshipRequestedEvent(viewer.id!!, targetId, requested.id))
     }
 
     /**
@@ -138,7 +138,7 @@ class FriendService(
         val accepted = friendRepository.acceptPending(edge.id!!) > 0
 
         if (accepted) {
-            eventPublisher.publishEvent(FriendshipRequestAcceptedEvent(requesterId, viewer.id!!))
+            eventPublisher.publishEvent(FriendshipRequestAcceptedEvent(requesterId, viewer.id!!, edge.id))
         }
 
         return accepted
@@ -149,7 +149,7 @@ class FriendService(
         val edge = pendingRequestTo(viewer.id!!, requesterId)
 
         friendRepository.delete(edge)
-        eventPublisher.publishEvent(FriendshipRequestDeclinedEvent(requesterId, viewer.id!!))
+        eventPublisher.publishEvent(FriendshipRequestDeclinedEvent(requesterId, viewer.id!!, edge.id))
     }
 
     /**
@@ -179,7 +179,7 @@ class FriendService(
             ?: throw ApiException(HttpStatus.NOT_FOUND, "Not friends")
 
         friendRepository.delete(edge)
-        eventPublisher.publishEvent(FriendshipRemovedEvent(viewer.id!!, otherId))
+        eventPublisher.publishEvent(FriendshipRemovedEvent(viewer.id!!, otherId, edge.id))
     }
 
     /** The pending edge where [requesterId] asked to befriend [viewerId]. */

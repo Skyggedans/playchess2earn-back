@@ -35,9 +35,9 @@ class FollowService(
             return
         }
 
-        followRepository.save(Follow(follower = viewer, followee = target))
+        val follow = followRepository.save(Follow(follower = viewer, followee = target))
 
-        eventPublisher.publishEvent(FollowedEvent(viewer.id!!, targetId))
+        eventPublisher.publishEvent(FollowedEvent(viewer.id!!, targetId, follow.id))
     }
 
     /** [viewer] stops following [targetId]. Idempotent: a no-op if not following. */

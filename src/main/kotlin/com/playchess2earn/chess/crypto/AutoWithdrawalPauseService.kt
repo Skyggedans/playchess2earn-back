@@ -44,6 +44,8 @@ class AutoWithdrawalPauseService(
 
         cryptoAutoWithdrawalRepository.disableForUser(withdrawal.user.id!!)
 
-        eventPublisher.publishEvent(AutoWithdrawalPausedEvent(userId = withdrawal.user.id!!, failed = failed))
+        eventPublisher.publishEvent(
+            AutoWithdrawalPausedEvent(userId = withdrawal.user.id!!, failed = failed, withdrawalId = withdrawal.id),
+        )
     }
 }

@@ -1003,7 +1003,7 @@ class GameService(
         val toPlayId = toPlay?.id ?: return
         val justMovedId = justMoved?.id ?: return
 
-        eventPublisher.publishEvent(YourMoveEvent(toPlayId, game.id, justMovedId))
+        eventPublisher.publishEvent(YourMoveEvent(toPlayId, game.id, justMovedId, game.currentRoundNumber, game.moves.size))
     }
 
     @Transactional
@@ -2457,6 +2457,7 @@ class GameService(
                 stake = payout.stake,
                 rake = payout.rake,
                 isDraw = winnerUserId == null,
+                roundNumber = game.currentRoundNumber,
             ),
         )
     }

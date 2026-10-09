@@ -59,7 +59,7 @@ class ResponsibleNoticesLiveTest {
         notifications.runner.run { context ->
             scheduleOver(context).announce()
 
-            verify(notifications.self).deliverResponsibleLimitRaised(PLAYER, "DEPOSIT_DAILY", BigDecimal("1000"))
+            verify(notifications.self).deliverResponsibleLimitRaised(PLAYER, "DEPOSIT_DAILY", BigDecimal("1000"), listOf(1L))
             assertThat(context.getBean(InMemoryOutbox::class.java).findIncompletePublications())
                 .`as`("publications left for the resubmission job")
                 .isEmpty()
@@ -80,7 +80,7 @@ class ResponsibleNoticesLiveTest {
         notifications.runner.run { context ->
             scheduleOver(context).announce()
 
-            verify(notifications.self).deliverResponsibleBreakEnded(PLAYER)
+            verify(notifications.self).deliverResponsibleBreakEnded(PLAYER, listOf(1L))
             assertThat(context.getBean(InMemoryOutbox::class.java).findIncompletePublications())
                 .`as`("publications left for the resubmission job")
                 .isEmpty()

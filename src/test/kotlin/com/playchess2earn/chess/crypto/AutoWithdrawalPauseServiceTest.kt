@@ -50,7 +50,7 @@ class AutoWithdrawalPauseServiceTest {
         service.pauseIfAutoFiled(withdrawal(filedByAutoWithdrawal = true), failed = false)
 
         verify(cryptoAutoWithdrawalRepository).disableForUser(1L)
-        verify(eventPublisher).publishEvent(AutoWithdrawalPausedEvent(userId = 1L, failed = false))
+        verify(eventPublisher).publishEvent(AutoWithdrawalPausedEvent(userId = 1L, failed = false, withdrawalId = 1L))
     }
 
     @Test
@@ -58,7 +58,7 @@ class AutoWithdrawalPauseServiceTest {
         service.pauseIfAutoFiled(withdrawal(filedByAutoWithdrawal = true), failed = true)
 
         verify(cryptoAutoWithdrawalRepository).disableForUser(1L)
-        verify(eventPublisher).publishEvent(AutoWithdrawalPausedEvent(userId = 1L, failed = true))
+        verify(eventPublisher).publishEvent(AutoWithdrawalPausedEvent(userId = 1L, failed = true, withdrawalId = 1L))
     }
 
     @Test

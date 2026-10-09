@@ -270,18 +270,19 @@ class SponsorService(
             throw ApiException(HttpStatus.CONFLICT, "${invitee.nickname} is already on this brand")
         }
 
-        sponsorMemberRepository.save(
-            SponsorMember(
-                sponsor = sponsor,
-                user = invitee,
-                role = role,
-                isBilling = false,
-                invitedByUserId = userId,
-                // Accepted on the spot. An invitation the invitee has to accept
-                // is a notification flow, and it lands with the rest of them.
-                acceptedAt = Date(),
-            ),
-        )
+        val member =
+            sponsorMemberRepository.save(
+                SponsorMember(
+                    sponsor = sponsor,
+                    user = invitee,
+                    role = role,
+                    isBilling = false,
+                    invitedByUserId = userId,
+                    // Accepted on the spot. An invitation the invitee has to accept
+                    // is a notification flow, and it lands with the rest of them.
+                    acceptedAt = Date(),
+                ),
+            )
 
         audit(sponsorId, userId, SponsorAuditEvent.MEMBER_ADDED, "${invitee.nickname} as ${role.name}")
 
@@ -295,6 +296,7 @@ class SponsorService(
                 sponsorName = sponsor.name,
                 invitedByUserId = userId,
                 role = role.name,
+                memberId = member.id,
             ),
         )
 

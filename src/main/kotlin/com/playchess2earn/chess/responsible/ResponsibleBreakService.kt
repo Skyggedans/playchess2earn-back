@@ -197,7 +197,7 @@ class ResponsibleBreakService(
 
         val marked = responsibleBreakRepository.save(standing.copy(endedNotifiedAt = Date()))
 
-        eventPublisher.publishEvent(ResponsibleBreakEndedEvent(userId = marked.userId))
+        eventPublisher.publishEvent(ResponsibleBreakEndedEvent(userId = marked.userId, breakId = marked.id))
 
         return marked
     }

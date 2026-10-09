@@ -207,7 +207,12 @@ class ResponsibleLimitsService(
         val applied = responsibleLimitChangeRepository.save(change.copy(appliedAt = at))
 
         eventPublisher.publishEvent(
-            ResponsibleLimitRaiseAppliedEvent(userId = applied.userId, field = applied.field.name, toUsd = applied.toUsd),
+            ResponsibleLimitRaiseAppliedEvent(
+                userId = applied.userId,
+                field = applied.field.name,
+                toUsd = applied.toUsd,
+                changeId = applied.id,
+            ),
         )
 
         return applied

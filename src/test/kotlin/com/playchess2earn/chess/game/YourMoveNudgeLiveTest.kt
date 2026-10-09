@@ -99,7 +99,7 @@ class YourMoveNudgeLiveTest {
                 StompGameMoveDto(fromSquare = "g1", toSquare = "f3", uci = "g1f3", time = 0L, number = 3),
             )
 
-            verify(notifications.self).deliverYourMove(BOB, ALICE, LOBBY)
+            verify(notifications.self).deliverYourMove(BOB, ALICE, LOBBY, listOf(GAME, 1, 3))
             assertThat(outbox.created).`as`("the nudge's publication").hasSize(1)
             assertThat(outbox.findIncompletePublications()).`as`("publications left for the resubmission job").isEmpty()
         }

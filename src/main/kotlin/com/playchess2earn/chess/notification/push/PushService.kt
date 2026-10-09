@@ -14,8 +14,13 @@ import org.springframework.web.client.RestClient
  * service, which fans out to FCM (Android/web/iOS-via-FCM) and, if configured,
  * APNs. STOMP already delivers to a foregrounded client; this reaches
  * backgrounded/closed apps. Fail-soft: a gorush outage must never break the
- * notification transaction. A no-op when `gorush.url` is unset (local/dev) or
- * the recipient has no registered devices.
+ * notification transaction. Nothing is sent when `gorush.url` is unset
+ * (local/dev) or the recipient has no registered devices.
+ *
+ * Two steps (EG-544): [prepare] reads the devices inside the caller's
+ * transaction, [send] posts once it has committed. A push cannot be taken
+ * back, so one sent from inside a transaction that then rolled back stayed
+ * sent, and the retry pushed again.
  */
 @Service
 class PushService(
@@ -27,15 +32,16 @@ class PushService(
     private val log = LoggerFactory.getLogger(PushService::class.java)
     private val restClient = RestClient.create()
 
-    fun sendToUser(userId: Long, notification: StompNotificationDto, title: String, body: String) {
+    /** The push [send] will make to [userId], or null when there is none to make. */
+    fun prepare(userId: Long, notification: StompNotificationDto, title: String, body: String): Push? {
         if (gorushUrl.isBlank()) {
-            return
+            return null
         }
 
         val tokens = deviceTokenRepository.findByUserId(userId)
 
         if (tokens.isEmpty()) {
-            return
+            return null
         }
 
         // FCM data values must be strings, and the payload has nested objects
@@ -55,21 +61,32 @@ class PushService(
                 )
             }
 
+        return Push(userId, GorushRequest(messages))
+    }
+
+    /** Posts [push] to gorush. A failure is logged, never thrown. */
+    fun send(push: Push) {
         try {
             restClient.post()
                 .uri("$gorushUrl/api/push")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(GorushRequest(messages))
+                .body(push.request)
                 .retrieve()
                 .toBodilessEntity()
         } catch (e: Exception) {
-            log.warn("gorush push failed for user {}: {}", userId, e.message)
+            log.warn("gorush push failed for user {}: {}", push.userId, e.message)
         }
     }
 
-    private data class GorushRequest(val notifications: List<GorushMessage>)
+    /** One push to every device of [userId]. */
+    class Push internal constructor(
+        val userId: Long,
+        internal val request: GorushRequest,
+    )
 
-    private data class GorushMessage(
+    internal data class GorushRequest(val notifications: List<GorushMessage>)
+
+    internal data class GorushMessage(
         val tokens: List<String>,
         val platform: Int,
         val title: String,

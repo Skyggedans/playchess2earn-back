@@ -256,7 +256,7 @@ class KycServiceTest {
 
         service.approve(7L, 9L)
 
-        verify(eventPublisher).publishEvent(KycDecidedEvent(userId = 1L, isApproved = true))
+        verify(eventPublisher).publishEvent(KycDecidedEvent(userId = 1L, isApproved = true, verificationId = 7L))
     }
 
     @Test

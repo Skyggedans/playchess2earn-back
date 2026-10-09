@@ -53,6 +53,7 @@ class CryptoBalanceService(
                 amountUsd = creditUsd,
                 token = deposit.token.name,
                 network = deposit.network.name,
+                depositId = deposit.id,
             ),
         )
     }
