@@ -44,3 +44,25 @@ groups:
             "lost on time … a frozen client?" in the pc2e log names it; then
             GET /game/{id} and, for the same player, the desync reports at
             GET /admin/client-errors?kind=REALTIME.
+
+  - name: pc2e-scheduling
+    rules:
+      # Every thread of a replica's realtime scheduler busy for half a minute
+      # (EG-520): the 1 s game sweeps -- flags, first-move voids, disconnect
+      # forfeits -- and the arena's ticks wait behind whatever holds them.
+      # Its jobs take milliseconds; one that does not belongs on the shared
+      # pool (ScheduledJobPlacementTest). A thread dump names it:
+      # `docker exec <replica> sh -c 'kill -3 1'`, then the "rt-" threads in
+      # `docker logs`. Both gauges come from Boot's executor metrics, by bean.
+      - alert: RealtimeSchedulerSaturated
+        expr: executor_active_threads{name="realtimeScheduler"} >= executor_pool_size_threads{name="realtimeScheduler"}
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Every realtime scheduler thread on {{ $labels.instance }} is busy"
+          description: >-
+            The game sweeps on {{ $labels.instance }} are waiting for a thread:
+            flags, first-move voids and disconnect forfeits run late until one
+            frees up. Take a thread dump of the replica and look at the "rt-"
+            threads for the job that holds them.
