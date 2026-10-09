@@ -349,6 +349,14 @@ services:
       - ANALYSIS_RECOVERY_RATE
       - ANALYSIS_RECOVERY_BATCH
       - ANALYSIS_RECOVERY_CLAIM_GRACE
+      # Resubmitting the event publications a listener left incomplete
+      # (EG-510): one replica per pass, after boot and with the broker up,
+      # publications older than OLDER_THAN, at most BATCH or the async pool's
+      # free room; dead (kept for /admin/event-publications) after MAX_ATTEMPTS.
+      - EVENTS_RESUBMISSION_RATE
+      - EVENTS_RESUBMISSION_OLDER_THAN
+      - EVENTS_RESUBMISSION_BATCH
+      - EVENTS_RESUBMISSION_MAX_ATTEMPTS
       # Observability. application.yml hard-codes Spring Security at DEBUG and
       # OAuth2 at TRACE; an OS variable outranks that. Structured logging is
       # Boot's own (ecs | logstash | gelf).
