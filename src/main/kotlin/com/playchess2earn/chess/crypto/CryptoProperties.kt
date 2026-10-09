@@ -65,6 +65,10 @@ data class CryptoProperties(
          */
         val explorerTxUrl: String = "",
         val tokens: Tokens = Tokens(),
+        /**
+         * Connect and read timeout of each TronGrid call (EG-520). ETH's
+         * JSON-RPC client keeps OkHttp's own 10 s timeouts.
+         */
         val requestTimeout: Duration = Duration.ofSeconds(10),
     )
 
