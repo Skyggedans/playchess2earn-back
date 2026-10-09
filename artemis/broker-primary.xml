@@ -56,8 +56,22 @@
 
       <acceptors>
          <!-- Same multi-protocol acceptor as the stock image, with the /queue and
-              /topic prefixes so STOMP SUBSCRIBE to /topic/** is pub/sub (fan-out). -->
-         <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;anycastPrefix=/queue/;multicastPrefix=/topic/;supportAdvisory=false;suppressInternalManagementObjects=false</acceptor>
+              /topic prefixes so STOMP SUBSCRIBE to /topic/** is pub/sub (fan-out).
+
+              Every STOMP connection lives through 180 s of silence (EG-512). The
+              relay's connection for a client socket carries only its SUBSCRIBEs
+              and heart-beats (moves go to /app), and a hidden browser tab
+              heart-beats once a minute; at the default (2 x the client's 15 s,
+              60 s without heart-beats) the broker closed active players' sessions
+              and armed their disconnect grace. A heart-beating client's TTL is its
+              interval x heartBeatToConnectionTtlModifier, clamped to
+              connectionTtlMin/Max, and the broker then asks it for a ping every
+              TTL / modifier: 12 keeps the web client's 15 s. connectionTtl is for
+              clients without heart-beats. connection-ttl-override would reach
+              neither. CORE (the replication link) ignores all four. A closed tab
+              still frees its connection at once (DISCONNECT through the relay);
+              only a client that vanished without closing it waits out the TTL. -->
+         <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;anycastPrefix=/queue/;multicastPrefix=/topic/;supportAdvisory=false;suppressInternalManagementObjects=false;connectionTtl=180000;connectionTtlMin=180000;connectionTtlMax=180000;heartBeatToConnectionTtlModifier=12</acceptor>
       </acceptors>
 
       <!-- No destination of ours is a pattern: a client SUBSCRIBE to /topic/#

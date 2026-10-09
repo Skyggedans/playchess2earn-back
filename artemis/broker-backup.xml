@@ -55,7 +55,8 @@
       </cluster-connections>
 
       <acceptors>
-         <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;anycastPrefix=/queue/;multicastPrefix=/topic/;supportAdvisory=false;suppressInternalManagementObjects=false</acceptor>
+         <!-- Must match the primary's acceptor: 180 s STOMP TTL (EG-512). -->
+         <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;anycastPrefix=/queue/;multicastPrefix=/topic/;supportAdvisory=false;suppressInternalManagementObjects=false;connectionTtl=180000;connectionTtlMin=180000;connectionTtlMax=180000;heartBeatToConnectionTtlModifier=12</acceptor>
       </acceptors>
 
       <!-- No destination of ours is a pattern: a client SUBSCRIBE to /topic/#
