@@ -369,13 +369,12 @@ class NotificationService(
     /**
      * Whether it is still [user]'s move on [lobbyGameId] (EG-510).
      *
-     * A nudge arrives late: `GameService.move` publishes it after the move's
-     * transaction has committed, Spring skips a module listener when no
-     * transaction is running, and Modulith keeps the publication, so only the
-     * resubmission job delivers it -- five minutes or more after the move.
-     * By then the player may have moved or the game be over, and the nudge
-     * would say the opposite of the board (the owner's decision, 2026-10-09:
-     * no effect, a WARN).
+     * A nudge is heard as the move commits (EG-547), but it can come again:
+     * a replica that stops between the delivery and Modulith marking it done
+     * leaves the publication to the resubmission job, five minutes or more
+     * later. By then the player may have moved or the game be over, and the
+     * nudge would say the opposite of the board (the owner's decision,
+     * 2026-10-09: no effect, a WARN).
      */
     private fun isOnMove(
         lobbyGameId: String,

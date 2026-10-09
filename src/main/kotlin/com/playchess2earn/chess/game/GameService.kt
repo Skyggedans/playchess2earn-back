@@ -972,7 +972,6 @@ class GameService(
 
         publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
         publishEvaluationEvent(outcome.updatedGame, outcome.updatedGame.lastMove?.number)
-        publishYourMove(outcome.updatedGame, outcome.nextMoveSide)
         runningGamesService.updateCachesAndSend(outcome.updatedGame)
     }
 
@@ -984,6 +983,13 @@ class GameService(
      * every few seconds, for nothing. `GameTimeLimit.UNLIMITED` is exactly what
      * `SpeedClassifier` calls CORRESPONDENCE: the board nobody is watching,
      * where the move can otherwise sit unnoticed for a day.
+     *
+     * Published inside [persistMove]'s transaction, from the state it saves
+     * (EG-547). Its listener is a module listener, which Spring skips when no
+     * transaction runs while Modulith keeps the publication: published after
+     * the commit, the nudge waited five minutes or more for the resubmission
+     * job. Inside, it is heard as the move commits, and is gone with a move
+     * that rolls back.
      */
     private fun publishYourMove(
         game: Game,
@@ -1197,6 +1203,8 @@ class GameService(
                 }
 
         val gameDto = self.saveGame(updatedGame)
+
+        publishYourMove(updatedGame, nextMoveSide)
 
         return MoveOutcome(updatedGame, gameDto, lichessGame, nextMoveSide)
     }

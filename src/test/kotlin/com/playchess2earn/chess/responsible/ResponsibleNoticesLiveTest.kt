@@ -92,10 +92,9 @@ class ResponsibleNoticesLiveTest {
 
         return ResponsibleSchedule(
             responsibleLimitsService =
-                transactional(ResponsibleLimitsService(FakeResponsibleLimitsRepository(), changes, properties), NoTransactions()),
+                transactional(ResponsibleLimitsService(FakeResponsibleLimitsRepository(), changes, properties, events), NoTransactions()),
             responsibleBreakService = transactional(ResponsibleBreakService(breaks, properties, events), NoTransactions()),
             responsibleLimitChangeRepository = changes,
-            eventPublisher = events,
         )
     }
 

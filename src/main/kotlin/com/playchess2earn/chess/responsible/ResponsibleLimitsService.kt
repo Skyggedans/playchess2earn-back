@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.responsible
 
+import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -37,6 +39,7 @@ class ResponsibleLimitsService(
     private val responsibleLimitsRepository: ResponsibleLimitsRepository,
     private val responsibleLimitChangeRepository: ResponsibleLimitChangeRepository,
     private val responsibleProperties: ResponsibleProperties,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     /** The row, created with every cap at "No limit" the first time it is asked for. */
     @Transactional
@@ -182,7 +185,14 @@ class ResponsibleLimitsService(
         return due.map { responsibleLimitChangeRepository.save(it.copy(appliedAt = at)) }
     }
 
-    /** Applies one due raise by id — the schedule's per-row transaction. */
+    /**
+     * Applies one due raise by id — the schedule's per-row transaction — and
+     * tells the player in the same one (EG-547). The notice's listener is a
+     * module listener, which hears nothing published outside a transaction:
+     * published after this one, it waited for the resubmission job. Inside,
+     * the raise and its notice commit together.
+     */
+    @IgnorableReturnValue
     @Transactional
     fun materialize(changeId: Long, now: Instant = Instant.now()): ResponsibleLimitChange? {
         val at = Date.from(now)
@@ -194,7 +204,13 @@ class ResponsibleLimitsService(
             limitsFor(change.userId).withCap(change.field, change.toUsd, change.effectiveAt),
         )
 
-        return responsibleLimitChangeRepository.save(change.copy(appliedAt = at))
+        val applied = responsibleLimitChangeRepository.save(change.copy(appliedAt = at))
+
+        eventPublisher.publishEvent(
+            ResponsibleLimitRaiseAppliedEvent(userId = applied.userId, field = applied.field.name, toUsd = applied.toUsd),
+        )
+
+        return applied
     }
 
     private fun requireOnLadder(field: ResponsibleLimitField, capUsd: BigDecimal?) {

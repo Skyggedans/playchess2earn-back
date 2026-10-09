@@ -1,10 +1,7 @@
 package com.playchess2earn.chess.responsible
 
-import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
-import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
-import org.springframework.context.ApplicationEventPublisher
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.util.Date
@@ -19,14 +16,16 @@ import java.util.Date
  * and tidy the row.
  *
  * Orchestration only, one transaction and one try/catch per row, in the shape
- * `ReferralPayoutSchedule` established.
+ * `ReferralPayoutSchedule` established. Each notice is published by the
+ * service, inside the row's transaction (EG-547): its listener is a module
+ * listener, and one published here, after the commit, was heard only when the
+ * resubmission job picked it up.
  */
 @Component
 class ResponsibleSchedule(
     private val responsibleLimitsService: ResponsibleLimitsService,
     private val responsibleBreakService: ResponsibleBreakService,
     private val responsibleLimitChangeRepository: ResponsibleLimitChangeRepository,
-    private val eventPublisher: ApplicationEventPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -37,15 +36,7 @@ class ResponsibleSchedule(
 
         responsibleLimitChangeRepository.findDueIds(now).forEach { changeId ->
             try {
-                val applied = responsibleLimitsService.materialize(changeId) ?: return@forEach
-
-                eventPublisher.publishEvent(
-                    ResponsibleLimitRaiseAppliedEvent(
-                        userId = applied.userId,
-                        field = applied.field.name,
-                        toUsd = applied.toUsd,
-                    ),
-                )
+                responsibleLimitsService.materialize(changeId)
             } catch (e: Exception) {
                 log.warn("Limit raise {} could not be applied: {}", changeId, e.message)
             }
@@ -53,9 +44,7 @@ class ResponsibleSchedule(
 
         responsibleBreakService.endedTimeoutIds(now).forEach { breakId ->
             try {
-                val ended = responsibleBreakService.markEndedNotified(breakId) ?: return@forEach
-
-                eventPublisher.publishEvent(ResponsibleBreakEndedEvent(userId = ended.userId))
+                responsibleBreakService.markEndedNotified(breakId)
             } catch (e: Exception) {
                 log.warn("Timeout {} could not be announced: {}", breakId, e.message)
             }

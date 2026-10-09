@@ -416,11 +416,11 @@ class NotificationServiceTest {
 
     // ---- a your-move nudge that comes late (EG-510) ---------------------
     //
-    // YourMoveEvent is published after the move's transaction, so Spring skips
-    // the listener and only a resubmission delivers it -- minutes late. By
-    // then the player may have moved, or the game be over: a nudge then says
-    // the opposite of the board (the owner's decision, 2026-10-09: no effect,
-    // a WARN).
+    // YourMoveEvent is heard as the move commits (EG-547), but a replica that
+    // stops before Modulith marks the delivery done leaves it to a
+    // resubmission -- minutes late. By then the player may have moved, or the
+    // game be over: a nudge then says the opposite of the board (the owner's
+    // decision, 2026-10-09: no effect, a WARN).
 
     /** Bob is white on board g1 against alice, the game [status] with [onMove] to play. */
     private fun board(

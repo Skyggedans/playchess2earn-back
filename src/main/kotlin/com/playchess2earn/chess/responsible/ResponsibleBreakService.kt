@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.responsible
 
+import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
 import com.playchess2earn.chess.shared.event.SelfExclusionStartedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.responsible.ResponsibleBreakKind
@@ -182,13 +183,23 @@ class ResponsibleBreakService(
         )
     }
 
+    /**
+     * Marks an ended timeout announced, once, and tells the player in the
+     * same transaction (EG-547): the notice's listener is a module listener,
+     * which hears nothing published outside one.
+     */
+    @IgnorableReturnValue
     @Transactional
     fun markEndedNotified(breakId: Long): ResponsibleBreak? {
         val standing = responsibleBreakRepository.findById(breakId).orElse(null) ?: return null
 
         if (standing.endedNotifiedAt != null) return null
 
-        return responsibleBreakRepository.save(standing.copy(endedNotifiedAt = Date()))
+        val marked = responsibleBreakRepository.save(standing.copy(endedNotifiedAt = Date()))
+
+        eventPublisher.publishEvent(ResponsibleBreakEndedEvent(userId = marked.userId))
+
+        return marked
     }
 
     fun endedTimeoutIds(now: Date = Date()): List<Long> =

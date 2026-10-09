@@ -52,7 +52,13 @@ class ResponsibleEnforcementServiceTest {
     private val properties = ResponsibleProperties()
 
     private val usageService = ResponsibleUsageService(ledger)
-    private val limitsService = ResponsibleLimitsService(limitsRepository, changeRepository, properties)
+    private val limitsService =
+        ResponsibleLimitsService(
+            limitsRepository,
+            changeRepository,
+            properties,
+            mock(ApplicationEventPublisher::class.java),
+        )
     private val breakService = ResponsibleBreakService(
         breakRepository,
         properties,

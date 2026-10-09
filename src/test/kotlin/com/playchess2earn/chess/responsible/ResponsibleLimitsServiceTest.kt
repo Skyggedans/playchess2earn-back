@@ -4,6 +4,8 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
+import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -18,7 +20,13 @@ class ResponsibleLimitsServiceTest {
     private val changeRepository = FakeResponsibleLimitChangeRepository()
     private val properties = ResponsibleProperties()
 
-    private val service = ResponsibleLimitsService(limitsRepository, changeRepository, properties)
+    private val service =
+        ResponsibleLimitsService(
+            limitsRepository,
+            changeRepository,
+            properties,
+            mock(ApplicationEventPublisher::class.java),
+        )
 
     private val userId = 7L
     private val deposit = ResponsibleLimitField.DEPOSIT_DAILY
