@@ -55,12 +55,13 @@ class LiveKitListenersOffThreadTest {
     private val entered = CountDownLatch(1)
 
     /** LiveKit as a wedged server: every call waits for the test to answer it. */
-    private val hung: (InvocationOnMock) -> Unit = {
+    private val hung: (String) -> Unit = {
         entered.countDown()
         answered.await(HUNG_MS, TimeUnit.MILLISECONDS)
     }
 
-    private var answer: (InvocationOnMock) -> Unit = hung
+    /** How LiveKit answers a call, given the call's name ("livekit g1"). */
+    private var answer: (String) -> Unit = hung
 
     private val liveKit = mock(LiveKitService::class.java) { call -> record("livekit", call) }
     private val recordings = mock(RecordingService::class.java) { call -> record("recording", call) }
@@ -137,9 +138,10 @@ class LiveKitListenersOffThreadTest {
 
     @Test
     fun `a game's video calls keep their order while another game's run alongside`() {
-        // Every call takes a while, so a second thread would start the next
-        // call of the same game before the first one has finished.
-        answer = { Thread.sleep(SLOW_CALL_MS) }
+        // Game ga's room calls are slow and everything else is quick: any
+        // second thread, once gb's quick calls have freed it, starts ga's
+        // recording while ga's room is still being made.
+        answer = { name -> Thread.sleep(if (name == "livekit ga") SLOW_CALL_MS else QUICK_CALL_MS) }
 
         runner.run { context ->
             val transactions = TransactionTemplate(context.getBean(PlatformTransactionManager::class.java))
@@ -220,7 +222,7 @@ class LiveKitListenersOffThreadTest {
 
         trail.add("$name begin")
         threads.add(Thread.currentThread().name)
-        answer(call)
+        answer(name)
         trail.add("$name done")
 
         return null
@@ -274,6 +276,8 @@ class LiveKitListenersOffThreadTest {
         /** A LiveKit that never answers, cut short so a red run ends. */
         const val HUNG_MS = 10_000L
 
-        const val SLOW_CALL_MS = 150L
+        const val SLOW_CALL_MS = 300L
+
+        const val QUICK_CALL_MS = 20L
     }
 }
