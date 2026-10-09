@@ -65,6 +65,7 @@ data class CryptoProperties(
          */
         val explorerTxUrl: String = "",
         val tokens: Tokens = Tokens(),
+        val requestTimeout: Duration = Duration.ofSeconds(10),
     )
 
     data class Tokens(
