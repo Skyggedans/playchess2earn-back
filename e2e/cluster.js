@@ -36,7 +36,10 @@
 //   rematch-decline   black offers; white confirms in one tab, declines in the other
 //   matchmaking       both search the pool, each through its own replica
 //   chat              game chat, a refused line, a friend request, across replicas
-//   idle              both sockets say nothing for IDLE_MS (Artemis's 30 s TTL)
+//   idle              both sockets say nothing for IDLE_MS (Artemis's TTL);
+//                     with IDLE_CLOSE_MS, each must instead be closed by the
+//                     broker that long after its last broker-bound frame
+//                     (EG-512)
 //   ghost             white's replica dies (no DISCONNECT), white comes back on
 //                     the other after GHOST_AWAY_MS, then leaves for good: it
 //                     must still forfeit, GRACE_MS after the crash is found
@@ -122,7 +125,10 @@
 // 600000), GRACE_MS (the server's GAME_DISCONNECT_GRACE, default 60000),
 // FIRST_MOVE_MS (GAME_FIRST_MOVE_TIMEOUT, default 30000), ROUNDS (repeats per
 // VU, default 1), START_AT (epoch ms all VUs wait for, default now), HB (the
-// client's STOMP heart-beat, default 0,0), IDLE_MS (default 45000), PLY_MS
+// client's STOMP heart-beat, default 0,0), HB_SEND_MS (how often the client
+// really sends the heart-beat HB promises, default as promised; 60000 is a
+// hidden Chrome tab, which fires its timers once a minute, EG-512),
+// IDLE_MS (default 45000), IDLE_CLOSE_MS (default none), PLY_MS
 // (default 3000), DISRUPT_AT_PLY (default 10), TIMEOUT_MS (default 300000),
 // AFTER_WALL (`play` or `flag`, default play), RESUME_GRACE_MS (the server's
 // MAINTENANCE_RESUME_GRACE, default 30000), WALL_AWAY (`black`, default none),
@@ -156,7 +162,9 @@ const FIRST_MOVE_MS = parseInt(__ENV.FIRST_MOVE_MS || '30000');
 const ROUNDS = parseInt(__ENV.ROUNDS || '1');
 const START_AT = parseInt(__ENV.START_AT || '0');
 const HB = (__ENV.HB || '0,0').trim();
+const HB_SEND_MS = parseInt(__ENV.HB_SEND_MS || HB.split(',')[0]);
 const IDLE_MS = parseInt(__ENV.IDLE_MS || '45000');
+const IDLE_CLOSE_MS = parseInt(__ENV.IDLE_CLOSE_MS || '0');
 const PLY_MS = parseInt(__ENV.PLY_MS || '3000');
 const DISRUPT_AT_PLY = parseInt(__ENV.DISRUPT_AT_PLY || '10');
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '300000');
@@ -276,6 +284,11 @@ class Player {
     this.reconnectUrl = null;
     this.reconnects = 0;
     this.closes = [];
+    // How long the broker had heard nothing from this socket when each close
+    // came: its relay connection carries only CONNECT, SUBSCRIBEs and
+    // heart-beats; moves and commands go to /app and never reach it.
+    this.silences = [];
+    this.brokerAt = 0;
     this.hbTimer = 0;
   }
 
@@ -286,7 +299,10 @@ class Player {
       const ws = new WebSocket(this.wsUrl + '?token=' + this.token);
       this.ws = ws;
       let connected = false;
-      ws.onopen = () => ws.send(frame('CONNECT', { 'accept-version': '1.2', 'heart-beat': HB, host: '/' }));
+      ws.onopen = () => {
+        ws.send(frame('CONNECT', { 'accept-version': '1.2', 'heart-beat': HB, host: '/' }));
+        this.brokerAt = Date.now();
+      };
       ws.onmessage = (e) => {
         // Only the current socket speaks for this player: a socket a newer
         // attempt replaced is closed on sight, so it can neither hold a
@@ -299,10 +315,17 @@ class Player {
           this.open = true;
           this.record({ kind: 'CONNECTED', headers: f.headers });
           for (const id in this.subs) ws.send(frame('SUBSCRIBE', { id, destination: this.subs[id] }));
-          const out = parseInt(HB.split(',')[0]);
-          if (out > 0) {
+          this.brokerAt = Date.now();
+          if (parseInt(HB.split(',')[0]) > 0 && HB_SEND_MS > 0) {
             if (this.hbTimer) clearInterval(this.hbTimer);
-            this.hbTimer = setInterval(() => { try { if (this.open && this.ws === ws) ws.send('\n'); } catch (err) {} }, out);
+            this.hbTimer = setInterval(() => {
+              try {
+                if (this.open && this.ws === ws) {
+                  ws.send('\n');
+                  this.brokerAt = Date.now();
+                }
+              } catch (err) {}
+            }, HB_SEND_MS);
           }
           resolve(this);
         } else if (f.command === 'MESSAGE') {
@@ -323,6 +346,7 @@ class Player {
         this.open = false;
         if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = 0; }
         this.closes.push(Date.now());
+        this.silences.push(Date.now() - this.brokerAt);
         this.record({ kind: 'CLOSED' });
         if (!connected) reject(new Error(this.name + ' socket closed before CONNECTED at ' + this.wsUrl));
         if (this.autoReconnect) this.scheduleReconnect();
@@ -347,7 +371,10 @@ class Player {
   sub(destination) {
     const id = 's' + (this.nextSub++);
     this.subs[id] = destination;
-    if (this.open) this.ws.send(frame('SUBSCRIBE', { id, destination }));
+    if (this.open) {
+      this.ws.send(frame('SUBSCRIBE', { id, destination }));
+      this.brokerAt = Date.now();
+    }
   }
 
   watchGame(gameId) {
@@ -1673,11 +1700,21 @@ const scenarios = {
     white.autoReconnect = false;
     const gameId = await startGame(white, black);
     must(await play(white, black, ['e2e4', 'e7e5'], 1), 'two plies played');
-    say('idle: both sockets quiet for ' + IDLE_MS + ' ms with heart-beat ' + HB);
+    say('idle: both sockets quiet for ' + IDLE_MS + ' ms with heart-beat ' + HB + ', sent every ' + HB_SEND_MS + ' ms');
     await delay(IDLE_MS);
     const closed = [white, black].map((p) => p.msgs.filter((m) => m.kind === 'ERROR' || m.kind === 'CLOSED').map((m) => m.kind + ' ' + short(m.body || '') + ' @' + new Date(m.at).toISOString()));
     say('idle: white saw ' + JSON.stringify(closed[0]) + '; black saw ' + JSON.stringify(closed[1]));
-    expect(closed[0].length === 0 && closed[1].length === 0, 'no socket was closed while it was quiet (heart-beat ' + HB + ')');
+    say('idle: broker silence at each close, ms: white ' + JSON.stringify(white.silences) + ', black ' + JSON.stringify(black.silences));
+    if (IDLE_CLOSE_MS > 0) {
+      // Artemis looks for lapsed connections every 2 s.
+      for (const p of [white, black]) {
+        expect(p.silences.length === 1 && p.silences[0] >= IDLE_CLOSE_MS - 1000 && p.silences[0] <= IDLE_CLOSE_MS + 5000,
+          p.name + '\'s socket was closed after ' + IDLE_CLOSE_MS + ' ms of broker silence, not before');
+        expect(p.errors().some((m) => (m.body || '').indexOf('AMQ229014') >= 0), p.name + ' was told it was the connection TTL (AMQ229014)');
+      }
+    } else {
+      expect(closed[0].length === 0 && closed[1].length === 0, 'no socket was closed while it was quiet (heart-beat ' + HB + ', sent every ' + HB_SEND_MS + ' ms)');
+    }
     if (white.open && black.open) {
       const ok = await play(white, black, ['g1f3'], 3);
       expect(ok, 'a move after the quiet spell reaches both');
@@ -1736,7 +1773,8 @@ const scenarios = {
       const missing = [];
       for (let i = 1; i <= KASPAROV.length; i++) if (!plies.has(i)) missing.push(i);
       say('long ' + p.name + ': ' + p.frames().length + ' frames, plies never framed to this socket: ' + JSON.stringify(missing) +
-        '; closes at ' + JSON.stringify(p.closes.map((t) => new Date(t).toISOString())));
+        '; closes at ' + JSON.stringify(p.closes.map((t) => new Date(t).toISOString())) +
+        ' after broker silences (ms) ' + JSON.stringify(p.silences));
     }
     expect(g.status === 200 && body.hm === KASPAROV.length && body.s === 'RESIGN' && body.w === 'WHITE',
       'the whole game is on record: ' + KASPAROV.length + ' plies, black resigned (got ' + body.s + ' ' + body.hm + ' ' + body.w + ')');
