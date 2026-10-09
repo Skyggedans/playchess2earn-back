@@ -239,6 +239,24 @@ class ResponsibleBreakServiceTest {
     }
 
     @Test
+    fun `a second payout settlement for one break leaves the first standing`() {
+        // The crypto side can run twice for one exclusion (EG-510): the second
+        // run finds the money already reserved and today's cap spent, and
+        // settles BELOW_MINIMUM -- which wrote over the withdrawal the first
+        // run filed.
+        val standing = service.startSelfExclusion(userId, 6)
+
+        service.settlePayout(standing.id!!, ResponsibleBreakPayoutState.FILED, 42L, java.math.BigDecimal("10.00"))
+        service.settlePayout(standing.id!!, ResponsibleBreakPayoutState.BELOW_MINIMUM, null, java.math.BigDecimal("3.00"))
+
+        val stored = breakRepository.findById(standing.id!!).get()
+
+        assertThat(stored.payoutState).isEqualTo(ResponsibleBreakPayoutState.FILED)
+        assertThat(stored.payoutWithdrawalId).isEqualTo(42L)
+        assertThat(stored.payoutAmountUsd).isEqualByComparingTo("10.00")
+    }
+
+    @Test
     fun `an ended timeout is announced once and then left alone`() {
         val ended = store(
             ResponsibleBreakKind.TIMEOUT,

@@ -241,6 +241,23 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a push older than the threshold is dropped, never resubmitted, with a WARN`() {
+        // A frame is worth something only when it is sent (EG-509): resubmitted,
+        // a game frame minutes old would show the table a board it has left.
+        val frame = publish(age = Duration.ofMinutes(6), event = PUSH)
+        val ownFrame = publish(age = Duration.ofMinutes(7), event = PUSH_TO_USER)
+        val young = publish(age = Duration.ofMinutes(1), event = PUSH)
+
+        running().resubmit()
+
+        assertThat(outbox.resubmitted).isEmpty()
+        assertThat(rowExists(frame)).isFalse()
+        assertThat(rowExists(ownFrame)).isFalse()
+        assertThat(rowExists(young)).`as`("a push that may still be on its way is left alone").isTrue()
+        assertThat(warnings()).singleElement().asString().contains("2")
+    }
+
+    @Test
     fun `an admin reads the dead publications and deletes one, but never a live one`() {
         val failing = publish(age = Duration.ofMinutes(6))
         val job = running()
@@ -286,7 +303,10 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
         pool: ThreadPoolTaskExecutor = this.pool,
     ) = EventPublicationResubmission(outbox, attempts, pushes, pool, properties, registry, clock)
 
-    private fun publish(age: Duration): UUID =
+    private fun publish(
+        age: Duration,
+        event: Published = LOBBY_READY,
+    ): UUID =
         UUID.randomUUID().also { id ->
             jdbc.update(
                 """
@@ -294,12 +314,18 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
                 values (?, ?, ?, ?, ?)
                 """.trimIndent(),
                 id,
-                LISTENER,
-                "com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent",
+                event.listener,
+                event.type.name,
                 """{"lobbyGameId":"$id"}""",
                 Timestamp.from(clock.instant().minus(age)),
             )
         }
+
+    /** What a row holds: the event's class and the listener it is for. */
+    data class Published(
+        val type: Class<*>,
+        val listener: String,
+    )
 
     /** What `completion-mode: DELETE` does when a listener returns. */
     private fun complete(id: UUID) {
@@ -346,14 +372,32 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
 
         private fun incomplete(): List<EventPublication> =
             jdbc.query(
-                "select id, serialized_event, publication_date from event_publication where completion_date is null order by publication_date",
+                """
+                select id, event_type, serialized_event, publication_date
+                  from event_publication where completion_date is null order by publication_date
+                """.trimIndent(),
             ) { rs, _ ->
-                Row(rs.getObject("id", UUID::class.java), rs.getString("serialized_event"), rs.getTimestamp("publication_date").toInstant())
+                Row(
+                    rs.getObject("id", UUID::class.java),
+                    eventOf(rs.getString("event_type"), rs.getString("serialized_event")),
+                    rs.getTimestamp("publication_date").toInstant(),
+                )
+            }
+
+        /** The event as Modulith would deserialize it, as far as the job looks at it. */
+        private fun eventOf(
+            type: String,
+            payload: String,
+        ): Any =
+            when (type) {
+                StompSendEvent::class.java.name -> StompSendEvent("/topic/game/g1", payload)
+                StompSendToUserEvent::class.java.name -> StompSendToUserEvent("7", "/notifications", payload)
+                else -> payload
             }
 
         private data class Row(
             val id: UUID,
-            val payload: String,
+            val payload: Any,
             val publishedAt: Instant,
         ) : EventPublication {
             override fun getIdentifier(): UUID = id
@@ -370,5 +414,17 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
         const val LISTENER =
             "com.playchess2earn.chess.game.GameService.onLobbyGameReadyToStart(com.playchess2earn.chess.shared.event.LobbyGameReadyToStartEvent)"
         const val LISTENER_SHORT = "GameService.onLobbyGameReadyToStart"
+
+        val LOBBY_READY = Published(LobbyGameReadyToStartEvent::class.java, LISTENER)
+        val PUSH =
+            Published(
+                StompSendEvent::class.java,
+                "com.playchess2earn.chess.shared.event.AfterCommitListener.onStompSend(com.playchess2earn.chess.shared.event.StompSendEvent)",
+            )
+        val PUSH_TO_USER =
+            Published(
+                StompSendToUserEvent::class.java,
+                "com.playchess2earn.chess.shared.event.AfterCommitListener.onStompSendToUser(com.playchess2earn.chess.shared.event.StompSendToUserEvent)",
+            )
     }
 }

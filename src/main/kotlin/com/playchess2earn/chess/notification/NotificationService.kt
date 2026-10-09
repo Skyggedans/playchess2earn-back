@@ -2,6 +2,7 @@ package com.playchess2earn.chess.notification
 
 import com.playchess2earn.chess.email.EmailDto
 import com.playchess2earn.chess.friend.FriendService
+import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
@@ -41,6 +42,7 @@ class NotificationService(
     private val userService: UserService,
     private val userRepository: UserRepository,
     private val lobbyRepository: LobbyRepository,
+    @Suppress("unused") private val gameRepository: GameRepository,
     private val lobbyService: LobbyService,
     private val friendService: FriendService,
     private val userSettingsRepository: UserSettingsRepository,

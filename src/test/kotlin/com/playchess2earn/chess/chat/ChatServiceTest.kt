@@ -3,6 +3,7 @@ package com.playchess2earn.chess.chat
 import com.playchess2earn.chess.chat.dto.StompChatMessageDto
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.shared.event.LobbyGameCreatedEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.web.ControllerAdvice
 import com.playchess2earn.chess.shared.web.StompErrorCode
@@ -441,5 +442,47 @@ class ChatServiceTest {
 
         assertThat(destination.value).isEqualTo("/topic/user/7/chat/errors")
         assertThat(payload.value.code).isEqualTo("CHAT_REPLY_UNAVAILABLE")
+    }
+
+    // ---- the greeting a lobby gets when it opens (EG-510) ---------------
+    //
+    // Its event can come round again, minutes late: resubmitted after the
+    // listener failed, or after the replica running it stopped before Modulith
+    // marked it complete. One greeting per table, and none once the game is on.
+
+    @Test
+    fun `a lobby gets its waiting-for-opponent line once, however often its event comes`() {
+        given(
+            chatRepository.existsByLobbyGameIdAndTypeAndSystemCode(
+                "g1",
+                ChatMessageType.SYSTEM,
+                ChatSystemCode.WAITING_FOR_OPPONENT.code,
+            ),
+        ).willReturn(true)
+
+        service().onLobbyGameCreated(LobbyGameCreatedEvent("g1"))
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        verifyNoInteractions(eventPublisher)
+    }
+
+    @Test
+    fun `a lobby whose game has started gets no waiting-for-opponent line`() {
+        given(gameRepository.existsById("g1")).willReturn(true)
+
+        service().onLobbyGameCreated(LobbyGameCreatedEvent("g1"))
+
+        verify(chatRepository, never()).saveAndFlush(nn(any(ChatMessage::class.java)))
+        verifyNoInteractions(eventPublisher)
+    }
+
+    @Test
+    fun `a lobby that opens gets its waiting-for-opponent line`() {
+        service().onLobbyGameCreated(LobbyGameCreatedEvent("g1"))
+
+        val message = ArgumentCaptor.forClass(ChatMessage::class.java)
+
+        verify(chatRepository).saveAndFlush(nn(message.capture()))
+        assertThat(message.value.systemCode).isEqualTo(ChatSystemCode.WAITING_FOR_OPPONENT.code)
     }
 }

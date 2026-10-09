@@ -49,6 +49,13 @@ interface ChatRepository : JpaRepository<ChatMessage, UUID> {
      */
     fun findTop50ByLobbyGameIdAndHiddenFalseOrderByCreatedAtDesc(lobbyGameId: String): List<ChatMessage>
 
+    /** Whether [lobbyGameId]'s chat already has the system line [systemCode]. */
+    fun existsByLobbyGameIdAndTypeAndSystemCode(
+        lobbyGameId: String,
+        type: ChatMessageType,
+        systemCode: String,
+    ): Boolean
+
     /**
      * Unread messages from the other side of a thread, against a per-side
      * high-water mark.

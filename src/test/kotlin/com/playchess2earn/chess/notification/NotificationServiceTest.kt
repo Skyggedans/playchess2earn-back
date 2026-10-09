@@ -1,9 +1,18 @@
 package com.playchess2earn.chess.notification
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.playchess2earn.chess.friend.FriendService
+import com.playchess2earn.chess.game.Game
+import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.lobby.LobbyService
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.chess.notification.dto.StompNotificationDto
 import com.playchess2earn.chess.notification.push.PushService
 import com.playchess2earn.chess.settings.UserSettings
@@ -15,6 +24,7 @@ import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.GameStakeSettledEvent
 import com.playchess2earn.chess.shared.event.SendEmailEvent
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
+import com.playchess2earn.chess.shared.event.YourMoveEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -33,11 +43,13 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.security.core.Authentication
 import java.math.BigDecimal
+import java.util.Optional
 
 /**
  * Verifies the per-category gate in [NotificationService.deliverInApp], driven
@@ -54,6 +66,11 @@ class NotificationServiceTest {
     private val userService = mock(UserService::class.java)
     private val userRepository = mock(UserRepository::class.java)
     private val lobbyRepository = mock(LobbyRepository::class.java)
+    private val gameRepository = mock(GameRepository::class.java)
+    private val self = mock(NotificationService::class.java)
+
+    private val appender = ListAppender<ILoggingEvent>()
+    private val logger = LoggerFactory.getLogger(NotificationService::class.java) as Logger
 
     private val service = NotificationService(
         notificationMapper = notificationMapper,
@@ -62,12 +79,13 @@ class NotificationServiceTest {
         userService = userService,
         userRepository = userRepository,
         lobbyRepository = lobbyRepository,
+        gameRepository = gameRepository,
         lobbyService = mock(LobbyService::class.java),
         friendService = mock(FriendService::class.java),
         userSettingsRepository = userSettingsRepository,
         pushService = pushService,
         webClientBaseUrl = "https://web.test",
-        self = mock(NotificationService::class.java),
+        self = self,
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.
@@ -394,5 +412,86 @@ class NotificationServiceTest {
         service.deliverTournamentPrizeWon(user(7, "bob"), "t9", "Saturday Blitz Arena", 2)
 
         assertThat(linkFor(savedNotification())).isEqualTo("/tournament/t9")
+    }
+
+    // ---- a your-move nudge that comes late (EG-510) ---------------------
+    //
+    // YourMoveEvent is published after the move's transaction, so Spring skips
+    // the listener and only a resubmission delivers it -- minutes late. By
+    // then the player may have moved, or the game be over: a nudge then says
+    // the opposite of the board (the owner's decision, 2026-10-09: no effect,
+    // a WARN).
+
+    /** Bob is white on board g1 against alice, the game [status] with [onMove] to play. */
+    private fun board(
+        status: GameStatus,
+        onMove: GameSide?,
+    ): LobbyGame {
+        val bob = user(7, "bob")
+        val alice = user(3, "alice")
+        val board = lobbyGame("g1").copy(whitePlayer = bob, blackPlayer = alice)
+
+        given(userRepository.findById(7L)).willReturn(Optional.of(bob))
+        given(userRepository.findById(3L)).willReturn(Optional.of(alice))
+        given(lobbyRepository.findById("g1")).willReturn(Optional.of(board))
+        given(gameRepository.findById("g1")).willReturn(
+            Optional.of(
+                Game(
+                    id = "g1",
+                    lobby = board,
+                    allMoves = emptyList(),
+                    timeLimit = GameTimeLimit.UNLIMITED,
+                    status = status,
+                    whitePlayerNickname = "bob",
+                    blackPlayerNickname = "alice",
+                    currentSide = onMove,
+                ),
+            ),
+        )
+
+        return board
+    }
+
+    private fun warnings(): List<String> = appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+
+    @Test
+    fun `a your-move nudge is delivered while it is still that player's move`() {
+        val board = board(GameStatus.PROGRESS, onMove = GameSide.WHITE)
+
+        service.onYourMove(YourMoveEvent(userId = 7, lobbyGameId = "g1", fromUserId = 3))
+
+        verify(self).deliverYourMove(nn(board.whitePlayer), nn(board.blackPlayer), board)
+    }
+
+    @Test
+    fun `a your-move nudge that comes after the player has moved delivers nothing, with a WARN`() {
+        board(GameStatus.PROGRESS, onMove = GameSide.BLACK)
+        appender.start()
+        logger.addAppender(appender)
+
+        try {
+            service.onYourMove(YourMoveEvent(userId = 7, lobbyGameId = "g1", fromUserId = 3))
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        verifyNoInteractions(self)
+        assertThat(warnings()).singleElement().asString().contains("g1")
+    }
+
+    @Test
+    fun `a your-move nudge for a game that is over delivers nothing, with a WARN`() {
+        board(GameStatus.RESIGN, onMove = null)
+        appender.start()
+        logger.addAppender(appender)
+
+        try {
+            service.onYourMove(YourMoveEvent(userId = 7, lobbyGameId = "g1", fromUserId = 3))
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        verifyNoInteractions(self)
+        assertThat(warnings()).singleElement().asString().contains("g1")
     }
 }
