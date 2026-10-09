@@ -1,8 +1,14 @@
 package com.playchess2earn.chess.game
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.lobby.LobbyGame
+import com.playchess2earn.chess.lobby.LobbyGameStatus
 import com.playchess2earn.chess.lobby.LobbyRepository
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -13,7 +19,12 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
@@ -22,6 +33,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.slf4j.LoggerFactory
 import org.springframework.cache.Cache
 import org.springframework.cache.CacheManager
 import org.springframework.context.ApplicationEventPublisher
@@ -38,6 +50,11 @@ import java.util.Optional
  * marked complete comes round again. Creating the game a second time failed on
  * `games_pkey` inside the listener's transaction — on every restart, until
  * somebody completed the event by hand (EG-460).
+ *
+ * And only while the lobby still waits for it (EG-510, the owner's decision of
+ * 2026-10-09): an event resubmitted minutes later, for a lobby whose game was
+ * made or that is no longer accepted, or gone, completes with no effect and a
+ * WARN, rather than starting a game or failing on every resubmission.
  */
 class GameServiceLobbyReadyTest {
     private val cacheManager = mock(CacheManager::class.java)
@@ -82,6 +99,22 @@ class GameServiceLobbyReadyTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
+    private val appender = ListAppender<ILoggingEvent>()
+    private val logger = LoggerFactory.getLogger(GameService::class.java) as Logger
+
+    @BeforeEach
+    fun setUp() {
+        appender.start()
+        logger.addAppender(appender)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        logger.detachAppender(appender)
+    }
+
+    private fun warnings() = appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+
     private val white = User(id = 1L, email = "u1@example.com", nickname = "u1", roles = listOf(UserRole.USER))
     private val black = User(id = 2L, email = "u2@example.com", nickname = "u2", roles = listOf(UserRole.USER))
 
@@ -99,6 +132,7 @@ class GameServiceLobbyReadyTest {
             creator = white,
             whitePlayer = white,
             blackPlayer = black,
+            status = LobbyGameStatus.ACCEPTED,
         )
 
     @Test
@@ -110,6 +144,36 @@ class GameServiceLobbyReadyTest {
         verify(lobbyRepository, never()).findById(anyString())
         verify(self, never()).saveGame(nn(any(Game::class.java)))
         verifyNoInteractions(runningGamesService)
+        assertThat(warnings()).singleElement().asString().contains("g1")
+    }
+
+    @ParameterizedTest
+    @EnumSource(LobbyGameStatus::class, names = ["WAIT", "CANCELED"])
+    fun `a ready event for a lobby that is not accepted creates nothing, with a WARN`(status: LobbyGameStatus) {
+        given(gameRepository.existsById("g1")).willReturn(false)
+        given(lobbyRepository.findById("g1")).willReturn(Optional.of(lobby().copy(status = status)))
+        // Everything a game needs to be made, so that only the lobby's status can stop it.
+        given(lichessMapper.mapToLichessVariant(GameVariant.CLASSIC)).willReturn("standard")
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+
+        service.onLobbyGameReadyToStart(LobbyGameReadyToStartEvent("g1"))
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verifyNoInteractions(runningGamesService)
+        assertThat(warnings()).singleElement().asString().contains("g1", status.name)
+    }
+
+    @Test
+    fun `a ready event for a lobby that is gone creates nothing and completes, with a WARN`() {
+        given(gameRepository.existsById("g1")).willReturn(false)
+        given(lobbyRepository.findById("g1")).willReturn(Optional.empty())
+
+        assertThatCode { service.onLobbyGameReadyToStart(LobbyGameReadyToStartEvent("g1")) }.doesNotThrowAnyException()
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verifyNoInteractions(runningGamesService)
+        assertThat(warnings()).singleElement().asString().contains("g1")
     }
 
     @Test

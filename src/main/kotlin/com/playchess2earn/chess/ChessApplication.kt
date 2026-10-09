@@ -27,6 +27,7 @@ import com.playchess2earn.chess.puzzle.PuzzleProperties
 import com.playchess2earn.chess.referral.ReferralProperties
 import com.playchess2earn.chess.responsible.ResponsibleProperties
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
+import com.playchess2earn.chess.shared.event.EventResubmissionProperties
 import com.playchess2earn.chess.shared.maintenance.MaintenanceProperties
 import com.playchess2earn.chess.shared.replica.ReplicaProperties
 import com.playchess2earn.chess.shared.security.DeviceAuthProperties
@@ -68,6 +69,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     CorsProperties::class,
     CryptoProperties::class,
     DeviceAuthProperties::class,
+    EventResubmissionProperties::class,
     FairPlayProperties::class,
     GameDisconnectProperties::class,
     GameFirstMoveProperties::class,
