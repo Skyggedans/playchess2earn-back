@@ -27,6 +27,7 @@ import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.shared.storage.S3Properties
+import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -34,6 +35,7 @@ import com.playchess2earn.chess.user.UserService
 import jakarta.persistence.EntityManager
 import livekit.LivekitEgress
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -53,6 +55,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.Authentication
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
@@ -362,6 +365,75 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
         assertThat(roundOne().annulledByCaseId).isNull()
     }
 
+    /**
+     * Why GameRound carries no version of its own (EG-519). The game's own
+     * writes of a round all go with a merge of its games row, and a round is
+     * never read without its game: [GameRound.game] is an eager many-to-one,
+     * so a transaction that read a round holds the game as of that same read.
+     * A command over a round that another write of the game has changed since
+     * — a draw offer, here — is refused as stale by the games row's version,
+     * and writes nothing, the round included. Made lazy, the game would be read
+     * fresh after the round, and the stale round written back whole.
+     */
+    @Test
+    fun `a resignation over a round read before a draw offer committed is refused as stale, and writes nothing`() {
+        liveBoard()
+
+        assertTheResignationIsRefusedAsStale()
+    }
+
+    /**
+     * Ann resigns through `processInteraction`, as the STOMP handler calls it,
+     * in a transaction that read round 1 before bob's draw offer committed —
+     * as a round read early in the command's transaction would be.
+     */
+    private fun assertTheResignationIsRefusedAsStale() {
+        given(
+            self.persistInteraction(
+                nn(any(Authentication::class.java)),
+                anyString(),
+                nn(any(StompGameInteractionDto::class.java)),
+            ),
+        ).willAnswer { call ->
+            inTransaction {
+                rounds.findByGameIdAndNumber(GAME, 1)
+
+                inTransaction(TransactionDefinition.PROPAGATION_REQUIRES_NEW) {
+                    command(bob, StompGameInteractionDto(action = GameAction.OFFER, interaction = GameInteraction.DRAW))
+                }
+
+                gameService.persistInteraction(
+                    call.arguments[0] as Authentication,
+                    call.arguments[1] as String,
+                    call.arguments[2] as StompGameInteractionDto,
+                )
+            }
+        }
+
+        given(self.getGame(GAME)).willReturn(
+            StompGameDto(id = GAME, fen = AFTER_E5, halfMoves = 2, currentRoundNumber = 1),
+        )
+
+        assertThatThrownBy {
+            gameService.processInteraction(
+                authOf(ann),
+                GAME,
+                StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN),
+            )
+        }.isInstanceOf(GameException::class.java)
+            .extracting { (it as GameException).code }
+            .isEqualTo(StompErrorCode.GAME_STATE_STALE)
+
+        // Bob's offer stands, on the board and on its round.
+        val round = roundOne()
+        val game = games.findById(GAME).get()
+
+        assertThat(game.status).isEqualTo(GameStatus.OFFER_DRAW)
+        assertThat(round.status).isEqualTo(GameStatus.OFFER_DRAW)
+        assertThat(round.winnerSide).isNull()
+        assertThat(round.whiteRatingDelta).isNull()
+    }
+
     private fun assertTheResignationStands(round: GameRound) {
         assertThat(round.status).isEqualTo(GameStatus.RESIGN)
         assertThat(round.winnerSide).isEqualTo(GameSide.BLACK)
@@ -389,19 +461,18 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
 
     private fun roundOne(): GameRound = rounds.findByGameIdAndNumber(GAME, 1)!!
 
-    private fun resign(by: User) =
-        gameService.persistInteraction(
-            UsernamePasswordAuthenticationToken(by.nickname, null, emptyList()),
-            GAME,
-            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN),
-        )
+    private fun resign(by: User) = command(by, StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN))
 
     private fun acceptRematch(by: User) =
-        gameService.persistInteraction(
-            UsernamePasswordAuthenticationToken(by.nickname, null, emptyList()),
-            GAME,
-            StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.REMATCH),
-        )
+        command(by, StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.REMATCH))
+
+    /** [interaction] from [by], through the command's real transaction body. */
+    private fun command(
+        by: User,
+        interaction: StompGameInteractionDto,
+    ) = gameService.persistInteraction(authOf(by), GAME, interaction)
+
+    private fun authOf(user: User): Authentication = UsernamePasswordAuthenticationToken(user.nickname, null, emptyList())
 
     /** The engine's answer for the position after 1…e5, as the evaluation listener stores it. */
     private fun evaluate() =
@@ -426,12 +497,12 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
      * white to move — the round's row as the last move's save left it — with
      * its recording requested.
      */
-    private fun liveBoard() =
+    private fun liveBoard(bet: BigDecimal = STAKE) =
         inTransaction {
             val game =
                 Game(
                     id = GAME,
-                    lobby = board(STAKE),
+                    lobby = board(bet),
                     allMoves = emptyList(),
                     timeLimit = GameTimeLimit.UNLIMITED,
                     status = GameStatus.PROGRESS,
@@ -590,7 +661,13 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
         )!! > 0
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T> inTransaction(block: () -> T): T = TransactionTemplate(transactionManager).execute { block() } as T
+    private fun <T> inTransaction(
+        propagation: Int = TransactionDefinition.PROPAGATION_REQUIRED,
+        block: () -> T,
+    ): T =
+        TransactionTemplate(transactionManager)
+            .apply { propagationBehavior = propagation }
+            .execute { block() } as T
 
     private fun outcome(block: () -> Any?): Result<Any?> =
         try {

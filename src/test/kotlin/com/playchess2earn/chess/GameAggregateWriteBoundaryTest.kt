@@ -1,21 +1,29 @@
 package com.playchess2earn.chess
 
+import com.playchess2earn.chess.analysis.AnalysisService
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameRound
+import com.playchess2earn.chess.game.GameRoundRepository
 import com.playchess2earn.chess.game.GameService
+import com.playchess2earn.chess.game.RoundAnnulmentService
+import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
 import com.playchess2earn.chess.user.UserRowRefreshImpl
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.domain.JavaMethod
+import com.tngtech.archunit.core.domain.JavaMethodCall
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.ImportOption
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
+import jakarta.persistence.Column
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import java.lang.reflect.Field
 import java.util.regex.Pattern
 
 /**
@@ -197,7 +205,101 @@ class GameAggregateWriteBoundaryTest {
             .isEmpty()
     }
 
+    /**
+     * A `game_rounds` row is written whole only by GameService, inside the
+     * game's own transactions: with the games row, from a round read with its
+     * game. Anything else writes one column at a time, by a targeted
+     * `@Modifying` query on GameRoundRepository (EG-519). The live evaluation,
+     * the recording start and a verdict's annulment each saved a round they
+     * had read, and put it back as read over a resignation, a timeout or a
+     * rematch that had committed since. Setting a column the entity cannot
+     * update writes nothing, so that stays allowed (the annulment tells the
+     * round it read).
+     */
+    @Test
+    fun `no production class but GameService writes a GameRound whole`() {
+        noClasses()
+            .that()
+            .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
+            .should()
+            .callMethod(GameRoundRepository::class.java, "save", Any::class.java)
+            .orShould()
+            .callMethod(GameRoundRepository::class.java, "saveAndFlush", Any::class.java)
+            .orShould()
+            .callMethod(GameRoundRepository::class.java, "saveAll", Iterable::class.java)
+            .orShould()
+            .callMethod(GameRoundRepository::class.java, "saveAllAndFlush", Iterable::class.java)
+            .orShould()
+            .callMethodWhere(setsAnUpdatableRoundColumn)
+            .because(
+                "a round saved whole from a copy read before the game's own write committed puts that " +
+                    "write back out (EG-519); outside GameService, write the column by a targeted update",
+            ).check(production)
+    }
+
+    @Test
+    fun `the round rule reaches the writers it is about`() {
+        // Not vacuous: GameService writes rounds whole, and the three writers the
+        // rule keeps out are in the import, writing their columns by targeted updates.
+        val fromGameService = production.get(GameService::class.java).methodCallsFromSelf
+
+        assertThat(fromGameService.filter { it.targetOwner.name == GameRoundRepository::class.java.name }.map { it.name })
+            .contains("save")
+        assertThat(fromGameService.filter { setsAnUpdatableRoundColumn.test(it) }.map { it.name })
+            .contains("setStatus", "setWinnerSide", "setStakeAmount", "setWhiteRatingDelta")
+
+        mapOf(
+            AnalysisService::class.java to "updateEvaluation",
+            RecordingService::class.java to "updateRecordingStartedAt",
+            RoundAnnulmentService::class.java to "markAnnulled",
+        ).forEach { (writer, update) ->
+            assertThat(
+                production
+                    .get(writer)
+                    .methodCallsFromSelf
+                    .filter { it.targetOwner.name == GameRoundRepository::class.java.name }
+                    .map { it.name },
+            ).`as`(writer.simpleName).contains(update)
+        }
+    }
+
+    /**
+     * `updatable = false` is silent: a column the entity cannot update, with
+     * nothing else writing it, is simply never written again. So each one has
+     * its targeted update.
+     */
+    @Test
+    fun `every round column the entity cannot update has a targeted update that does`() {
+        val readOnly =
+            GameRound::class.java.declaredFields
+                .filter { it.getAnnotation(Column::class.java)?.updatable == false }
+                .map { it.name }
+        val updates =
+            GameRoundRepository::class.java.methods
+                .filter { it.isAnnotationPresent(Modifying::class.java) }
+                .mapNotNull { it.getAnnotation(Query::class.java)?.value }
+
+        assertThat(readOnly).contains("evaluationCp", "recordingStartedAt", "annulledByCaseId")
+        assertThat(readOnly.filterNot { column -> updates.any { "r.$column =" in it } })
+            .`as`("round columns not updatable through GameRound that no targeted update writes")
+            .isEmpty()
+    }
+
     private companion object {
+        /** A call of a GameRound setter whose column the entity does update. */
+        val setsAnUpdatableRoundColumn: DescribedPredicate<JavaMethodCall> =
+            DescribedPredicate.describe("set a column GameRound updates") { call ->
+                call.targetOwner.isAssignableTo(GameRound::class.java) &&
+                    call.name.startsWith("set") &&
+                    roundField(call.name.removePrefix("set").replaceFirstChar { it.lowercase() })
+                        ?.getAnnotation(Column::class.java)
+                        ?.updatable != false
+            }
+
+        fun roundField(name: String): Field? =
+            generateSequence<Class<*>>(GameRound::class.java) { it.superclass }
+                .firstNotNullOfOrNull { type -> type.declaredFields.firstOrNull { it.name == name } }
+
         val production: JavaClasses =
             ClassFileImporter()
                 .withImportOption(ImportOption.DoNotIncludeTests())
