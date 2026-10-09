@@ -45,7 +45,8 @@ class PuzzleStatsService(
         isSolved: Boolean,
     ) {
         val row = load(user)
-        val today = LocalDate.now(clock)
+        val solvedAt = clock.instant()
+        val today = LocalDate.ofInstant(solvedAt, clock.zone)
 
         if (!isSolved) {
             statsRepository.save(row.copy(failedCount = row.failedCount + 1))
@@ -71,6 +72,9 @@ class PuzzleStatsService(
                 userId = user.id!!,
                 dayStreak = streak,
                 isFirstToday = row.lastSolvedOn != today,
+                // The same instant `today` was read from, so a solve at 23:59
+                // is that day's for the streak and for a sponsor's mission alike.
+                occurredAt = solvedAt.toEpochMilli(),
             ),
         )
     }

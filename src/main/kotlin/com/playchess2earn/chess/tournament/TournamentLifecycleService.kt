@@ -218,6 +218,7 @@ class TournamentLifecycleService(
                     .findAllByTournamentId(tournamentId)
                     .filter { it.status != TournamentPlayerStatus.WITHDRAWN && it.gamesPlayed > 0 }
                     .associate { it.user.id!! to it.gamesPlayed },
+                occurredAt = now.toEpochMilli(),
             ),
         )
 

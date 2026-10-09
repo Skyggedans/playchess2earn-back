@@ -69,7 +69,10 @@ class MissionService(
     /**
      * Folds one observation into every mission it could advance.
      *
-     * Safe to call with the same signal any number of times.
+     * Safe to call with the same signal any number of times, on either side of
+     * midnight: the period comes from when the thing happened, never from now.
+     * Now is still what eligibility is judged at, as it is when the claim is
+     * paid.
      */
     @Transactional
     fun record(signal: MissionSignal) {
@@ -486,7 +489,7 @@ class MissionService(
     ) {
         if (!MissionEligibility.evaluate(mission, candidate, now).isEligible) return
 
-        val period = periodFor(mission, now)
+        val period = periodFor(mission, signal.occurredAt)
         val existing = claimRepository.findByMissionIdAndUserIdAndPeriod(mission.id!!, candidate.userId, period)
 
         if (existing != null && existing.state.isTerminal) return
@@ -566,10 +569,6 @@ class MissionService(
     }
 
     /**
-     * A per-day mission keys its claim by the calendar day; anything else uses
-     * the sentinel, so one unique constraint expresses both caps.
-     */
-    /**
      * Whether one more player can be promised this reward.
      *
      * Two ceilings, one question: cash comes out of a budget, a code comes out
@@ -583,11 +582,19 @@ class MissionService(
             promoCodeRepository.countByMissionIdAndClaimedByUserIdIsNull(mission.id!!) > 0
         }
 
-    private fun periodFor(mission: SponsorMission, now: Instant): LocalDate =
+    /**
+     * A per-day mission keys its claim by the calendar day; anything else uses
+     * the sentinel, so one unique constraint expresses both caps.
+     *
+     * The day the thing happened, not the day its event arrived. A delivery
+     * after UTC midnight keyed by its own arrival would open a second day's
+     * claim for one afternoon's play, and pay it (EG-545).
+     */
+    private fun periodFor(mission: SponsorMission, occurredAt: Instant): LocalDate =
         if (mission.capPerDay == null) {
             SponsorMissionClaim.ONCE
         } else {
-            LocalDate.ofInstant(now, java.time.ZoneOffset.UTC)
+            LocalDate.ofInstant(occurredAt, java.time.ZoneOffset.UTC)
         }
 
     private fun missionsFor(signal: MissionSignal): List<SponsorMission> {

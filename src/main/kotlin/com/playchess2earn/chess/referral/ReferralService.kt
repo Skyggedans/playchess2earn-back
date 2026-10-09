@@ -122,6 +122,7 @@ class ReferralService(
             ReferralActivatedEvent(
                 referrerUserId = referral.referrer.id!!,
                 inviteeUserId = inviteeId,
+                occurredAt = now.toEpochMilli(),
             ),
         )
     }

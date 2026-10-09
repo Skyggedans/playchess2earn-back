@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
+import org.slf4j.LoggerFactory
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Component
 import java.time.Clock
@@ -15,7 +16,9 @@ import java.time.Clock
  *
  * Replay-safe by construction rather than by a de-duplication table: the
  * counters it hands over are absolute, and progress is written as a maximum.
- * The same event delivered three times leaves one claim and one payment.
+ * The same event delivered three times leaves one claim and one payment, and
+ * because each signal carries when the event completed rather than when it
+ * arrived, so does a delivery after midnight — see [missionEventTime].
  *
  * Note what it does **not** read. The event carries who finished and how many
  * games they played, and nothing about how well — so a mission that rewarded
@@ -26,8 +29,12 @@ class MissionTournamentListener(
     private val missionService: MissionService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @ApplicationModuleListener
     fun onTournamentCompleted(event: TournamentCompletedEvent) {
+        val completedAt = missionEventTime(event.occurredAt, event, clock, log)
+
         event.finishers.forEach { (userId, gamesPlayed) ->
             // One signal, read differently by each template: finishing is a
             // yes-or-no, playing N games is the count.
@@ -37,7 +44,7 @@ class MissionTournamentListener(
                     userId = userId,
                     tournamentId = event.tournamentId,
                     value = gamesPlayed,
-                    occurredAt = clock.instant(),
+                    occurredAt = completedAt,
                 ),
             )
         }
