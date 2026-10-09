@@ -12,6 +12,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
@@ -97,6 +98,8 @@ class RoundAnnulmentServiceTest {
         given(gameRoundRepository.findByGameIdAndNumber("g1", 1)).willReturn(round1)
         given(gameRoundRepository.findByGameIdAndNumber("g1", 2)).willReturn(round2)
         given(gameRoundRepository.findAllByGameIdOrderByNumberAsc("g1")).willReturn(listOf(round1, round2))
+        // Unmarked rows, as the conditional update finds them.
+        given(gameRoundRepository.markAnnulled(anyLong(), anyString(), anyInt())).willReturn(1)
     }
 
     @BeforeEach
@@ -113,6 +116,7 @@ class RoundAnnulmentServiceTest {
         assertThat(service.annulWonBy(caseId = 9L, gameId = "g1", roundNumber = 1, accusedNickname = "alice")).isTrue()
 
         assertThat(round1.annulledByCaseId).isEqualTo(9L)
+        verify(gameRoundRepository).markAnnulled(9L, "g1", 1)
         verify(gameRepository).updateSeriesScore("g1", white = 0, black = 1)
 
         given(gameRoundRepository.findAllByAnnulledByCaseId(9L)).willReturn(listOf(round1))
@@ -120,6 +124,7 @@ class RoundAnnulmentServiceTest {
         service.restoreAnnulledBy(9L)
 
         assertThat(round1.annulledByCaseId).isNull()
+        verify(gameRoundRepository).liftAnnulment(9L)
         verify(gameRepository).updateSeriesScore("g1", white = 1, black = 1)
     }
 
@@ -161,6 +166,17 @@ class RoundAnnulmentServiceTest {
 
         assertThat(service.annulWonBy(9L, "g1", 1, "alice")).isFalse()
         assertThat(round1.annulledByCaseId).isEqualTo(5L)
+    }
+
+    @Test
+    fun `a round another verdict marked since it was read is left to that verdict`() {
+        series()
+        given(gameRoundRepository.markAnnulled(9L, "g1", 1)).willReturn(0)
+
+        assertThat(service.annulWonBy(9L, "g1", 1, "alice")).isFalse()
+
+        assertThat(round1.annulledByCaseId).isNull()
+        verify(gameRepository, never()).updateSeriesScore(anyString(), anyInt(), anyInt())
     }
 
     @Test

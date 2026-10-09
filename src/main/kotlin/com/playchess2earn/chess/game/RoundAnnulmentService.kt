@@ -56,8 +56,15 @@ class RoundAnnulmentService(
 
         if (round.seats.nicknameOf(winner) != accusedNickname) return false
 
+        // The mark alone, and only onto a round no case has marked (EG-519):
+        // saved whole, the round read above went back as it was read, over the
+        // seats a rematch had given it since; and of two verdicts crossing,
+        // both passed the check above and the later mark won. The loaded round
+        // is told too, for the recount below — the column is not updatable
+        // through the entity, so that writes nothing.
+        if (gameRoundRepository.markAnnulled(caseId, gameId, roundNumber) == 0) return false
+
         round.annulledByCaseId = caseId
-        gameRoundRepository.save(round)
 
         log.info("Fair-play case {} takes round {} of game {} out of the score", caseId, roundNumber, gameId)
 
@@ -71,10 +78,12 @@ class RoundAnnulmentService(
     fun restoreAnnulledBy(caseId: Long): List<GameRoundId> {
         val rounds = gameRoundRepository.findAllByAnnulledByCaseId(caseId)
 
-        rounds.forEach {
-            it.annulledByCaseId = null
-            gameRoundRepository.save(it)
-        }
+        if (rounds.isEmpty()) return emptyList()
+
+        // As the mark went in, by a targeted update, and the loaded rounds told.
+        val _ = gameRoundRepository.liftAnnulment(caseId)
+
+        rounds.forEach { it.annulledByCaseId = null }
 
         val restored = rounds.map { GameRoundId(it.game.id, it.number) }
 

@@ -13,6 +13,7 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.MapsId
 import jakarta.persistence.Table
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.io.Serializable
 import java.math.BigDecimal
@@ -75,18 +76,35 @@ class GameRound(
     @Column
     @Enumerated(EnumType.STRING)
     var winnerSide: GameSide? = null,
-    @Column(name = "evaluation_cp")
+    /**
+     * The engine's evaluation of the round's latest position, written only by
+     * [GameRoundRepository.updateEvaluation] (EG-519).
+     *
+     * Like [recordingStartedAt] and [annulledByCaseId], side data that arrives
+     * from outside the game's own transactions — the evaluation listener, the
+     * LiveKit webhook, a fair-play verdict — while those transactions write the
+     * rest of the row whole. So neither side writes the other's columns: these
+     * are not updatable through the entity, and each has its targeted update.
+     * A round the game read before the evaluation committed cannot write an
+     * older one back over it, and the evaluation never writes the round's
+     * result, money or rating stamp from a copy read before the game ended.
+     */
+    @Column(name = "evaluation_cp", updatable = false)
     var evaluationCp: Int? = null,
-    @Column(name = "evaluation_mate")
+    @Column(name = "evaluation_mate", updatable = false)
     var evaluationMate: Int? = null,
-    @Column(name = "evaluation_depth")
+    @Column(name = "evaluation_depth", updatable = false)
     var evaluationDepth: Int? = null,
-    @Column(name = "evaluation_best_move")
+    @Column(name = "evaluation_best_move", updatable = false)
     var evaluationBestMove: String? = null,
-    @Column(name = "evaluation_engine")
+    @Column(name = "evaluation_engine", updatable = false)
     var evaluationEngine: String? = null,
-    /** Set by the egress start webhook and used for move/video alignment. */
-    @Column
+    /**
+     * Set by the egress start webhook and used for move/video alignment;
+     * written only by [GameRoundRepository.updateRecordingStartedAt], for the
+     * reason given at [evaluationCp].
+     */
+    @Column(updatable = false)
     var recordingStartedAt: Instant? = null,
     @Column
     var endedAt: Instant? = null,
@@ -158,7 +176,13 @@ class GameRound(
     var whitePlayerNickname: String? = null,
     @Column(name = "black_player_nickname")
     var blackPlayerNickname: String? = null,
-    @Column(name = "annulled_by_case_id")
+    /**
+     * The fair-play case that took this round out of the score (EG-445),
+     * written only by [GameRoundRepository.markAnnulled] and
+     * [GameRoundRepository.liftAnnulment], for the reason given at
+     * [evaluationCp].
+     */
+    @Column(name = "annulled_by_case_id", updatable = false)
     var annulledByCaseId: Long? = null,
 ) : AbstractEntity()
 
@@ -232,6 +256,67 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
     ): GameRound?
 
     fun findAllByAnnulledByCaseId(caseId: Long): List<GameRound>
+
+    /**
+     * The engine's evaluation of round [number] of [gameId], written where it
+     * belongs and nowhere else (EG-519). The columns are not updatable through
+     * [GameRound], so a round the game read before this commits cannot write
+     * an older value back over it. No clear: a round in the caller's context
+     * keeps its stale copy, which nothing can write back any more.
+     */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update GameRound r
+        set r.evaluationCp = :cp, r.evaluationMate = :mate, r.evaluationDepth = :depth,
+            r.evaluationBestMove = :bestMove, r.evaluationEngine = :engine
+        where r.gameId = :gameId and r.number = :number
+        """,
+    )
+    fun updateEvaluation(
+        gameId: String,
+        number: Int,
+        cp: Int?,
+        mate: Int?,
+        depth: Int?,
+        bestMove: String?,
+        engine: String,
+    ): Int
+
+    /** When round [number]'s recording started — targeted, as [updateEvaluation] is and for the same reason. */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query("update GameRound r set r.recordingStartedAt = :startedAt where r.gameId = :gameId and r.number = :number")
+    fun updateRecordingStartedAt(
+        gameId: String,
+        number: Int,
+        startedAt: Instant,
+    ): Int
+
+    /**
+     * Takes round [number] of [gameId] out of the score for case [caseId] —
+     * only while no case has (EG-519). Of two verdicts crossing on one round,
+     * the second waits for the first's row and then finds it marked. One row,
+     * or none. No clear: the verdict's transaction holds its case.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update GameRound r set r.annulledByCaseId = :caseId
+        where r.gameId = :gameId and r.number = :number and r.annulledByCaseId is null
+        """,
+    )
+    fun markAnnulled(
+        caseId: Long,
+        gameId: String,
+        number: Int,
+    ): Int
+
+    /** Puts back the rounds case [caseId] took out, and no other case's. How many. */
+    @Modifying(flushAutomatically = true)
+    @Query("update GameRound r set r.annulledByCaseId = null where r.annulledByCaseId = :caseId")
+    fun liftAnnulment(caseId: Long): Int
 
     /** The latest round of [gameId] in one of [statuses] — its last result, whatever it is playing now. */
     fun findFirstByGameIdAndStatusInOrderByNumberDesc(

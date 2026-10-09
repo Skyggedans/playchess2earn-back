@@ -3094,11 +3094,11 @@ class GameService(
         round.status = game.status
         round.currentSide = game.currentSide
         round.winnerSide = game.winnerSide
-        round.evaluationCp = game.evaluationCp
-        round.evaluationMate = game.evaluationMate
-        round.evaluationDepth = game.evaluationDepth
-        round.evaluationBestMove = game.evaluationBestMove
-        round.evaluationEngine = game.evaluationEngine
+        // Not the evaluation, the recording start or a verdict's mark: they
+        // arrive from outside this transaction, each by its own targeted
+        // update, and are not updatable through the entity (EG-519). A round
+        // this save read before one of them committed would write it back as
+        // it was; the game's evaluation, copied here, could be older still.
         round.concludedBy = game.concludedBy
         round.conclusionReason = game.conclusionReason
 

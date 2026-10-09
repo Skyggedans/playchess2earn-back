@@ -107,22 +107,27 @@ class AnalysisService(
             )
         }
 
-        roundRepository.findByGameIdAndNumber(event.gameId, event.roundNumber)?.let { round ->
-            round.evaluationCp = response.cp
-            round.evaluationMate = response.mate
-            round.evaluationDepth = response.depth
-            round.evaluationBestMove = response.bestMove
-            round.evaluationEngine = engine
-            roundRepository.save(round)
-        }
+        // The round's own copy, targeted too (EG-519): a round read here and
+        // saved whole wrote its result, money and rating stamp back as they
+        // were when it was read, over a resignation or a timeout that had
+        // ended it since. The round it was asked about, whichever the game is
+        // on now.
+        roundRepository.updateEvaluation(
+            event.gameId,
+            event.roundNumber,
+            response.cp,
+            response.mate,
+            response.depth,
+            response.bestMove,
+            engine,
+        )
 
         // The game row's own evaluation columns — a targeted update, never the
         // snapshot loaded above written back whole: a move, a resignation or a
         // timeout committed since would have been overwritten by it. The update
         // is gated on the round; an evaluation for a round that has since been
         // replaced by a rematch is not the new board's, and is kept off it and
-        // off the wire. (The update flushes the round edit above and clears the
-        // context.)
+        // off the wire. (The update clears the context.)
         val updated =
             gameRepository.updateEvaluation(
                 event.gameId,

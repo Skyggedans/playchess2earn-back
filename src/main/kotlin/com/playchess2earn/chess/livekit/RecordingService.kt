@@ -180,21 +180,19 @@ class RecordingService(
         }
         repo.save(recording)
 
-        roundRepository.findByGameIdAndNumber(recording.gameId, recording.roundNumber)?.let { round ->
-            round.recordingStartedAt = startedAt
-            roundRepository.save(round)
-        }
-
-        // The offsets of the moves played before the recording started, by a
-        // targeted update in the caller's transaction. Not through the moves
-        // themselves: those columns are not updatable through the entity, so the
-        // game snapshot a move transaction merges back cannot write an older,
-        // empty offset over them (EG-457). Refused out loud without the caller's
-        // transaction, with the recording and round writes above it.
+        // The round's start and the offsets of the moves played before it, by
+        // targeted updates in the caller's transaction. Not through the round
+        // or the moves: those columns are not updatable through the entities,
+        // so a round or a game snapshot the game's own transactions write back
+        // cannot put an older value over them (EG-457), and a round read here
+        // and saved whole cannot write its result back as it was when read,
+        // over a game that ended since (EG-519). Refused out loud without the
+        // caller's transaction, with the recording write above it.
         check(TransactionSynchronizationManager.isActualTransactionActive()) {
-            "recording start for ${recording.gameId} needs the caller's transaction: the move offsets are written in it"
+            "recording start for ${recording.gameId} needs the caller's transaction: the round and the move offsets are written in it"
         }
 
+        roundRepository.updateRecordingStartedAt(recording.gameId, recording.roundNumber, startedAt)
         gameRepository.backfillVideoOffsets(recording.gameId, recording.roundNumber, startedAt.toEpochMilli())
     }
 
