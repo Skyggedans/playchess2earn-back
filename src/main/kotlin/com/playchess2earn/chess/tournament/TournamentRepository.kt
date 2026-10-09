@@ -156,9 +156,10 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
      * long one takes. Released only when the transaction ends — it cannot lapse
      * halfway through a tick the way a Redis TTL does.
      *
-     * Never waits: a holder may be pairing a whole opening field, and every
-     * `@Scheduled` job on a node shares one thread. The caller skips instead,
-     * and the clock that called it comes round again.
+     * Never waits: a holder may be pairing a whole opening field, and the
+     * game sweeps share the realtime scheduler's few threads with the arena's
+     * ticks (EG-520). The caller skips instead, and the clock that called it
+     * comes round again.
      *
      * An advisory lock and not a row lock on the tournament, so nothing else
      * that writes the row (a result, a peak-viewer count) queues behind a long

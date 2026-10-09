@@ -141,8 +141,8 @@ class TournamentLifecycleService(
      *
      * Takes the arena lock first, as the pairing tick does: a tick that read
      * RUNNING must not still be seating players after this has moved the
-     * tournament on. When a tick holds it, this steps aside rather than wait
-     * on the shared scheduler thread; the tournament is still due on the
+     * tournament on. When a tick holds it, this steps aside rather than hold
+     * a thread of the realtime scheduler; the tournament is still due on the
      * lifecycle clock, which comes round again in a few seconds.
      */
     @Transactional

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.shared.web
 import com.playchess2earn.chess.game.GamePresenceService
 import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.shared.config.SchedulingConfig
 import com.playchess2earn.chess.shared.replica.Replica
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.SpectatorPresenceService
@@ -140,6 +141,7 @@ class SessionPresence(
     @Scheduled(
         fixedDelayString = "\${presence.replica.sweep-every:PT12S}",
         initialDelayString = "\${presence.replica.sweep-every:PT12S}",
+        scheduler = SchedulingConfig.REALTIME_SCHEDULER,
     )
     fun sweep() {
         val _ = replica.refresh()

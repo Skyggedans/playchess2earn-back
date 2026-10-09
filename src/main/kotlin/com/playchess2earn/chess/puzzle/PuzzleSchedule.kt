@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.shared.config.SchedulingConfig
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -29,7 +30,7 @@ class PuzzleSchedule(
     private val guard: PuzzleGuard,
     private val properties: PuzzleProperties,
 ) {
-    @Scheduled(fixedRate = DEADLINE_TICK_MS)
+    @Scheduled(fixedRate = DEADLINE_TICK_MS, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun expireDeadlines() {
         val now = Instant.now()
 

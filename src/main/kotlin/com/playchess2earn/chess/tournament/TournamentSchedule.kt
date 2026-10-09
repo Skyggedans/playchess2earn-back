@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tournament
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.shared.config.SchedulingConfig
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -39,7 +40,7 @@ class TournamentSchedule(
     private val gameRepository: GameRepository,
     private val guard: TournamentGuard,
 ) {
-    @Scheduled(fixedRate = PAIRING_TICK_MS)
+    @Scheduled(fixedRate = PAIRING_TICK_MS, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun tickArena() {
         val now = Instant.now()
 
@@ -57,7 +58,7 @@ class TournamentSchedule(
         }
     }
 
-    @Scheduled(fixedRate = LIFECYCLE_TICK_MS)
+    @Scheduled(fixedRate = LIFECYCLE_TICK_MS, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun tickLifecycle() {
         val now = Instant.now()
 

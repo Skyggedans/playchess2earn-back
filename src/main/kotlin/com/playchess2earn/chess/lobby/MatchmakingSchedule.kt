@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.lobby
 
+import com.playchess2earn.chess.shared.config.SchedulingConfig
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Component
 class MatchmakingSchedule(
     private val matchmakingService: MatchmakingService,
 ) {
-    @Scheduled(fixedRate = DEADLINE_TICK_MS)
+    @Scheduled(fixedRate = DEADLINE_TICK_MS, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun expirePairings() {
         try {
             matchmakingService.expireStalePairings()

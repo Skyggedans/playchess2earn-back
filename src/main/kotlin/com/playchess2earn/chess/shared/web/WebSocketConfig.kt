@@ -3,7 +3,6 @@ package com.playchess2earn.chess.shared.web
 import com.playchess2earn.chess.presence.UserActivityInterceptor
 import com.playchess2earn.chess.shared.maintenance.MaintenanceChannelInterceptor
 import org.slf4j.LoggerFactory
-import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.messaging.simp.config.ChannelRegistration
 import org.springframework.messaging.simp.config.MessageBrokerRegistry
@@ -87,6 +86,16 @@ class WebSocketConfig(
         registration.interceptors(RevokedSessionInterceptor, maintenanceChannelInterceptor, userActivityInterceptor)
     }
 
-    @Bean
-    fun heartBeatScheduler(): TaskScheduler = ThreadPoolTaskScheduler()
+    /**
+     * The SimpleBroker's heart-beats, on a daemon thread of their own. Not a
+     * bean on purpose (EG-520): a second `TaskScheduler` bean beside the
+     * broker's own left Spring no default for `@Scheduled`, and it ran every
+     * job of the replica on one fallback thread.
+     */
+    private fun heartBeatScheduler(): TaskScheduler =
+        ThreadPoolTaskScheduler().apply {
+            setThreadNamePrefix("stomp-heartbeat-")
+            isDaemon = true
+            initialize()
+        }
 }

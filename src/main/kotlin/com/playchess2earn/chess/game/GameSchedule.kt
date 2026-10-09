@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.shared.config.SchedulingConfig
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.event.ApplicationReadyEvent
@@ -36,7 +37,7 @@ class GameSchedule(
      * (every 5 s) and the presence broadcast (every 15 s); one script call
      * per 500 of them; a database read only for the ones out of step.
      */
-    @Scheduled(fixedRate = CLOCK_RECONCILE_MS, initialDelay = CLOCK_RECONCILE_MS)
+    @Scheduled(fixedRate = CLOCK_RECONCILE_MS, initialDelay = CLOCK_RECONCILE_MS, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun clockReconciler() {
         reconcileClocks()
     }
@@ -47,7 +48,7 @@ class GameSchedule(
      * with the number of running games and blocked Redis). Per-game dedup across
      * nodes is handled by the Redis claim inside [GameService.checkGameTimers].
      */
-    @Scheduled(fixedRate = 1000)
+    @Scheduled(fixedRate = 1000, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun gameTimersChecker() {
         val now = System.currentTimeMillis().toDouble()
 
@@ -68,7 +69,7 @@ class GameSchedule(
      * per-game dedup across nodes again lives in the Redis claim inside
      * [GameService.checkDisconnectDeadline].
      */
-    @Scheduled(fixedRate = 1000)
+    @Scheduled(fixedRate = 1000, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun disconnectDeadlineChecker() {
         val now = System.currentTimeMillis().toDouble()
 
@@ -89,7 +90,7 @@ class GameSchedule(
      * dedup across nodes is the Redis claim inside
      * [GameService.checkFirstMoveDeadline].
      */
-    @Scheduled(fixedRate = 1000)
+    @Scheduled(fixedRate = 1000, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
     fun firstMoveDeadlineChecker() {
         val now = System.currentTimeMillis().toDouble()
 

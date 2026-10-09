@@ -28,9 +28,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    replica, and what the old JVM held is as dead as a crashed one's. HOSTNAME
  *    survives `docker kill` + `start`, so it would not do.
  *  - keeps a mark, `presence:replica:{id}`, alive by refreshing it every
- *    [ReplicaProperties.refreshEvery] on a thread of its own. On the shared
- *    scheduler thread (EG-520) a long task would hold the refresh back, and the
- *    other replicas would prune this one while it serves its players.
+ *    [ReplicaProperties.refreshEvery] on a thread of its own. On a scheduler's
+ *    pool (EG-520) busy jobs could hold the refresh back, and the other
+ *    replicas would prune this one while it serves its players.
  *  - is listed in `presence:replicas`, scored by its last refresh: the list the
  *    sweep walks to find the dead, and when each was last alive.
  *  - indexes the sessions it holds in `presence:replica-sessions:{id}` (session

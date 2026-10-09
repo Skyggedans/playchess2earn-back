@@ -8,6 +8,11 @@ import org.springframework.stereotype.Component
 /**
  * Runs the collusion scan periodically. ShedLock so one node claims a window —
  * the scan is idempotent, but paying for it once per replica is not free.
+ *
+ * Never with the boot (EG-520): it reads every account and ran for five
+ * minutes on the stand's, at every deploy, on whichever replica won the lock.
+ * It runs on the shared pool now, but a replica that has just started has
+ * better things to do with its database connections.
  */
 @Component
 class CollusionScanSchedule(
@@ -17,7 +22,10 @@ class CollusionScanSchedule(
     private val properties: CollusionProperties,
     private val antiCheat: AntiCheatProperties,
 ) {
-    @Scheduled(fixedRateString = "\${collusion.scan-rate:PT6H}")
+    @Scheduled(
+        fixedRateString = "\${collusion.scan-rate:PT6H}",
+        initialDelayString = "\${collusion.scan-initial-delay:PT10M}",
+    )
     @SchedulerLock(name = "collusionScan", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
     fun runScan() {
         if (!antiCheat.enabled || !properties.enabled) return
