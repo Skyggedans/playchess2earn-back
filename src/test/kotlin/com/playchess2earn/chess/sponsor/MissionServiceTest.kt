@@ -1,19 +1,32 @@
 package com.playchess2earn.chess.sponsor
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.event.PuzzleSolvedEvent
+import com.playchess2earn.chess.shared.event.ReferralActivatedEvent
+import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
+import com.playchess2earn.chess.shared.event.modulithEventSerializer
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Date
 
 /**
@@ -35,6 +48,8 @@ class MissionServiceTest {
     private lateinit var money: MoneyService
     private lateinit var resolver: MissionCandidateResolver
     private lateinit var service: MissionService
+
+    private val clock = MutableClock(Instant.parse("2026-10-08T12:00:00Z"))
 
     private val funder = testUser(1, "m.lindqvist")
     private val player = testUser(2, "a.holm")
@@ -85,6 +100,7 @@ class MissionServiceTest {
             moneyService = money,
             properties = SponsorProperties(enforce = true),
             moneyProperties = MoneyProperties(enforce = true),
+            clock = clock,
         )
     }
 
@@ -254,12 +270,156 @@ class MissionServiceTest {
         assertThat(mission.committed).isEqualByComparingTo("0")
     }
 
+    // ---- late and repeated deliveries (EG-545) ----------------------------
+
+    @ParameterizedTest
+    @EnumSource(Source::class)
+    fun `an event delivered after midnight counts for the day it happened`(source: Source) {
+        // Done at 23:59:30, delivered at 00:04. A resubmitted publication is at
+        // least five minutes late (EG-510), so this is any night, not a corner.
+        activeMission(source.template, capPerDay = 1)
+        clock.now = Instant.parse("2026-10-09T00:04:00Z")
+
+        deliver(source, HAPPENED)
+
+        val claim = claims.all().single()
+
+        assertThat(claim.period).isEqualTo(LocalDate.parse("2026-10-08"))
+        assertThat(claim.state).isEqualTo(MissionClaimState.CLAIMABLE)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Source::class)
+    fun `the same event delivered again after midnight pays nothing more`(source: Source) {
+        // The first run committed and the player collected. The replica stopped
+        // before Modulith marked the publication complete, so EG-510 runs it
+        // again, on the other side of midnight.
+        activeMission(source.template, capPerDay = 1)
+
+        clock.now = Instant.parse("2026-10-08T23:59:31Z")
+        deliver(source, HAPPENED)
+        service.claim(player.id!!, claims.all().single().id!!)
+
+        clock.now = Instant.parse("2026-10-09T00:09:00Z")
+        deliver(source, HAPPENED)
+
+        assertThat(claims.all()).hasSize(1)
+        assertThat(missions.all().single().committed).isEqualByComparingTo("0")
+        assertThat(mockingDetails(money).invocations.count { it.method.name == "payFromReserve" }).isEqualTo(1)
+    }
+
+    @Test
+    fun `a mission with no daily cap keeps its one claim, whenever the event arrives`() {
+        activeMission(MissionTemplate.FINISH_EVENT)
+
+        clock.now = Instant.parse("2026-10-08T23:59:31Z")
+        deliver(Source.TOURNAMENT, HAPPENED)
+        clock.now = Instant.parse("2026-10-09T00:09:00Z")
+        deliver(Source.TOURNAMENT, HAPPENED)
+
+        assertThat(claims.all().single().period).isEqualTo(SponsorMissionClaim.ONCE)
+        assertThat(missions.all().single().committed).isEqualByComparingTo("2")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Source::class)
+    fun `a publication stored before occurredAt existed counts on the day it is delivered, with a WARN`(source: Source) {
+        // Nothing better is known about when it happened: delivery is what every
+        // such publication was keyed by until now. The WARN is how anybody
+        // finds out that one was.
+        activeMission(source.template, capPerDay = 1)
+        clock.now = Instant.parse("2026-10-09T00:04:00Z")
+
+        val warnings =
+            warningsFrom(source.listener) {
+                deliver(modulithEventSerializer().deserialize(source.storedBeforeOccurredAt, source.type))
+            }
+
+        assertThat(claims.all().single().period).isEqualTo(LocalDate.parse("2026-10-09"))
+        assertThat(warnings).hasSize(1)
+    }
+
     // ---- harness ----------------------------------------------------------
+
+    /**
+     * The three events a per-day mission is fed by, the listener each goes to,
+     * and the shape Modulith stored each in before they carried `occurredAt`.
+     */
+    enum class Source(
+        val template: MissionTemplate,
+        val type: Class<*>,
+        val listener: Class<*>,
+        val storedBeforeOccurredAt: String,
+    ) {
+        PUZZLE(
+            MissionTemplate.SOLVE_PUZZLE,
+            PuzzleSolvedEvent::class.java,
+            MissionPlayerListener::class.java,
+            """{"userId":2,"dayStreak":1,"isFirstToday":true}""",
+        ),
+        REFERRAL(
+            MissionTemplate.BRING_A_FRIEND,
+            ReferralActivatedEvent::class.java,
+            MissionPlayerListener::class.java,
+            """{"referrerUserId":2,"inviteeUserId":9}""",
+        ),
+        TOURNAMENT(
+            MissionTemplate.FINISH_EVENT,
+            TournamentCompletedEvent::class.java,
+            MissionTournamentListener::class.java,
+            """{"tournamentId":"tourney000001","finishers":{"2":4}}""",
+        ),
+    }
+
+    private fun deliver(
+        source: Source,
+        occurredAt: Instant,
+    ) {
+        val at = occurredAt.toEpochMilli()
+        val userId = player.id!!
+        val event: Any =
+            when (source) {
+                Source.PUZZLE -> PuzzleSolvedEvent(userId, dayStreak = 1, isFirstToday = true, occurredAt = at)
+                Source.REFERRAL -> ReferralActivatedEvent(userId, inviteeUserId = 9, occurredAt = at)
+                Source.TOURNAMENT -> TournamentCompletedEvent(TOURNAMENT, mapOf(userId to 4), occurredAt = at)
+            }
+
+        deliver(event)
+    }
+
+    /** What Modulith does with a publication: hands its event to the listener. */
+    private fun deliver(event: Any) {
+        when (event) {
+            is PuzzleSolvedEvent -> MissionPlayerListener(service, clock).onPuzzleSolved(event)
+            is ReferralActivatedEvent -> MissionPlayerListener(service, clock).onReferralActivated(event)
+            is TournamentCompletedEvent -> MissionTournamentListener(service, clock).onTournamentCompleted(event)
+            else -> error("Not a mission event: $event")
+        }
+    }
+
+    private fun warningsFrom(
+        owner: Class<*>,
+        block: () -> Unit,
+    ): List<ILoggingEvent> {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(owner) as Logger
+
+        logger.addAppender(appender)
+
+        try {
+            block()
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        return appender.list.filter { it.level == Level.WARN }
+    }
 
     private fun activeMission(
         template: MissionTemplate,
         threshold: Int = template.defaultThreshold,
         budget: String = "400",
+        capPerDay: Int? = null,
     ): SponsorMission = missions.save(
         SponsorMission(
             campaign = campaign,
@@ -268,6 +428,7 @@ class MissionServiceTest {
             status = SponsorMissionStatus.ACTIVE,
             rewardAmount = BigDecimal("2"),
             threshold = threshold,
+            capPerDay = capPerDay,
             totalBudget = BigDecimal(budget),
             minReputation = 60,
         ),
@@ -278,6 +439,7 @@ class MissionServiceTest {
         userId = userId,
         tournamentId = TOURNAMENT,
         value = gamesPlayed,
+        occurredAt = clock.instant(),
     )
 
     /**
@@ -309,5 +471,8 @@ class MissionServiceTest {
 
     private companion object {
         const val TOURNAMENT = "tourney000001"
+
+        /** A puzzle solved, a friend activated, an arena completed: 30 s before midnight. */
+        val HAPPENED: Instant = Instant.parse("2026-10-08T23:59:30Z")
     }
 }

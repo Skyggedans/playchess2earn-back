@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.sponsor
 
+import java.time.Instant
+
 /**
  * What a sponsor can actually buy — the whole catalog, as a closed enum.
  *
@@ -269,4 +271,12 @@ data class MissionSignal(
     /** The event this observation belongs to, for event-scoped templates. */
     val tournamentId: String? = null,
     val value: Int,
+    /**
+     * When the thing observed happened. It decides a per-day mission's period.
+     *
+     * Not when the signal arrived: an event can be delivered again after UTC
+     * midnight, and keyed by that delivery one afternoon's play would open,
+     * and pay, a second day's claim.
+     */
+    val occurredAt: Instant,
 )

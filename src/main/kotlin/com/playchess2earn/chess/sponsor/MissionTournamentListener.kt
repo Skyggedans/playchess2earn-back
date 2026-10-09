@@ -3,6 +3,7 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Component
+import java.time.Clock
 
 /**
  * Turns "this arena is over" into progress on the presence missions.
@@ -21,7 +22,10 @@ import org.springframework.stereotype.Component
  * winning could not be written here even if a template for it existed.
  */
 @Component
-class MissionTournamentListener(private val missionService: MissionService) {
+class MissionTournamentListener(
+    private val missionService: MissionService,
+    private val clock: Clock,
+) {
     @ApplicationModuleListener
     fun onTournamentCompleted(event: TournamentCompletedEvent) {
         event.finishers.forEach { (userId, gamesPlayed) ->
@@ -33,6 +37,7 @@ class MissionTournamentListener(private val missionService: MissionService) {
                     userId = userId,
                     tournamentId = event.tournamentId,
                     value = gamesPlayed,
+                    occurredAt = clock.instant(),
                 ),
             )
         }

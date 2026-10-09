@@ -35,7 +35,10 @@ class MissionTemplateTest {
         // to it is a deliberate act with this test in the diff.
         val fields = MissionSignal::class.memberProperties.map { it.name }
 
-        assertThat(fields).containsExactlyInAnyOrder("kind", "userId", "tournamentId", "value")
+        // `occurredAt` (EG-545) is when the thing happened, which decides a
+        // per-day mission's period. A time says nothing about how well
+        // anybody played.
+        assertThat(fields).containsExactlyInAnyOrder("kind", "userId", "tournamentId", "value", "occurredAt")
 
         val forbidden = listOf(
             "place", "rank", "score", "points", "result", "won", "win", "outcome",

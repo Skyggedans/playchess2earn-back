@@ -5,6 +5,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * The seam between "this arena is over" and a player's card.
@@ -16,7 +19,8 @@ import org.mockito.Mockito.mockingDetails
  */
 class MissionTournamentListenerTest {
     private val service = mock(MissionService::class.java)
-    private val listener = MissionTournamentListener(service)
+    private val clock = Clock.fixed(Instant.parse("2026-10-09T00:04:00Z"), ZoneOffset.UTC)
+    private val listener = MissionTournamentListener(service, clock)
 
     @Test
     fun `every finisher gets their own signal, carrying their own count`() {
@@ -42,6 +46,21 @@ class MissionTournamentListenerTest {
         )
 
         assertThat(recorded()).isEmpty()
+    }
+
+    @Test
+    fun `every finisher's signal says when the event completed, not when it arrived`() {
+        val completedAt = Instant.parse("2026-10-08T23:59:30Z")
+
+        listener.onTournamentCompleted(
+            TournamentCompletedEvent(
+                tournamentId = "t1",
+                finishers = mapOf(7L to 4, 9L to 2),
+                occurredAt = completedAt.toEpochMilli(),
+            ),
+        )
+
+        assertThat(recorded().map { it.occurredAt }).containsExactly(completedAt, completedAt)
     }
 
     @Test

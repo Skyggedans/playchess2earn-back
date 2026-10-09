@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Date
@@ -61,6 +62,7 @@ class MissionService(
     private val moneyService: MoneyService,
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
+    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -76,7 +78,7 @@ class MissionService(
         if (missions.isEmpty()) return
 
         val candidate = resolver.resolve(signal.userId, signal.tournamentId) ?: return
-        val now = Instant.now()
+        val now = clock.instant()
 
         missions.forEach { mission ->
             runCatching { advance(mission, candidate, signal, now) }

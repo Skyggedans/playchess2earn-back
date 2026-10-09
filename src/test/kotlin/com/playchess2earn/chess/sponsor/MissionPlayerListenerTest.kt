@@ -6,13 +6,17 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * The campaign-wide signals, and the two readings each event supports.
  */
 class MissionPlayerListenerTest {
     private val service = mock(MissionService::class.java)
-    private val listener = MissionPlayerListener(service)
+    private val clock = Clock.fixed(Instant.parse("2026-10-09T00:04:00Z"), ZoneOffset.UTC)
+    private val listener = MissionPlayerListener(service, clock)
 
     @Test
     fun `the day's first solve counts for both the daily and the streak`() {
@@ -53,6 +57,28 @@ class MissionPlayerListenerTest {
 
         assertThat(signal.kind).isEqualTo(MissionSignalKind.REFERRAL_ACTIVATED)
         assertThat(signal.userId).isEqualTo(7)
+    }
+
+    @Test
+    fun `both puzzle signals say when it was solved, not when the event arrived`() {
+        val solvedAt = Instant.parse("2026-10-08T23:59:30Z")
+
+        listener.onPuzzleSolved(
+            PuzzleSolvedEvent(userId = 7, dayStreak = 3, isFirstToday = true, occurredAt = solvedAt.toEpochMilli()),
+        )
+
+        assertThat(recorded().map { it.occurredAt }).containsExactly(solvedAt, solvedAt)
+    }
+
+    @Test
+    fun `a referral signal says when the friend activated, not when the event arrived`() {
+        val activatedAt = Instant.parse("2026-10-08T23:59:30Z")
+
+        listener.onReferralActivated(
+            ReferralActivatedEvent(referrerUserId = 7, inviteeUserId = 9, occurredAt = activatedAt.toEpochMilli()),
+        )
+
+        assertThat(recorded().single().occurredAt).isEqualTo(activatedAt)
     }
 
     @Test

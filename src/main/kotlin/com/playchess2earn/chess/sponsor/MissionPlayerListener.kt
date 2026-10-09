@@ -4,6 +4,7 @@ import com.playchess2earn.chess.shared.event.PuzzleSolvedEvent
 import com.playchess2earn.chess.shared.event.ReferralActivatedEvent
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Component
+import java.time.Clock
 
 /**
  * The campaign-wide signals: puzzles solved and friends brought.
@@ -19,7 +20,10 @@ import org.springframework.stereotype.Component
  * maximum on top of that, so a redelivery changes nothing.
  */
 @Component
-class MissionPlayerListener(private val missionService: MissionService) {
+class MissionPlayerListener(
+    private val missionService: MissionService,
+    private val clock: Clock,
+) {
     @ApplicationModuleListener
     fun onPuzzleSolved(event: PuzzleSolvedEvent) {
         // Two missions, two readings of one solve: today's puzzle is a
@@ -30,6 +34,7 @@ class MissionPlayerListener(private val missionService: MissionService) {
                     kind = MissionSignalKind.PUZZLE_SOLVED,
                     userId = event.userId,
                     value = 1,
+                    occurredAt = clock.instant(),
                 ),
             )
         }
@@ -39,6 +44,7 @@ class MissionPlayerListener(private val missionService: MissionService) {
                 kind = MissionSignalKind.PUZZLE_STREAK,
                 userId = event.userId,
                 value = event.dayStreak,
+                occurredAt = clock.instant(),
             ),
         )
     }
@@ -52,6 +58,7 @@ class MissionPlayerListener(private val missionService: MissionService) {
                 kind = MissionSignalKind.REFERRAL_ACTIVATED,
                 userId = event.referrerUserId,
                 value = 1,
+                occurredAt = clock.instant(),
             ),
         )
     }

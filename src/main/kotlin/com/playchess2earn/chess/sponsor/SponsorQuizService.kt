@@ -10,6 +10,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorQuizSaveDto
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.util.Date
 
 /**
@@ -244,6 +245,7 @@ class SponsorQuizService(
                     kind = MissionSignalKind.QUIZ_PASSED,
                     userId = userId,
                     value = 1,
+                    occurredAt = Instant.now(),
                 ),
             )
         }

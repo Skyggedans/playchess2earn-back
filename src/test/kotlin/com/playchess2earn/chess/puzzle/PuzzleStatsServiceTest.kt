@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.shared.event.PuzzleSolvedEvent
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -80,6 +81,21 @@ class PuzzleStatsServiceTest {
         assertThat(row.dayStreak).isEqualTo(1)
         assertThat(row.bestStreak).isEqualTo(1)
         assertThat(row.solvedCount).isEqualTo(1)
+    }
+
+    @Test
+    fun theSolveIsPublishedWithTheMomentItHappened() {
+        // A per-day mission keys its period by this, not by when the event is
+        // delivered, which can be after midnight (EG-545).
+        stub(PuzzleStats(user = user, dayStreak = 4, lastSolvedOn = today.minusDays(1)))
+
+        service.recordAttempt(user, isSolved = true)
+
+        val event = ArgumentCaptor.forClass(PuzzleSolvedEvent::class.java)
+
+        verify(eventPublisher).publishEvent(nn(event.capture()))
+
+        assertThat(event.value.occurredAt).isEqualTo(instant().toEpochMilli())
     }
 
     @Test

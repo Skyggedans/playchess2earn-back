@@ -104,7 +104,12 @@ class SponsorConsentService(
         )
 
         missionService.record(
-            MissionSignal(kind = MissionSignalKind.CONSENT_GRANTED, userId = userId, value = 1),
+            MissionSignal(
+                kind = MissionSignalKind.CONSENT_GRANTED,
+                userId = userId,
+                value = 1,
+                occurredAt = saved.grantedAt.toInstant(),
+            ),
         )
 
         return toDto(saved, sponsor)

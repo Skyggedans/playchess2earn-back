@@ -106,6 +106,7 @@ class MissionWatchService(
                     tournamentId = tournamentId,
                     // Absolute, never a delta — see MissionSignal.
                     value = total?.toInt() ?: slice,
+                    occurredAt = clock.instant(),
                 ),
             )
         }

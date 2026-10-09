@@ -454,17 +454,34 @@ data class PuzzleSolvedEvent(
     val userId: Long,
     val dayStreak: Int,
     val isFirstToday: Boolean,
+    /**
+     * When the puzzle was solved, in epoch milliseconds, stamped by the
+     * publisher.
+     *
+     * A listener that keys anything by day reads this, never its own clock: a
+     * publication can be delivered again minutes later (EG-510), and keyed by
+     * a delivery after UTC midnight it lands in the next day. Milliseconds
+     * rather than an `Instant` because Modulith serialises events with the
+     * primary `ObjectMapper`, which has no JSR-310 module.
+     *
+     * Null only on a publication stored before the field existed.
+     */
+    val occurredAt: Long? = null,
 )
 
 data class ReferralActivatedEvent(
     val referrerUserId: Long,
     val inviteeUserId: Long,
+    /** When the referral activated; see [PuzzleSolvedEvent.occurredAt]. */
+    val occurredAt: Long? = null,
 )
 
 data class TournamentCompletedEvent(
     val tournamentId: String,
     /** Who finished, and how many games each of them played. */
     val finishers: Map<Long, Int>,
+    /** When the tournament completed; see [PuzzleSolvedEvent.occurredAt]. */
+    val occurredAt: Long? = null,
 )
 
 data class TournamentSponsorSettledEvent(

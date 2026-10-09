@@ -26,6 +26,7 @@ class ReferralServiceTest {
     private val referralRepository = mock(ReferralRepository::class.java)
     private val referralVisitRepository = mock(ReferralVisitRepository::class.java)
     private val properties = ReferralProperties(visitorKeySalt = "test-salt")
+    private val eventPublisher = mock(org.springframework.context.ApplicationEventPublisher::class.java)
 
     private val service = ReferralService(
         userRepository,
@@ -33,7 +34,7 @@ class ReferralServiceTest {
         referralRepository,
         referralVisitRepository,
         properties,
-        mock(org.springframework.context.ApplicationEventPublisher::class.java),
+        eventPublisher,
     )
 
     // Launders a Mockito captor (platform null) into a non-null type so the
@@ -185,6 +186,29 @@ class ReferralServiceTest {
         assertThat(saved.value.activatedAt).isNotNull()
         // Stamped from the configured window, not computed at read time.
         assertThat(saved.value.availableAt).isAfter(saved.value.activatedAt)
+    }
+
+    @Test
+    fun theActivationIsPublishedWithTheMomentItWasStamped() {
+        // A per-day sponsor mission keys its period by this, not by when the
+        // event is delivered, which can be after midnight (EG-545).
+        val referral =
+            Referral(
+                referrer = user(1L, "winged004"),
+                invitee = user(2L, "newbie"),
+                code = "WINGED004",
+                status = ReferralStatus.JOINED,
+            )
+        given(referralRepository.findByInviteeId(2L)).willReturn(referral)
+        stubReferralSave()
+
+        service.recordPaidGameFinished(2L)
+
+        val saved = ArgumentCaptor.forClass(Referral::class.java)
+        verify(referralRepository).save(nn(saved.capture()))
+        val event = ArgumentCaptor.forClass(com.playchess2earn.chess.shared.event.ReferralActivatedEvent::class.java)
+        verify(eventPublisher).publishEvent(nn(event.capture()))
+        assertThat(event.value.occurredAt).isEqualTo(saved.value.activatedAt!!.time)
     }
 
     @Test
