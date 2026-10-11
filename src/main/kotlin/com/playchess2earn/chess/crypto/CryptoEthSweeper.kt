@@ -92,13 +92,21 @@ class CryptoEthSweeper(
         if (deposit.gasTxHash != null) return // already funded, waiting for it to land
 
         val hotCredentials = Credentials.create(cryptoSecretProvider.hotWalletPrivateKey(network))
-        val nonce = cryptoNonceManager.nextEthNonce(hotCredentials.address)
         val value = gasCost.multiply(BigInteger.valueOf(GAS_FUND_MULTIPLIER))
 
-        val rawTx = RawTransaction.createEtherTransaction(
-            nonce, gasPrice, BigInteger.valueOf(NATIVE_TRANSFER_GAS), depositAddress, value
-        )
-        val txHash = broadcast(rawTx, hotCredentials, config.chainId)
+        val txHash =
+            cryptoNonceManager.withNextNonce(hotCredentials.address) { nonce ->
+                val rawTx =
+                    RawTransaction.createEtherTransaction(
+                        nonce,
+                        gasPrice,
+                        BigInteger.valueOf(NATIVE_TRANSFER_GAS),
+                        depositAddress,
+                        value,
+                    )
+
+                broadcast(rawTx, hotCredentials, config.chainId)
+            }
 
         cryptoDepositRepository.save(deposit.copy(status = CryptoDepositStatus.SWEEPING, gasTxHash = txHash))
         log.info("Funded gas for ETH sweep of deposit {} tx {}", deposit.id, txHash)
@@ -142,7 +150,6 @@ class CryptoEthSweeper(
         val response = ethWeb3j.ethSendRawTransaction(Numeric.toHexString(signed)).send()
 
         if (response.hasError()) {
-            cryptoNonceManager.reset(credentials.address)
             throw IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}")
         }
 

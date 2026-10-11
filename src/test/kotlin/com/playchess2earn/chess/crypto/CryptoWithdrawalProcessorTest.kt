@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
@@ -50,7 +51,14 @@ class CryptoWithdrawalProcessorTest {
         )
 
     private fun processor() =
-        CryptoWithdrawalProcessor(listOf(sender), cryptoWithdrawalRepository, moneyService, autoWithdrawalPauseService)
+        CryptoWithdrawalProcessor(
+            listOf(sender),
+            cryptoWithdrawalRepository,
+            moneyService,
+            autoWithdrawalPauseService,
+            CryptoProperties(),
+            SimpleMeterRegistry(),
+        )
 
     private fun stubEmptyApproved() {
         given(sender.network).willReturn(CryptoNetwork.ETH)

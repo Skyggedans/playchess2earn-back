@@ -70,6 +70,23 @@ data class CryptoProperties(
          * JSON-RPC client keeps OkHttp's own 10 s timeouts.
          */
         val requestTimeout: Duration = Duration.ofSeconds(10),
+        /**
+         * How long a send waits for the hot wallet's cluster lock before it
+         * gives up until the next tick (ETH only, EG-514).
+         */
+        val hotWalletLockWait: Duration = Duration.ofSeconds(30),
+        /**
+         * How long the hot wallet's lock outlives a holder that never lets go
+         * (ETH only, EG-514). It must outlast every node call made under it,
+         * which [CryptoNonceManager] checks at start.
+         */
+        val hotWalletLockLease: Duration = Duration.ofSeconds(60),
+        /**
+         * How long the nonce stored after the last send may stay ahead of the
+         * chain's pending count before it is taken for a gap — a nonce whose
+         * transaction never reached the chain (ETH only, EG-514).
+         */
+        val nonceGapAfter: Duration = Duration.ofMinutes(10),
     )
 
     data class Tokens(
@@ -105,6 +122,12 @@ data class CryptoProperties(
          */
         val minAmountUsd: BigDecimal = BigDecimal("5.00"),
         val confirmation: Confirmation = Confirmation(),
+        /**
+         * How many times a withdrawal whose transaction can never be mined —
+         * another transaction took its nonce — is sent again by itself before
+         * it goes back to an admin (EG-514).
+         */
+        val maxResends: Int = 3,
     )
 
     /**

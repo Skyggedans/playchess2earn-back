@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.stereotype.Component
+import java.time.Clock
 
 /**
  * Crypto-wallet gauges Boot's auto-instrumentation doesn't cover. All read the
@@ -18,6 +19,8 @@ class CryptoMetrics(
     private val cryptoSyncStateRepository: CryptoSyncStateRepository,
     private val cryptoDepositRepository: CryptoDepositRepository,
     private val cryptoReconciliationService: CryptoReconciliationService,
+    private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     init {
         Gauge

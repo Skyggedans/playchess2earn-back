@@ -27,6 +27,12 @@ import java.util.Date
  * [netAmount] is what the chain carries; which of the two equals [amountUsd]
  * depends on [feeMode], and a row keeps the mode it was written under forever.
  * [replacementTxHash] and [nonce] support replace-by-fee on a stuck tx.
+ *
+ * An ETH withdrawal records [nonce], [txHash] and the signed [rawTx] before
+ * the transaction leaves (EG-514), so a send whose answer never came stays
+ * PROCESSING with the one transaction it may have put on the chain. One row,
+ * one nonce, one hash: it goes back for a new nonce only once another
+ * transaction has taken this one's, [resendCount] times at most.
  */
 @Entity
 @Table(
@@ -117,6 +123,10 @@ class CryptoWithdrawal(
     val replacementTxHash: String? = null,
     @Column
     val nonce: Long? = null,
+    @Column(name = "raw_tx", columnDefinition = "TEXT")
+    val rawTx: String? = null,
+    @Column(name = "resend_count", nullable = false)
+    val resendCount: Int = 0,
     @Column(name = "network_fee", precision = 36, scale = 18)
     val networkFee: BigDecimal? = null,
     @Column(name = "submitted_at")
@@ -133,6 +143,8 @@ fun CryptoWithdrawal.copy(
     txHash: String? = this.txHash,
     replacementTxHash: String? = this.replacementTxHash,
     nonce: Long? = this.nonce,
+    rawTx: String? = this.rawTx,
+    resendCount: Int = this.resendCount,
     networkFee: BigDecimal? = this.networkFee,
     submittedAt: Date? = this.submittedAt,
     createdAt: Date? = this.createdAt,
@@ -160,6 +172,8 @@ fun CryptoWithdrawal.copy(
         txHash = txHash,
         replacementTxHash = replacementTxHash,
         nonce = nonce,
+        rawTx = rawTx,
+        resendCount = resendCount,
         networkFee = networkFee,
         submittedAt = submittedAt,
     ).apply {

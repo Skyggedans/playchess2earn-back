@@ -1,11 +1,13 @@
 package com.playchess2earn.chess.crypto
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.redisson.api.RedissonClient
 import org.web3j.protocol.Web3j
 import org.web3j.protocol.core.DefaultBlockParameter
 import org.web3j.protocol.core.Request
@@ -28,17 +30,18 @@ class CryptoNonceManagerTest {
     }
 
     @Test
-    fun `hands out consecutive nonces from the pending count and re-seeds after reset`() {
+    fun `hands out consecutive nonces from the pending count and re-seeds after a send that throws`() {
         seed(5)
-        val manager = CryptoNonceManager(ethWeb3j)
+        val manager = CryptoNonceManager(ethWeb3j, mock(RedissonClient::class.java), CryptoProperties())
 
-        assertThat(manager.nextEthNonce("0xHot")).isEqualTo(BigInteger.valueOf(5))
-        assertThat(manager.nextEthNonce("0xHot")).isEqualTo(BigInteger.valueOf(6))
-        assertThat(manager.nextEthNonce("0xHot")).isEqualTo(BigInteger.valueOf(7))
+        assertThat(manager.withNextNonce("0xHot") { it }).isEqualTo(BigInteger.valueOf(5))
+        assertThat(manager.withNextNonce("0xHot") { it }).isEqualTo(BigInteger.valueOf(6))
+        assertThat(manager.withNextNonce("0xHot") { it }).isEqualTo(BigInteger.valueOf(7))
 
-        manager.reset("0xHot")
+        assertThatThrownBy { manager.withNextNonce("0xHot") { throw IllegalStateException("refused") } }
+            .hasMessage("refused")
 
-        // Case-insensitive on the address, and re-reads the chain after a reset.
-        assertThat(manager.nextEthNonce("0xhot")).isEqualTo(BigInteger.valueOf(5))
+        // Case-insensitive on the address, and re-reads the chain after a failed send.
+        assertThat(manager.withNextNonce("0xhot") { it }).isEqualTo(BigInteger.valueOf(5))
     }
 }

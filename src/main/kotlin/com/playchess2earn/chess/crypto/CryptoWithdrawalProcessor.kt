@@ -1,10 +1,9 @@
 package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.money.MoneyService
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
-import java.time.Instant
-import java.util.Date
 
 /**
  * Drives approved withdrawals on-chain: broadcasts APPROVED → PROCESSING, then
@@ -19,6 +18,8 @@ class CryptoWithdrawalProcessor(
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
     private val moneyService: MoneyService,
     private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
+    private val cryptoProperties: CryptoProperties,
+    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -40,14 +41,7 @@ class CryptoWithdrawalProcessor(
             .filter { it.network == network }
             .forEach { withdrawal ->
                 try {
-                    val txHash = sender.send(withdrawal)
-                    cryptoWithdrawalRepository.save(
-                        withdrawal.copy(
-                            status = CryptoWithdrawalStatus.PROCESSING,
-                            txHash = txHash,
-                            submittedAt = Date.from(Instant.now()),
-                        ),
-                    )
+                    val _ = sender.send(withdrawal)
                 } catch (e: Exception) {
                     log.warn("Withdrawal {} send failed, will retry: {}", withdrawal.id, e.message)
                 }
@@ -67,6 +61,7 @@ class CryptoWithdrawalProcessor(
                         WithdrawalSendResult.SUCCESS -> complete(withdrawal)
                         WithdrawalSendResult.FAILED -> fail(withdrawal)
                         WithdrawalSendResult.PENDING -> Unit
+                        WithdrawalSendResult.DEAD -> Unit
                     }
                 } catch (e: Exception) {
                     log.warn("Withdrawal {} poll failed: {}", withdrawal.id, e.message)
