@@ -54,7 +54,9 @@
 //                     back only after it, past its grace window, and must not
 //                     have forfeited
 //   cap               SESSIONS anonymous STOMP sessions held at once, half per
-//                     replica: how many the relay carries
+//                     replica: how many the relay carries (through the artemis
+//                     balancer, EG-506); held HOLD_MS (default 15000), and each
+//                     replica's relay-connection gauge must count them
 //   double-accept     one staked public lobby, two acceptors at once on two replicas
 //   two-games         one player resigns two rated games at the same instant on
 //                     two replicas: both settlements hit one user_ratings row
@@ -268,6 +270,13 @@ function authed(token) {
 const isTerminal = (f) => f && TERMINAL.indexOf(f.s) >= 0;
 const isFull = (f) => f && f.l !== undefined;
 const short = (o) => JSON.stringify(o).substring(0, 400);
+
+/** pc2e_stomp_relay_connections on one replica (EG-506), or null where there is none. */
+function relayConnections(url) {
+  const res = http.get(url + '/actuator/prometheus');
+  const m = res.status === 200 ? /^pc2e_stomp_relay_connections(?:\{[^}]*\})?\s+(\S+)$/m.exec(res.body) : null;
+  return m ? Math.round(parseFloat(m[1])) : null;
+}
 
 function say(msg) {
   console.log(new Date().toISOString() + ' [vu' + exec.vu.idInTest + '] ' + msg);
@@ -1338,7 +1347,16 @@ const scenarios = {
       setTimeout(() => finish(false), 20000);
     })));
     say('cap: ' + n + ' sessions asked, ' + connected + ' CONNECTED, ' + refused + ' refused or never answered');
-    await delay(15000);
+    // Each replica's relay holds one broker connection per session plus its
+    // own (EG-506); an image without the gauge reads null and is not judged.
+    const gauges = [WHITE_URL, BLACK_URL].map(relayConnections);
+    say('cap: relay connections by replica ' + JSON.stringify(gauges));
+    if (gauges.every((g) => g !== null)) {
+      expect(gauges[0] + gauges[1] === connected + 2, 'the replicas\' relays count ' + connected + ' sessions plus their own (' + (gauges[0] + gauges[1]) + ')');
+    }
+    const hold = parseInt(__ENV.HOLD_MS || '15000');
+    say('cap: holding ' + hold + ' ms');
+    await delay(hold);
     say('cap: ' + closedEarly + ' of the connected closed during the hold');
     expect(connected === n, 'all ' + n + ' sessions connected (' + connected + ')');
     for (const ws of socks) { try { ws.close(); } catch (e) {} }
