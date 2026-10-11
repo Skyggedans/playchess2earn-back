@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.friend.FriendService
 import com.playchess2earn.chess.game.GameLimitsProperties
 import com.playchess2earn.chess.game.GameMapper
@@ -154,6 +155,7 @@ class ArenaOpeningPoolsTest {
     }
 
     @Test
+    @GameRule("GR-PRES-16")
     fun `an opening of 100 boards, each in its own commit, starts every game and tells every player, refusing none`() {
         runner.run { context ->
             val outbox = context.getBean(InMemoryOutbox::class.java)
