@@ -133,6 +133,37 @@ class CryptoNonceManagerTest : RedisTest() {
     }
 
     @Test
+    fun `a replica that takes the wallet after a lease lapsed mid-send never reuses that send's nonce`() {
+        // A send outlived its lease: a GC pause, a database that would not
+        // answer. The other replica takes the lock while the first is still
+        // on the wire, and the chain does not show the first yet.
+        val slow = replica(lease = Duration.ofMillis(500), requestTimeout = Duration.ofMillis(100))
+        val other = replica()
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        val sending =
+            executor.submit(
+                Callable {
+                    slow.withNextNonce(HOT) { nonce ->
+                        inside.countDown()
+                        release.await()
+                        nonce
+                    }
+                },
+            )
+        inside.await()
+        Thread.sleep(800)
+
+        val meanwhile = listOf(other.withNextNonce(HOT) { it }, other.withNextNonce(HOT) { it })
+        release.countDown()
+
+        assertThat(sending.get()).isEqualTo(BigInteger.ZERO)
+        assertThat(meanwhile).isEqualTo(nonces(1, 2))
+        assertThat(other.withNextNonce(HOT) { it }).isEqualTo(BigInteger.valueOf(3))
+    }
+
+    @Test
     fun `a node that has not seen the last send yet cannot make a replica reuse its nonce`() {
         // Behind a load balancer, the node that answers the next count may
         // not have the transaction sent a second ago.
