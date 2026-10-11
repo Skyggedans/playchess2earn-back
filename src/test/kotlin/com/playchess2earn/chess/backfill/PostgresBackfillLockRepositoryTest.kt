@@ -2,6 +2,7 @@ package com.playchess2earn.chess.backfill
 
 import com.playchess2earn.chess.PostgresRepositoryTest
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -114,5 +115,17 @@ class PostgresBackfillLockRepositoryTest : PostgresRepositoryTest() {
         assertThat(terminated).containsExactly(true)
         assertThat(second.get(10, TimeUnit.SECONDS)).isTrue()
         assertThat(ran.count).isZero()
+    }
+
+    @Test
+    fun `a repair that fails lets the lock go and is the error the boot sees`() {
+        // The boot fails on it; the next boot, on either replica, must not wait.
+        assertThatThrownBy {
+            PostgresBackfillLock(dataSource).runHolding(Duration.ZERO) { throw IllegalStateException("counter went backwards") }
+        }.isInstanceOf(IllegalStateException::class.java).hasMessage("counter went backwards")
+
+        val next = replicas.submit<Boolean> { PostgresBackfillLock(dataSource).runHolding(Duration.ZERO) {} }
+
+        assertThat(next.get(10, TimeUnit.SECONDS)).isTrue()
     }
 }

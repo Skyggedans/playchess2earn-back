@@ -38,13 +38,31 @@ and then fails the boot, as it always did; a journal that cannot be written
 is logged and never replaces the repair's own error, nor fails a boot whose
 repair already committed.
 
-The service-account provisioning writes each account in a transaction of its
-own inside the run, so two replicas booting together still race harmlessly:
-the loser's unique-key violation costs it neither that account (the winner
-wrote it) nor the others in its plan.
-
 The log carries the diff too: `Backfill gameduration | m1 | durationMs: null →
 612000`, fifty rows and a count of the rest.
+
+## Two replicas
+
+A deploy starts both replicas at once, and each runs the repairs at boot. They
+take turns (EG-530): the whole run, every repair from plan to journal, is held
+under a Postgres advisory lock on a connection of its own, so the second
+replica plans only once the first has committed, finds nothing to change, and
+journals nothing. Before the lock both planned the same rows before either
+wrote; with an empty rating history both would have replayed every staked game
+into the ratings.
+
+The second replica waits up to `BACKFILL_LOCK_WAIT` (5 minutes, under
+`deploy.sh`'s seven for every replica to be ready), logging once that it is
+waiting. Past that it skips the repairs with a WARN and boots on; the first is
+running them, or is stuck. A replica that dies holding the lock loses its
+connection, and Postgres lets the lock go with it. The puzzle import is not
+under the lock: it is its own runner, and its insert skips ids already in the
+bank.
+
+The service-account provisioning still writes each account in a transaction
+of its own, so a race that gets past the lock (a replica with an older build)
+costs the loser neither that account (the winner wrote it) nor the others in
+its plan.
 
 ## The journal
 

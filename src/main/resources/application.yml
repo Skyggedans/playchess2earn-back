@@ -448,6 +448,11 @@ backfill:
   runners: {}
   # Changes stored per run; the count on the row stays exact past it.
   journal-limit: ${BACKFILL_JOURNAL_LIMIT:1000}
+  # Both replicas start together on a deploy, and the repairs run on one at a
+  # time (a Postgres advisory lock). The other waits this long, then plans and
+  # finds nothing left to do -- or, past it, skips them with a WARN. Under
+  # deploy.sh's seven minutes for every replica to report ready.
+  lock-wait: ${BACKFILL_LOCK_WAIT:PT5M}
 
 game:
   stale:

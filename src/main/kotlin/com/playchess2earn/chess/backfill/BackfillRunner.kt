@@ -19,6 +19,11 @@ import java.time.Instant
  * one transaction with the record written in another — so a repair that failed
  * still leaves the row that says so, and then fails the boot as it always did.
  * The diff goes to the log too, capped, for the operator watching the start.
+ *
+ * Both replicas start together on a deploy, so the whole run is held under
+ * the cluster's [BackfillLock] (EG-530): the second replica plans only once
+ * the first has committed, and finds nothing left to change. One that waits
+ * longer than `backfill.lock-wait` skips the repairs and boots on.
  */
 @Component
 class BackfillRunner(
@@ -26,7 +31,7 @@ class BackfillRunner(
     private val properties: BackfillProperties,
     private val journal: BackfillJournal,
     transactionManager: PlatformTransactionManager,
-    @Suppress("unused") private val lock: BackfillLock,
+    private val lock: BackfillLock,
 ) : ApplicationRunner {
     private val backfills = backfills.sortedBy { it.name }
     private val reading = TransactionTemplate(transactionManager).apply { isReadOnly = true }
@@ -41,7 +46,13 @@ class BackfillRunner(
             log.warn("Backfills do not all APPLY: default {}, not applying {}", properties.mode, overrides)
         }
 
-        backfills.forEach(::run)
+        val ran = lock.runHolding(properties.lockWait) { backfills.forEach(::run) }
+
+        if (!ran) {
+            // The other replica is running them, or is stuck holding the lock;
+            // planning beside it is what the lock is there to stop.
+            log.warn("Backfills skipped: another replica held them for {}, so this boot planned nothing", properties.lockWait)
+        }
     }
 
     private fun run(backfill: Backfill) {
