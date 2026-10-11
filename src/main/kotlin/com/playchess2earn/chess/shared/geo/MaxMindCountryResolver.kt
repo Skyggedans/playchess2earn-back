@@ -5,7 +5,6 @@ import com.maxmind.db.Reader
 import com.maxmind.geoip2.DatabaseReader
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
@@ -25,6 +24,9 @@ import java.util.concurrent.atomic.AtomicReference
  * [GeoPolicy] turns into `geo.on-resolution-failure`. That is invisible in
  * behaviour when it fails open, which is exactly why the `geo.database.loaded`
  * gauge exists — it is the only way an operator finds out.
+ *
+ * Every replica holds its own reader, so every replica reloads on its own
+ * (EG-522), and `geo.database.build.time` says which database each one has.
  */
 @Component
 class MaxMindCountryResolver(
@@ -41,8 +43,20 @@ class MaxMindCountryResolver(
             .builder("geo.database.loaded") { if (reader.get() != null) 1.0 else 0.0 }
             .description("1 when the GeoIP database is loaded, 0 when geo resolution is inert")
             .register(meterRegistry)
+        Gauge
+            .builder("geo.database.build.time") { builtAt() }
+            .description("When the GeoIP database this replica has loaded was built, 0 when none is loaded")
+            .baseUnit("seconds")
+            .register(meterRegistry)
 
         reload()
+    }
+
+    /** When the loaded database was built, in epoch seconds; 0 with none loaded. */
+    private fun builtAt(): Double {
+        val database = reader.get() ?: return 0.0
+
+        return database.metadata.buildDate.time / 1000.0
     }
 
     override fun countryOf(ip: String?): String? {
@@ -57,9 +71,14 @@ class MaxMindCountryResolver(
     /**
      * Picks up a database the sidecar rewrote. Without this the process keeps
      * whatever mapping it started with until the next restart.
+     *
+     * On every replica, with no cluster lock: the reader lives in this JVM's
+     * memory, so a lock let one replica reload while the other kept its old
+     * database -- or none, when the first file appeared after boot -- and the
+     * two answered the same address differently (EG-522). The check is one
+     * mtime read, and a second reload of the same file changes nothing.
      */
     @Scheduled(fixedDelayString = "\${geo.reload-check:PT1H}")
-    @SchedulerLock(name = "geoDatabaseReload", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
     fun reloadIfChanged() {
         val file = File(properties.databasePath)
 

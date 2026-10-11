@@ -21,6 +21,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory
  * node dies while holding a lock, it auto-expires after this so the job isn't
  * blocked forever. The game-timeout scan (GameSchedule) is intentionally NOT
  * locked — it must run on every node and is made idempotent by a per-game Redis claim.
+ * Nor is the GeoIP reload: each node holds its own reader and must reload it (EG-522).
  */
 @Configuration
 @EnableSchedulerLock(defaultLockAtMostFor = "PT30S")
