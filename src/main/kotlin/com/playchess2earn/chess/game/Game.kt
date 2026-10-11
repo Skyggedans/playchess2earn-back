@@ -101,15 +101,25 @@ class Game(
     @Column
     @Enumerated(EnumType.STRING)
     val winnerSide: GameSide? = null,
-    @Column(name = "evaluation_cp")
+    /**
+     * The live evaluation of the board, written only by its targeted updates:
+     * the analysis listener's ([GameRepository.updateEvaluation]) and the
+     * rematch's clear ([GameRepository.clearEvaluation]). Not updatable
+     * through the entity (EG-548): every command copies the game it read and
+     * merges the copy back whole, and the listener's update leaves the
+     * version alone, so a move, a resignation or any other command that read
+     * the game before the last ply's evaluation committed wrote the one it
+     * had read back over it. A copy still carries what it read, to its frame.
+     */
+    @Column(name = "evaluation_cp", updatable = false)
     val evaluationCp: Int? = null,
-    @Column(name = "evaluation_mate")
+    @Column(name = "evaluation_mate", updatable = false)
     val evaluationMate: Int? = null,
-    @Column(name = "evaluation_depth")
+    @Column(name = "evaluation_depth", updatable = false)
     val evaluationDepth: Int? = null,
-    @Column(name = "evaluation_best_move")
+    @Column(name = "evaluation_best_move", updatable = false)
     val evaluationBestMove: String? = null,
-    @Column(name = "evaluation_engine")
+    @Column(name = "evaluation_engine", updatable = false)
     val evaluationEngine: String? = null,
     @Column
     val rematchOffered: Boolean? = null,

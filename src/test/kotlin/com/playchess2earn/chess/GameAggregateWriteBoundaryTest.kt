@@ -184,11 +184,18 @@ class GameAggregateWriteBoundaryTest {
         // made before it, nor leave a snapshot in the context that a later merge
         // would write back over it — 44b8ce3 relied on both. Scoped to `update Game`
         // queries: a future targeted update of a child row next to lazy
-        // associations must not be forced to clear.
+        // associations must not be forced to clear. One that sets only columns
+        // Game cannot update has no snapshot to fear -- no merge writes those --
+        // and may leave the context alone (the rematch's clear, EG-548).
         val gameUpdates =
             GameRepository::class.java.methods
                 .filter { it.isAnnotationPresent(Modifying::class.java) }
                 .filter { it.getAnnotation(Query::class.java)?.value?.trimStart()?.startsWith("update Game ") == true }
+        val readOnly =
+            Game::class.java.declaredFields
+                .filter { it.getAnnotation(Column::class.java)?.updatable == false }
+                .map { it.name }
+                .toSet()
 
         assertThat(gameUpdates).hasSizeGreaterThanOrEqualTo(3)
 
@@ -196,8 +203,9 @@ class GameAggregateWriteBoundaryTest {
             gameUpdates
                 .filterNot {
                     val modifying = it.getAnnotation(Modifying::class.java)
+                    val sets = setColumns(it.getAnnotation(Query::class.java).value)
 
-                    modifying.flushAutomatically && modifying.clearAutomatically
+                    modifying.flushAutomatically && (modifying.clearAutomatically || (sets.isNotEmpty() && readOnly.containsAll(sets)))
                 }
                 .map { it.name }
 
@@ -320,6 +328,13 @@ class GameAggregateWriteBoundaryTest {
                         ?.getAnnotation(Column::class.java)
                         ?.updatable != false
             }
+
+        /** The columns an `update Game g set … where …` query sets. */
+        fun setColumns(query: String): Set<String> =
+            Regex("\\bg\\.(\\w+)\\s*=")
+                .findAll(query.substringAfter(" set ").substringBefore(" where "))
+                .map { it.groupValues[1] }
+                .toSet()
 
         fun roundField(name: String): Field? =
             generateSequence<Class<*>>(GameRound::class.java) { it.superclass }

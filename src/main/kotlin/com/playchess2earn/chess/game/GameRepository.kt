@@ -284,7 +284,8 @@ interface GameRepository : JpaRepository<Game, String> {
      * architecture test `GameAggregateWriteBoundaryTest` holds them to it): the
      * flush lands any entity edits made just before, and the clear leaves no
      * snapshot in the context that a later merge could write back over the
-     * update. None of them bumps [Game.version] -- a plain `update`, not
+     * update. One that sets only columns [Game] cannot update need not clear,
+     * since no merge writes those ([clearEvaluation]). None of them bumps [Game.version] -- a plain `update`, not
      * `update versioned` -- on purpose: an evaluation lands about a second after
      * every move, and bumping would refuse the next command a player computed
      * before it landed. The columns these set are all self-healing (a duration
@@ -370,6 +371,29 @@ interface GameRepository : JpaRepository<Game, String> {
         bestMove: String?,
         engine: String?,
     ): Int
+
+    /**
+     * Clears the game row's evaluation as a rematch opens its round (EG-548).
+     * The evaluation columns are not updatable through [Game], so the
+     * rematch's merge no longer nulls them, and the new board would show the
+     * last round's bar until its own first evaluation landed. In the
+     * rematch's transaction; an evaluation of the old round arriving after it
+     * finds the game on the next round and is dropped by [updateEvaluation].
+     *
+     * Flushes but does not clear: it writes only columns no merge can write
+     * back, and a clear would detach everything the rematch has loaded.
+     */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update Game g
+        set g.evaluationCp = null, g.evaluationMate = null, g.evaluationDepth = null,
+            g.evaluationBestMove = null, g.evaluationEngine = null
+        where g.id = :id
+        """,
+    )
+    fun clearEvaluation(id: String): Int
 
     /**
      * Sets only the series counters of one game — the recount a fair-play

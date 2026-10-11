@@ -1424,6 +1424,10 @@ class GameService(
                 // already played keep the seats they were played in.
                 keepRoundSeats(processedGame)
 
+                // The evaluation is not the merge's to write (EG-548): the
+                // nulls on the copy below are for its frame, this is the row's.
+                gameRepository.clearEvaluation(processedGame.id)
+
                 processedGame
                     .withSeatsSwapped()
                     .copy(
