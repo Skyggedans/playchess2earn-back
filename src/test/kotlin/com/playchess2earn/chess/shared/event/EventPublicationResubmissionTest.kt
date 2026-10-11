@@ -25,6 +25,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.messaging.simp.broker.BrokerAvailabilityEvent
 import org.springframework.modulith.events.EventPublication
 import org.springframework.modulith.events.IncompleteEventPublications
+import org.springframework.modulith.events.core.PublicationTargetIdentifier
+import org.springframework.modulith.events.core.TargetEventPublication
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.web.server.ResponseStatusException
 import java.sql.Timestamp
@@ -63,6 +65,7 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
     private val registry = SimpleMeterRegistry()
     private val pushes = pushesOver(mock(SimpMessagingTemplate::class.java))
     private val pool = executor(maxPoolSize = 10, queueCapacity = 25)
+    private val gameStartPool = executor(maxPoolSize = 4, queueCapacity = 1000)
     private val properties = EventResubmissionProperties(olderThan = Duration.ofMinutes(5), batch = 20, maxAttempts = 5)
 
     private val appender = ListAppender<ILoggingEvent>()
@@ -89,6 +92,7 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
     fun tearDown() {
         logger.detachAppender(appender)
         pool.shutdown()
+        gameStartPool.shutdown()
     }
 
     @Test
@@ -224,7 +228,7 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
 
     @Test
     fun `a pass hands the async pool no more than it has room for`() {
-        publish(age = Duration.ofMinutes(6))
+        publish(age = Duration.ofMinutes(6), event = GAME_READY_NOTICE)
         val busy = executor(maxPoolSize = 1, queueCapacity = 0)
         val release = CountDownLatch(1)
 
@@ -238,6 +242,31 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
             release.countDown()
             busy.shutdown()
         }
+    }
+
+    @Test
+    fun `a game start is resubmitted while the game-start pool has room, however full the shared pool is`() {
+        // A game start runs on a pool of its own (EG-525): the shared pool's
+        // room says nothing about whether it would be taken.
+        val start = publish(age = Duration.ofMinutes(7))
+        val notice = publish(age = Duration.ofMinutes(6), event = GAME_READY_NOTICE)
+
+        whileFull { shared -> running(pool = shared).resubmit() }
+
+        assertThat(outbox.resubmitted).`as`("resubmitted").containsExactly(start)
+        assertThat(rowExists(notice)).`as`("the notice, left for a pass with room").isTrue()
+    }
+
+    @Test
+    fun `a game start waits while the game-start pool is full, however much room the shared pool has`() {
+        // Handed over anyway, it would be refused, and the whole pass with it.
+        val start = publish(age = Duration.ofMinutes(7))
+        val notice = publish(age = Duration.ofMinutes(6), event = GAME_READY_NOTICE)
+
+        whileFull { gameStart -> running(gameStartPool = gameStart).resubmit() }
+
+        assertThat(outbox.resubmitted).`as`("resubmitted").containsExactly(notice)
+        assertThat(rowExists(start)).`as`("the start, left for a pass with room").isTrue()
     }
 
     @Test
@@ -292,16 +321,41 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
     private fun running(
         properties: EventResubmissionProperties = this.properties,
         pool: ThreadPoolTaskExecutor = this.pool,
+        gameStartPool: ThreadPoolTaskExecutor = this.gameStartPool,
     ): EventPublicationResubmission {
         pushes.onBrokerAvailability(BrokerAvailabilityEvent(true, this))
 
-        return resubmission(properties, pool).also { it.onApplicationReady() }
+        return resubmission(properties, pool, gameStartPool).also { it.onApplicationReady() }
     }
 
     private fun resubmission(
         properties: EventResubmissionProperties = this.properties,
         pool: ThreadPoolTaskExecutor = this.pool,
-    ) = EventPublicationResubmission(outbox, attempts, pushes, mapOf("asyncExecutor" to pool), properties, registry, clock)
+        gameStartPool: ThreadPoolTaskExecutor = this.gameStartPool,
+    ) = EventPublicationResubmission(
+        outbox,
+        attempts,
+        pushes,
+        mapOf("asyncExecutor" to pool, "gameStartExecutor" to gameStartPool),
+        properties,
+        registry,
+        clock,
+    )
+
+    /** Runs [pass] with a pool that has no room: its one thread busy, nothing may wait. */
+    private fun whileFull(pass: (ThreadPoolTaskExecutor) -> Unit) {
+        val busy = executor(maxPoolSize = 1, queueCapacity = 0)
+        val release = CountDownLatch(1)
+
+        try {
+            busy.execute { release.await(10, TimeUnit.SECONDS) }
+
+            pass(busy)
+        } finally {
+            release.countDown()
+            busy.shutdown()
+        }
+    }
 
     private fun publish(
         age: Duration,
@@ -373,12 +427,13 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
         private fun incomplete(): List<EventPublication> =
             jdbc.query(
                 """
-                select id, event_type, serialized_event, publication_date
+                select id, listener_id, event_type, serialized_event, publication_date
                   from event_publication where completion_date is null order by publication_date
                 """.trimIndent(),
             ) { rs, _ ->
                 Row(
                     rs.getObject("id", UUID::class.java),
+                    rs.getString("listener_id"),
                     eventOf(rs.getString("event_type"), rs.getString("serialized_event")),
                     rs.getTimestamp("publication_date").toInstant(),
                 )
@@ -397,10 +452,15 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
 
         private data class Row(
             val id: UUID,
+            val listener: String,
             val payload: Any,
             val publishedAt: Instant,
-        ) : EventPublication {
+        ) : TargetEventPublication {
             override fun getIdentifier(): UUID = id
+
+            override fun getTargetIdentifier(): PublicationTargetIdentifier = PublicationTargetIdentifier.of(listener)
+
+            override fun markCompleted(instant: Instant) = error("the job never completes a publication itself")
 
             override fun getEvent(): Any = payload
 
@@ -416,6 +476,11 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
         const val LISTENER_SHORT = "GameService.onLobbyGameReadyToStart"
 
         val LOBBY_READY = Published(LobbyGameReadyToStartEvent::class.java, LISTENER)
+        val GAME_READY_NOTICE =
+            Published(
+                TournamentGameReadyEvent::class.java,
+                "com.playchess2earn.chess.notification.NotificationService.onTournamentGameReady(com.playchess2earn.chess.shared.event.TournamentGameReadyEvent)",
+            )
         val PUSH =
             Published(
                 StompSendEvent::class.java,
