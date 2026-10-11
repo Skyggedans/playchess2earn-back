@@ -59,9 +59,9 @@ class CryptoNonceManager(
 
     /**
      * Runs [send] with the wallet's next nonce, under the wallet's cluster
-     * lock. A return means the transaction may be on its way, so the nonce is
-     * spent. A throw means it is not, and the next send gets the same nonce,
-     * or the chain's.
+     * lock. The nonce is stored as spent before [send] runs. A return means
+     * the transaction may be on its way, so it stays spent. A throw means it
+     * is not, and the next send gets the same nonce, or the chain's.
      *
      * Throws [IllegalStateException] without running [send] when another
      * replica holds the wallet past [CryptoProperties.Network.hotWalletLockWait]:
@@ -81,11 +81,21 @@ class CryptoNonceManager(
         try {
             val stored = redissonClient.getMap<String, String>("$KEY_PREFIX$wallet:nonce", StringCodec.INSTANCE)
             val nonce = next(wallet, stored)
-            val result = send(nonce)
+            val spent = (nonce + BigInteger.ONE).toString()
 
-            stored.fastPut(NEXT, (nonce + BigInteger.ONE).toString())
+            // Spent before it is sent: a send can outlive the lock's lease, and
+            // the replica that takes the lapsed lock must read past it.
+            stored.fastPut(NEXT, spent)
 
-            return result
+            try {
+                return send(nonce)
+            } catch (e: Exception) {
+                // Not sent: the nonce goes back, unless a replica that took a
+                // lapsed lock has already moved past it.
+                stored.replace(NEXT, spent, nonce.toString())
+
+                throw e
+            }
         } finally {
             if (lock.isHeldByCurrentThread) {
                 lock.unlock()
