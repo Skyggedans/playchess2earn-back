@@ -118,6 +118,10 @@ groups:
             submittedAt first. Look its txHash up on the explorer. Unknown
             there, with its nonce still free: the poll re-sends the stored
             bytes every tick ("re-sent the same bytes" in the log). Pending
-            but not mined: underpriced, so wait or raise the gas. Never fail
-            it by hand while its transaction can still be mined: that pays
-            twice.
+            but not mined: underpriced, and there is no replace-by-fee. Wait,
+            or put a 0-value transfer from the hot wallet to itself on its
+            nonce at a higher gas price: the poll then finds it dead and
+            sends it again at the current price. Never put a copy of the
+            transfer on that nonce: the row would see its own hash dead and
+            pay again. Never fail it by hand while its transaction can still
+            be mined: that pays twice too.
