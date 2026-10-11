@@ -170,7 +170,16 @@ class MoneyService(
         return heldByUser(REF_LOBBY_GAME, lobbyGameId).values.any { it > BigDecimal.ZERO }
     }
 
-    fun takeCommission(user: User) {
+    /**
+     * Charges [user] the cancel penalty (`money.cancel-penalty`), capped at
+     * what they have available, for the game [lobbyGameId]: an abort, or a
+     * round voided against them for a first move never made or a seat left
+     * before both sides had moved (EG-492).
+     */
+    fun chargeCancelPenalty(
+        user: User,
+        lobbyGameId: String,
+    ) {
         if (!moneyProperties.enforce) return
 
         val balance = getOrCreate(user)

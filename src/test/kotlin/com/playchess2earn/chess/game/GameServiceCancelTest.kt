@@ -183,12 +183,12 @@ class GameServiceCancelTest {
 
         cancel()
 
-        // takeCommission charges min(available, penalty); until the escrow is
+        // chargeCancelPenalty charges min(available, penalty); until the escrow is
         // released the stake is still in pendingAmount, so the order decides
         // whether the player is charged against money they can actually reach.
         val order = inOrder(moneyService)
         order.verify(moneyService).cancelReserve("g1")
-        order.verify(moneyService).takeCommission(alice)
+        order.verify(moneyService).chargeCancelPenalty(alice, "g1")
     }
 
     @Test

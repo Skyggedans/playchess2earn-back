@@ -219,8 +219,8 @@ class GameServiceFirstMoveTest {
         // Both stakes back, the penalty off the one who did not move, and
         // nothing rated.
         verify(moneyService).cancelReserve(GAME)
-        verify(moneyService).takeCommission(alice)
-        verify(moneyService, never()).takeCommission(bob)
+        verify(moneyService).chargeCancelPenalty(alice, GAME)
+        verify(moneyService, never()).chargeCancelPenalty(bob, GAME)
         verify(reputationPort).recordLeftGame("alice", GAME)
         verifyNothingRated()
     }
@@ -232,8 +232,8 @@ class GameServiceFirstMoveTest {
         service.checkFirstMoveDeadline(GAME)
 
         assertThat(savedGame().concludedBy).isEqualTo("bob")
-        verify(moneyService).takeCommission(bob)
-        verify(moneyService, never()).takeCommission(alice)
+        verify(moneyService).chargeCancelPenalty(bob, GAME)
+        verify(moneyService, never()).chargeCancelPenalty(alice, GAME)
         verify(reputationPort).recordLeftGame("bob", GAME)
     }
 
@@ -254,7 +254,7 @@ class GameServiceFirstMoveTest {
 
         order.verify(ratingService).lockPlayers(alice, bob)
         order.verify(moneyService).cancelReserve(GAME)
-        order.verify(moneyService).takeCommission(alice)
+        order.verify(moneyService).chargeCancelPenalty(alice, GAME)
     }
 
     @Test
@@ -275,7 +275,7 @@ class GameServiceFirstMoveTest {
         // No void and no cancel penalty: the arena scores the pairing. Nothing
         // was played, so nothing is rated either.
         verify(moneyService, never()).cancelReserve(anyString())
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        verify(moneyService, never()).chargeCancelPenalty(nn(any(User::class.java)), anyString())
         verify(reputationPort).recordLeftGame("alice", GAME)
         verifyNothingRated()
     }
@@ -313,7 +313,7 @@ class GameServiceFirstMoveTest {
 
         assertThat(voided.status).isEqualTo(GameStatus.CANCEL)
         assertThat(voided.concludedBy).isEqualTo("alice")
-        verify(moneyService).takeCommission(alice)
+        verify(moneyService).chargeCancelPenalty(alice, GAME)
         verify(reputationPort).recordLeftGame("alice", GAME)
     }
 

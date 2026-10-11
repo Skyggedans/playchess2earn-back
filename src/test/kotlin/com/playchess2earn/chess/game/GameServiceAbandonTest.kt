@@ -127,7 +127,7 @@ class GameServiceAbandonTest {
         val saved = ArgumentCaptor.forClass(Game::class.java)
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        verify(moneyService, never()).chargeCancelPenalty(nn(any(User::class.java)), anyString())
         // No nicknames on the demo game -> nobody is penalized.
         verify(reputationPort, never()).recordLeftGame(anyString(), anyString())
     }

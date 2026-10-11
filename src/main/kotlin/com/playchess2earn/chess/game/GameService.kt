@@ -630,7 +630,7 @@ class GameService(
         when (absent) {
             GameSide.WHITE -> game.lobby.whitePlayer
             GameSide.BLACK -> game.lobby.blackPlayer
-        }?.let { moneyService.takeCommission(it) }
+        }?.let { moneyService.chargeCancelPenalty(it, game.lobby.id) }
 
         return stampRefund(
             game.copy(
@@ -1855,13 +1855,13 @@ class GameService(
 
         cleanUp(game)
 
-        // Refund before the penalty, not after. takeCommission charges
+        // Refund before the penalty, not after. chargeCancelPenalty charges
         // min(available, cancelPenalty), and until the escrow is released the
         // stake is still sitting in pendingAmount — so charging first reads an
         // available balance the player does not actually have.
         val refunded = moneyService.cancelReserve(game.lobby.id)
 
-        moneyService.takeCommission(user)
+        moneyService.chargeCancelPenalty(user, game.lobby.id)
 
         return stampRefund(
             game.copy(

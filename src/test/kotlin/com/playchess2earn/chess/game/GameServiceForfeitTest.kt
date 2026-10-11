@@ -532,7 +532,7 @@ class GameServiceForfeitTest {
 
         val charged = ArgumentCaptor.forClass(User::class.java)
         verify(moneyService).cancelReserve("g1")
-        verify(moneyService).takeCommission(nn(charged.capture()))
+        verify(moneyService).chargeCancelPenalty(nn(charged.capture()), nn(eq("g1")))
         assertThat(charged.allValues.map { it.id }).containsExactly(2L)
         verify(moneyService, never()).settle(anyString(), nn(any(BigDecimal::class.java)), anyLong(), anyLong(), nn(any()))
         verify(ratingService, never()).settle(nn(any()), nn(any()), nn(any()), anyDouble(), anyString())
@@ -556,7 +556,7 @@ class GameServiceForfeitTest {
         verify(self).saveGame(nn(saved.capture()))
         assertThat(saved.value.status).isEqualTo(GameStatus.CANCEL)
         assertThat(saved.value.concludedBy).isEqualTo("u2")
-        verify(moneyService).takeCommission(nn(any(User::class.java)))
+        verify(moneyService).chargeCancelPenalty(nn(any(User::class.java)), anyString())
         verify(reputationPort).recordLeftGame("u2", "g1")
     }
 
@@ -592,7 +592,7 @@ class GameServiceForfeitTest {
         assertThat(saved.value.conclusionReason).isEqualTo(GameConclusionReason.DISCONNECT)
         verify(ratingService, never()).settle(nn(any()), nn(any()), nn(any()), anyDouble(), anyString())
         verify(moneyService, never()).cancelReserve(anyString())
-        verify(moneyService, never()).takeCommission(nn(any(User::class.java)))
+        verify(moneyService, never()).chargeCancelPenalty(nn(any(User::class.java)), anyString())
         verify(reputationPort).recordLeftGame("u2", "g1")
     }
 

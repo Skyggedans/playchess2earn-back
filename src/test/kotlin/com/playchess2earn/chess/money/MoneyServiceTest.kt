@@ -50,7 +50,7 @@ class MoneyServiceTest {
 
         service.reserve(user(1L), "lobby-1", BigDecimal("10"))
         service.cancelReserve("lobby-1")
-        service.takeCommission(user(1L))
+        service.chargeCancelPenalty(user(1L), "lobby-1")
 
         verify(userBalanceRepository, never()).saveAndFlush(nn(any(UserBalance::class.java)))
         verify(balanceTransactionRepository, never()).save(nn(any(BalanceTransaction::class.java)))
@@ -142,7 +142,7 @@ class MoneyServiceTest {
         val user = user(1L)
         given(userBalanceRepository.findByUserIdAndCurrency(1L, "USD")).willReturn(balance(user, "10"))
 
-        service.takeCommission(user)
+        service.chargeCancelPenalty(user, "lobby-1")
 
         val savedBalance = ArgumentCaptor.forClass(UserBalance::class.java)
         verify(userBalanceRepository).saveAndFlush(nn(savedBalance.capture()))
