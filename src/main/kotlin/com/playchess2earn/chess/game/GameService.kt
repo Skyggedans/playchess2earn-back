@@ -1741,6 +1741,8 @@ class GameService(
                 ),
             )
         publishGameState(dto)
+        // Running no more, for either player, once the void commits (EG-517).
+        runningGamesService.refreshAfterCommit(game)
 
         if (atFault) penalizeAbandoner(game)
 
