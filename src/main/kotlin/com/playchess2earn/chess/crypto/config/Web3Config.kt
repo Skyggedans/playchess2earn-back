@@ -19,12 +19,28 @@ import org.web3j.protocol.http.HttpService
 class Web3Config(
     private val cryptoProperties: CryptoProperties,
 ) {
-    /** JSON-RPC client for Ethereum: blocks, logs, balances, sending transactions. */
+    /**
+     * JSON-RPC client for Ethereum: blocks, logs, balances, sending transactions.
+     *
+     * Every call is bounded as a whole by [CryptoProperties.Network.requestTimeout]
+     * (EG-514). The hot wallet's cluster lock is held across node calls and
+     * lapses after a lease sized from this bound. OkHttp's own read timeout
+     * restarts with every byte, so a node that trickles its answer never trips it.
+     */
     @Bean
     fun ethWeb3j(): Web3j {
-        val rpcUrl = cryptoProperties.networks.eth.rpcUrl.ifBlank { HttpService.DEFAULT_URL }
+        val eth = cryptoProperties.networks.eth
+        val rpcUrl = eth.rpcUrl.ifBlank { HttpService.DEFAULT_URL }
+        val client =
+            HttpService
+                .getOkHttpClientBuilder()
+                .connectTimeout(eth.requestTimeout)
+                .readTimeout(eth.requestTimeout)
+                .writeTimeout(eth.requestTimeout)
+                .callTimeout(eth.requestTimeout)
+                .build()
 
-        return Web3j.build(HttpService(rpcUrl))
+        return Web3j.build(HttpService(rpcUrl, client))
     }
 
     /**
