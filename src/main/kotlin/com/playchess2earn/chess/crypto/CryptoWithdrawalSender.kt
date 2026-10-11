@@ -6,10 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.playchess2earn.chess.crypto.util.CryptoBase58
 import com.playchess2earn.chess.crypto.util.CryptoErc20
 import com.playchess2earn.chess.crypto.util.CryptoTrxSigner
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.web3j.crypto.Credentials
 import org.web3j.crypto.ECKeyPair
+import org.web3j.crypto.Hash
 import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.TransactionEncoder
 import org.web3j.protocol.Web3j
@@ -48,6 +50,8 @@ class CryptoEthWithdrawalSender(
     private val cryptoNonceManager: CryptoNonceManager,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
 ) : CryptoWithdrawalSender {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     override val network = CryptoNetwork.ETH
 
     override fun send(withdrawal: CryptoWithdrawal): CryptoWithdrawal {
@@ -58,33 +62,80 @@ class CryptoEthWithdrawalSender(
         val data = CryptoErc20.transferData(withdrawal.toAddress, rawAmount)
         val gasPrice = ethWeb3j.ethGasPrice().send().gasPrice
 
-        val txHash =
-            cryptoNonceManager.withNextNonce(hotCredentials.address) { nonce ->
-                val rawTx =
-                    RawTransaction.createTransaction(
-                        nonce,
-                        gasPrice,
-                        BigInteger.valueOf(GAS_LIMIT),
-                        spec.contractAddress,
-                        data,
-                    )
-                val signed = TransactionEncoder.signMessage(rawTx, config.chainId, hotCredentials)
-                val response = ethWeb3j.ethSendRawTransaction(Numeric.toHexString(signed)).send()
+        return cryptoNonceManager.withNextNonce(hotCredentials.address) { nonce ->
+            val rawTx =
+                RawTransaction.createTransaction(
+                    nonce,
+                    gasPrice,
+                    BigInteger.valueOf(GAS_LIMIT),
+                    spec.contractAddress,
+                    data,
+                )
+            val signed = Numeric.toHexString(TransactionEncoder.signMessage(rawTx, config.chainId, hotCredentials))
 
-                if (response.hasError()) {
-                    throw IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}")
-                }
+            // Recorded before it leaves (EG-514): from here on the row names the
+            // one transaction it may have put on the chain, whatever becomes of
+            // the answer. Saving after the broadcast left a timed-out send
+            // APPROVED, and the next tick paid it again on a new nonce.
+            val recorded =
+                cryptoWithdrawalRepository.save(
+                    withdrawal.copy(
+                        status = CryptoWithdrawalStatus.PROCESSING,
+                        txHash = Hash.sha3(signed),
+                        nonce = nonce.longValueExact(),
+                        rawTx = signed,
+                        submittedAt = Date.from(Instant.now()),
+                    ),
+                )
 
-                response.transactionHash
+            broadcast(recorded, signed)
+        }
+    }
+
+    /**
+     * Sends [recorded]'s [signed] bytes.
+     *
+     * A refusal is the node's word that the transaction is not in its pool:
+     * the row goes back to APPROVED, and the throw leaves the nonce to the next
+     * send. No answer at all proves nothing either way: the row stays
+     * PROCESSING with its bytes, the nonce stays taken, and [poll] re-sends
+     * those same bytes while the node does not know the hash.
+     */
+    private fun broadcast(
+        recorded: CryptoWithdrawal,
+        signed: String,
+    ): CryptoWithdrawal {
+        val response =
+            try {
+                ethWeb3j.ethSendRawTransaction(signed).send()
+            } catch (e: Exception) {
+                log.warn(
+                    "Withdrawal {}: no answer to the broadcast of tx {} (nonce {}): {}. It stays PROCESSING; " +
+                        "the poll re-sends the same bytes if the node does not have them",
+                    recorded.id,
+                    recorded.txHash,
+                    recorded.nonce,
+                    e.message,
+                )
+
+                return recorded
             }
 
-        return cryptoWithdrawalRepository.save(
-            withdrawal.copy(
-                status = CryptoWithdrawalStatus.PROCESSING,
-                txHash = txHash,
-                submittedAt = Date.from(Instant.now()),
-            ),
-        )
+        if (response.hasError() && !isAlreadyKnown(response.error.message)) {
+            cryptoWithdrawalRepository.save(
+                recorded.copy(
+                    status = CryptoWithdrawalStatus.APPROVED,
+                    txHash = null,
+                    nonce = null,
+                    rawTx = null,
+                    submittedAt = null,
+                ),
+            )
+
+            throw IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}")
+        }
+
+        return recorded
     }
 
     override fun poll(withdrawal: CryptoWithdrawal): WithdrawalSendResult {
@@ -100,6 +151,11 @@ class CryptoEthWithdrawalSender(
 
     companion object {
         private const val GAS_LIMIT = 100_000L
+
+        /** The node already holds these exact bytes: the transaction is in its pool. */
+        private fun isAlreadyKnown(message: String?): Boolean = message != null && KNOWN.any { message.contains(it, ignoreCase = true) }
+
+        private val KNOWN = listOf("already known", "known transaction", "alreadyknown")
     }
 }
 
