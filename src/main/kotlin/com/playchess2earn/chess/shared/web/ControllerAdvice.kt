@@ -28,7 +28,9 @@ import java.util.function.Consumer
 class ControllerAdvice(
     private val pushes: StompPushes,
 ) : ResponseEntityExceptionHandler() {
-    private val log = LoggerFactory.getLogger(ControllerAdvice::class.java)
+    // Not `ControllerAdvice::class`: the imported Spring annotation of that
+    // name wins over this class, and every line went out under its name.
+    private val log = LoggerFactory.getLogger(javaClass)
 
     override fun handleMethodArgumentNotValid(
         ex: MethodArgumentNotValidException,
@@ -190,6 +192,31 @@ class ControllerAdvice(
                     "The record changed while your request was in flight; reload and retry",
                 ),
             )
+
+    /**
+     * A game that does not exist, asked for over REST: a 404 in the usual error
+     * body, logged at DEBUG (EG-527). Crawlers and stale links ask, and so does
+     * every client polling `GET /game/{id}` between a lobby accept and the
+     * listener that writes the row -- the deploy canary and the e2e scripts,
+     * by design. It used to reach Tomcat as an unhandled exception: a 500, and
+     * an ERROR with the whole stack.
+     *
+     * A [StompException] is a refused STOMP command and carries no HTTP status.
+     * Every other code is rethrown untouched, so it fails over REST as it
+     * always has; over STOMP all of them, this one included, still go to
+     * [handleMessageException].
+     */
+    @ExceptionHandler(StompException::class)
+    fun handleStompExceptionOverRest(exception: StompException): ResponseEntity<Any> {
+        if (exception.code != StompErrorCode.GAME_NOT_FOUND) throw exception
+
+        log.debug("{} over REST: {}", exception.code, exception.destination)
+
+        return ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(ApiExceptionDto(HttpStatus.NOT_FOUND.value(), exception.message ?: "Game not found"))
+    }
 
     /**
      * Publish a refused STOMP command where the exception says it belongs.
