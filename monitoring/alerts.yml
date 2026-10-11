@@ -45,6 +45,35 @@ groups:
             GET /game/{id} and, for the same player, the desync reports at
             GET /admin/client-errors?kind=REALTIME.
 
+  - name: pc2e-realtime
+    rules:
+      # The relay's broker connections across the cluster: one per client
+      # STOMP session (and one per replica for the relay itself), each held
+      # open through the `artemis` balancer. The balancer is sized for 10 000
+      # sessions (EG-506; artemis/lb.nginx.conf). Past its ceiling no new
+      # socket gets a broker connection: a player coming back after a network
+      # blip, a backgrounded app or a deploy gets "Connection to broker
+      # closed." while the disconnect grace runs down. The next ceilings sit
+      # in front of the cluster -- the host nginx that terminates TLS, then
+      # each replica's memory -- see EG-506 for the table. A balancer that
+      # runs out anyway logs EMFILE ("No file descriptors available"), which
+      # no rule here can see: there is no log pipeline.
+      - alert: StompSessionsNearCeiling
+        expr: sum(pc2e_stomp_relay_connections) > 8000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} STOMP sessions across the cluster, 80 % of the 10 000 it is sized for"
+          description: >-
+            The cluster has held more than 8 000 realtime sessions for five
+            minutes. Raise the ceilings in EG-506's table before reconnects
+            start failing: artemis/lb.nginx.conf with the artemis service's
+            ulimits in docker-compose.prod.yml, the host nginx's
+            worker_connections and worker_rlimit_nofile, and each replica's
+            memory. pc2e_stomp_relay_connections by instance shows how the
+            sessions split across the replicas.
+
   - name: pc2e-scheduling
     rules:
       # Every thread of a replica's realtime scheduler busy for half a minute
