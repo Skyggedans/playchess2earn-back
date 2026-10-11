@@ -249,6 +249,25 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
         assertThat(listed(bob)).isEqualTo(listOf(A to 2))
     }
 
+    @Test
+    fun `a finished game whose rematch is on offer stays listed until the offer is answered`() {
+        // As the pushes always had it: the board the rematch would be played
+        // on, there to go back to.
+        subscribe()
+
+        inTransaction { change(A) { it.copy(status = GameStatus.OFFER_REMATCH, offerNickname = bob.nickname, currentSide = null) } }
+
+        assertThat(listed(ann)).isEqualTo(listOf(A to 2))
+        assertThat(lastPushTo(ann)).isEqualTo(listOf(A to 2))
+        assertThat(listed(bob)).isEqualTo(listOf(A to 2))
+
+        inTransaction { change(A) { it.copy(status = GameStatus.RESIGN, offerNickname = null) } }
+
+        assertThat(listed(ann)).isEmpty()
+        assertThat(lastPushTo(ann)).isEqualTo(emptyList<Pair<String, Int?>>())
+        assertThat(listed(bob)).isEmpty()
+    }
+
     /** Each player opens a page: the snapshot their subscription gets. */
     private fun subscribe() {
         listOf(ann, bob, cid).forEach { service.getRunningGames(it.id!!) }
@@ -281,6 +300,16 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
             )
 
         service.updateCachesAndSend(ended)
+    }
+
+    /** The game on [id] as [edit] leaves it, saved and announced as a command's change is. */
+    private fun change(
+        id: String,
+        edit: (Game) -> Game,
+    ) {
+        val changed = games.save(edit(games.findById(id).get()))
+
+        service.updateCachesAndSend(changed)
     }
 
     /** One more half-move on [id], saved and announced as a move is. */
