@@ -52,8 +52,12 @@ class ArtemisBalancerCapacityTest {
         val nofile = balancerService()["ulimits"].asMap()["nofile"].asMap()
         val rlimit = directive("worker_rlimit_nofile")?.toLong() ?: Long.MAX_VALUE
 
-        assertThat(nofile["soft"].asLong()).describedAs("ulimits.nofile.soft of the artemis service").isGreaterThanOrEqualTo(rlimit)
-        assertThat(nofile["hard"].asLong()).describedAs("ulimits.nofile.hard of the artemis service").isGreaterThanOrEqualTo(rlimit)
+        for (limit in listOf("soft", "hard")) {
+            assertThat(nofile[limit]?.toString()?.toLongOrNull())
+                .describedAs("ulimits.nofile.%s of the artemis service", limit)
+                .isNotNull()
+                .isGreaterThanOrEqualTo(rlimit)
+        }
     }
 
     @Test
@@ -71,11 +75,18 @@ class ArtemisBalancerCapacityTest {
      */
     private fun workers(): Long = directive("worker_processes")?.toLongOrNull() ?: 1
 
-    private fun directive(name: String): String? =
-        Regex("""(?:^|[\s{;])$name\s+([^;\s]+)\s*;""")
-            .findAll(File(BALANCER).readLines().joinToString("\n") { it.substringBefore('#') })
-            .map { it.groupValues[1] }
-            .singleOrNull()
+    /** The value of a top-level or `events` directive, which nginx allows once. */
+    private fun directive(name: String): String? {
+        val values =
+            Regex("""(?:^|[\s{;])$name\s+([^;\s]+)\s*;""")
+                .findAll(File(BALANCER).readLines().joinToString("\n") { it.substringBefore('#') })
+                .map { it.groupValues[1] }
+                .toList()
+
+        assertThat(values).describedAs("%s in %s", name, BALANCER).hasSizeLessThanOrEqualTo(1)
+
+        return values.firstOrNull()
+    }
 
     /**
      * The `artemis` service as `docker-compose.prod.yml` writes it. Compose's
@@ -89,8 +100,6 @@ class ArtemisBalancerCapacityTest {
     }
 
     private fun Any?.asMap(): Map<*, *> = this as? Map<*, *> ?: emptyMap<Any, Any>()
-
-    private fun Any?.asLong(): Long = toString().toLongOrNull() ?: 0
 
     companion object {
         /** Concurrent STOMP sessions the cluster must carry (owner's decision, EG-506). */

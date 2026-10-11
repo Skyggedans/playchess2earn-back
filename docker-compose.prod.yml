@@ -374,6 +374,12 @@ services:
     environment: !reset []
     volumes:
       - ./artemis/lb.nginx.conf:/etc/nginx/nginx.conf:ro
+    # Room for lb.nginx.conf's worker_rlimit_nofile: nginx raises its worker's
+    # limit, soft and hard, and only up to the container's hard limit (EG-506).
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     depends_on:
       artemis-primary:
         condition: service_started
