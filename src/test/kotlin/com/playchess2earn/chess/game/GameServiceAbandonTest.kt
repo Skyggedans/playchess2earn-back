@@ -45,6 +45,7 @@ class GameServiceAbandonTest {
     private val referralPort = mock(ReferralPort::class.java)
     private val trophyPort = mock(TrophyPort::class.java)
     private val tournamentPort = mock(TournamentPort::class.java)
+    private val runningGamesService = mock(RunningGamesService::class.java)
 
     private val service =
         GameService(
@@ -62,7 +63,7 @@ class GameServiceAbandonTest {
             maintenanceState = maintenanceState,
             ratingService = mock(com.playchess2earn.chess.rating.RatingService::class.java),
             redisTemplate = redisTemplate,
-            runningGamesService = mock(RunningGamesService::class.java),
+            runningGamesService = runningGamesService,
             userService = mock(com.playchess2earn.chess.user.UserService::class.java),
             lobbyService = mock(com.playchess2earn.chess.lobby.LobbyService::class.java),
             self = self,
@@ -269,6 +270,23 @@ class GameServiceAbandonTest {
 
         assertThat(outcome).isEqualTo(AbandonOutcome.SKIPPED)
         verify(self, never()).saveGame(nn(any(Game::class.java)))
+        verify(runningGamesService, never()).refreshAfterCommit(nn(any(Game::class.java)))
+    }
+
+    @Test
+    fun anAbandonedGameLeavesBothPlayersRunningGames() {
+        // Voided, the game is no longer running, and both players are told
+        // once the void commits (EG-517). It used to stay in their lists
+        // until something else they played changed.
+        val stale = game(GameStatus.PROGRESS, white = "alice", black = "bob", halfMoves = 4)
+        given(gameRepository.findById("g1")).willReturn(Optional.of(stale))
+        given(cacheManager.getCache(anyString())).willReturn(mock(Cache::class.java))
+        given(redisTemplate.opsForZSet()).willReturn(mock(ZSetOperations::class.java) as ZSetOperations<String, Any>)
+        given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+
+        service.abandonStaleGame("g1")
+
+        verify(runningGamesService).refreshAfterCommit(stale)
     }
 
     @Test
