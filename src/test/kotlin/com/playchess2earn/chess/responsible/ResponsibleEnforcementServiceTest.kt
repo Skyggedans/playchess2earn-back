@@ -149,6 +149,17 @@ class ResponsibleEnforcementServiceTest {
         assertThat(ResponsibleUsageService.GAME_COUNT_TYPES).doesNotContain(BalanceTxType.COMMISSION)
     }
 
+    /**
+     * The cancel penalty was a COMMISSION row until it got a type of its own
+     * (EG-528). The owner's decision: it counts wherever the commission does,
+     * so no limit moves -- a loss, and no game.
+     */
+    @Test
+    fun `a cancel penalty counts against the loss limit as it did, and is still no game`() {
+        assertThat(ResponsibleUsageService.SETTLEMENT_TYPES.map { it.name }).contains("COMMISSION", "CANCEL_PENALTY")
+        assertThat(ResponsibleUsageService.GAME_COUNT_TYPES.map { it.name }).doesNotContain("COMMISSION", "CANCEL_PENALTY")
+    }
+
     @Test
     fun `moving your own money is not a loss`() {
         assertThat(ResponsibleUsageService.SETTLEMENT_TYPES)

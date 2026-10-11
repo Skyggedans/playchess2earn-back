@@ -93,6 +93,24 @@ class MoneyServiceTest {
         assertThat(tx.value.referenceId).isEqualTo("lobby-1")
     }
 
+    /**
+     * A free board's stake (EG-528). Each player's reserve of 0.00 moved
+     * nothing and buried the real escrow in every ledger view.
+     */
+    @Test
+    fun `a zero stake is no reserve, whatever it is held under`() {
+        val service = service(enforce = true)
+        val user = user(1L)
+        given(userBalanceRepository.findByUserIdAndCurrency(1L, "USD")).willReturn(balance(user, "10"))
+
+        service.reserve(user, "lobby-1", BigDecimal.ZERO)
+        service.reserve(user, "lobby-1", BigDecimal("0.00"))
+        service.reserve(user, MoneyService.REF_MATCHMAKING, "pairing-1", BigDecimal.ZERO)
+
+        verify(userBalanceRepository, never()).saveAndFlush(nn(any(UserBalance::class.java)))
+        verify(balanceTransactionRepository, never()).save(nn(any(BalanceTransaction::class.java)))
+    }
+
     @Test
     fun `reserve beyond available is rejected and moves nothing`() {
         val service = service(enforce = true)
@@ -136,8 +154,13 @@ class MoneyServiceTest {
         assertThat(tx.value.amount).isEqualByComparingTo("4")
     }
 
+    /**
+     * A movement of its own, charged against its game (EG-528): it was a
+     * COMMISSION row naming no game, which nothing could explain, refund or
+     * reconcile, and which read as the house's fee on somebody's win.
+     */
     @Test
-    fun `take commission debits the cancel penalty capped at available`() {
+    fun `the cancel penalty is its own movement, against the game, capped at available`() {
         val service = service(enforce = true)
         val user = user(1L)
         given(userBalanceRepository.findByUserIdAndCurrency(1L, "USD")).willReturn(balance(user, "10"))
@@ -150,7 +173,27 @@ class MoneyServiceTest {
 
         val tx = ArgumentCaptor.forClass(BalanceTransaction::class.java)
         verify(balanceTransactionRepository).save(nn(tx.capture()))
-        assertThat(tx.value.type).isEqualTo(BalanceTxType.COMMISSION)
+        assertThat(tx.value.type.name).isEqualTo("CANCEL_PENALTY")
         assertThat(tx.value.amount).isEqualByComparingTo("-1")
+        assertThat(tx.value.referenceType).isEqualTo("LobbyGame")
+        assertThat(tx.value.referenceId).isEqualTo("lobby-1")
+    }
+
+    @Test
+    fun `the cancel penalty takes what is there, and writes nothing when there is nothing`() {
+        val service = service(enforce = true)
+        val user = user(1L)
+
+        given(userBalanceRepository.findByUserIdAndCurrency(1L, "USD")).willReturn(balance(user, "0.40"))
+        service.chargeCancelPenalty(user, "lobby-1")
+
+        val tx = ArgumentCaptor.forClass(BalanceTransaction::class.java)
+        verify(balanceTransactionRepository).save(nn(tx.capture()))
+        assertThat(tx.value.amount).isEqualByComparingTo("-0.40")
+
+        given(userBalanceRepository.findByUserIdAndCurrency(1L, "USD")).willReturn(balance(user, "0"))
+        service.chargeCancelPenalty(user, "lobby-1")
+
+        verify(balanceTransactionRepository).save(nn(any(BalanceTransaction::class.java)))
     }
 }

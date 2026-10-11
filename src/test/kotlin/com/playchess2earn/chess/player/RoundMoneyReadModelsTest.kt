@@ -5,12 +5,16 @@ import com.playchess2earn.chess.game.GameHistoryRepository
 import com.playchess2earn.chess.game.GameHistoryService
 import com.playchess2earn.chess.game.GamePerformanceRepository
 import com.playchess2earn.chess.game.StakedSeriesFixture
+import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.CASUAL
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.FINISHED_NAMES
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.SERIES
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.WEEK_END
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.WEEK_START
 import com.playchess2earn.chess.game.WatchHighlightsRepository
+import com.playchess2earn.chess.money.BalanceTransaction
+import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.FairPlayRefundRepository
+import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -156,6 +160,60 @@ class RoundMoneyReadModelsTest : PostgresRepositoryTest() {
                 .toEpochMilli(),
         )
     }
+
+    /**
+     * A free board's reserves of 0.00, one per player, as every build before
+     * EG-528 wrote them (and the history keeps them): the round money rule
+     * reads a free board as moving nothing whatever its ledger holds, so no
+     * figure moves with them or without them.
+     */
+    @Test
+    fun `a free board's zero reserves, as older builds wrote them, move no figure`() {
+        val without = figures()
+
+        listOf(fixture.zoe, fixture.rook).forEach { player ->
+            entityManager.persist(
+                BalanceTransaction(
+                    user = entityManager.find(User::class.java, player.id),
+                    type = BalanceTxType.GAME_RESERVE,
+                    amount = BigDecimal("0.00"),
+                    balanceAfter = BigDecimal.ZERO,
+                    referenceType = MoneyService.REF_LOBBY_GAME,
+                    referenceId = CASUAL,
+                ),
+            )
+        }
+        entityManager.flush()
+        entityManager.clear()
+
+        assertThat(figures()).isEqualTo(without)
+    }
+
+    /** Every money figure of both players, decimals as plain strings. */
+    private fun figures(): List<Any?> {
+        writeRepository.refreshAll(FINISHED_NAMES)
+        entityManager.clear()
+
+        val players = listOf(fixture.zoe, fixture.rook)
+        val catalog =
+            players.map(::statsOf).map {
+                listOf(it.games, it.wins, it.draws, it.losses, plain(it.totalWon), it.avgStake?.let(::plain))
+            }
+        val rail =
+            highlights
+                .findTopEarners(FINISHED_NAMES, Date.from(WEEK_START), 10)
+                .map { listOf(it.userId, it.games, it.wins, plain(it.profit)) }
+        val panel =
+            players.map { player ->
+                performance
+                    .findUserGamesBetween(player.id!!, FINISHED_NAMES, Date.from(WEEK_START), Date.from(WEEK_END))
+                    .map { listOf(it.won, plain(it.delta)) }
+            }
+
+        return listOf(catalog, rail, panel, players.map { plain(historyNet(it)) })
+    }
+
+    private fun plain(amount: BigDecimal): String = amount.stripTrailingZeros().toPlainString()
 
     private fun statsOf(user: User): PlayerStats = readRepository.findByUserIdIn(listOf(user.id!!)).single()
 
