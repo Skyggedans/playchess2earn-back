@@ -15,6 +15,7 @@ import org.web3j.crypto.Hash
 import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.TransactionEncoder
 import org.web3j.protocol.Web3j
+import org.web3j.protocol.core.DefaultBlockParameter
 import org.web3j.utils.Numeric
 import java.math.BigInteger
 import java.time.Instant
@@ -138,15 +139,92 @@ class CryptoEthWithdrawalSender(
         return recorded
     }
 
+    /**
+     * A receipt settles it. Without one, the transaction is DEAD only on proof
+     * that it can never be mined (EG-514): its nonce was taken by a transaction
+     * mined [CryptoProperties.Network.confirmationsRequired] blocks deep, and
+     * still no receipt names its hash and the node does not know it. Short of
+     * that proof it is PENDING, however old: NEVER fail-and-refund, or send
+     * again, a tx that could still confirm (double-pay).
+     *
+     * A transaction the node no longer knows, on a nonce still free, was lost
+     * on the way or dropped from the pool. It is sent again: the same bytes,
+     * so the same transaction, never a second one. A stuck but known tx is
+     * still for replace-by-fee (TODO).
+     */
     override fun poll(withdrawal: CryptoWithdrawal): WithdrawalSendResult {
         val txHash = withdrawal.txHash ?: return WithdrawalSendResult.PENDING
+        val nonce = withdrawal.nonce
+
+        // Counted before the receipt is read: had this very transaction taken
+        // the nonce, its receipt was there before the count saw it.
+        val settled = if (nonce == null) null else settledCount()
         val receipt = ethWeb3j.ethGetTransactionReceipt(txHash).send().transactionReceipt
 
-        // Missing receipt => still pending: NEVER fail-and-refund a tx that could
-        // still confirm (double-pay). A stuck tx is handled by replace-by-fee (TODO).
-        if (receipt.isEmpty) return WithdrawalSendResult.PENDING
+        if (receipt.isPresent) {
+            return if (receipt.get().isStatusOK) WithdrawalSendResult.SUCCESS else WithdrawalSendResult.FAILED
+        }
 
-        return if (receipt.get().isStatusOK) WithdrawalSendResult.SUCCESS else WithdrawalSendResult.FAILED
+        // Sent before EG-514 recorded the nonce: nothing can prove it dead.
+        if (nonce == null || settled == null) return WithdrawalSendResult.PENDING
+
+        val known =
+            ethWeb3j
+                .ethGetTransactionByHash(txHash)
+                .send()
+                .transaction.isPresent
+
+        if (known) return WithdrawalSendResult.PENDING
+
+        if (settled > BigInteger.valueOf(nonce)) return WithdrawalSendResult.DEAD
+
+        withdrawal.rawTx?.let { rebroadcast(withdrawal, it) }
+
+        return WithdrawalSendResult.PENDING
+    }
+
+    /** How many of the hot wallet's transactions are mined at least confirmationsRequired blocks deep. */
+    private fun settledCount(): BigInteger {
+        val head = ethWeb3j.ethBlockNumber().send().blockNumber
+        val depth = cryptoProperties.networks.eth.confirmationsRequired
+        val block = (head - BigInteger.valueOf(depth.toLong())).max(BigInteger.ZERO)
+        val hot = Credentials.create(cryptoSecretProvider.hotWalletPrivateKey(network)).address
+
+        return ethWeb3j
+            .ethGetTransactionCount(hot, DefaultBlockParameter.valueOf(block))
+            .send()
+            .transactionCount
+    }
+
+    private fun rebroadcast(
+        withdrawal: CryptoWithdrawal,
+        signed: String,
+    ) {
+        val response =
+            try {
+                ethWeb3j.ethSendRawTransaction(signed).send()
+            } catch (e: Exception) {
+                log.warn("Withdrawal {}: re-sending tx {} had no answer: {}", withdrawal.id, withdrawal.txHash, e.message)
+
+                return
+            }
+
+        if (response.hasError() && !isAlreadyKnown(response.error.message)) {
+            log.warn(
+                "Withdrawal {}: the node does not know tx {} (nonce {}) and refused it again: {}",
+                withdrawal.id,
+                withdrawal.txHash,
+                withdrawal.nonce,
+                response.error.message,
+            )
+        } else {
+            log.warn(
+                "Withdrawal {}: the node did not know tx {} (nonce {}); re-sent the same bytes",
+                withdrawal.id,
+                withdrawal.txHash,
+                withdrawal.nonce,
+            )
+        }
     }
 
     companion object {

@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.stereotype.Component
 import java.time.Clock
+import java.time.Duration
 
 /**
  * Crypto-wallet gauges Boot's auto-instrumentation doesn't cover. All read the
@@ -12,6 +13,9 @@ import java.time.Clock
  * - `pc2e.crypto.sync.lag{network}` — chain head minus last processed block.
  * - `pc2e.crypto.deposits.pending` — detected/confirmed deposits not yet credited;
  *   a steady climb means the confirm → credit path is stuck.
+ * - `pc2e.crypto.withdrawals.processing.oldest.seconds{network}` — how long the
+ *   oldest PROCESSING withdrawal has waited for its receipt; the alert
+ *   CryptoWithdrawalStuck reads it (EG-514).
  */
 @Component
 class CryptoMetrics(
@@ -61,5 +65,25 @@ class CryptoMetrics(
             }.description("Deposits detected/confirmed but not yet credited")
             .strongReference(true)
             .register(registry)
+
+        CryptoNetwork.entries.forEach { network ->
+            Gauge
+                .builder("pc2e.crypto.withdrawals.processing.oldest.seconds") { oldestProcessingSeconds(network) }
+                .description("How long the oldest PROCESSING withdrawal has waited for its receipt")
+                .tag("network", network.name)
+                .strongReference(true)
+                .register(registry)
+        }
+    }
+
+    private fun oldestProcessingSeconds(network: CryptoNetwork): Double {
+        val oldest =
+            cryptoWithdrawalRepository
+                .findAllByStatus(CryptoWithdrawalStatus.PROCESSING)
+                .filter { it.network == network }
+                .mapNotNull { it.submittedAt }
+                .minOrNull() ?: return 0.0
+
+        return Duration.between(oldest.toInstant(), clock.instant()).seconds.toDouble()
     }
 }

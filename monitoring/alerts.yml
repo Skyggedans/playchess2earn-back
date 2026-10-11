@@ -95,3 +95,29 @@ groups:
             flags, first-move voids and disconnect forfeits run late until one
             frees up. Take a thread dump of the replica and look at the "rt-"
             threads for the job that holds them.
+
+  - name: pc2e-crypto
+    rules:
+      # A withdrawal that has waited half an hour for its receipt (EG-514).
+      # Under normal gas a transfer is mined within a block or two. One whose
+      # nonce another transaction took is sent again by itself within a few
+      # minutes (confirmationsRequired blocks), and one the node lost is
+      # re-sent the same, so what is left here is a transaction the chain
+      # still holds but does not mine (underpriced: there is no
+      # replace-by-fee yet), or a node that cannot be reached. Both replicas
+      # report the same database, hence max.
+      - alert: CryptoWithdrawalStuck
+        expr: max by (network) (pc2e_crypto_withdrawals_processing_oldest_seconds) > 1800
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A {{ $labels.network }} withdrawal has waited {{ $value | humanizeDuration }} for its receipt"
+          description: >-
+            Find it: GET /admin/withdrawals?status=PROCESSING, the oldest
+            submittedAt first. Look its txHash up on the explorer. Unknown
+            there, with its nonce still free: the poll re-sends the stored
+            bytes every tick ("re-sent the same bytes" in the log). Pending
+            but not mined: underpriced, so wait or raise the gas. Never fail
+            it by hand while its transaction can still be mined: that pays
+            twice.
