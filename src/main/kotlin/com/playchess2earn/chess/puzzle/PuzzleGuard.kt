@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.puzzle
 
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.redis.incrementInWindow
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
@@ -58,12 +59,7 @@ class PuzzleGuard(
         sessionId: String,
         userId: Long,
     ) {
-        val key = "$SUBMIT_KEY_PREFIX$sessionId:$userId"
-        val count = redisTemplate.opsForValue().increment(key) ?: return
-
-        if (count == 1L) {
-            redisTemplate.expire(key, SUBMIT_WINDOW)
-        }
+        val count = redisTemplate.incrementInWindow("$SUBMIT_KEY_PREFIX$sessionId:$userId", SUBMIT_WINDOW) ?: return
 
         if (count > SUBMIT_BURST) {
             throw ApiException(HttpStatus.TOO_MANY_REQUESTS, "Slow down")

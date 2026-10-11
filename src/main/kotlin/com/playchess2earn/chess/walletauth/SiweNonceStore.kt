@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.walletauth
 
+import com.playchess2earn.chess.shared.redis.incrementInWindow
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
 import java.time.Duration
@@ -45,12 +46,7 @@ class SiweNonceStore(
      * that anyone can drive as fast as they like.
      */
     fun allowIssue(clientKey: String): Boolean {
-        val key = "$RATE_PREFIX$clientKey"
-        val count = redisTemplate.opsForValue().increment(key) ?: return true
-
-        if (count == 1L) {
-            redisTemplate.expire(key, Duration.ofHours(1))
-        }
+        val count = redisTemplate.incrementInWindow("$RATE_PREFIX$clientKey", Duration.ofHours(1)) ?: return true
 
         return count <= properties.nonceRateLimit
     }

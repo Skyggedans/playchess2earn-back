@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.clienterror
 
+import com.playchess2earn.chess.shared.redis.incrementInWindow
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
 import java.time.Duration
@@ -30,10 +31,8 @@ class ClientErrorRateLimiter(
      *
      * INCR by the batch size rather than once per report: a batch is one
      * request, and one round trip is what it should cost. The window starts on
-     * the hit that created the key, which INCR reveals by answering exactly
-     * the delta — checking for `1` here, as the chat limiter does for its
-     * single increments, would never set the TTL and lock the caller out for
-     * good after one minute's worth.
+     * the hit that created the key, and the count and its TTL are written in
+     * one call (EG-526).
      */
     fun allow(
         key: String,
@@ -55,11 +54,8 @@ class ClientErrorRateLimiter(
         count: Int,
     ): Long {
         val delta = count.toLong()
-        val total = redis.opsForValue().increment(redisKey, delta) ?: delta
 
-        if (total == delta) redis.expire(redisKey, WINDOW)
-
-        return total
+        return redis.incrementInWindow(redisKey, WINDOW, delta) ?: delta
     }
 
     private companion object {

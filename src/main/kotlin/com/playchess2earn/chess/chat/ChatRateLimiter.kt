@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.chat
 
+import com.playchess2earn.chess.shared.redis.incrementInWindow
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
 import java.security.MessageDigest
@@ -51,10 +52,7 @@ class ChatRateLimiter(
         if (!props.enabled) return ChatRateVerdict.ALLOWED
 
         return try {
-            val windowKey = "chat:rate:$userId"
-            val count = redis.opsForValue().increment(windowKey) ?: 1L
-
-            if (count == 1L) redis.expire(windowKey, props.window)
+            val count = redis.incrementInWindow("chat:rate:$userId", props.window) ?: 1L
 
             when {
                 count > props.messagesPerWindow -> ChatRateVerdict.TOO_MANY
@@ -79,10 +77,7 @@ class ChatRateLimiter(
         if (!props.enabled) return true
 
         return try {
-            val key = "chat:report:$userId"
-            val count = redis.opsForValue().increment(key) ?: 1L
-
-            if (count == 1L) redis.expire(key, Duration.ofHours(1))
+            val count = redis.incrementInWindow("chat:report:$userId", Duration.ofHours(1)) ?: 1L
 
             count <= props.reportsPerHour
         } catch (_: Exception) {

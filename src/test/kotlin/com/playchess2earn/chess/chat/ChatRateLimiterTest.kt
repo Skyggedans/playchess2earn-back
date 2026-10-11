@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.chat
 
+import com.playchess2earn.chess.shared.redis.stubWindowCounter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,7 +33,7 @@ class ChatRateLimiterTest {
     /** Keys currently held, i.e. an unexpired SET NX. */
     private val held = mutableSetOf<String>()
 
-    /** What INCR answers next. */
+    /** What the window counter answers next. */
     private var count = 1L
 
     @Suppress("UNCHECKED_CAST")
@@ -42,7 +43,7 @@ class ChatRateLimiterTest {
     fun setUp() {
         given(redis.opsForValue()).willReturn(values)
 
-        given(values.increment(nn(anyString()))).willAnswer { count }
+        stubWindowCounter(redis) { count }
 
         given(
             values.setIfAbsent(nn(anyString()), nn(anyString()), nn(any(Duration::class.java))),
@@ -121,7 +122,7 @@ class ChatRateLimiterTest {
     fun `it fails open when Redis cannot answer`() {
         // THE test. A cache outage must not silence chat — the opposite trade
         // to the one a payout path would make.
-        given(values.increment(nn(anyString()))).willThrow(RedisConnectionFailureException("down"))
+        stubWindowCounter(redis) { throw RedisConnectionFailureException("down") }
 
         assertThat(limiter().check(7, "hello")).isEqualTo(ChatRateVerdict.ALLOWED)
         assertThat(limiter().checkReport(7)).isTrue()

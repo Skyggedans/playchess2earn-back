@@ -15,6 +15,8 @@ import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
+import com.playchess2earn.chess.shared.redis.WindowHit
+import com.playchess2earn.chess.shared.redis.stubWindowCounter
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -86,6 +88,10 @@ class GameServiceLateCommandTest {
 
     @Suppress("UNCHECKED_CAST")
     private val values = mock(ValueOperations::class.java) as ValueOperations<String, Any>
+
+    /** Each "+15 s" counted against its giver's cap. */
+    private val counted = mutableListOf<WindowHit>()
+
     private val self = mock(GameService::class.java)
     private val authentication = mock(Authentication::class.java)
 
@@ -125,7 +131,11 @@ class GameServiceLateCommandTest {
         given(cacheManager.getCache(anyString())).willReturn(cache)
         given(redisTemplate.opsForZSet()).willReturn(zSet)
         given(redisTemplate.opsForValue()).willReturn(values)
-        given(values.increment(anyString())).willReturn(1L)
+        stubWindowCounter(redisTemplate) { hit ->
+            counted += hit
+
+            1L
+        }
         given(self.saveGame(nn(any(Game::class.java)))).willReturn(StompGameDto(id = GAME))
         given(gameMapper.mapToStompShortDto(nn(any(StompGameDto::class.java)))).willReturn(StompGameShortDto(id = GAME))
         given(gamePresenceService.offlineDeadlines(GAME)).willReturn(emptyMap())
@@ -200,7 +210,7 @@ class GameServiceLateCommandTest {
         assertThat(outcome.flagFell).isTrue()
         assertThat(savedGame().whitePlayerTime).isZero()
         verify(zSet, never()).incrementScore(anyString(), nn(any()), anyDouble())
-        verify(values, never()).increment(anyString())
+        assertThat(counted).isEmpty()
     }
 
     @Test

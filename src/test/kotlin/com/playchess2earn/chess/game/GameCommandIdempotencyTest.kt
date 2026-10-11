@@ -12,6 +12,8 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.redis.WindowHit
+import com.playchess2earn.chess.shared.redis.stubWindowCounter
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -31,7 +33,6 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
-import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.cache.Cache
@@ -123,6 +124,10 @@ class GameCommandIdempotencyTest {
             antiCheat = AntiCheatProperties(),
         )
 
+    /** Each "+15 s" counted, and what each counter stands at: the per-round cap is judged on it. */
+    private val counted = mutableListOf<WindowHit>()
+    private val gifts = mutableMapOf<String, Long>()
+
     /** Everything a refused second delivery must leave untouched; the cache is read on the way in, so its writes are checked apart. */
     private val effects: Array<Any> =
         arrayOf(self, moneyService, ratingService, reputationPort, eventPublisher, gamePresenceService, zSet, valueOps)
@@ -136,6 +141,11 @@ class GameCommandIdempotencyTest {
         given(redisTemplate.opsForZSet()).willReturn(zSet)
         given(redisTemplate.opsForValue()).willReturn(valueOps)
         given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
+        stubWindowCounter(redisTemplate) { hit ->
+            counted += hit
+
+            gifts.merge(hit.key, hit.by, Long::plus)
+        }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -196,13 +206,12 @@ class GameCommandIdempotencyTest {
     @GameRule("GR-CLOCK-05")
     fun `a second gift of time is a second gift, and the sixth is nothing`() {
         // Black is on the clock; alice (white) gives, five times, then once more.
-        // The per-round counter is Redis's INCR: what it returns is what the cap
-        // is judged on, so the counter is fed 1..6 and the key it was fed under
-        // is read back — the game, the round and the giver, or the cap would
-        // span rounds or be shared by both players.
+        // The per-round counter is Redis's: what it answers is what the cap is
+        // judged on, so it counts 1..6 and the key it counted under is read
+        // back — the game, the round and the giver, or the cap would span
+        // rounds or be shared by both players.
         given(cache.get(nn(any()), nn(eq(GameTimers::class.java))))
             .willReturn(GameTimers(GameSide.BLACK, System.currentTimeMillis() + 60_000))
-        given(valueOps.increment(anyString())).willReturn(1L, 2L, 3L, 4L, 5L, 6L)
         val command = Command.Interaction(GameAction.OFFER, GameInteraction.ADD_TIME)
 
         val first = deliver(alice, command, clockedBoard())
@@ -218,9 +227,9 @@ class GameCommandIdempotencyTest {
         val sixth = deliver(alice, command, fifth)
         assertThat(sixth.blackPlayerTime).isEqualTo(275_000)
 
-        val key = ArgumentCaptor.forClass(String::class.java)
-        verify(valueOps, times(6)).increment(nn(key.capture()))
-        assertThat(key.allValues).allSatisfy { assertThat(it).contains(GAME, "::1::", GameSide.WHITE.name) }
+        assertThat(counted.map { it.key })
+            .hasSize(6)
+            .allSatisfy { assertThat(it).contains(GAME, "::1::", GameSide.WHITE.name) }
     }
 
     private fun deliveredTwice(scenario: Scenario) {
@@ -228,6 +237,7 @@ class GameCommandIdempotencyTest {
 
         assertThat(afterFirst.status).isEqualTo(scenario.afterFirst)
         clearInvocations(*effects)
+        counted.clear()
 
         given(gameRepository.findById(GAME)).willReturn(Optional.of(afterFirst))
 
@@ -238,6 +248,7 @@ class GameCommandIdempotencyTest {
                 assertThat(it.code).isEqualTo(scenario.secondRefusal)
             }
         verifyNoInteractions(*effects)
+        assertThat(counted).isEmpty()
         verify(cache, never()).put(nn(any()), any())
         verify(cache, never()).evict(nn(any()))
     }
@@ -264,6 +275,7 @@ class GameCommandIdempotencyTest {
         given(userService.getAuthenticatedUser(authentication)).willReturn(sender)
         given(gameRepository.findById(GAME)).willReturn(Optional.of(seen.last()))
         clearInvocations(*effects)
+        counted.clear()
         clearInvocations(cache)
 
         assertThatThrownBy { late.deliver(service, authentication) }
@@ -271,6 +283,7 @@ class GameCommandIdempotencyTest {
                 assertThat(it.code).isEqualTo(scenario.refusal)
             }
         verifyNoInteractions(*effects)
+        assertThat(counted).isEmpty()
         verify(cache, never()).put(nn(any()), any())
         verify(cache, never()).evict(nn(any()))
     }

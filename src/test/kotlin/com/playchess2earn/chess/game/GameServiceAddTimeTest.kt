@@ -10,6 +10,7 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.redis.stubWindowCounter
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import jakarta.persistence.EntityManager
@@ -140,7 +141,7 @@ class GameServiceAddTimeTest {
             .willReturn(runningSide?.let { GameTimers(it, DEADLINE) })
         given(redisTemplate.opsForZSet()).willReturn(zSet)
         given(redisTemplate.opsForValue()).willReturn(valueOps)
-        given(valueOps.increment(anyString())).willReturn(used)
+        stubWindowCounter(redisTemplate) { used }
         given(self.saveGame(nn(any(Game::class.java)))).willReturn(mock(StompGameDto::class.java))
     }
 
@@ -204,7 +205,7 @@ class GameServiceAddTimeTest {
     @Test
     fun `still gives the time when redis cannot count`() {
         stubInfrastructure()
-        given(valueOps.increment(anyString())).willThrow(RuntimeException("redis down"))
+        stubWindowCounter(redisTemplate) { throw RuntimeException("redis down") }
 
         addTime()
 

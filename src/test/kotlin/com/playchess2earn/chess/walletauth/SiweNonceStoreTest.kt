@@ -1,10 +1,11 @@
 package com.playchess2earn.chess.walletauth
 
+import com.playchess2earn.chess.shared.redis.WindowHit
+import com.playchess2earn.chess.shared.redis.stubWindowCounter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
-import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ValueOperations
@@ -24,7 +25,7 @@ class SiweNonceStoreTest {
 
     private val store = SiweNonceStore(redisTemplate, properties)
 
-    private fun <T> nn(value: T?): T = value as T
+    private val hits = mutableListOf<WindowHit>()
 
     init {
         given(redisTemplate.opsForValue()).willReturn(valueOperations)
@@ -57,24 +58,27 @@ class SiweNonceStoreTest {
     }
 
     @Test
-    fun `the first issue for a caller starts the hour-long window`() {
-        given(valueOperations.increment("siwe:issue:1.2.3.4")).willReturn(1L)
+    fun `issues are counted per caller over an hour`() {
+        stubWindowCounter(redisTemplate) { hit ->
+            hits += hit
+
+            1L
+        }
 
         assertThat(store.allowIssue("1.2.3.4")).isTrue()
-        verify(redisTemplate).expire("siwe:issue:1.2.3.4", Duration.ofHours(1))
+        assertThat(hits).containsExactly(WindowHit("siwe:issue:1.2.3.4", Duration.ofHours(1), 1L))
     }
 
     @Test
-    fun `a later issue in the same window does not restart it`() {
-        given(valueOperations.increment("siwe:issue:1.2.3.4")).willReturn(2L)
+    fun `the last issue of the budget still passes`() {
+        stubWindowCounter(redisTemplate) { 3L }
 
         assertThat(store.allowIssue("1.2.3.4")).isTrue()
-        verify(redisTemplate, never()).expire(nn(org.mockito.ArgumentMatchers.anyString()), nn(org.mockito.ArgumentMatchers.any(Duration::class.java)))
     }
 
     @Test
     fun `issuing past the limit is refused`() {
-        given(valueOperations.increment("siwe:issue:1.2.3.4")).willReturn(4L)
+        stubWindowCounter(redisTemplate) { 4L }
 
         assertThat(store.allowIssue("1.2.3.4")).isFalse()
     }
@@ -82,7 +86,7 @@ class SiweNonceStoreTest {
     /** A Redis hiccup must not lock everyone out of signing in. */
     @Test
     fun `an unusable counter fails open`() {
-        given(valueOperations.increment("siwe:issue:1.2.3.4")).willReturn(null)
+        stubWindowCounter(redisTemplate) { null }
 
         assertThat(store.allowIssue("1.2.3.4")).isTrue()
     }

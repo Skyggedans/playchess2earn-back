@@ -35,6 +35,7 @@ import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.YourMoveEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
+import com.playchess2earn.chess.shared.redis.incrementInWindow
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
@@ -2216,9 +2217,7 @@ class GameService(
     ): Boolean =
         try {
             val key = "$ADD_TIME_COUNT::${game.id}::${game.currentRoundNumber}::$giver"
-            val used = redisTemplate.opsForValue().increment(key) ?: return true
-
-            if (used == 1L) redisTemplate.expire(key, Duration.ofDays(1).toSeconds(), TimeUnit.SECONDS)
+            val used = redisTemplate.incrementInWindow(key, Duration.ofDays(1)) ?: return true
 
             used <= gameLimits.addTimeMaxPerPlayer
         } catch (e: Exception) {
