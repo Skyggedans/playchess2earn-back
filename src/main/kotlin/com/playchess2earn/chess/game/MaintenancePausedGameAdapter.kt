@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 /**
  * Answers [PausedGamePort] for the maintenance wall.
  *
- * Thin on purpose — the running-games list, and its cache, already exist in
+ * Thin on purpose — the running-games list already exists in
  * [RunningGamesService]; only the clocks are read again from the row (see
  * [asOfNow]). Same split as [SeoGameAdapter] over the game services.
  */
@@ -55,12 +55,11 @@ class MaintenancePausedGameAdapter(
             }
 
     /**
-     * The game as it stands now. The running-games list is cached as of the
-     * last move, so its clock on move still counts the time spent before the
-     * wall; mapped again from the row it leaves the wall out (EG-505) and reads
-     * what was left when the platform went down -- the card's "clocks frozen
-     * at". The list is the fallback: the config wall may be up because the
-     * database is the thing being worked on.
+     * The game as it stands now, read again from the row: mapped with the
+     * wall left out (EG-505), it reads what was left when the platform went
+     * down -- the card's "clocks frozen at". The list is read from the rows
+     * too (EG-517), a moment before; its copy is the fallback should this
+     * read fail.
      */
     private fun asOfNow(listed: StompGameDto): StompGameDto =
         try {

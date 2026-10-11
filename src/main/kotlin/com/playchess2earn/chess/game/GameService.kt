@@ -297,7 +297,7 @@ class GameService(
         val settled = settleTimeout(loaded, onMove, timeout)
 
         publishGameState(gameMapper.mapToStompShortDto(settled.gameDto))
-        runningGamesService.updateCachesAndSend(settled.game)
+        runningGamesService.refreshAfterCommit(settled.game)
     }
 
     /**
@@ -498,7 +498,7 @@ class GameService(
         val gameDto = self.saveGame(game)
 
         publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        runningGamesService.updateCachesAndSend(game)
+        runningGamesService.refreshAfterCommit(game)
     }
 
     /**
@@ -592,7 +592,7 @@ class GameService(
         val gameDto = self.saveGame(settled)
 
         publishGameState(gameMapper.mapToStompShortDto(gameDto))
-        runningGamesService.updateCachesAndSend(settled)
+        runningGamesService.refreshAfterCommit(settled)
 
         nicknameOf(game, absent)?.let { reputationPort.recordLeftGame(it, game.id) }
     }
@@ -749,7 +749,7 @@ class GameService(
         publishGameState(gameDto)
         publishEvaluationEvent(game, null)
 
-        runningGamesService.updateCachesAndSend(game)
+        runningGamesService.refreshAfterCommit(game)
 
         if (game.lobby.recordable) {
             eventPublisher.publishEvent(CreateLiveKitRoomEvent(game.id, game.currentRoundNumber))
@@ -815,8 +815,8 @@ class GameService(
 
     /**
      * Same split as [move]: the DB-critical work runs in [persistInteraction]
-     * (short transaction), then the broadcasts and the Redisson-locked running-
-     * games refresh run after commit, so no DB connection is held across them.
+     * (short transaction), then the broadcasts and the running-games pushes
+     * run after commit, so no DB connection is held across them.
      */
     fun processInteraction(
         authentication: Authentication,
@@ -829,7 +829,7 @@ class GameService(
         // a late move is.
         if (outcome.flagFell) {
             publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
-            runningGamesService.updateCachesAndSend(outcome.updatedGame)
+            runningGamesService.refreshAfterCommit(outcome.updatedGame)
 
             throw GameException(
                 StompErrorCode.GAME_NOT_STARTED,
@@ -853,7 +853,7 @@ class GameService(
             publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
         }
 
-        runningGamesService.updateCachesAndSend(outcome.game)
+        runningGamesService.refreshAfterCommit(outcome.game)
 
         // The video service last, as at round 1 (EG-524): the CONFIRM has
         // already armed the new white's first-move deadline, and the START
@@ -928,8 +928,8 @@ class GameService(
 
     /**
      * What [persistInteraction]'s transaction produces for the post-commit work.
-     * [game] is the pre-interaction entity (running-games refresh keys off it,
-     * preserving the original behaviour); [updatedGame] is the saved new state.
+     * [game] is the pre-interaction entity (the running-games push takes its
+     * players from it); [updatedGame] is the saved new state.
      * [flagFell]: the side to move had run out of time, so the command was not
      * applied and [updatedGame] is the game lost on time.
      */
@@ -942,10 +942,10 @@ class GameService(
 
     /**
      * Orchestrates a move: the DB-critical work runs in [persistMove] (a short
-     * transaction), then the Redis cache updates, the distributed-lock running-
-     * games refresh and the broadcasts run OUTSIDE any transaction — so a DB
-     * connection is not held across Redis round-trips, the Redisson lock or the
-     * fan-out (that long connection-hold was the write-path bottleneck under load).
+     * transaction), then the Redis cache updates, the running-games pushes and
+     * the broadcasts run OUTSIDE any transaction — so a DB connection is not
+     * held across Redis round-trips or the fan-out (that long connection-hold
+     * was the write-path bottleneck under load).
      * Safe because game.lobby / players / moves are all EAGER, so the entity
      * stays fully usable after the transaction closes.
      */
@@ -962,7 +962,7 @@ class GameService(
         // board cache, evaluation or nudge: the round is over.
         if (outcome.flagFell) {
             publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
-            runningGamesService.updateCachesAndSend(outcome.updatedGame)
+            runningGamesService.refreshAfterCommit(outcome.updatedGame)
 
             throw GameException(
                 StompErrorCode.GAME_NOT_STARTED,
@@ -977,7 +977,7 @@ class GameService(
 
         publishGameState(gameMapper.mapToStompShortDto(outcome.gameDto))
         publishEvaluationEvent(outcome.updatedGame, outcome.updatedGame.lastMove?.number)
-        runningGamesService.updateCachesAndSend(outcome.updatedGame)
+        runningGamesService.refreshAfterCommit(outcome.updatedGame)
     }
 
     /**

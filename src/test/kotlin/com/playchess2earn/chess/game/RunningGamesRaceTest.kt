@@ -299,7 +299,7 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
                 ),
             )
 
-        service.updateCachesAndSend(ended)
+        service.refreshAfterCommit(ended)
     }
 
     /** The game on [id] as [edit] leaves it, saved and announced as a command's change is. */
@@ -309,7 +309,7 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
     ) {
         val changed = games.save(edit(games.findById(id).get()))
 
-        service.updateCachesAndSend(changed)
+        service.refreshAfterCommit(changed)
     }
 
     /** One more half-move on [id], saved and announced as a move is. */
@@ -317,7 +317,7 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
         val game = games.findById(id).get()
         val moved = games.save(game.copy(halfMoves = game.halfMoves + 1, currentSide = game.currentSide!!.negate()))
 
-        service.updateCachesAndSend(moved)
+        service.refreshAfterCommit(moved)
     }
 
     /** The game of lobby [id], created and announced as an accepted lobby's is. */
@@ -325,7 +325,7 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
         val started = game(entityManager.find(LobbyGame::class.java, id), status = GameStatus.START, halfMoves = 0)
 
         entityManager.persist(started)
-        service.updateCachesAndSend(started)
+        service.refreshAfterCommit(started)
     }
 
     /**

@@ -69,7 +69,7 @@ class RunningGamesService(
      * outside a transaction, at once. A push that fails costs the change
      * nothing: the next one, or the next subscription, reads the rows again.
      */
-    fun updateCachesAndSend(game: Game) {
+    fun refreshAfterCommit(game: Game) {
         val players = listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id).distinct()
 
         afterCommit {

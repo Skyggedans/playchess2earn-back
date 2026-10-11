@@ -279,7 +279,7 @@ class GameServiceLateCommandTest {
         }.isInstanceOfSatisfying(GameException::class.java) { assertThat(it.code).isEqualTo(StompErrorCode.GAME_NOT_STARTED) }
 
         assertThat(publishedTo("/topic/game/$GAME")).containsExactly(shortFrame)
-        verify(runningGamesService).updateCachesAndSend(settled)
+        verify(runningGamesService).refreshAfterCommit(settled)
     }
 
     // ---- fixtures -----------------------------------------------------------------

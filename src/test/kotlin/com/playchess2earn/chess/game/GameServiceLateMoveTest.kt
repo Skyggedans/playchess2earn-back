@@ -372,7 +372,7 @@ class GameServiceLateMoveTest {
         }
 
         assertThat(publishedTo("/topic/game/$GAME")).containsExactly(shortFrame)
-        verify(runningGamesService).updateCachesAndSend(settled)
+        verify(runningGamesService).refreshAfterCommit(settled)
         // No clock is armed for black, no board is cached, nothing is
         // evaluated: the round is over.
         verify(zSet, never()).add(anyString(), nn(any()), anyDouble())
