@@ -42,6 +42,7 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.util.Date
 import java.util.Optional
+import java.util.concurrent.TimeUnit
 
 /**
  * The move clock in Redis against the saved game (EG-518).
@@ -234,6 +235,39 @@ class GameServiceClockTest : RedisTest() {
 
         assertThat(payload()).isEqualTo(GameTimers(GameSide.WHITE, deadline + 15_000))
         assertThat(score()).isEqualTo((deadline + 15_000).toDouble())
+    }
+
+    @Test
+    fun `the +15 s counter expires a day after the round's first gift`() {
+        // It counted with INCR and set its TTL in a second call, on the first
+        // gift only: a lost second call left a counter that never expired
+        // (EG-526).
+        clockedForAlice()
+
+        inTransaction {
+            addTimeFrom(BOB)
+
+            complete(TransactionSynchronization.STATUS_COMMITTED)
+        }
+
+        assertThat(RedisTest.stringRedisTemplate.getExpire(BOB_GIFTS, TimeUnit.MILLISECONDS))
+            .isBetween(1L, Duration.ofDays(1).toMillis())
+    }
+
+    @Test
+    fun `a +15 s counter left with no TTL gets one on the next gift`() {
+        RedisTest.stringRedisTemplate.opsForValue().set(BOB_GIFTS, "1")
+        clockedForAlice()
+
+        inTransaction {
+            addTimeFrom(BOB)
+
+            complete(TransactionSynchronization.STATUS_COMMITTED)
+        }
+
+        assertThat(RedisTest.stringRedisTemplate.opsForValue().get(BOB_GIFTS)).isEqualTo("2")
+        assertThat(RedisTest.stringRedisTemplate.getExpire(BOB_GIFTS, TimeUnit.MILLISECONDS))
+            .isBetween(1L, Duration.ofDays(1).toMillis())
     }
 
     @Test
@@ -482,6 +516,9 @@ class GameServiceClockTest : RedisTest() {
     companion object {
         private const val GAME = "g1"
         private const val CLAIM = "timer_check_lock::$GAME"
+
+        /** Bob's (black's) "+15 s" counter in round 1. */
+        private const val BOB_GIFTS = "game_add_time::$GAME::1::BLACK"
 
         /** The service's "now". */
         private const val NOW = 1_790_000_000_000L

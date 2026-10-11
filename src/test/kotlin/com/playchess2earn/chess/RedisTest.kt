@@ -13,6 +13,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
 import org.springframework.data.redis.core.RedisTemplate
+import org.springframework.data.redis.core.StringRedisTemplate
 import org.testcontainers.containers.GenericContainer
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -52,6 +53,12 @@ abstract class RedisTest {
         val redisTemplate: RedisTemplate<String, Any> by lazy {
             RedisConfig().redisTemplate(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
         }
+
+        /**
+         * A plain-string template against the test container, as Spring Boot
+         * builds the application's `StringRedisTemplate`.
+         */
+        val stringRedisTemplate: StringRedisTemplate by lazy { StringRedisTemplate(connectionFactory) }
 
         /**
          * The application's cache manager, against the test container:
