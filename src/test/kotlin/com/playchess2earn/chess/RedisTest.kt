@@ -2,7 +2,11 @@ package com.playchess2earn.chess
 
 import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.config.RedisConfig
+import com.playchess2earn.chess.shared.config.RedissonConfig
 import org.junit.jupiter.api.BeforeEach
+import org.redisson.Redisson
+import org.redisson.api.RedissonClient
+import org.redisson.config.Config
 import org.springframework.data.redis.cache.RedisCacheManager
 import org.springframework.data.redis.connection.RedisConnection
 import org.springframework.data.redis.connection.RedisConnectionFactory
@@ -56,6 +60,11 @@ abstract class RedisTest {
          */
         val cacheManager: RedisCacheManager by lazy {
             RedisConfig().cacheManager(connectionFactory, JacksonMapper().redisMapper()).apply { afterPropertiesSet() }
+        }
+
+        /** A Redisson client against the test container, as [RedissonConfig] builds the application's. */
+        val redisson: RedissonClient by lazy {
+            Redisson.create(Config().apply { useSingleServer().address = "redis://${redis.host}:${redis.getMappedPort(6379)}" })
         }
 
         /**
