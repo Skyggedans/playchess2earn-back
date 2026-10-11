@@ -157,6 +157,10 @@ services:
       # Unset: 4 and 1000.
       - GAME_START_EXECUTOR_POOL_SIZE
       - GAME_START_EXECUTOR_QUEUE_CAPACITY
+      # The shared pool every other module listener runs on (EG-525): its
+      # threads, and the tasks that may wait for one. Unset: 10 and 500.
+      - ASYNC_EXECUTOR_POOL_SIZE
+      - ASYNC_EXECUTOR_QUEUE_CAPACITY
       # Recording storage. The backend passes these to Egress as the S3 upload
       # destination. Blank endpoint/credentials => AWS default chain (IMDS);
       # set them to the local MinIO for self-hosted recordings.

@@ -9,12 +9,18 @@ import org.springframework.transaction.support.DefaultTransactionStatus
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Modulith's outbox, in memory: what it wrote, and what it marked done. */
+/**
+ * Modulith's outbox, in memory: what it wrote, and what it marked done.
+ *
+ * Marked done from every pool thread at once, as the JDBC outbox is: a plain
+ * set lost completions when an arena opening's listeners finished together.
+ */
 class InMemoryOutbox : EventPublicationRepository {
     val created = CopyOnWriteArrayList<TargetEventPublication>()
-    private val completed = mutableSetOf<UUID>()
+    private val completed = ConcurrentHashMap.newKeySet<UUID>()
 
     override fun create(publication: TargetEventPublication): TargetEventPublication = publication.also { created.add(it) }
 

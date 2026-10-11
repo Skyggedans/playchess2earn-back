@@ -23,19 +23,34 @@ import java.util.concurrent.Executor
 @EnableAsync
 class AsyncConfig(
     private val registry: ObjectProvider<MeterRegistry>,
+    @param:Value("\${async.executor.pool-size:10}") private val sharedPoolSize: Int,
+    @param:Value("\${async.executor.queue-capacity:500}") private val sharedQueueCapacity: Int,
 ) : AsyncConfigurer {
     /**
      * Shared pool for short-lived async work (@Async, @ApplicationModuleListener):
      * notifications, chat, websocket subscribe handling, email, game events.
+     *
+     * Ten threads, and room for 500 tasks waiting (EG-525). An arena's opening
+     * hands it two game-ready notifications per board, the boards committing
+     * milliseconds apart, and with 25 waiting every task past the 35th was
+     * refused. An opening of `TournamentArenaService.POOL_LIMIT` players is
+     * 250 boards, 500 notifications: they fit, beside whatever else the pool
+     * is running.
+     *
+     * All ten are core threads, and like the rest they stop when idle. A pool
+     * grows past its core only once its queue is full: the five core threads
+     * the pool had would have worked through a burst five at a time until 500
+     * were waiting.
      */
     @Bean(name = ["asyncExecutor"])
     fun asyncExecutor(): ThreadPoolTaskExecutor {
         val executor = ThreadPoolTaskExecutor()
 
         with(executor) {
-            corePoolSize = 5
-            maxPoolSize = 10
-            queueCapacity = 25
+            corePoolSize = sharedPoolSize
+            maxPoolSize = sharedPoolSize
+            setAllowCoreThreadTimeOut(true)
+            queueCapacity = sharedQueueCapacity
             setThreadNamePrefix("Async-")
             setRejectedExecutionHandler(CountedRefusal("asyncExecutor", registry))
             initialize()
