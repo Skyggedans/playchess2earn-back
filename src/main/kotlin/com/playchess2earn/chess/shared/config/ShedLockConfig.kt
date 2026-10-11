@@ -26,7 +26,8 @@ import org.springframework.data.redis.connection.RedisConnectionFactory
 @EnableSchedulerLock(defaultLockAtMostFor = "PT30S")
 class ShedLockConfig {
     @Bean
-    fun lockProvider(connectionFactory: RedisConnectionFactory): LockProvider = RedisLockProvider(connectionFactory, "pc2e-shedlock")
+    fun lockProvider(connectionFactory: RedisConnectionFactory): LockProvider =
+        RedisLockProvider(connectionFactory, "pc2e-shedlock")
 
     /** Named: the annotations call it from SpEL as `@lockWindows`. */
     @Bean

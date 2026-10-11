@@ -38,8 +38,11 @@ import java.time.Duration
 class LockWindows {
     /**
      * `lockAtLeastFor` of a job run every [period]: the period less a tenth
-     * of it or less a minute, whichever leaves more. The margin is what lets
-     * the holder's own next tick, a little late, still find the lock free.
+     * of it or less a minute, whichever leaves more. The window counts from
+     * when the run took the lock, so a run that started a little late still
+     * lets the holder's next tick find the lock free; the margin is that
+     * "a little". For a `fixedDelay` job it means runs start at least the
+     * window apart across the cluster, not a delay after the last one ended.
      */
     fun atLeast(period: Any): Duration {
         val every = durationOf(period)

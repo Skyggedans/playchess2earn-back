@@ -70,9 +70,9 @@ class PostgresBackfillLock(
 
     /**
      * Logged, never thrown: a repair's own failure stays the one the boot
-     * shows, and a boot whose repairs committed does not fail here. A
-     * connection that broke took its session, and the lock, with it; the pool
-     * drops it.
+     * shows, and a boot whose repairs committed does not fail here. Unlocking
+     * a lock this session holds fails only with the connection, and then the
+     * session took the lock with it and the pool drops the connection.
      */
     private fun release(connection: Connection) {
         val released = runCatching { connection.ask("select pg_advisory_unlock(hashtext(?), 0)") }

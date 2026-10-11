@@ -54,6 +54,23 @@ class PostgresBackfillLockRepositoryTest : PostgresRepositoryTest() {
         return first
     }
 
+    /**
+     * Sessions holding the backfill lock, read from a connection of the
+     * test's own. A pooled connection that kept the lock would look free to
+     * the next holder that happens to get that same session back, since a
+     * session lock is re-entrant; pg_locks does not care which one asks.
+     */
+    private fun holders(): Int =
+        JdbcTemplate(dataSource).queryForObject(
+            """
+            select count(*) from pg_locks
+            where locktype = 'advisory' and objsubid = 2 and granted
+              and classid = hashtext(?)::oid and objid = 0
+            """.trimIndent(),
+            Int::class.java,
+            PostgresBackfillLock.LOCK_SPACE,
+        )!!
+
     private fun secondWaiting(
         wait: Duration,
         ran: CountDownLatch,
@@ -123,6 +140,8 @@ class PostgresBackfillLockRepositoryTest : PostgresRepositoryTest() {
         assertThatThrownBy {
             PostgresBackfillLock(dataSource).runHolding(Duration.ZERO) { throw IllegalStateException("counter went backwards") }
         }.isInstanceOf(IllegalStateException::class.java).hasMessage("counter went backwards")
+
+        assertThat(holders()).isZero()
 
         val next = replicas.submit<Boolean> { PostgresBackfillLock(dataSource).runHolding(Duration.ZERO) {} }
 

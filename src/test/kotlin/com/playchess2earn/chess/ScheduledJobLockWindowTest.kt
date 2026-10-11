@@ -59,7 +59,29 @@ class ScheduledJobLockWindowTest {
                 .filter { it.getAnnotation(SchedulerLock::class.java) == null }
                 .map { it.where }
 
-        assertThat(unlocked).describedAs("jobs on the shared pool with no @SchedulerLock").isEmpty()
+        assertThat(unlocked).describedAs("jobs on the shared pool with no @SchedulerLock").containsExactlyInAnyOrderElementsOf(UNLOCKED.keys)
+    }
+
+    @Test
+    fun `the window reads the same period property as the schedule`() {
+        // A window copied from another job with the same default passes every
+        // other check here; only a .env that changes one of the two would show
+        // it, in production.
+        val strays =
+            lockedMethods().filter { it.lockName !in EXCEPTIONS }.mapNotNull { method ->
+                val lock = method.getAnnotation(SchedulerLock::class.java)
+                val period = method.scheduled.fixedRateString.ifEmpty { method.scheduled.fixedDelayString }
+                val missing =
+                    PLACEHOLDER
+                        .findAll(period)
+                        .map { it.value }
+                        .filterNot { it in lock.lockAtLeastFor && it in lock.lockAtMostFor }
+                        .toList()
+
+                "${method.where}: the window does not read $missing".takeIf { missing.isNotEmpty() }
+            }
+
+        assertThat(strays).isEmpty()
     }
 
     @Test
@@ -223,6 +245,13 @@ class ScheduledJobLockWindowTest {
             .map { it.reflect() as Method }
 
     private companion object {
+        /**
+         * Jobs on the shared pool that run on every replica on purpose, by
+         * `Class.method`, each with the reason. The GeoIP reload is the first
+         * candidate: EG-522 moves it here and out of [EXCEPTIONS].
+         */
+        val UNLOCKED: Map<String, String> = emptyMap()
+
         /** Locked jobs whose window is not checked, each with the reason. */
         val EXCEPTIONS: Map<String, String> =
             mapOf(

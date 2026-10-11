@@ -30,7 +30,7 @@ class BackfillPropertiesBindingTest {
             assertThat(properties.mode).isEqualTo(BackfillMode.APPLY)
             assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.APPLY)
             assertThat(properties.journalLimit).isEqualTo(1000)
-            // Under deploy.sh's seven minutes for every replica to be ready.
+            // With the boot, under deploy.sh's seven minutes for every replica to be ready.
             assertThat(properties.lockWait).isEqualTo(Duration.ofMinutes(5))
         }
     }

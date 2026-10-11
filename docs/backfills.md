@@ -51,9 +51,9 @@ journals nothing. Before the lock both planned the same rows before either
 wrote; with an empty rating history both would have replayed every staked game
 into the ratings.
 
-The second replica waits up to `BACKFILL_LOCK_WAIT` (5 minutes, under
-`deploy.sh`'s seven for every replica to be ready), logging once that it is
-waiting. Past that it skips the repairs with a WARN and boots on; the first is
+The second replica waits up to `BACKFILL_LOCK_WAIT` (5 minutes: with its
+boot, under `deploy.sh`'s seven for every replica to be ready), logging once
+that it is waiting. Past that it skips the repairs with a WARN and boots on; the first is
 running them, or is stuck. A replica that dies holding the lock loses its
 connection, and Postgres lets the lock go with it. The puzzle import is not
 under the lock: it is its own runner, and its insert skips ids already in the
