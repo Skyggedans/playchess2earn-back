@@ -13,6 +13,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import java.math.BigDecimal
 
 /**
@@ -50,6 +51,8 @@ class CryptoWithdrawalProcessorTest {
             filedByAutoWithdrawal = filedByAutoWithdrawal,
         )
 
+    private val registry = SimpleMeterRegistry()
+
     private fun processor() =
         CryptoWithdrawalProcessor(
             listOf(sender),
@@ -57,7 +60,7 @@ class CryptoWithdrawalProcessorTest {
             moneyService,
             autoWithdrawalPauseService,
             CryptoProperties(),
-            SimpleMeterRegistry(),
+            registry,
         )
 
     private fun stubEmptyApproved() {
@@ -119,5 +122,76 @@ class CryptoWithdrawalProcessorTest {
         verify(moneyService).settleWithdrawal(user, BigDecimal("100"), "5")
         verify(autoWithdrawalPauseService, never())
             .pauseIfAutoFiled(nn(any(CryptoWithdrawal::class.java)), anyBoolean())
+    }
+
+    private fun dead(resendCount: Int) =
+        processing(filedByAutoWithdrawal = false).copy(
+            nonce = 4L,
+            rawTx = "0xsigned",
+            resendCount = resendCount,
+            submittedAt = java.util.Date(),
+        )
+
+    @Test
+    fun `a dead transaction sends the withdrawal again on a new nonce, and nothing moves on the ledger`() {
+        // EG-514: another transaction took its nonce, so its own can never be
+        // mined. Nothing left the hot wallet for it: the hold stays, and the
+        // next tick sends it again.
+        stubEmptyApproved()
+
+        val withdrawal = dead(resendCount = 0)
+        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
+        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.DEAD)
+
+        processor().process(CryptoNetwork.ETH)
+
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+        verify(cryptoWithdrawalRepository).save(captor.capture())
+        val again = captor.value
+
+        assertThat(again.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
+        assertThat(again.resendCount).isEqualTo(1)
+        assertThat(listOf(again.txHash, again.nonce, again.rawTx, again.submittedAt)).containsOnlyNulls()
+        assertThat(registry.counter("pc2e.crypto.withdrawals.dead", "outcome", "resent").count()).isEqualTo(1.0)
+        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+    }
+
+    @Test
+    fun `after max-resends a dead transaction sends the withdrawal back to an admin instead`() {
+        stubEmptyApproved()
+
+        val withdrawal = dead(resendCount = 3).copy(autoApproveAfter = java.util.Date(0))
+        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
+        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.DEAD)
+
+        processor().process(CryptoNetwork.ETH)
+
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+        verify(cryptoWithdrawalRepository).save(captor.capture())
+        val held = captor.value
+
+        // REQUESTED with a hold reason and no clock: it waits for a human,
+        // and the expired-hold sweep cannot approve it by itself.
+        assertThat(held.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+        assertThat(held.holdReason).isNotBlank()
+        assertThat(held.autoApproveAfter).isNull()
+        assertThat(held.resendCount).isEqualTo(3)
+        assertThat(listOf(held.txHash, held.nonce, held.rawTx, held.submittedAt)).containsOnlyNulls()
+        assertThat(registry.counter("pc2e.crypto.withdrawals.dead", "outcome", "held").count()).isEqualTo(1.0)
+        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+    }
+
+    @Test
+    fun `a pending transaction is left exactly as it is`() {
+        stubEmptyApproved()
+
+        val withdrawal = dead(resendCount = 0)
+        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
+        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.PENDING)
+
+        processor().process(CryptoNetwork.ETH)
+
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
     }
 }

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Timeout
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import java.time.Duration
@@ -56,6 +57,48 @@ class Web3ConfigTest {
             assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5))
 
             held.forEach(Socket::close)
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    fun `an ETH call to a node that trickles its answer gives up after the request timeout`() {
+        // EG-514: the hot wallet's cluster lock is held across node calls, so
+        // its lease must outlast them, and that needs a bound on each whole
+        // call. OkHttp's own read timeout restarts with every byte: a node
+        // that sends one every 100 ms never trips it.
+        ServerSocket(0).use { node ->
+            thread(isDaemon = true) {
+                runCatching {
+                    node.accept().use { socket ->
+                        val out = socket.getOutputStream()
+
+                        out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n".toByteArray())
+                        while (true) {
+                            out.write(' '.code)
+                            out.flush()
+                            Thread.sleep(100)
+                        }
+                    }
+                }
+            }
+
+            val properties =
+                CryptoProperties(
+                    networks =
+                        CryptoProperties.Networks(
+                            eth =
+                                CryptoProperties.Network(
+                                    rpcUrl = "http://127.0.0.1:${node.localPort}",
+                                    requestTimeout = Duration.ofMillis(500),
+                                ),
+                        ),
+                )
+            val web3j = Web3Config(properties).ethWeb3j()
+            val started = System.nanoTime()
+
+            assertThatThrownBy { web3j.ethBlockNumber().send() }.isInstanceOf(IOException::class.java)
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5))
         }
     }
 }
