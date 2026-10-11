@@ -34,8 +34,11 @@ import java.time.temporal.ChronoUnit
  * - only publications older than [EventResubmissionProperties.olderThan], and
  *   none resubmitted within it either: well past the longest a listener runs,
  *   so what a replica is still running is left alone;
- * - at most a batch, oldest first, and never more than the async pool has
- *   room for: the module listeners run there, next to live work;
+ * - at most a batch, oldest first, and never more than the pool its
+ *   listener runs on has room for ([ListenerPools]): the listeners run there,
+ *   next to live work, and a pool with no room refuses what it is handed --
+ *   a game start or a LiveKit call on a pool of its own, the rest on the
+ *   shared one (EG-525);
  * - never a push ([StompSendEvent], [StompSendToUserEvent]): a frame is worth
  *   something only when it is sent (EG-509), and one minutes old would show
  *   a table a board it has left. Its publication is deleted instead, with a
@@ -72,6 +75,8 @@ class EventPublicationResubmission(
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(EventPublicationResubmission::class.java)
+
+    private val listenerPools = ListenerPools(SHARED_POOL)
 
     /** Not before the application is up: scheduled jobs start while the boot's own work still runs. */
     @Volatile
@@ -110,13 +115,7 @@ class EventPublicationResubmission(
         attempts.forgetFinished()
         attempts.markDead(now, cutoff, properties.maxAttempts).forEach(::reportDead)
 
-        val room = minOf(properties.batch, pools.getValue(SHARED_POOL).room())
-
-        if (room <= 0) {
-            return
-        }
-
-        val batch = Batch(room, now, cutoff)
+        val batch = Batch(properties.batch, now, cutoff)
 
         publications.resubmitIncompletePublications(batch::take)
 
@@ -155,13 +154,17 @@ class EventPublicationResubmission(
     /**
      * One pass's share: Modulith asks about each incomplete publication in
      * turn, oldest first, and dispatches the ones this takes before it asks
-     * about the next.
+     * about the next. A pool's room is read once, the first time a
+     * publication for it comes up, and counted down as the pass hands it
+     * work.
      */
     private inner class Batch(
-        private var room: Int,
+        private var left: Int,
         private val now: Instant,
         private val cutoff: Instant,
     ) {
+        private val roomLeft = mutableMapOf<String, Int>()
+
         var taken = 0
             private set
 
@@ -181,7 +184,14 @@ class EventPublicationResubmission(
                 return false
             }
 
-            if (room <= 0) {
+            if (left <= 0) {
+                return false
+            }
+
+            val pool = listenerPools.of(publication)
+            val free = roomLeft.getOrPut(pool) { (pools[pool] ?: pools.getValue(SHARED_POOL)).room() }
+
+            if (free <= 0) {
                 return false
             }
 
@@ -189,7 +199,8 @@ class EventPublicationResubmission(
                 return false
             }
 
-            room--
+            roomLeft[pool] = free - 1
+            left--
             taken++
 
             return true

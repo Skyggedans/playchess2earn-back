@@ -74,6 +74,10 @@ dependencies {
     implementation("org.springframework.security:spring-security-messaging")
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
+    // Already at runtime through the starters; compiled against for the
+    // listener a publication is for (TargetEventPublication), by which the
+    // resubmission job picks the pool to dose it by (EG-525).
+    implementation("org.springframework.modulith:spring-modulith-events-core")
     implementation("org.flywaydb:flyway-core")
     // Distributed locks (RLock) for cross-instance critical sections that used to
     // rely on JVM-local locking. Core artifact only — we wire a RedissonClient by
