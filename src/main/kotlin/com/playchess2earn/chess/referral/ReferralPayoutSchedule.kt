@@ -17,7 +17,11 @@ class ReferralPayoutSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${referral.payout.check-rate-ms:3600000}")
-    @SchedulerLock(name = "referralPayout", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "referralPayout",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${referral.payout.check-rate-ms:3600000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${referral.payout.check-rate-ms:3600000}', 'PT10M')}",
+    )
     fun payout() {
         referralPayoutService.pendingPayoutIds().forEach { referralId ->
             try {

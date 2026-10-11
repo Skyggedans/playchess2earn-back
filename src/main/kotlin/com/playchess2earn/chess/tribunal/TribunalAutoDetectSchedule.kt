@@ -16,7 +16,11 @@ class TribunalAutoDetectSchedule(
     private val antiCheat: AntiCheatProperties,
 ) {
     @Scheduled(fixedRateString = "\${tribunal.autodetect.check-rate:PT6H}")
-    @SchedulerLock(name = "tribunalAutoDetect", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "tribunalAutoDetect",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${tribunal.autodetect.check-rate:PT6H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${tribunal.autodetect.check-rate:PT6H}', 'PT10M')}",
+    )
     fun runScan() {
         if (!antiCheat.enabled || !props.enabled) return
 

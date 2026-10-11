@@ -20,7 +20,11 @@ class CryptoReconciliationSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedRateString = "\${crypto.reconciliation.check-rate-ms:3600000}")
-    @SchedulerLock(name = "cryptoReconciliation", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "cryptoReconciliation",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${crypto.reconciliation.check-rate-ms:3600000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${crypto.reconciliation.check-rate-ms:3600000}', 'PT10M')}",
+    )
     fun run() {
         if (!cryptoProperties.networks.eth.enabled && !cryptoProperties.networks.trx.enabled) return
 

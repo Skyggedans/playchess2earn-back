@@ -14,7 +14,11 @@ class StaleGameSchedule(
     private val props: StaleGameProperties,
 ) {
     @Scheduled(fixedRateString = "\${game.stale.check-rate:PT1H}")
-    @SchedulerLock(name = "staleGameCleanup", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "staleGameCleanup",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${game.stale.check-rate:PT1H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${game.stale.check-rate:PT1H}', 'PT10M')}",
+    )
     fun runScheduledCleanup() {
         if (!props.enabled) return
 

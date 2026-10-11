@@ -47,7 +47,7 @@ class PlayerStatsProjectionService(
 
     /** Rebuilds every row. ShedLock so a cluster runs it once, not once per node. */
     @Scheduled(cron = "\${player.stats.recompute-cron:0 20 3 * * *}")
-    @SchedulerLock(name = "recomputePlayerStats", lockAtLeastFor = "PT1M", lockAtMostFor = "PT30M")
+    @SchedulerLock(name = "recomputePlayerStats", lockAtLeastFor = "PT5M", lockAtMostFor = "PT30M")
     fun recomputeAll() {
         writeRepository.refreshAll(finishedStatusNames)
     }

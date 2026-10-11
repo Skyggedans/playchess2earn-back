@@ -18,7 +18,11 @@ class ClientErrorRetentionSchedule(
     private val service: ClientErrorService,
 ) {
     @Scheduled(fixedRateString = "\${client-errors.sweep-rate:PT6H}")
-    @SchedulerLock(name = "clientErrorRetention", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
+    @SchedulerLock(
+        name = "clientErrorRetention",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${client-errors.sweep-rate:PT6H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${client-errors.sweep-rate:PT6H}', 'PT30M')}",
+    )
     fun sweep() {
         runCatching { service.sweep() }
             .onFailure { log.warn("Client error retention sweep failed: {}", it.message) }

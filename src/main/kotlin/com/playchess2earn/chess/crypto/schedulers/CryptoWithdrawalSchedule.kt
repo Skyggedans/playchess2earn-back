@@ -19,7 +19,11 @@ class CryptoWithdrawalSchedule(
     private val cryptoProperties: CryptoProperties,
 ) {
     @Scheduled(fixedDelayString = "\${crypto.withdrawal.check-rate-ms:60000}")
-    @SchedulerLock(name = "cryptoWithdrawal", lockAtLeastFor = "PT10S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "cryptoWithdrawal",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${crypto.withdrawal.check-rate-ms:60000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${crypto.withdrawal.check-rate-ms:60000}', 'PT5M')}",
+    )
     fun run() {
         if (!cryptoProperties.withdrawal.enabled) return
 

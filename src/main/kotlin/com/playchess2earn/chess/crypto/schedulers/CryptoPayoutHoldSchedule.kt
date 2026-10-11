@@ -28,7 +28,11 @@ class CryptoPayoutHoldSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${crypto.payout-hold.check-rate-ms:300000}")
-    @SchedulerLock(name = "cryptoPayoutHold", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "cryptoPayoutHold",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${crypto.payout-hold.check-rate-ms:300000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${crypto.payout-hold.check-rate-ms:300000}', 'PT10M')}",
+    )
     fun release() {
         cryptoWithdrawalService.expiredHoldIds().forEach { id ->
             try {

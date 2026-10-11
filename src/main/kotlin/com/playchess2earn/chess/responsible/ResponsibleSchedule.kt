@@ -30,7 +30,11 @@ class ResponsibleSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${responsible.raise-notice-rate-ms:60000}")
-    @SchedulerLock(name = "responsibleNotices", lockAtLeastFor = "PT30S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "responsibleNotices",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${responsible.raise-notice-rate-ms:60000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${responsible.raise-notice-rate-ms:60000}', 'PT5M')}",
+    )
     fun announce() {
         val now = Date()
 

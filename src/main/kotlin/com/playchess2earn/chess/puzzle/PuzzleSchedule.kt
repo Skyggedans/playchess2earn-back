@@ -51,7 +51,11 @@ class PuzzleSchedule(
      * registered, or one waiting for a field that never filled.
      */
     @Scheduled(fixedDelayString = "\${puzzle.sweep.rate-ms:300000}")
-    @SchedulerLock(name = "puzzleStaleSweep", lockAtLeastFor = "PT30S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "puzzleStaleSweep",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${puzzle.sweep.rate-ms:300000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${puzzle.sweep.rate-ms:300000}', 'PT5M')}",
+    )
     fun sweepStale() {
         val matchTimeout =
             properties.modes.values

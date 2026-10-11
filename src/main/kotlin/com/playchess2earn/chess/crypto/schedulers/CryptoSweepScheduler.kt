@@ -18,7 +18,11 @@ class CryptoSweepScheduler(
     private val cryptoProperties: CryptoProperties,
 ) {
     @Scheduled(fixedDelayString = "\${crypto.sweep.interval-ms:60000}")
-    @SchedulerLock(name = "cryptoSweep", lockAtLeastFor = "PT10S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "cryptoSweep",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${crypto.sweep.interval-ms:60000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${crypto.sweep.interval-ms:60000}', 'PT10M')}",
+    )
     fun sweep() {
         if (cryptoProperties.networks.eth.enabled) cryptoSweepService.sweepPending(CryptoNetwork.ETH)
         if (cryptoProperties.networks.trx.enabled) cryptoSweepService.sweepPending(CryptoNetwork.TRX)

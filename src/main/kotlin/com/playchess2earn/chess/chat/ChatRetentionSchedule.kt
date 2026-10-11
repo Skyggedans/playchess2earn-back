@@ -18,7 +18,11 @@ class ChatRetentionSchedule(
     private val limits: ChatLimitsProperties,
 ) {
     @Scheduled(fixedRateString = "\${chat.limits.retention-sweep-rate:PT6H}")
-    @SchedulerLock(name = "chatRetention", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
+    @SchedulerLock(
+        name = "chatRetention",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${chat.limits.retention-sweep-rate:PT6H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${chat.limits.retention-sweep-rate:PT6H}', 'PT30M')}",
+    )
     fun sweep() {
         if (limits.retention == null) return
 

@@ -85,7 +85,11 @@ class TournamentSchedule(
      * failure downstream of the send.
      */
     @Scheduled(fixedDelayString = "\${tournament.starting-reminder.rate-ms:60000}")
-    @SchedulerLock(name = "tournamentStartingReminder", lockAtLeastFor = "PT30S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "tournamentStartingReminder",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${tournament.starting-reminder.rate-ms:60000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${tournament.starting-reminder.rate-ms:60000}', 'PT5M')}",
+    )
     fun tickStartingSoon() {
         val now = Instant.now()
 
@@ -108,7 +112,11 @@ class TournamentSchedule(
      * pairing whose game is terminal but whose result never landed.
      */
     @Scheduled(fixedDelayString = "\${tournament.sweep.rate-ms:300000}")
-    @SchedulerLock(name = "tournamentStaleSweep", lockAtLeastFor = "PT30S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "tournamentStaleSweep",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${tournament.sweep.rate-ms:300000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${tournament.sweep.rate-ms:300000}', 'PT5M')}",
+    )
     fun sweepStale() {
         val now = Instant.now()
 

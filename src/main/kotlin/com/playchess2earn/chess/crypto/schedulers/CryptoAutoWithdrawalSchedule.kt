@@ -21,7 +21,11 @@ class CryptoAutoWithdrawalSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${crypto.auto-withdrawal.check-rate-ms:3600000}")
-    @SchedulerLock(name = "cryptoAutoWithdrawal", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "cryptoAutoWithdrawal",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${crypto.auto-withdrawal.check-rate-ms:3600000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${crypto.auto-withdrawal.check-rate-ms:3600000}', 'PT10M')}",
+    )
     fun file() {
         // Two independent switches: withdrawal.enabled also stops every manual
         // withdrawal, a bigger hammer than stopping just the standing

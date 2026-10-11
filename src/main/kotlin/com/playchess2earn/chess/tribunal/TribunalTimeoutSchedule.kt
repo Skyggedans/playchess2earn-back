@@ -34,7 +34,11 @@ class TribunalTimeoutSchedule(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Scheduled(fixedDelayString = "\${tribunal.timeout-sweep-rate:PT5M}")
-    @SchedulerLock(name = "tribunalTimeout", lockAtLeastFor = "PT30S", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "tribunalTimeout",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${tribunal.timeout-sweep-rate:PT5M}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${tribunal.timeout-sweep-rate:PT5M}', 'PT10M')}",
+    )
     fun sweep() {
         service.timedOutCaseIds(Date()).forEach { caseId ->
             try {

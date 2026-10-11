@@ -25,7 +25,11 @@ class NotificationDeliveryPrune(
         fixedDelayString = "\${notifications.deliveries.prune-rate:PT1H}",
         initialDelayString = "\${notifications.deliveries.prune-rate:PT1H}",
     )
-    @SchedulerLock(name = "notificationDeliveryPrune", lockAtLeastFor = "PT1M", lockAtMostFor = "PT10M")
+    @SchedulerLock(
+        name = "notificationDeliveryPrune",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${notifications.deliveries.prune-rate:PT1H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${notifications.deliveries.prune-rate:PT1H}', 'PT10M')}",
+    )
     fun prune() {
         val forgotten = deliveries.forgetBefore(clock.instant().minus(RETENTION))
 

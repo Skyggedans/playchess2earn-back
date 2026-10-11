@@ -24,7 +24,11 @@ class CryptoDepositMonitorSchedule(
     private val monitorsByNetwork = monitors.associateBy { it.network }
 
     @Scheduled(fixedDelayString = "#{\${crypto.networks.eth.poll-interval-seconds:30} * 1000}")
-    @SchedulerLock(name = "cryptoDepositMonitorEth", lockAtLeastFor = "PT5S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "cryptoDepositMonitorEth",
+        lockAtLeastFor = "#{@lockWindows.atLeast(\${crypto.networks.eth.poll-interval-seconds:30} * 1000)}",
+        lockAtMostFor = "#{@lockWindows.atMost(\${crypto.networks.eth.poll-interval-seconds:30} * 1000, 'PT5M')}",
+    )
     fun monitorEth() {
         if (!cryptoProperties.networks.eth.enabled) return
 
@@ -32,7 +36,11 @@ class CryptoDepositMonitorSchedule(
     }
 
     @Scheduled(fixedDelayString = "#{\${crypto.networks.trx.poll-interval-seconds:15} * 1000}")
-    @SchedulerLock(name = "cryptoDepositMonitorTrx", lockAtLeastFor = "PT5S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "cryptoDepositMonitorTrx",
+        lockAtLeastFor = "#{@lockWindows.atLeast(\${crypto.networks.trx.poll-interval-seconds:15} * 1000)}",
+        lockAtMostFor = "#{@lockWindows.atMost(\${crypto.networks.trx.poll-interval-seconds:15} * 1000, 'PT5M')}",
+    )
     fun monitorTrx() {
         if (!cryptoProperties.networks.trx.enabled) return
 

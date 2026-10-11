@@ -22,7 +22,11 @@ class GameAnalysisRecoverySchedule(
         fixedRateString = "\${analysis.recovery.rate:PT1M}",
         initialDelayString = "\${analysis.recovery.rate:PT1M}",
     )
-    @SchedulerLock(name = "gameAnalysisRecovery", lockAtLeastFor = "PT15S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "gameAnalysisRecovery",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${analysis.recovery.rate:PT1M}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${analysis.recovery.rate:PT1M}', 'PT5M')}",
+    )
     fun recover() {
         try {
             service.recoverPendingAnalyses()

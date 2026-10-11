@@ -26,7 +26,11 @@ class CollusionScanSchedule(
         fixedRateString = "\${collusion.scan-rate:PT6H}",
         initialDelayString = "\${collusion.scan-initial-delay:PT10M}",
     )
-    @SchedulerLock(name = "collusionScan", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
+    @SchedulerLock(
+        name = "collusionScan",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${collusion.scan-rate:PT6H}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${collusion.scan-rate:PT6H}', 'PT30M')}",
+    )
     fun runScan() {
         if (!antiCheat.enabled || !properties.enabled) return
 

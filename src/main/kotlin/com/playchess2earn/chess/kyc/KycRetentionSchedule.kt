@@ -18,7 +18,7 @@ class KycRetentionSchedule(
     private val kycRetentionService: KycRetentionService,
 ) {
     @Scheduled(cron = "\${kyc.purge-cron:0 15 4 * * *}")
-    @SchedulerLock(name = "kycDocumentPurge", lockAtMostFor = "PT30M")
+    @SchedulerLock(name = "kycDocumentPurge", lockAtLeastFor = "PT5M", lockAtMostFor = "PT30M")
     fun purge() {
         runCatching { kycRetentionService.purgeExpired() }
             .onSuccess { if (it > 0) log.info("Purged the documents of {} decided submissions", it) }

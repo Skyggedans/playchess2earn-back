@@ -19,7 +19,7 @@ class CryptoWithdrawalConfirmationSchedule(
     private val cryptoWithdrawalConfirmationService: CryptoWithdrawalConfirmationService,
 ) {
     @Scheduled(cron = "\${crypto.withdrawal.confirmation.purge-cron:0 30 3 * * *}")
-    @SchedulerLock(name = "cryptoWithdrawalConfirmationPurge", lockAtMostFor = "PT10M")
+    @SchedulerLock(name = "cryptoWithdrawalConfirmationPurge", lockAtLeastFor = "PT5M", lockAtMostFor = "PT10M")
     fun purge() {
         val before = Date(System.currentTimeMillis() - RETENTION_MILLIS)
 

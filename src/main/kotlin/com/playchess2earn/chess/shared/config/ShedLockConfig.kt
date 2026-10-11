@@ -13,6 +13,10 @@ import org.springframework.data.redis.connection.RedisConnectionFactory
  * live-games broadcast). Backed by the existing Redis via Spring Data's
  * RedisConnectionFactory; lock keys live under the "pc2e-shedlock" prefix.
  *
+ * The lock alone only stops two runs overlapping. Once a period across the
+ * cluster takes a window held for nearly the whole period, which [LockWindows]
+ * works out from the job's own period (EG-530).
+ *
  * defaultLockAtMostFor is the safety net for tasks that don't set their own: if a
  * node dies while holding a lock, it auto-expires after this so the job isn't
  * blocked forever. The game-timeout scan (GameSchedule) is intentionally NOT
@@ -22,6 +26,9 @@ import org.springframework.data.redis.connection.RedisConnectionFactory
 @EnableSchedulerLock(defaultLockAtMostFor = "PT30S")
 class ShedLockConfig {
     @Bean
-    fun lockProvider(connectionFactory: RedisConnectionFactory): LockProvider =
-        RedisLockProvider(connectionFactory, "pc2e-shedlock")
+    fun lockProvider(connectionFactory: RedisConnectionFactory): LockProvider = RedisLockProvider(connectionFactory, "pc2e-shedlock")
+
+    /** Named: the annotations call it from SpEL as `@lockWindows`. */
+    @Bean
+    fun lockWindows() = LockWindows()
 }

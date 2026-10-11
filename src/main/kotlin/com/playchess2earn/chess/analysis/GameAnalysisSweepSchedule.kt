@@ -16,7 +16,11 @@ class GameAnalysisSweepSchedule(
     private val antiCheat: AntiCheatProperties,
 ) {
     @Scheduled(fixedRateString = "\${analysis.auto.sweep-rate:PT15M}")
-    @SchedulerLock(name = "gameAnalysisSweep", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
+    @SchedulerLock(
+        name = "gameAnalysisSweep",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${analysis.auto.sweep-rate:PT15M}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${analysis.auto.sweep-rate:PT15M}', 'PT30M')}",
+    )
     fun sweep() {
         // The delegate checks this too, so this line changes no behaviour — it
         // saves a ShedLock round trip every fifteen minutes, and keeps all four

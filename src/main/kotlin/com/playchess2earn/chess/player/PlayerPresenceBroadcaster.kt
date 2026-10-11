@@ -59,7 +59,11 @@ class PlayerPresenceBroadcaster(
     private val inProgressStatusNames = GameStatus.entries.filter { it.isInProgress }.map { it.name }
 
     @Scheduled(fixedRateString = "\${player.presence.publish-rate-ms:15000}")
-    @SchedulerLock(name = "publishPlayersPresence", lockAtLeastFor = "PT12S", lockAtMostFor = "PT60S")
+    @SchedulerLock(
+        name = "publishPlayersPresence",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${player.presence.publish-rate-ms:15000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${player.presence.publish-rate-ms:15000}', 'PT60S')}",
+    )
     fun publish() {
         val now = Instant.now(clock)
         val current = publishablePresence(now)

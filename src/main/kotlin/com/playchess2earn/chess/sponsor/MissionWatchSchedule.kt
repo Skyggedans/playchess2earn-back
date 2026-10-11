@@ -17,6 +17,10 @@ import org.springframework.stereotype.Component
 @Component
 class MissionWatchSchedule(private val watchService: MissionWatchService) {
     @Scheduled(fixedDelayString = "\${sponsor.watch-tick-ms:60000}")
-    @SchedulerLock(name = "missionWatchSample", lockAtLeastFor = "PT50S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "missionWatchSample",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${sponsor.watch-tick-ms:60000}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${sponsor.watch-tick-ms:60000}', 'PT5M')}",
+    )
     fun sample() = watchService.sample()
 }

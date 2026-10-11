@@ -29,7 +29,11 @@ class FairPlaySweepSchedule(
     private val log = LoggerFactory.getLogger(FairPlaySweepSchedule::class.java)
 
     @Scheduled(fixedRateString = "\${fairplay.sweep-rate:PT30M}")
-    @SchedulerLock(name = "fairPlaySweep", lockAtLeastFor = "PT30S", lockAtMostFor = "PT30M")
+    @SchedulerLock(
+        name = "fairPlaySweep",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${fairplay.sweep-rate:PT30M}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${fairplay.sweep-rate:PT30M}', 'PT30M')}",
+    )
     fun sweep() {
         if (!antiCheat.enabled || !properties.enabled) return
 

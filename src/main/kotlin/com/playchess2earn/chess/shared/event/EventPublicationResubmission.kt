@@ -86,7 +86,11 @@ class EventPublicationResubmission(
         fixedRateString = "\${events.resubmission.rate:PT1M}",
         initialDelayString = "\${events.resubmission.rate:PT1M}",
     )
-    @SchedulerLock(name = "eventPublicationResubmission", lockAtLeastFor = "PT15S", lockAtMostFor = "PT5M")
+    @SchedulerLock(
+        name = "eventPublicationResubmission",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${events.resubmission.rate:PT1M}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${events.resubmission.rate:PT1M}', 'PT5M')}",
+    )
     fun resubmit() {
         if (!ready || !pushes.isBrokerAvailable) {
             return
