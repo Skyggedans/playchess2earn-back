@@ -58,6 +58,23 @@
 //   double-accept     one staked public lobby, two acceptors at once on two replicas
 //   two-games         one player resigns two rated games at the same instant on
 //                     two replicas: both settlements hit one user_ratings row
+//   running-list      one player in two games, one per replica, both changing
+//                     the player's running-games list at once (EG-517):
+//                     RUNNING_RACE=flag (default), board 1's clock runs out
+//                     (CLOCK_MS) and RACE_AFTER_MS (default 1500) later the
+//                     player resigns board 2 -- the caller holds each TIMEOUT's
+//                     commit a few seconds with a stand-only deferred trigger,
+//                     so the resignation lands inside it; RUNNING_RACE=resign,
+//                     the player resigns both at the same instant. The last
+//                     list pushed to each of the player's sockets, and a fresh
+//                     subscription's snapshot on each replica, must name the
+//                     games the rows say are running, after SETTLE_MS
+//                     (default 5000)
+//   running-lock      the caller holds running_games_lock:{white's id} for
+//                     30 s, as a replica that died holding the Redisson lock
+//                     leaves it; white challenges and black accepts: the game
+//                     must exist, and be in white's running list, within 3 s
+//                     (EG-517)
 //   online-flags      the lobby list read through each replica while the
 //                     creator's socket is on one of them
 //   topic-acl         sockets on white's replica, a guest's and white's own,
@@ -1661,6 +1678,111 @@ const scenarios = {
       await delay(1500);
     }
     for (const p of [p1, p2, q1, q2]) p.close();
+  },
+
+  async 'running-list'() {
+    // One player in two games, each change on its own replica, both changing
+    // the player's running-games list at once (EG-517). RUNNING_RACE=flag:
+    // board 1's clock runs out (the sweep settles it, in its transaction) and
+    // RACE_AFTER_MS later the player resigns board 2 on the other replica --
+    // the caller holds every TIMEOUT's commit for a while (a stand-only
+    // deferred trigger), so the resignation lands inside it. RUNNING_RACE=
+    // resign: the player resigns both at the same instant, one per replica.
+    // Then the last list pushed to each of the player's sockets, and the
+    // snapshot a fresh subscription gets on each replica, must be what the
+    // games' rows say: nothing running.
+    must(PAIRS.length >= 2, 'two pairs: the player and one opponent from the first, the second opponent from the second');
+    const p1 = new Player('p@r1', WHITE_URL, PAIRS[0][0]);
+    const p2 = new Player('p@r2', BLACK_URL, PAIRS[0][0]);
+    const q1 = new Player('q1', BLACK_URL, PAIRS[0][1]);
+    const q2 = new Player('q2', WHITE_URL, PAIRS[1][1]);
+    const race = (__ENV.RUNNING_RACE || 'flag').trim();
+    const raceAfterMs = parseInt(__ENV.RACE_AFTER_MS || '1500');
+    const running = '/topic/user/' + p1.id + '/running';
+    const ids = (list) => (Array.isArray(list) ? list.map((g) => g.id) : ['not a list: ' + short(list)]);
+    for (const p of [p1, p2]) {
+      p.watchMine();
+      await p.connect();
+    }
+    let bad = 0;
+    for (let r = 0; r < ROUNDS; r++) {
+      const from = [p1.msgs.length, p2.msgs.length];
+      const g1 = await startGame(p1, q1, { time: race === 'flag' ? CLOCK_MS : 600000 });
+      const g2 = await startGame(p2, q2, { time: 600000 });
+      must(await play(p2, q2, ['d2d4', 'd7d5'], 1), 'two plies on board 2');
+      must(await play(p1, q1, ['e2e4', 'e7e5'], 1), 'two plies on board 1');
+      if (race === 'flag') {
+        // White's clock on board 1 runs from black's reply.
+        const armed = p1.msgs.find(p1.game((f) => f.hm >= 2)).at;
+        await delay(Math.max(0, armed + CLOCK_MS + raceAfterMs - Date.now()));
+        p2.act('OFFER', 'RESIGN', { rn: 1 });
+      } else {
+        p1.act('OFFER', 'RESIGN', { rn: 1 });
+        p2.act('OFFER', 'RESIGN', { rn: 1 });
+      }
+      const ends = await Promise.all([q1.wait(q1.game(isTerminal), 15000, 'board 1 ending', 0), q2.wait(q2.game(isTerminal), 15000, 'board 2 ending', 0)]);
+      must(ends.every(Boolean), 'both boards ended');
+      // Past any commit the caller holds, and the pushes after it.
+      await delay(parseInt(__ENV.SETTLE_MS || '5000'));
+      const rows = [g1, g2].map((id) => http.get(p1.url + '/game/' + id).json('s'));
+      const expected = [g1, g2].filter((id, i) => ['START', 'PROGRESS', 'OFFER_DRAW', 'OFFER_REVERT_MOVE', 'REVERT_MOVE', 'OFFER_REMATCH'].indexOf(rows[i]) >= 0);
+      const pushed = [p1, p2].map((p, i) => {
+        const last = p.msgs.slice(from[i]).filter((m) => m.kind === 'MESSAGE' && m.dest === running).slice(-1)[0];
+        return last ? ids(last.body) : ['no push'];
+      });
+      const fresh = [];
+      for (const url of [WHITE_URL, BLACK_URL]) {
+        const s = await rawSession('fresh', url, p1.token);
+        s.sub(running);
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && !s.msgs.some((m) => m.kind === 'MESSAGE')) await delay(100);
+        const snap = s.msgs.find((m) => m.kind === 'MESSAGE');
+        fresh.push(snap ? ids(snap.body) : ['no snapshot']);
+        s.close();
+      }
+      const same = (list) => JSON.stringify(list.slice().sort()) === JSON.stringify(expected.slice().sort());
+      const ok = pushed.every(same) && fresh.every(same);
+      if (!ok) bad++;
+      console.log('RUNNING race=' + race + ' round=' + (r + 1) + ' g1=' + g1 + ':' + rows[0] + ' g2=' + g2 + ':' + rows[1] +
+        ' db=' + JSON.stringify(expected) + ' lastPush r1=' + JSON.stringify(pushed[0]) + ' r2=' + JSON.stringify(pushed[1]) +
+        ' fresh r1=' + JSON.stringify(fresh[0]) + ' r2=' + JSON.stringify(fresh[1]) + (ok ? ' OK' : ' MISMATCH'));
+      expect(ok, 'round ' + (r + 1) + ': the last push to each socket and a fresh snapshot on each replica read the rows');
+      await delay(1000);
+    }
+    console.log('RUNNING race=' + race + ' rounds=' + ROUNDS + ' mismatches=' + bad);
+    for (const p of [p1, p2, q1, q2]) p.close();
+  },
+
+  async 'running-lock'() {
+    // The caller holds running_games_lock:{white's id} for 30 s just before
+    // this starts, as a replica that died holding the Redisson lock leaves it
+    // (EG-517). White challenges, black accepts: the game is made by the
+    // ready listener, in its transaction, which used to take that lock before
+    // it committed. The game must exist, and be in white's list, at once.
+    const [we, be] = pairFor(0);
+    const white = new Player('white', WHITE_URL, we);
+    const black = new Player('black', BLACK_URL, be);
+    for (const p of [white, black]) {
+      p.watchMine();
+      await p.connect();
+    }
+    const gameId = challenge(white, black, { time: 600000 });
+    const accepted = Date.now();
+    let rowAt = 0;
+    for (let i = 0; i < 450 && !rowAt; i++) {
+      if (http.get(black.url + '/game/' + gameId).status === 200) rowAt = Date.now(); else await delay(100);
+    }
+    const listed = await white.wait((m) => m.kind === 'MESSAGE' && m.dest === '/topic/user/' + white.id + '/running' &&
+      Array.isArray(m.body) && m.body.some((g) => g.id === gameId), 45000, 'the new game in the running list', 0);
+    console.log('RUNNING_LOCK game=' + gameId + ' rowAfterAcceptMs=' + (rowAt ? rowAt - accepted : 'never') +
+      ' listedAfterAcceptMs=' + (listed ? listed.at - accepted : 'never'));
+    expect(rowAt > 0 && rowAt - accepted < 3000, 'the game exists within 3 s of the accept, whatever lock is held');
+    expect(!!listed && listed.at - accepted < 3000, 'the game is in white\'s running list within 3 s of the accept');
+    white.watchGame(gameId);
+    await delay(500);
+    white.act('OFFER', 'CANCEL_GAME', { rn: 1 });
+    await delay(1000);
+    for (const p of [white, black]) p.close();
   },
 
   async 'online-flags'() {
