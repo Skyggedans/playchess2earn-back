@@ -245,20 +245,16 @@ class ScheduledJobLockWindowTest {
             .map { it.reflect() as Method }
 
     private companion object {
-        /**
-         * Jobs on the shared pool that run on every replica on purpose, by
-         * `Class.method`, each with the reason. The GeoIP reload is the first
-         * candidate: EG-522 moves it here and out of [EXCEPTIONS].
-         */
-        val UNLOCKED: Map<String, String> = emptyMap()
+        /** Jobs on the shared pool that run on every replica on purpose, by `Class.method`, each with the reason. */
+        val UNLOCKED: Map<String, String> =
+            mapOf(
+                "MaxMindCountryResolver.reloadIfChanged" to
+                    "EG-522: each replica reads the GeoIP database into its own memory, so each must notice a new one; " +
+                    "the check is one mtime read, and reloading the same file twice changes nothing",
+            )
 
         /** Locked jobs whose window is not checked, each with the reason. */
-        val EXCEPTIONS: Map<String, String> =
-            mapOf(
-                "geoDatabaseReload" to
-                    "EG-522: each replica reads its own copy of the GeoIP database, so every replica must reload it; " +
-                    "the lock is the bug there, and its window does not matter until it goes",
-            )
+        val EXCEPTIONS: Map<String, String> = emptyMap()
 
         /** Both replicas fire a cron in the same second; the window has to outlast the skew and the run. */
         val CRON_WINDOW_MIN: Duration = Duration.ofMinutes(1)
