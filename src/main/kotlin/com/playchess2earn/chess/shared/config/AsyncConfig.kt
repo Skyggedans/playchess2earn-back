@@ -151,6 +151,43 @@ class AsyncConfig : AsyncConfigurer {
     }
 
     /**
+     * The pool every board's game is started on (EG-525): the listener that
+     * makes a lobby's game, `GameService.onLobbyGameReadyToStart`.
+     *
+     * It ran on [asyncExecutor] with every other module listener. An arena's
+     * opening hands that listener one task per board, its two game-ready
+     * notifications two more, and the boards commit milliseconds apart: a
+     * 30-board opening on the EG-503 stand was refused 37 of them. A refused
+     * start leaves its board with no game and its players busy, so the next
+     * pairings pass them by, until the resubmission job (EG-510) runs it five
+     * minutes later.
+     *
+     * Few threads: each start holds a database connection, up to two at its
+     * commit, and takes milliseconds. A deep queue: an opening of
+     * `TournamentArenaService.POOL_LIMIT` players is 250 boards, and a queue of
+     * 1000 takes four of them at once. Full, it refuses a start as
+     * [asyncExecutor] does, and the start's publication stays incomplete for
+     * the resubmission job.
+     */
+    @Bean(name = [GAME_START_EXECUTOR])
+    fun gameStartExecutor(
+        @Value("\${game.start-executor.pool-size:4}") pool: Int,
+        @Value("\${game.start-executor.queue-capacity:1000}") queue: Int,
+    ): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+
+        with(executor) {
+            corePoolSize = pool
+            maxPoolSize = pool
+            queueCapacity = queue
+            setThreadNamePrefix("gameStart-")
+            initialize()
+        }
+
+        return executor
+    }
+
+    /**
      * Keep [asyncExecutor] as the default for @Async / @ApplicationModuleListener;
      * without this, adding more TaskExecutor beans makes Spring fall back to an
      * unbounded SimpleAsyncTaskExecutor for unqualified @Async.
@@ -160,5 +197,8 @@ class AsyncConfig : AsyncConfigurer {
     companion object {
         /** The pool the LiveKit listeners name in `@Async` (EG-524). */
         const val LIVEKIT_EXECUTOR = "livekitExecutor"
+
+        /** The pool the game start names in `@Async` (EG-525). */
+        const val GAME_START_EXECUTOR = "gameStartExecutor"
     }
 }

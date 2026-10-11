@@ -151,6 +151,11 @@ services:
       # The LiveKit calls waiting for their one thread (EG-524). Past this a
       # call is refused with a WARN, left for the resubmission job. Unset: 100.
       - LIVEKIT_EXECUTOR_QUEUE_CAPACITY
+      # The pool every board's game is started on (EG-525): its threads, and
+      # the starts that may wait for one. Past that a start is refused and
+      # left for the resubmission job. Unset: 4 and 1000.
+      - GAME_START_EXECUTOR_POOL_SIZE
+      - GAME_START_EXECUTOR_QUEUE_CAPACITY
       # Recording storage. The backend passes these to Egress as the S3 upload
       # destination. Blank endpoint/credentials => AWS default chain (IMDS);
       # set them to the local MinIO for self-hosted recordings.

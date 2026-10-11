@@ -22,6 +22,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
+import com.playchess2earn.chess.shared.config.AsyncConfig
 import com.playchess2earn.chess.shared.event.CreateLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.DeleteLiveKitRoomEvent
 import com.playchess2earn.chess.shared.event.EvaluatePositionEvent
@@ -57,6 +58,7 @@ import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
+import org.springframework.scheduling.annotation.Async
 import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -146,6 +148,14 @@ class GameService(
         val sans: List<String>,
     )
 
+    /**
+     * On a pool of its own (EG-525), not the shared one the other module
+     * listeners use: an arena's opening starts a game for every board at
+     * once, and on the shared pool the starts beyond its room were refused,
+     * leaving boards with no game. The `@Async` here outranks the one inside
+     * `@ApplicationModuleListener`, which names no pool.
+     */
+    @Async(AsyncConfig.GAME_START_EXECUTOR)
     @ApplicationModuleListener
     fun onLobbyGameReadyToStart(event: LobbyGameReadyToStartEvent) {
         createGameForLobby(event.lobbyGameId)
