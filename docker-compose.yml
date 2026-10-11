@@ -152,8 +152,9 @@ services:
       # call is refused with a WARN, left for the resubmission job. Unset: 100.
       - LIVEKIT_EXECUTOR_QUEUE_CAPACITY
       # The pool every board's game is started on (EG-525): its threads, and
-      # the starts that may wait for one. Past that a start is refused and
-      # left for the resubmission job. Unset: 4 and 1000.
+      # the starts that may wait for one. Past that a start is refused, counted
+      # in pc2e_async_rejected_total, and left for the resubmission job.
+      # Unset: 4 and 1000.
       - GAME_START_EXECUTOR_POOL_SIZE
       - GAME_START_EXECUTOR_QUEUE_CAPACITY
       # Recording storage. The backend passes these to Egress as the S3 upload

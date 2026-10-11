@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.shared.config
 
+import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -8,10 +10,20 @@ import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import java.util.concurrent.Executor
 
-
+/**
+ * The async pools. Each that throws its refusals at the caller counts them
+ * and warns about them too ([CountedRefusal], EG-525); the analysis pool's
+ * caller handles its own, and the LiveKit pool refuses with a WARN only
+ * ([WarnOnRefusal], EG-524).
+ *
+ * The meter registry is looked up only when a pool refuses: the async
+ * configuration is read early, while the registry may still be on its way.
+ */
 @Configuration
 @EnableAsync
-class AsyncConfig : AsyncConfigurer {
+class AsyncConfig(
+    private val registry: ObjectProvider<MeterRegistry>,
+) : AsyncConfigurer {
     /**
      * Shared pool for short-lived async work (@Async, @ApplicationModuleListener):
      * notifications, chat, websocket subscribe handling, email, game events.
@@ -25,6 +37,7 @@ class AsyncConfig : AsyncConfigurer {
             maxPoolSize = 10
             queueCapacity = 25
             setThreadNamePrefix("Async-")
+            setRejectedExecutionHandler(CountedRefusal("asyncExecutor", registry))
             initialize()
         }
 
@@ -77,6 +90,7 @@ class AsyncConfig : AsyncConfigurer {
             maxPoolSize = maxPool
             queueCapacity = queue
             setThreadNamePrefix("eval-")
+            setRejectedExecutionHandler(CountedRefusal("evaluationExecutor", registry))
             initialize()
         }
 
@@ -104,6 +118,7 @@ class AsyncConfig : AsyncConfigurer {
             maxPoolSize = maxPool
             queueCapacity = queue
             setThreadNamePrefix("ws-subscribe-")
+            setRejectedExecutionHandler(CountedRefusal("subscribeExecutor", registry))
             initialize()
         }
 
@@ -165,9 +180,9 @@ class AsyncConfig : AsyncConfigurer {
      * Few threads: each start holds a database connection, up to two at its
      * commit, and takes milliseconds. A deep queue: an opening of
      * `TournamentArenaService.POOL_LIMIT` players is 250 boards, and a queue of
-     * 1000 takes four of them at once. Full, it refuses a start as
-     * [asyncExecutor] does, and the start's publication stays incomplete for
-     * the resubmission job.
+     * 1000 takes four of them at once. Full, it refuses a start, counted and
+     * warned about ([CountedRefusal]), and the start's publication stays
+     * incomplete for the resubmission job.
      */
     @Bean(name = [GAME_START_EXECUTOR])
     fun gameStartExecutor(
@@ -181,6 +196,7 @@ class AsyncConfig : AsyncConfigurer {
             maxPoolSize = pool
             queueCapacity = queue
             setThreadNamePrefix("gameStart-")
+            setRejectedExecutionHandler(CountedRefusal(GAME_START_EXECUTOR, registry))
             initialize()
         }
 
