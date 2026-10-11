@@ -6,7 +6,6 @@ import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.modulith.events.EventPublication
@@ -66,7 +65,8 @@ class EventPublicationResubmission(
     private val publications: IncompleteEventPublications,
     private val attempts: EventPublicationAttempts,
     private val pushes: StompPushes,
-    @param:Qualifier("asyncExecutor") private val asyncExecutor: ThreadPoolTaskExecutor,
+    /** Every async pool, by its bean name. */
+    private val pools: Map<String, ThreadPoolTaskExecutor>,
     private val properties: EventResubmissionProperties,
     private val registry: MeterRegistry,
     private val clock: Clock,
@@ -110,7 +110,7 @@ class EventPublicationResubmission(
         attempts.forgetFinished()
         attempts.markDead(now, cutoff, properties.maxAttempts).forEach(::reportDead)
 
-        val room = minOf(properties.batch, asyncExecutor.room())
+        val room = minOf(properties.batch, pools.getValue(SHARED_POOL).room())
 
         if (room <= 0) {
             return
@@ -198,6 +198,9 @@ class EventPublicationResubmission(
 
     private companion object {
         const val DEAD = "pc2e.event.publication.dead"
+
+        /** The pool the module listeners run on unless they name another. */
+        const val SHARED_POOL = "asyncExecutor"
 
         /** `com.x.GameService.onLobbyGameReadyToStart(com.x.Event)` → `GameService.onLobbyGameReadyToStart`. */
         fun shortName(listenerId: String): String =

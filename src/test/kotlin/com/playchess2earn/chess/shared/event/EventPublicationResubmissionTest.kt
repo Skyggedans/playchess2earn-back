@@ -301,7 +301,7 @@ class EventPublicationResubmissionTest : PostgresRepositoryTest() {
     private fun resubmission(
         properties: EventResubmissionProperties = this.properties,
         pool: ThreadPoolTaskExecutor = this.pool,
-    ) = EventPublicationResubmission(outbox, attempts, pushes, pool, properties, registry, clock)
+    ) = EventPublicationResubmission(outbox, attempts, pushes, mapOf("asyncExecutor" to pool), properties, registry, clock)
 
     private fun publish(
         age: Duration,
