@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.analysis.AnalysisService
+import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRound
 import com.playchess2earn.chess.game.GameRoundRepository
@@ -282,6 +283,30 @@ class GameAggregateWriteBoundaryTest {
         assertThat(readOnly).contains("evaluationCp", "recordingStartedAt", "annulledByCaseId")
         assertThat(readOnly.filterNot { column -> updates.any { "r.$column =" in it } })
             .`as`("round columns not updatable through GameRound that no targeted update writes")
+            .isEmpty()
+    }
+
+    /**
+     * The same for the games row (EG-548). Its live evaluation is the analysis
+     * listener's, written by a targeted update that leaves the version alone,
+     * so a command that read the game before it committed merged the old
+     * evaluation back over it. Not updatable through `Game`, it is written
+     * only by its targeted updates: the listener's, and the rematch's clear.
+     */
+    @Test
+    fun `every games column the entity cannot update has a targeted update that does`() {
+        val readOnly =
+            Game::class.java.declaredFields
+                .filter { it.getAnnotation(Column::class.java)?.updatable == false }
+                .map { it.name }
+        val updates =
+            GameRepository::class.java.methods
+                .filter { it.isAnnotationPresent(Modifying::class.java) }
+                .mapNotNull { it.getAnnotation(Query::class.java)?.value }
+
+        assertThat(readOnly).contains("evaluationCp", "evaluationMate", "evaluationDepth", "evaluationBestMove", "evaluationEngine")
+        assertThat(readOnly.filterNot { column -> updates.any { "g.$column =" in it } })
+            .`as`("games columns not updatable through Game that no targeted update writes")
             .isEmpty()
     }
 

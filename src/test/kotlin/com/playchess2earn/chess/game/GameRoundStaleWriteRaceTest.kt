@@ -8,6 +8,7 @@ import com.playchess2earn.chess.analysis.AnalyzePositionResponse
 import com.playchess2earn.chess.analysis.PositionEvaluationRepository
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
+import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.livekit.GameRecording
 import com.playchess2earn.chess.livekit.GameRecordingRepository
@@ -95,6 +96,12 @@ import javax.sql.DataSource
  * does its work and holds its transaction, the round's row with it, until the
  * other is parked behind that row (Postgres reports it waiting on a lock) or
  * done. Either way the other read the round before the first committed.
+ *
+ * The games row's own evaluation had the same hole the other way round
+ * (EG-548): written by a targeted update, but an ordinary column of `Game`,
+ * so any command that read the game before the last ply's evaluation
+ * committed merged the evaluation it had read back over it -- the update
+ * leaves the version alone, so nothing refused the merge.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
@@ -365,6 +372,51 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
         assertThat(roundOne().annulledByCaseId).isNull()
     }
 
+    @Test
+    fun `a move that read the game before the last ply's evaluation committed leaves that evaluation on the games row`() {
+        liveBoard()
+        plies()
+
+        val race = race(first = { evaluate() }, rival = { move(ann, from = "g1", to = "f3", number = 3) })
+
+        assertThat(race.first.exceptionOrNull()).isNull()
+        assertThat(race.rival.exceptionOrNull()).isNull()
+
+        val game = games.findById(GAME).get()
+
+        assertThat(game.sans).isEqualTo("e4 e5 Nf3")
+        assertTheEvaluationStands(game)
+    }
+
+    @Test
+    fun `a resignation that read the game before the last ply's evaluation committed leaves that evaluation on the games row`() {
+        liveBoard()
+
+        val race = race(first = { evaluate() }, rival = { resign(ann) })
+
+        assertThat(race.first.exceptionOrNull()).isNull()
+        assertThat(race.rival.exceptionOrNull()).isNull()
+
+        val game = games.findById(GAME).get()
+
+        assertThat(game.status).isEqualTo(GameStatus.RESIGN)
+        assertTheEvaluationStands(game)
+    }
+
+    @Test
+    fun `a rematch opens its round with no evaluation on the games row`() {
+        finishedBoard(seated = true)
+        evaluated()
+
+        inTransaction { acceptRematch(bob) }
+
+        val game = games.findById(GAME).get()
+
+        assertThat(game.currentRoundNumber).isEqualTo(2)
+        assertThat(listOf(game.evaluationCp, game.evaluationMate, game.evaluationDepth, game.evaluationBestMove, game.evaluationEngine))
+            .containsOnlyNulls()
+    }
+
     /**
      * Why GameRound carries no version of its own (EG-519). The game's own
      * writes of a round all go with a merge of its games row, and a round is
@@ -459,12 +511,38 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
         assertThat(round.evaluationEngine).isEqualTo(EVALUATION.engine)
     }
 
+    private fun assertTheEvaluationStands(game: Game) {
+        assertThat(game.evaluationCp).isEqualTo(EVALUATION.cp)
+        assertThat(game.evaluationDepth).isEqualTo(EVALUATION.depth)
+        assertThat(game.evaluationBestMove).isEqualTo(EVALUATION.bestMove)
+        assertThat(game.evaluationEngine).isEqualTo(EVALUATION.engine)
+    }
+
     private fun roundOne(): GameRound = rounds.findByGameIdAndNumber(GAME, 1)!!
 
     private fun resign(by: User) = command(by, StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.RESIGN))
 
     private fun acceptRematch(by: User) =
         command(by, StompGameInteractionDto(action = GameAction.CONFIRM, interaction = GameInteraction.REMATCH))
+
+    /** A move [from] [to], ply [number], from [by], through the move's real transaction body. */
+    private fun move(
+        by: User,
+        from: String,
+        to: String,
+        number: Int,
+    ) = gameService.persistMove(
+        authOf(by),
+        GAME,
+        StompGameMoveDto(
+            fromSquare = from,
+            toSquare = to,
+            uci = from + to,
+            time = System.currentTimeMillis(),
+            number = number,
+            roundNumber = 1,
+        ),
+    )
 
     /** [interaction] from [by], through the command's real transaction body. */
     private fun command(
@@ -570,6 +648,38 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
                     if (seated) seat(it)
                 },
             )
+        }
+
+    /** The two plies' own rows under [liveBoard], which a move replays the board from (EG-542). */
+    private fun plies() =
+        inTransaction {
+            val game = entityManager.find(Game::class.java, GAME)
+
+            listOf(Triple("e2", "e4", 'P'), Triple("e7", "e5", 'p')).forEachIndexed { index, (from, to, piece) ->
+                entityManager.persist(
+                    GameMove(
+                        gameId = GAME,
+                        roundNumber = 1,
+                        number = index + 1,
+                        game = game,
+                        fromSquare = from,
+                        toSquare = to,
+                        piece = piece,
+                        san = to,
+                        uci = from + to,
+                        side = if (index == 0) GameSide.WHITE else GameSide.BLACK,
+                        time = System.currentTimeMillis() - 10_000 + index * 5_000L,
+                        whitePlayerTime = 600_000,
+                        blackPlayerTime = 600_000,
+                    ),
+                )
+            }
+        }
+
+    /** The last ply's evaluation on the games row, as the analysis listener lands it. */
+    private fun evaluated() =
+        inTransaction {
+            games.updateEvaluation(GAME, 1, EVALUATION.cp, EVALUATION.mate, EVALUATION.depth, EVALUATION.bestMove, EVALUATION.engine)
         }
 
     private fun seat(round: GameRound) {
