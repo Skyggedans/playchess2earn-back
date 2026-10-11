@@ -26,6 +26,7 @@ class BackfillRunner(
     private val properties: BackfillProperties,
     private val journal: BackfillJournal,
     transactionManager: PlatformTransactionManager,
+    @Suppress("unused") private val lock: BackfillLock,
 ) : ApplicationRunner {
     private val backfills = backfills.sortedBy { it.name }
     private val reading = TransactionTemplate(transactionManager).apply { isReadOnly = true }

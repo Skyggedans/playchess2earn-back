@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.StandardEnvironment
 import org.springframework.core.env.SystemEnvironmentPropertySource
+import java.time.Duration
 
 /**
  * The operator's contract is environment variables. A repair's name is a
@@ -29,6 +30,8 @@ class BackfillPropertiesBindingTest {
             assertThat(properties.mode).isEqualTo(BackfillMode.APPLY)
             assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.APPLY)
             assertThat(properties.journalLimit).isEqualTo(1000)
+            // Under deploy.sh's seven minutes for every replica to be ready.
+            assertThat(properties.lockWait).isEqualTo(Duration.ofMinutes(5))
         }
     }
 
@@ -42,7 +45,12 @@ class BackfillPropertiesBindingTest {
                     StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                     SystemEnvironmentPropertySource(
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                        mapOf("BACKFILL_MODE" to "APPLY", "BACKFILL_RUNNERS_GAMEDURATION" to "DRY_RUN", "BACKFILL_JOURNAL_LIMIT" to "50"),
+                        mapOf(
+                            "BACKFILL_MODE" to "APPLY",
+                            "BACKFILL_RUNNERS_GAMEDURATION" to "DRY_RUN",
+                            "BACKFILL_JOURNAL_LIMIT" to "50",
+                            "BACKFILL_LOCK_WAIT" to "PT90S",
+                        ),
                     ),
                 )
             }.run { context ->
@@ -51,6 +59,7 @@ class BackfillPropertiesBindingTest {
                 assertThat(properties.modeFor("gameduration")).isEqualTo(BackfillMode.DRY_RUN)
                 assertThat(properties.modeFor("ratinghistory")).isEqualTo(BackfillMode.APPLY)
                 assertThat(properties.journalLimit).isEqualTo(50)
+                assertThat(properties.lockWait).isEqualTo(Duration.ofSeconds(90))
             }
     }
 

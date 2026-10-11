@@ -25,6 +25,7 @@ import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.TransactionStatus
+import java.time.Duration
 
 /**
  * The orchestrator owns the mode, the transaction and the record; a repair
@@ -77,13 +78,43 @@ class BackfillRunnerTest {
         }
     }
 
+    /** The cluster's backfill lock with nobody else holding it: [runHolding] runs the work at once. */
+    private class FreeLock : BackfillLock {
+        var waited: Duration? = null
+        var isHeld = false
+
+        override fun runHolding(
+            wait: Duration,
+            work: () -> Unit,
+        ): Boolean {
+            waited = wait
+            isHeld = true
+
+            try {
+                work()
+            } finally {
+                isHeld = false
+            }
+
+            return true
+        }
+    }
+
     private fun change(key: String) = Change(key, mapOf("score" to 0), mapOf("score" to 1))
 
     private fun runner(
         vararg backfills: Backfill,
         mode: BackfillMode = BackfillMode.APPLY,
         overrides: Map<String, BackfillMode> = emptyMap(),
-    ) = BackfillRunner(backfills.toList(), BackfillProperties(mode = mode, runners = overrides), journal, transactionManager)
+        lock: BackfillLock = FreeLock(),
+        lockWait: Duration = Duration.ofMinutes(5),
+    ) = BackfillRunner(
+        backfills.toList(),
+        BackfillProperties(mode = mode, runners = overrides, lockWait = lockWait),
+        journal,
+        transactionManager,
+        lock,
+    )
 
     private fun run(runner: BackfillRunner) = runner.run(DefaultApplicationArguments())
 
@@ -92,6 +123,49 @@ class BackfillRunnerTest {
 
     /** Mockito's `eq` returns null for the matcher; a Kotlin parameter that is not nullable needs it cast through. */
     private fun <T> eq(value: T): T = nn(org.mockito.ArgumentMatchers.eq(value))
+
+    @Test
+    fun `every repair is planned and applied inside the cluster lock, waited for as long as configured`() {
+        val lock = FreeLock()
+        val heldWhile = mutableListOf<String>()
+        val repair =
+            object : Backfill {
+                override val name = "gameduration"
+
+                override fun plan(): Plan {
+                    if (lock.isHeld) heldWhile += "plan"
+
+                    return Plan(listOf(change("g1")), 1)
+                }
+
+                override fun apply(plan: Plan): List<Change> {
+                    if (lock.isHeld) heldWhile += "apply"
+
+                    return plan.changes
+                }
+            }
+
+        run(runner(repair, lock = lock, lockWait = Duration.ofSeconds(90)))
+
+        assertThat(heldWhile).containsExactly("plan", "apply")
+        assertThat(lock.waited).isEqualTo(Duration.ofSeconds(90))
+    }
+
+    @Test
+    fun `a replica that cannot get the lock in time plans nothing, journals nothing and says so`() {
+        // The other replica is running them, or is stuck: either way this one
+        // must not plan beside it, and the boot goes on without the repairs.
+        val repair = FakeBackfill("ratinghistory", Plan(listOf(change("user:1")), 1))
+
+        run(runner(repair, lock = { _, _ -> false }))
+
+        assertThat(repair.planCalls).isZero()
+        verifyNoInteractions(journal)
+        assertThat(appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage })
+            .singleElement()
+            .asString()
+            .contains("skipped", "PT5M")
+    }
 
     @Test
     fun `a repair switched off is not even planned`() {
