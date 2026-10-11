@@ -90,6 +90,7 @@ class EarningsQueryServiceTest {
             BalanceTxType.PUZZLE_LOSS,
             BalanceTxType.TOURNAMENT_LOSS,
             BalanceTxType.COMMISSION,
+            BalanceTxType.CANCEL_PENALTY,
         )
     }
 

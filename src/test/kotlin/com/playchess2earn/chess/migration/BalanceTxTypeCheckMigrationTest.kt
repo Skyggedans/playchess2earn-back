@@ -24,8 +24,10 @@ import java.sql.DriverManager
  *
  * Asserted against [BalanceTxType.entries] rather than a hard-coded list on
  * purpose — adding a value without widening the constraint must break HERE.
- * When a new widening lands, move [migrate]'s target to it; that is the only
- * edit this file should ever need.
+ * When a new widening lands, point [LATEST_WIDENING] at it; that is the only
+ * edit this file should ever need. The chain runs only to V101: V110 alters a
+ * tournament table unguarded, which this stub does not have, so the latest
+ * widening runs from its own file after it (EG-528, V133).
  */
 class BalanceTxTypeCheckMigrationTest {
     private lateinit var connection: Connection
@@ -88,6 +90,10 @@ class BalanceTxTypeCheckMigrationTest {
             .load()
             .also { it.baseline() }
             .migrate()
+
+        connection.createStatement().use { statement ->
+            statement.execute(javaClass.classLoader.getResource("db/migration/$LATEST_WIDENING")!!.readText())
+        }
     }
 
     private fun insert(type: String): Result<Unit> =
@@ -137,6 +143,13 @@ class BalanceTxTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the cancel penalty is the one V133 is for`() {
+        migrate()
+
+        assertThat(insert(BalanceTxType.CANCEL_PENALTY.name).isSuccess).isTrue()
+    }
+
+    @Test
     fun `a returned bond comes back as an ordinary release, like every other`() {
         // Same reason V90 and V97 give for their absent refund values: a
         // bespoke release type is invisible to `heldByUser`.
@@ -162,6 +175,9 @@ class BalanceTxTypeCheckMigrationTest {
     }
 
     companion object {
+        /** The newest migration that recreates `balance_transactions_type_check`. */
+        private const val LATEST_WIDENING = "V133__balance_tx_cancel_penalty.sql"
+
         private val postgres =
             PostgreSQLContainer("postgres:18-alpine")
                 .withDatabaseName("balancetxtypemigration")

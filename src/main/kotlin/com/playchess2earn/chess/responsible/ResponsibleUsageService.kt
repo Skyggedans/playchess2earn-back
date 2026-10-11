@@ -53,7 +53,8 @@ class ResponsibleUsageService(
      *
      * Counted over [GAME_COUNT_TYPES], which is [SETTLEMENT_TYPES] minus
      * `COMMISSION`: commission adds a SECOND row for a winner, so counting it
-     * would double the games while correctly reducing the net.
+     * would double the games while correctly reducing the net. Minus
+     * `CANCEL_PENALTY` too, which was a COMMISSION row until EG-528.
      */
     fun moneyGamesSince(userId: Long, since: Date): Long =
         balanceTransactionRepository.countSince(userId, GAME_COUNT_TYPES, since)
@@ -83,8 +84,11 @@ class ResponsibleUsageService(
             BalanceTxType.TOURNAMENT_WIN,
             BalanceTxType.TOURNAMENT_LOSS,
             BalanceTxType.COMMISSION,
+            // The cancel penalty was a COMMISSION row until EG-528; counted as
+            // one still, so no limit moves.
+            BalanceTxType.CANCEL_PENALTY,
         )
 
-        val GAME_COUNT_TYPES = SETTLEMENT_TYPES - BalanceTxType.COMMISSION
+        val GAME_COUNT_TYPES = SETTLEMENT_TYPES - BalanceTxType.COMMISSION - BalanceTxType.CANCEL_PENALTY
     }
 }

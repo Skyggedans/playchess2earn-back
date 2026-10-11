@@ -35,7 +35,7 @@ class EarningsQueryService(
          *   `sumAmountSince`'s own doc says including them reads as a loss the
          *   moment a stake is posted.
          * - `CRYPTO_DEPOSIT` / `FIAT_DEPOSIT` — money brought, not won.
-         * - the `*_LOSS` values and `COMMISSION` — the label is "Total
+         * - the `*_LOSS` values, `COMMISSION` and `CANCEL_PENALTY` — the label is "Total
          *   Winnings", not net P&L. A losing player rendering a negative figure
          *   under a gold coin is a different product.
          * - `ADJUSTMENT` — a manual correction is not a win.

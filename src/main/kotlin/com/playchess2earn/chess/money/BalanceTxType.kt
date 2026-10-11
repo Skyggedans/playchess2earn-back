@@ -93,4 +93,17 @@ enum class BalanceTxType {
      * `balance_transactions.type` CHECK — see V101.
      */
     MODERATOR_BOND_SLASHED,
+
+    /**
+     * The cancel penalty (`money.cancel-penalty`), charged for an abort and for
+     * a round voided against its no-show (EG-492), under the game's reference
+     * `LobbyGame`/<game id> (EG-528). It used to be a [COMMISSION] row naming
+     * no game, which nothing could tell from the house's fee on a win, nor tie
+     * to the game it was charged for. Counted wherever [COMMISSION] is: a loss
+     * against a loss limit, and no winnings.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V133.
+     */
+    CANCEL_PENALTY,
 }

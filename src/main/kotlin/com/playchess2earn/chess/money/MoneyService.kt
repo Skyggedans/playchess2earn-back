@@ -78,6 +78,10 @@ class MoneyService(
      * [referenceType] is what keeps those escrows apart: releases and settlement
      * replay the ledger for one (type, id) pair, so a puzzle session can never
      * release a game's escrow or the other way round.
+     *
+     * A zero amount -- a free board's stake -- escrows nothing and writes no
+     * row (EG-528). Every reader already took a hold of 0.00 for none: the
+     * release, the settlement, the open-escrow count, the round money rule.
      */
     fun reserve(
         user: User,
@@ -85,7 +89,7 @@ class MoneyService(
         referenceId: String,
         amount: BigDecimal,
     ) {
-        if (!moneyProperties.enforce) return
+        if (!moneyProperties.enforce || amount.signum() == 0) return
 
         val balance = getOrCreate(user)
 
@@ -174,7 +178,9 @@ class MoneyService(
      * Charges [user] the cancel penalty (`money.cancel-penalty`), capped at
      * what they have available, for the game [lobbyGameId]: an abort, or a
      * round voided against them for a first move never made or a seat left
-     * before both sides had moved (EG-492).
+     * before both sides had moved (EG-492). A [BalanceTxType.CANCEL_PENALTY]
+     * under the game's reference (EG-528), never escrow: [heldByUser] does not
+     * see it.
      */
     fun chargeCancelPenalty(
         user: User,
@@ -192,7 +198,7 @@ class MoneyService(
                 balance.copy(availableAmount = balance.availableAmount.subtract(charge)),
             )
 
-        record(user, BalanceTxType.COMMISSION, charge.negate(), updated.availableAmount, null, null)
+        record(user, BalanceTxType.CANCEL_PENALTY, charge.negate(), updated.availableAmount, REF_LOBBY_GAME, lobbyGameId)
     }
 
     /**
