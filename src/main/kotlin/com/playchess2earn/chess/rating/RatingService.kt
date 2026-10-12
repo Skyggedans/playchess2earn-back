@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.Instant
+import java.util.Date
 import kotlin.math.roundToInt
 
 @Service
@@ -45,18 +46,12 @@ class RatingService(
         category: GameCategory,
         scoreWhite: Double,
         gameId: String,
-    ): Settlement = settleAt(white, black, category, scoreWhite, gameId, Instant.now())
+    ): Settlement = rate(white, black, category, scoreWhite, gameId, Instant.now(), redated = false)
 
     /**
      * As [settle], but stamps the update at [at] instead of now — used by the
      * historical backfill so the RD inflation and rating_history timestamps
      * reflect when each game was actually played.
-     *
-     * Both players are locked before their ratings are read ([lockPlayers]), so
-     * of two of a player's games ending at once the second is settled from the
-     * rating the first left, and a player's first game in a category is
-     * inserted once. Nothing earlier in a game ending reads `user_ratings`, so
-     * the rows read here are the committed ones.
      */
     @Transactional
     fun settleAt(
@@ -66,6 +61,26 @@ class RatingService(
         scoreWhite: Double,
         gameId: String,
         at: Instant,
+    ): Settlement = rate(white, black, category, scoreWhite, gameId, at, redated = true)
+
+    /**
+     * The settlement both of the above are: at [at], the history points dated
+     * then by an update of their own when [redated] (see [persist]).
+     *
+     * Both players are locked before their ratings are read ([lockPlayers]), so
+     * of two of a player's games ending at once the second is settled from the
+     * rating the first left, and a player's first game in a category is
+     * inserted once. Nothing earlier in a game ending reads `user_ratings`, so
+     * the rows read here are the committed ones.
+     */
+    private fun rate(
+        white: User,
+        black: User,
+        category: GameCategory,
+        scoreWhite: Double,
+        gameId: String,
+        at: Instant,
+        redated: Boolean,
     ): Settlement {
         lockPlayers(white, black)
 
@@ -84,8 +99,8 @@ class RatingService(
         val whiteDelta = (whiteNew.rating - whiteRow.rating).roundToInt()
         val blackDelta = (blackNew.rating - blackRow.rating).roundToInt()
 
-        persist(whiteRow, whiteNew, now, gameId)
-        persist(blackRow, blackNew, now, gameId)
+        persist(whiteRow, whiteNew, now, gameId, redated)
+        persist(blackRow, blackNew, now, gameId, redated)
 
         refreshHeadline(white)
         refreshHeadline(black)
@@ -265,6 +280,7 @@ class RatingService(
         new: Glicko2Rating,
         now: Instant,
         gameId: String,
+        redated: Boolean,
     ) {
         val isFirst = row.gamesCount == 0
 
@@ -280,7 +296,8 @@ class RatingService(
             )
 
         userRatingRepository.save(updated)
-        ratingHistoryRepository.save(
+
+        val point =
             RatingHistory(
                 user = row.user,
                 variant = row.variant,
@@ -289,8 +306,16 @@ class RatingService(
                 rd = new.rd,
                 volatility = new.volatility,
                 gameId = gameId,
-            ),
-        )
+            )
+
+        // A new row is persisted, not merged: this instance gets the id.
+        ratingHistoryRepository.save(point)
+
+        // The insert is stamped now, whatever the entity holds
+        // (@CreationTimestamp), so a point replayed from the past is dated by
+        // an update of its own (EG-502): the chart reads the date, and so does
+        // every "the point before this one". Live, now is when it was played.
+        if (redated) ratingHistoryRepository.redate(requireNotNull(point.id), Date.from(now))
     }
 
     /** Keep the denormalized headline `User.rating` == the most-played category. */

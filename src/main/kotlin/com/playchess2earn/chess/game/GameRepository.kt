@@ -499,22 +499,6 @@ interface GameRepository : JpaRepository<Game, String> {
     fun findPlayingSeats(statuses: Collection<String>): List<PlayingSeatRow>
 
     /**
-     * Rated (staked, two-player) finished games in play order — the input to the
-     * one-time Glicko-2 history backfill.
-     */
-    @Query(
-        """
-        select g from Game g
-        where g.status in :statuses
-          and g.lobby.bet > 0
-          and g.lobby.whitePlayer is not null
-          and g.lobby.blackPlayer is not null
-        order by coalesce(g.updatedAt, g.createdAt) asc
-        """
-    )
-    fun findRatedFinishedChronological(statuses: List<GameStatus>): List<Game>
-
-    /**
      * Ids of rated (staked, two-player) games with at least one round in
      * [statuses], most recent first — paginated id projection for the SEO games
      * sitemap.

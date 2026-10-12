@@ -200,13 +200,20 @@ class RatingBackfillReplayTest : PostgresRepositoryTest() {
         // A tournament game is rated with nothing staked on it.
         open(TOURNAMENT, white = bob, black = cid, bet = BigDecimal.ZERO, time = RAPID_MS, type = GameType.TOURNAMENT)
         resign(TOURNAMENT, cid)
+        // A free game is not rated at all, and a round still on the board is
+        // not over: the series it is the last round of keeps its first.
+        open(CASUAL, white = ann, black = bob, bet = BigDecimal.ZERO)
+        resign(CASUAL, bob)
+        open(PENDING, white = cid, black = eve)
+        resign(PENDING, eve)
+        rematch(PENDING, offerer = cid, accepter = eve)
         // A round a verdict took out of the score and an appeal put back.
         open(RESTORED, white = dan, black = bob, time = RAPID_MS)
         resign(RESTORED, bob)
         assertThat(annulments.annulWonBy(CASE_OVERTURNED, RESTORED, 1, dan.nickname)).isTrue()
         assertThat(annulments.restoreAnnulledBy(CASE_OVERTURNED)).hasSize(1)
         settle()
-        // Eve and fay play twice. The second round, eve's win, a verdict
+        // Eve and fay meet twice. The second time, eve's win, a verdict
         // takes out of the score, and it stays out.
         open(KEPT, white = eve, black = fay)
         resign(KEPT, eve)
@@ -223,7 +230,7 @@ class RatingBackfillReplayTest : PostgresRepositoryTest() {
 
         assertThat(liveHistory.map { it.gameId }.distinct())
             .`as`("live play rated every decided round of a rated game")
-            .containsExactlyInAnyOrder(SERIES, PARALLEL_P, PARALLEL_Q, VOIDED, TOURNAMENT, RESTORED, KEPT, ANNULLED)
+            .containsExactlyInAnyOrder(SERIES, PARALLEL_P, PARALLEL_Q, VOIDED, TOURNAMENT, PENDING, RESTORED, KEPT, ANNULLED)
 
         // What a database that never rated a game holds: no history, no
         // ratings but dan's imported one, every headline where it started.
@@ -509,6 +516,8 @@ class RatingBackfillReplayTest : PostgresRepositoryTest() {
         const val PARALLEL_Q = "rbParalQ"
         const val VOIDED = "rbVoided"
         const val TOURNAMENT = "rbTourny"
+        const val CASUAL = "rbCasual"
+        const val PENDING = "rbPendng"
         const val RESTORED = "rbRestor"
         const val KEPT = "rbKeptRd"
         const val ANNULLED = "rbAnnuld"

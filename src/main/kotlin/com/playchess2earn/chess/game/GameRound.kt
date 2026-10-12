@@ -360,4 +360,64 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
         userId: Long,
         statuses: Collection<GameStatus>,
     ): Long
+
+    /**
+     * Every round live play rated, in the order it was played — the input to
+     * the one-time Glicko-2 history replay ([RatingBackfill], EG-502).
+     *
+     * Live play rates a round as it ends (`GameService.settleRating`), so this
+     * reads what that saw: a round in one of [statuses] (no void, nothing
+     * still on the board) of a rated game — staked, or a tournament's, as
+     * `LobbyGame.isRated` says — in that round's own seats (EG-501), the
+     * lobby's standing in for a row an older build left seatless, as
+     * [GameRound.seats] does. A round a fair-play verdict took out of the
+     * score (EG-445) is not here: it counts for nobody, and the replay is the
+     * one place that can take it out of the ratings too.
+     *
+     * Ordered across every game by when the round ended, as `RoundSeatSql`'s
+     * `played_at` reads it: Glicko-2 is path-dependent, and two boards of one
+     * player interleave. `playedAt` is that moment in epoch millis.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT r.game_id                                       AS "gameId",
+                   r.number                                        AS "roundNumber",
+                   coalesce(r.white_player_id, l.white_player_id) AS "whitePlayerId",
+                   coalesce(r.black_player_id, l.black_player_id) AS "blackPlayerId",
+                   r.winner_side                                   AS "winnerSide",
+                   l.variant                                       AS "variant",
+                   l.time_limit                                    AS "timeLimit",
+                   l.time                                          AS "timeBase",
+                   l.time_increment                                AS "timeIncrement",
+                   cast(floor(extract(epoch FROM p.played_at) * 1000) AS bigint) AS "playedAt"
+              FROM game_rounds r
+              JOIN games g ON g.id = r.game_id
+              JOIN lobby l ON l.id = r.game_id
+             CROSS JOIN LATERAL (
+                   SELECT coalesce(r.ended_at, r.settled_at, g.updated_at, g.created_at) AS played_at
+             ) p
+             WHERE r.status IN (:statuses)
+               AND r.annulled_by_case_id IS NULL
+               AND (l.bet > 0 OR l.type = 'TOURNAMENT')
+               AND coalesce(r.white_player_id, l.white_player_id) IS NOT NULL
+               AND coalesce(r.black_player_id, l.black_player_id) IS NOT NULL
+             ORDER BY p.played_at, r.game_id, r.number
+        """,
+    )
+    fun findRatedInPlayOrder(statuses: Collection<String>): List<RatedRoundRow>
+}
+
+/** One round [GameRoundRepository.findRatedInPlayOrder] says live play rated. */
+interface RatedRoundRow {
+    val gameId: String
+    val roundNumber: Int
+    val whitePlayerId: Long
+    val blackPlayerId: Long
+    val winnerSide: String?
+    val variant: String
+    val timeLimit: String
+    val timeBase: Int
+    val timeIncrement: Int
+    val playedAt: Long
 }

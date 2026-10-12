@@ -3,6 +3,7 @@ package com.playchess2earn.chess.rating
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import java.util.Date
 
@@ -23,6 +24,19 @@ interface RatingHistoryRepository : JpaRepository<RatingHistory, Long> {
         userId: Long,
         gameId: String,
     ): List<RatingHistory>
+
+    /**
+     * Dates point [id] at [at]: a game replayed from the past, whose insert
+     * `@CreationTimestamp` stamped now (EG-502). Flushes first, or the update
+     * would find no row to date.
+     */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query("update RatingHistory h set h.createdAt = :at where h.id = :id")
+    fun redate(
+        id: Long,
+        at: Date,
+    ): Int
 
     /**
      * The sum and count of the OTHER side's post-game ratings over [gameIds].

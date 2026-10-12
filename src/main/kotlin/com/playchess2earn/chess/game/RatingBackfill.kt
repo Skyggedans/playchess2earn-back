@@ -6,28 +6,45 @@ import com.playchess2earn.chess.backfill.Plan
 import com.playchess2earn.chess.rating.RatingHistoryRepository
 import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.rating.UserRatingRepository
+import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRepository
 import org.springframework.stereotype.Component
-import java.math.BigDecimal
+import java.time.Instant
 import kotlin.math.roundToInt
 
 /**
  * One-time Glicko-2 history backfill: when no rating history exists yet,
- * every finished staked game is replayed in play order through the rating
- * engine, so existing players get real per-category ratings and history
- * curves — the live path only records games played after the Glicko-2 rollout.
+ * every round live play rated is replayed through the rating engine in the
+ * order it was played, so existing players get real per-category ratings and
+ * history curves — the live path only records games played after the
+ * Glicko-2 rollout.
+ *
+ * It replays what live play rates, as live play rates it (EG-502): each
+ * decided round of a rated game on its own, in that round's seats, with that
+ * round's result, dated when it ended
+ * ([GameRoundRepository.findRatedInPlayOrder]) — never the `games` row, which
+ * holds one series as its last round in the seats the lobby has now. A round
+ * a standing fair-play verdict annulled is left out: live play can only
+ * credit its victim's points back (`RatingService.adjust`), the replay can
+ * take it out exactly. Each player starts where live play started them, from
+ * what `user_ratings` holds on an empty history — an onboarding import
+ * (`RatingService.seed`, which writes no history) or nothing.
  *
  * Guarded on an empty `rating_history`, so it plans nothing on every boot but
- * the first (a failed run rolls back and is planned again next boot). The
- * plan names every player the replay touches with their ratings before it;
- * the applied changes carry their ratings after — the replay itself runs in
- * the one transaction the orchestrator gives it, so each game sees the
- * ratings the earlier ones produced.
+ * the first (a failed run rolls back and is planned again next boot), and
+ * never on a database that has rated a game. The plan names every player the
+ * replay touches with their ratings before it; the applied changes carry
+ * their ratings after — the replay itself runs in the one transaction the
+ * orchestrator gives it, so each round sees the ratings the earlier ones
+ * produced.
  */
 @Component
 class RatingBackfill(
-    private val gameRepository: GameRepository,
+    private val gameRoundRepository: GameRoundRepository,
+    private val userRepository: UserRepository,
     private val ratingService: RatingService,
     private val ratingHistoryRepository: RatingHistoryRepository,
     private val userRatingRepository: UserRatingRepository,
@@ -37,18 +54,13 @@ class RatingBackfill(
     override fun plan(): Plan {
         if (ratingHistoryRepository.count() > 0L) return Plan.NOTHING
 
-        val games = replayable()
+        val rounds = replayable()
 
-        if (games.isEmpty()) return Plan.NOTHING
-
-        val players =
-            games
-                .flatMap { listOfNotNull(it.lobby.whitePlayer, it.lobby.blackPlayer) }
-                .distinctBy { it.id }
+        if (rounds.isEmpty()) return Plan.NOTHING
 
         return Plan(
-            changes = players.map { Change(key = keyOf(it), before = ratingsOf(it), after = emptyMap()) },
-            examined = games.size,
+            changes = playerIdsOf(rounds).map { Change(key = keyOf(it), before = ratingsOf(it), after = emptyMap()) },
+            examined = rounds.size,
         )
     }
 
@@ -57,41 +69,49 @@ class RatingBackfill(
         // between has replayed already. Checked again where the write happens.
         if (ratingHistoryRepository.count() > 0L) return emptyList()
 
-        val games = replayable()
-        val players = games.flatMap { listOfNotNull(it.lobby.whitePlayer, it.lobby.blackPlayer) }.associateBy { keyOf(it) }
+        val rounds = replayable()
+        val players = userRepository.findAllById(playerIdsOf(rounds)).associateBy { requireNotNull(it.id) }
 
-        games.forEach(::replay)
+        rounds.forEach { replay(it, players) }
 
-        return plan.changes.map { change -> change.copy(after = players[change.key]?.let(::ratingsOf) ?: emptyMap()) }
+        val replayed = players.keys.associateBy(::keyOf)
+
+        return plan.changes.map { change -> change.copy(after = replayed[change.key]?.let(::ratingsOf) ?: emptyMap()) }
     }
 
-    /** Finished staked games between two persisted players, oldest first. */
-    private fun replayable(): List<Game> =
-        gameRepository.findRatedFinishedChronological(GameStatus.FINISHED).filter {
-            it.lobby.bet > BigDecimal.ZERO && it.lobby.whitePlayer?.id != null && it.lobby.blackPlayer?.id != null
-        }
+    private fun replayable(): List<RatedRoundRow> = gameRoundRepository.findRatedInPlayOrder(GameStatus.FINISHED.map { it.name })
 
-    private fun replay(game: Game) {
-        val lobby = game.lobby
-        val white = lobby.whitePlayer ?: return
-        val black = lobby.blackPlayer ?: return
-        val playedAt = (game.updatedAt ?: game.createdAt)?.toInstant() ?: return
-        val category = SpeedClassifier.categoryOf(lobby.variant, lobby.timeLimit, lobby.time, lobby.timeIncrement)
+    private fun playerIdsOf(rounds: List<RatedRoundRow>): List<Long> =
+        rounds.flatMap { listOf(it.whitePlayerId, it.blackPlayerId) }.distinct()
+
+    private fun replay(
+        round: RatedRoundRow,
+        players: Map<Long, User>,
+    ) {
+        val white = players[round.whitePlayerId] ?: return
+        val black = players[round.blackPlayerId] ?: return
+        val category =
+            SpeedClassifier.categoryOf(
+                GameVariant.valueOf(round.variant),
+                GameTimeLimit.valueOf(round.timeLimit),
+                round.timeBase,
+                round.timeIncrement,
+            )
         val scoreWhite =
-            when (game.winnerSide) {
+            when (round.winnerSide?.let(GameSide::valueOf)) {
                 GameSide.WHITE -> 1.0
                 GameSide.BLACK -> 0.0
                 null -> 0.5
             }
 
         // The settled row is recorded into rating history by settleAt itself.
-        val _ = ratingService.settleAt(white, black, category, scoreWhite, game.id, playedAt)
+        val _ = ratingService.settleAt(white, black, category, scoreWhite, round.gameId, Instant.ofEpochMilli(round.playedAt))
     }
 
-    private fun keyOf(user: User) = "user:${user.id}"
+    private fun keyOf(userId: Long) = "user:$userId"
 
-    private fun ratingsOf(user: User): Map<String, Any?> =
+    private fun ratingsOf(userId: Long): Map<String, Any?> =
         userRatingRepository
-            .findAllByUserId(requireNotNull(user.id) { "a replayed player has no id" })
+            .findAllByUserId(userId)
             .associate { "${it.variant}/${it.speed}" to it.rating.roundToInt() }
 }

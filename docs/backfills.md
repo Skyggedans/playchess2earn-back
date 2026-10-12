@@ -3,7 +3,8 @@
 Four things write to the database when a replica starts, before it serves a
 request: the **game-duration** backfill (`duration_ms` for games that ended
 before the stat existed), the **rating-history** replay (once, when no history
-exists), the **service-account** provisioning (from `SERVICE_ACCOUNTS`), and
+exists: every round live play rated, in play order, in each round's own seats,
+dated when it ended — EG-502), the **service-account** provisioning (from `SERVICE_ACCOUNTS`), and
 the **puzzle import** (when `PUZZLE_IMPORT_ENABLED`). The **series-score**
 backfill that raised undercounted matches is gone (EG-445): the score is now
 recounted from the rounds whenever a round is decided, and its per-colour
@@ -48,7 +49,7 @@ take turns (EG-530): the whole run, every repair from plan to journal, is held
 under a Postgres advisory lock on a connection of its own, so the second
 replica plans only once the first has committed, finds nothing to change, and
 journals nothing. Before the lock both planned the same rows before either
-wrote; with an empty rating history both would have replayed every staked game
+wrote; with an empty rating history both would have replayed every rated round
 into the ratings.
 
 The second replica waits up to `BACKFILL_LOCK_WAIT` (5 minutes: with its
@@ -88,8 +89,8 @@ Over HTTP, ADMIN only:
   This is the look to take before a deploy that ships a changed repair. It
   covers the four `Backfill` repairs; the puzzle import is a stream, not a
   plan, and is dry-run only at boot (`BACKFILL_RUNNERS_PUZZLEIMPORT=DRY_RUN`).
-  `ratinghistory`'s plan reads every finished staked game — cheap only while
-  the history is empty, which is the only time it plans anything.
+  `ratinghistory`'s plan reads every rated round — cheap only while the
+  history is empty, which is the only time it plans anything.
 
 These paths are exempt from the maintenance wall, like `/admin/maintenance`:
 the look is meant to be taken behind it.
