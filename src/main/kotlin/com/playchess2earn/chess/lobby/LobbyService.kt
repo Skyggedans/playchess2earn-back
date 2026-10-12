@@ -188,10 +188,13 @@ class LobbyService(
                     String.format(TOPIC_LOBBY_FILTER_ID, filterId)
                 }
 
-        return lobbyRepository
-            .filter(pageable, requestedFilter)
+        val games = lobbyRepository.filter(pageable, requestedFilter)
+        // Every board's seats in one lookup for the page (EG-511).
+        val seats = lobbyMapper.seatsOf(games.content)
+
+        return games
             .map {
-                val lobbyGameDto = lobbyMapper.mapToDto(it)
+                val lobbyGameDto = lobbyMapper.mapToDto(it, seats)
 
                 // Rank within the waiting list — the same population
                 // `setGameCommission` reports back, so a row's "#5 of 23" and

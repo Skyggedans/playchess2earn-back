@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.test.util.ReflectionTestUtils
 import java.math.BigDecimal
 import java.time.Duration
@@ -44,9 +43,7 @@ class MaintenancePausedGameAdapterTest {
 
     private fun mapper(maintenance: MaintenanceStatePort?) =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         ).also {
             ReflectionTestUtils.setField(it, "frameSettings", GameFrameSettings(MoneyProperties(), GameDisconnectProperties()))

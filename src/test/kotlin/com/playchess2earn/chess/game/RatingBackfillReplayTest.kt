@@ -37,7 +37,6 @@ import org.springframework.context.annotation.Import
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ZSetOperations
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.Authentication
 import org.springframework.test.util.ReflectionTestUtils
@@ -297,9 +296,7 @@ class RatingBackfillReplayTest : PostgresRepositoryTest() {
     /** The mapper the frames come from, as Spring wires it: nobody online, no wall. */
     private fun frames(): GameMapper =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         ).also {
             ReflectionTestUtils.setField(

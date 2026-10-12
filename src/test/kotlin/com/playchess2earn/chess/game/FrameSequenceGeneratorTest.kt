@@ -17,8 +17,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
-import org.springframework.messaging.simp.user.SimpUserRegistry
-import org.springframework.test.util.ReflectionTestUtils
 import java.math.BigDecimal
 import java.time.Instant
 
@@ -35,10 +33,7 @@ class FrameSequenceGeneratorTest {
 
     private val gameMapper =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                // The entity → STOMP path asks the registry who is online.
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         )
 

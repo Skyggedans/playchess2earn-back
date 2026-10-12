@@ -16,7 +16,6 @@ import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.test.util.ReflectionTestUtils
 import java.math.BigDecimal
 import java.nio.file.Files
@@ -47,9 +46,7 @@ class Game9je9uqI5FixtureTest {
 
     private val gameMapper =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         ).also {
             // `dg`/`rkb` on the wire come from these; production ran the defaults.

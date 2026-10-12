@@ -36,8 +36,6 @@ import org.springframework.data.redis.core.HashOperations
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.messaging.simp.user.SimpUserRegistry
-import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Propagation
@@ -122,9 +120,7 @@ class LobbyAcceptRaceTest : PostgresRepositoryTest() {
             LobbyService(
                 lobbyRepository = lobbies,
                 lobbyMapper =
-                    LobbyMapperImpl(UserMapperImpl()).also {
-                        ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-                    },
+                    LobbyMapperImpl(UserMapperImpl()),
                 moneyService = moneyService,
                 eventPublisher = ApplicationEventPublisher { published.add(it) },
                 objectMapper = ObjectMapper(),

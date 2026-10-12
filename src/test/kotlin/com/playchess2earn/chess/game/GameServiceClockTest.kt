@@ -34,7 +34,6 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.security.core.Authentication
 import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.transaction.support.TransactionSynchronization
@@ -408,9 +407,7 @@ class GameServiceClockTest : RedisTest() {
 
     private fun frames() =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         ).also {
             ReflectionTestUtils.setField(

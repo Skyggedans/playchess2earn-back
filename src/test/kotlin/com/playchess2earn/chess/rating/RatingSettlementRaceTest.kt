@@ -23,8 +23,6 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.messaging.simp.user.SimpUserRegistry
-import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -317,7 +315,7 @@ class RatingSettlementRaceTest : PostgresRepositoryTest() {
         val mapper =
             LobbyMapperImpl(
                 UserMapperImpl(),
-            ).also { ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java)) }
+            )
 
         val frame =
             inTransaction {

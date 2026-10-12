@@ -15,7 +15,6 @@ import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.test.util.ReflectionTestUtils
 import java.math.BigDecimal
 import java.time.Duration
@@ -32,9 +31,7 @@ class GameMapperFirstMoveTest {
 
     private fun mapper(firstMove: GameFirstMoveProperties = GameFirstMoveProperties(timeout = Duration.ofSeconds(30))) =
         GameMapperImpl(
-            LobbyMapperImpl(UserMapperImpl()).also {
-                ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-            },
+            LobbyMapperImpl(UserMapperImpl()),
             GameMoveMapperImpl(),
         ).also {
             ReflectionTestUtils.setField(

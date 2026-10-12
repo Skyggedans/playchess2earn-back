@@ -66,13 +66,6 @@ class LobbyRatingTest {
         // generated but never called, because MapStruct returns from the first
         // one. The field stayed null and every board read as casual.
         val mapper = LobbyMapperImpl(com.playchess2earn.chess.user.UserMapperImpl())
-        // The presence lookup is field-injected and dereferenced with !!, so a
-        // hand-built mapper needs it before any route runs.
-        org.springframework.test.util.ReflectionTestUtils.setField(
-            mapper,
-            "registry",
-            org.mockito.Mockito.mock(org.springframework.messaging.simp.user.SimpUserRegistry::class.java),
-        )
 
         val staked = lobby("10")
 

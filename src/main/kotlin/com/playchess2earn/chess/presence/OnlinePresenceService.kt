@@ -141,13 +141,28 @@ class OnlinePresenceService(
      * before EG-504 names no replica and counts as alive while
      * [Replica.legacyAlive] says so.
      */
-    fun isOnline(userId: Long): Boolean =
-        redisTemplate.runScript(
-            LIVE,
-            listOf(userKey(userId)),
-            Replica.MARK_PREFIX,
-            if (replica.legacyAlive()) "1" else "0",
-        ) == 1L
+    fun isOnline(userId: Long): Boolean = userId in areOnline(listOf(userId))
+
+    /**
+     * Which of [userIds] have a live session right now, as [isOnline] judges
+     * each, in one Redis call: a lobby page asks for all its players at once
+     * (EG-511).
+     */
+    fun areOnline(userIds: Collection<Long>): Set<Long> {
+        if (userIds.isEmpty()) return emptySet()
+
+        val ordered = userIds.distinct()
+        val live =
+            redisTemplate
+                .runScript(
+                    LIVE,
+                    ordered.map { userKey(it) },
+                    Replica.MARK_PREFIX,
+                    if (replica.legacyAlive()) "1" else "0",
+                ).orEmpty()
+
+        return ordered.filterIndexed { index, _ -> live.getOrNull(index) == 1L }.toSet()
+    }
 
     /**
      * Which of [sessions] (session id → user id), all held by this replica,
@@ -200,6 +215,13 @@ class OnlinePresenceService(
      * is whenever their newest session opened, not "now".
      */
     fun lastSeenAt(userId: Long): Instant? = userPresenceRepository.findById(userId).orElse(null)?.lastSeenAt
+
+    /** [lastSeenAt] for each of [userIds] ever seen, in one query. */
+    fun lastSeenAt(userIds: Collection<Long>): Map<Long, Instant> {
+        if (userIds.isEmpty()) return emptyMap()
+
+        return userPresenceRepository.findAllById(userIds).associate { it.userId to it.lastSeenAt }
+    }
 
     /**
      * A stamp must never cost a session its connect or disconnect handling —
@@ -316,21 +338,27 @@ class OnlinePresenceService(
 
         private val DEPARTURES = RedisScript.of("return redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1])", List::class.java)
 
-        /** KEYS set; ARGV mark prefix, whether untagged members count. 1 when a member is alive. */
+        /**
+         * KEYS the users' sets; ARGV mark prefix, whether untagged members
+         * count. 1 or 0 for each set: whether one of its members is alive.
+         */
         private val LIVE =
             RedisScript.of(
                 """
-                for _, m in ipairs(redis.call('SMEMBERS', KEYS[1])) do
-                  local replica = string.match(m, $TAGGED)
-                  if replica then
-                    if redis.call('EXISTS', ARGV[1] .. replica) == 1 then return 1 end
-                  elseif ARGV[2] == '1' then
-                    return 1
+                local live = {}
+                for i, key in ipairs(KEYS) do
+                  live[i] = 0
+                  for _, m in ipairs(redis.call('SMEMBERS', key)) do
+                    local replica = string.match(m, $TAGGED)
+                    if (replica and redis.call('EXISTS', ARGV[1] .. replica) == 1) or (not replica and ARGV[2] == '1') then
+                      live[i] = 1
+                      break
+                    end
                   end
                 end
-                return 0
+                return live
                 """.trimIndent(),
-                Long::class.java,
+                List::class.java,
             )
 
         /** KEYS the sets; ARGV the members, pairwise. 1 or 0 for each. */

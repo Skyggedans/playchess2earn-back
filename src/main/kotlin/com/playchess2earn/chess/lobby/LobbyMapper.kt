@@ -13,7 +13,6 @@ import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.dto.UserPresenceDto
 import org.mapstruct.*
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.messaging.simp.user.SimpUserRegistry
 
 
 @Mapper(
@@ -23,17 +22,19 @@ import org.springframework.messaging.simp.user.SimpUserRegistry
     uses = [UserMapper::class]
 )
 abstract class LobbyMapper {
-    @Autowired
-    private val registry: SimpUserRegistry? = null
-
     /**
-     * Last-seen stamps for the creator seat.
+     * Who is connected, and when the absent were last seen.
      *
-     * Set rather than field-injected, unlike [registry]: `ModularityTests`
-     * rejects field injection of a type belonging to another module, and this
-     * abstract class cannot take a constructor because MapStruct generates the
-     * implementation's. Nullable so a mapper built by hand in a test reports no
-     * stamp rather than throwing — which is exactly what the row did before.
+     * Read from Redis, which every replica shares (EG-511). The flags used to
+     * come from Spring's `SimpUserRegistry`, which knows only the sessions of
+     * its own JVM: with two replicas, a list served by the one that did not
+     * hold the creator's socket showed a connected creator offline.
+     *
+     * Set rather than field-injected: `ModularityTests` rejects field
+     * injection of a type belonging to another module, and this abstract
+     * class cannot take a constructor because MapStruct generates the
+     * implementation's. Nullable so a mapper built by hand in a test reads
+     * everyone as offline, with no stamp, rather than throwing.
      */
     private var presence: OnlinePresenceService? = null
 
@@ -42,8 +43,22 @@ abstract class LobbyMapper {
         this.presence = presence
     }
 
-    abstract fun mapToDto(entity: LobbyGame): LobbyGameDto
-    abstract fun mapToStompDto(entity: LobbyGame): StompLobbyGameDto
+    /** One board's row, its seats read for it alone. A page reads them once for all its boards: [seatsOf]. */
+    fun mapToDto(entity: LobbyGame): LobbyGameDto = mapToDto(entity, seatsOf(listOf(entity)))
+
+    abstract fun mapToDto(
+        entity: LobbyGame,
+        @Context seats: LobbySeats,
+    ): LobbyGameDto
+
+    /** One board's frame, its seats read for it alone. */
+    fun mapToStompDto(entity: LobbyGame): StompLobbyGameDto = mapToStompDto(entity, seatsOf(listOf(entity)))
+
+    abstract fun mapToStompDto(
+        entity: LobbyGame,
+        @Context seats: LobbySeats,
+    ): StompLobbyGameDto
+
     abstract fun mapToStompDto(dto: LobbyGameDto): StompLobbyGameDto
     /**
      * The filter a game "belongs to" — intersected against each cached
@@ -76,20 +91,45 @@ abstract class LobbyMapper {
             speed = SpeedClassifier.classify(dto.timeLimit, dto.time, dto.timeIncrement),
             recordable = dto.recordable,
         )
-    abstract fun mapToDtos(dtos: List<LobbyGame>): List<LobbyGameDto>
+
+    /** A page of rows, their seats read once for the whole page. */
+    fun mapToDtos(games: List<LobbyGame>): List<LobbyGameDto> {
+        val seats = seatsOf(games)
+
+        return games.map { mapToDto(it, seats) }
+    }
+
     abstract fun mapToEntity(dto: LobbyGameCreateDto): LobbyGame
 
+    /**
+     * Who of [games]' players is connected, in one Redis call, and when their
+     * absent creators were last seen, in one query: a page costs the same two
+     * lookups whatever its length.
+     */
+    fun seatsOf(games: Collection<LobbyGame>): LobbySeats {
+        val presence = presence ?: return LobbySeats.NOBODY
+        val players = games.flatMap { listOfNotNull(it.creator.id, it.whitePlayer?.id, it.blackPlayer?.id) }.toSet()
+
+        if (players.isEmpty()) {
+            return LobbySeats.NOBODY
+        }
+
+        val online = presence.areOnline(players)
+        // Published for the creator seat only; see [LobbySeats.lastSeenOf].
+        val away = games.mapNotNull { it.creator.id }.filterNot { it in online }.toSet()
+
+        return LobbySeats(online, presence.lastSeenAt(away))
+    }
+
     @AfterMapping
-    fun checkOnlinePlayers(lobby: LobbyGame, @MappingTarget lobbyGameDto: LobbyGameDto): LobbyGameDto {
-        val whitePlayerOnline = lobby.whitePlayer?.let {
-            registry!!.getUser(it.email)
-        } != null
-
-        val blackPlayerOnline = lobby.blackPlayer?.let {
-            registry!!.getUser(it.email)
-        } != null
-
-        val creatorOnline = isOnline(lobby.creator)
+    fun checkOnlinePlayers(
+        lobby: LobbyGame,
+        @MappingTarget lobbyGameDto: LobbyGameDto,
+        @Context seats: LobbySeats,
+    ): LobbyGameDto {
+        val whitePlayerOnline = seats.isOnline(lobby.whitePlayer)
+        val blackPlayerOnline = seats.isOnline(lobby.blackPlayer)
+        val creatorOnline = seats.isOnline(lobby.creator)
 
         return lobbyGameDto.copy(
             // Folded in here rather than given its own @AfterMapping: MapStruct
@@ -101,7 +141,7 @@ abstract class LobbyMapper {
             creatorOnline = creatorOnline,
             creator = lobbyGameDto.creator.copy(
                 title = playerTitleLabel(lobbyGameDto.creator.title, lobbyGameDto.creator.rating),
-                presence = UserPresenceDto(online = creatorOnline, lastSeenAt = lastSeenOf(lobby.creator, creatorOnline)),
+                presence = UserPresenceDto(online = creatorOnline, lastSeenAt = seats.lastSeenOf(lobby.creator)),
             ),
         )
     }
@@ -112,22 +152,23 @@ abstract class LobbyMapper {
      * every frame built straight from the entity.
      */
     @AfterMapping
-    fun checkOnlinePlayers(lobby: LobbyGame, @MappingTarget stompDto: StompLobbyGameDto): StompLobbyGameDto {
-        val creatorOnline = isOnline(lobby.creator)
-
-        return stompDto.copy(
+    fun checkOnlinePlayers(
+        lobby: LobbyGame,
+        @MappingTarget stompDto: StompLobbyGameDto,
+        @Context seats: LobbySeats,
+    ): StompLobbyGameDto =
+        stompDto.copy(
             rating = LobbyRatingDto.of(lobby.isRated),
-            whitePlayerOnline = lobby.whitePlayer?.let { isOnline(it) } ?: false,
-            blackPlayerOnline = lobby.blackPlayer?.let { isOnline(it) } ?: false,
-            creatorOnline = creatorOnline,
+            whitePlayerOnline = seats.isOnline(lobby.whitePlayer),
+            blackPlayerOnline = seats.isOnline(lobby.blackPlayer),
+            creatorOnline = seats.isOnline(lobby.creator),
             creator = stompDto.creator?.let {
                 it.copy(
                     title = playerTitleLabel(it.title, it.rating),
-                    lastSeenAt = lastSeenOf(lobby.creator, creatorOnline),
+                    lastSeenAt = seats.lastSeenOf(lobby.creator),
                 )
             },
         )
-    }
 
     /**
      * The DTO -> STOMP path has no entity to ask, so it carries across what the
@@ -140,23 +181,4 @@ abstract class LobbyMapper {
             rating = dto.rating,
             creator = stompDto.creator?.copy(lastSeenAt = dto.creator.presence?.lastSeenAt),
         )
-
-    private fun isOnline(user: User): Boolean = registry!!.getUser(user.email) != null
-
-    /**
-     * When [user] was last at the board, or null while they are there now.
-     *
-     * Published for the creator seat only. That seat already carries an
-     * ungated `creatorOnline` on every public row -- it is a game they chose to
-     * advertise -- and this is the same fact with a number on it, shown only
-     * while they are away. Seated players are not enriched. If product ever
-     * wants it gated, `UserOnlineVisibilityProvider` wraps this one call.
-     */
-    private fun lastSeenOf(user: User, isOnline: Boolean): Long? {
-        if (isOnline) {
-            return null
-        }
-
-        return user.id?.let { presence?.lastSeenAt(it)?.toEpochMilli() }
-    }
 }

@@ -10,10 +10,9 @@ import com.playchess2earn.chess.user.UserMapperImpl
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
-import org.springframework.messaging.simp.user.SimpUser
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.test.util.ReflectionTestUtils
 import java.math.BigDecimal
 import java.time.Instant
@@ -27,12 +26,10 @@ import java.util.Date
  * paths: entity → DTO, entity → STOMP, and DTO → STOMP.
  */
 class LobbyPresenceMapperTest {
-    private val registry = mock(SimpUserRegistry::class.java)
     private val presence = mock(OnlinePresenceService::class.java)
     private val mapper = LobbyMapperImpl(UserMapperImpl())
 
     init {
-        ReflectionTestUtils.setField(mapper, "registry", registry)
         ReflectionTestUtils.setField(mapper, "presence", presence)
     }
 
@@ -69,7 +66,11 @@ class LobbyPresenceMapperTest {
     private val game = gameFor(creator)
 
     private fun givenConnected() {
-        given(registry.getUser(creator.email)).willReturn(mock(SimpUser::class.java))
+        given(presence.areOnline(anyCollection())).willReturn(setOf(7L))
+    }
+
+    private fun givenLastSeen(at: Instant) {
+        given(presence.lastSeenAt(setOf(7L))).willReturn(mapOf(7L to at))
     }
 
     @Test
@@ -134,7 +135,7 @@ class LobbyPresenceMapperTest {
 
     @Test
     fun `an away creator carries when they were last at the board`() {
-        given(presence.lastSeenAt(7L)).willReturn(Instant.parse("2026-08-23T11:48:00Z"))
+        givenLastSeen(Instant.parse("2026-08-23T11:48:00Z"))
 
         assertThat(mapper.mapToDto(game).creator.presence?.lastSeenAt)
             .isEqualTo(Instant.parse("2026-08-23T11:48:00Z").toEpochMilli())
@@ -146,14 +147,14 @@ class LobbyPresenceMapperTest {
         // session the stamp is when it opened -- "last seen 20 minutes ago"
         // under a green dot is a contradiction, not a detail.
         givenConnected()
-        given(presence.lastSeenAt(7L)).willReturn(Instant.parse("2026-08-23T11:48:00Z"))
+        givenLastSeen(Instant.parse("2026-08-23T11:48:00Z"))
 
         assertThat(mapper.mapToDto(game).creator.presence?.lastSeenAt).isNull()
     }
 
     @Test
     fun `the stamp survives both routes to a realtime frame`() {
-        given(presence.lastSeenAt(7L)).willReturn(Instant.parse("2026-08-23T11:48:00Z"))
+        givenLastSeen(Instant.parse("2026-08-23T11:48:00Z"))
 
         val expected = Instant.parse("2026-08-23T11:48:00Z").toEpochMilli()
 

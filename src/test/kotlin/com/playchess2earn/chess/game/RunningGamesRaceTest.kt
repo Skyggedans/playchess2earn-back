@@ -38,7 +38,6 @@ import org.springframework.cache.annotation.EnableCaching
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
-import org.springframework.messaging.simp.user.SimpUserRegistry
 import org.springframework.test.util.ReflectionTestUtils
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
@@ -89,9 +88,7 @@ class RunningGamesRaceTest : PostgresRepositoryTest() {
         @Bean
         fun gameMapper(): GameMapper =
             GameMapperImpl(
-                LobbyMapperImpl(UserMapperImpl()).also {
-                    ReflectionTestUtils.setField(it, "registry", mock(SimpUserRegistry::class.java))
-                },
+                LobbyMapperImpl(UserMapperImpl()),
                 GameMoveMapperImpl(),
             ).also {
                 ReflectionTestUtils.setField(it, "frameSettings", GameFrameSettings(MoneyProperties(), GameDisconnectProperties()))
