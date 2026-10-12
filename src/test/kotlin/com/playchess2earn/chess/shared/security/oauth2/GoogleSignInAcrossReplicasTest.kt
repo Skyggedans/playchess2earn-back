@@ -241,6 +241,31 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         assertThat(finish.request.getSession(false)).isNull()
     }
 
+    /**
+     * Login CSRF while the victim is at Google: the attacker starts a
+     * sign-in of their own, takes Google's code for their own account, and
+     * sends the victim their callback. The victim's cookie must not let that
+     * code in, and the victim's own sign-in must still finish.
+     */
+    @Test
+    fun `another sign-in's callback does not finish in a browser with its own sign-in under way`() {
+        val victim = Browser()
+        val attacker = Browser()
+
+        val victimsStart = startOnA(victim, "device=web")
+        val attackersStart = startOnA(attacker, "device=web")
+        val planted = callbackOnB(victim, stateOf(attackersStart.response.redirectedUrl!!))
+
+        assertThat(planted.response.redirectedUrl)
+            .isEqualTo("https://playchess2earn.com/auth.html?error=authorization_request_not_found")
+        assertThat(exchanges).isEmpty()
+
+        val own = callbackOnB(victim, stateOf(victimsStart.response.redirectedUrl!!))
+
+        assertThat(own.response.redirectedUrl)
+            .isEqualTo("https://playchess2earn.com/auth.html?accessToken=access&refreshToken=refresh")
+    }
+
     @Test
     fun `a callback in a browser that never started the sign-in is sent back without reaching Google`() {
         val attacker = Browser()
