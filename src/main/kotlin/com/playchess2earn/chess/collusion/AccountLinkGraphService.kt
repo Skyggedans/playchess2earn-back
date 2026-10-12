@@ -6,7 +6,6 @@ import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.security.MessageDigest
 import java.time.Instant
@@ -65,25 +64,48 @@ class AccountLinkGraphService(
 
     private val transactions = TransactionTemplate(transactionManager)
 
-    /** Rebuilds edges and clusters. Returns how many clusters are live afterwards. */
-    @Transactional
+    /**
+     * Rebuilds edges and clusters. Returns how many clusters are live afterwards.
+     *
+     * Deliberately not one transaction (EG-543). The shared values are written
+     * [LinkProperties.writeBatch] to a transaction, each group in one statement,
+     * and the clusters are then built in a transaction of their own from the
+     * edges as committed. As one transaction, a scan over the EG-503 stand's
+     * accounts held a connection and an ever-growing persistence context for
+     * fifteen minutes and more. Call it outside any transaction, as the
+     * scheduler does: inside one, every batch would join it and the scan would
+     * be a single transaction again.
+     */
     fun rebuild(): Int {
         if (!antiCheat.enabled || !properties.enabled) return 0
 
+        val started = System.nanoTime()
         val scanAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val shared = collectSharedValues()
-        val edges = shared.flatMap { emitEdges(it, scanAt) }
 
-        infrastructureRepository.unmarkUnseenSince(scanAt)
+        val written =
+            shared.chunked(properties.link.writeBatch).sumOf { batch ->
+                transactions.execute { batch.sumOf { value -> write(value, scanAt) } }!!
+            }
 
-        val combined = combine(edges)
-        val clusters = cluster(combined)
+        transactions.executeWithoutResult { infrastructureRepository.unmarkUnseenSince(scanAt) }
+
+        val (edges, clusters) =
+            transactions.execute {
+                val combined = combine(linkRepository.findAllBySuppressedFalseAndLastSeenAtGreaterThanEqual(scanAt))
+
+                combined.size to cluster(combined)
+            }!!
 
         log.info(
-            "Account-link graph: {} shared value(s), {} edge(s), {} cluster(s)",
+            "Account-link graph: {} shared value(s), {} over their cap, {} pair(s) written, {} edge(s), " +
+                "{} cluster(s) in {} ms",
             shared.size,
-            combined.size,
+            shared.count { isOverDegree(it, it.userIds.size) },
+            written,
+            edges,
             clusters,
+            (System.nanoTime() - started) / 1_000_000,
         )
 
         return clusters
@@ -161,26 +183,37 @@ class AccountLinkGraphService(
 
     // --- edges --------------------------------------------------------------
 
-    private fun emitEdges(
+    /**
+     * Writes one shared value: every pair of its accounts, or, over its cap,
+     * the mark that it is infrastructure. Returns the pairs written.
+     */
+    private fun write(
         shared: SharedValue,
         scanAt: Instant,
-    ): List<AccountLink> {
+    ): Int {
         val degree = shared.userIds.size
         val isInfrastructure = isOverDegree(shared, degree)
 
-        recordAddress(shared, degree, isInfrastructure)
+        recordAddress(shared, degree, isInfrastructure, scanAt)
 
         if (isInfrastructure) {
             markInfrastructure(shared, degree, scanAt)
 
-            return emptyList()
+            return 0
         }
 
-        val ids = shared.userIds.sorted()
-
-        return ids.indices.flatMap { i ->
-            (i + 1 until ids.size).map { j -> persistEdge(shared, ids[i], ids[j], degree) }
-        }
+        // One upsert for the whole group rather than a find and a save per pair.
+        // Re-judged every scan: a value back under its cap links again, and one
+        // over it is put down by [markInfrastructure].
+        return linkRepository.upsertPairs(
+            source = shared.source.name,
+            detailValue = shared.value,
+            userIds = shared.userIds.joinToString(","),
+            weight = weightOf(shared.source),
+            degree = degree,
+            evidence = evidenceFor(shared, degree),
+            seenAt = scanAt,
+        )
     }
 
     private fun isOverDegree(
@@ -199,6 +232,7 @@ class AccountLinkGraphService(
         shared: SharedValue,
         degree: Int,
         isInfrastructure: Boolean,
+        scanAt: Instant,
     ) {
         val network = shared.network ?: return
 
@@ -209,8 +243,6 @@ class AccountLinkGraphService(
                 else -> return
             }
 
-        val now = Instant.now()
-
         val existing = addressRepository.findByNetworkAndKindAndAddress(network, kind, shared.value)
 
         val row =
@@ -218,11 +250,11 @@ class AccountLinkGraphService(
                 network = network,
                 kind = kind,
                 address = shared.value,
-                firstSeenAt = now,
+                firstSeenAt = scanAt,
             )
 
         row.degree = degree
-        row.lastSeenAt = now
+        row.lastSeenAt = scanAt
 
         // A human override stands: an admin who said "this really is one person"
         // must not be undone by the next scan re-counting the degree.
@@ -260,37 +292,6 @@ class AccountLinkGraphService(
                 shared.source,
             )
         }
-    }
-
-    private fun persistEdge(
-        shared: SharedValue,
-        a: Long,
-        b: Long,
-        degree: Int,
-    ): AccountLink {
-        val now = Instant.now()
-
-        val existing =
-            linkRepository.findByUserAIdAndUserBIdAndSourceAndDetailValue(a, b, shared.source, shared.value)
-
-        val link =
-            existing ?: AccountLink(
-                userAId = a,
-                userBId = b,
-                source = shared.source,
-                detailValue = shared.value,
-                firstSeenAt = now,
-            )
-
-        link.weight = weightOf(shared.source)
-        link.detailDegree = degree
-        // Re-evaluated every scan rather than written once: a value back under
-        // its cap links again, and one over it is put down by [markInfrastructure].
-        link.suppressed = false
-        link.lastSeenAt = now
-        link.evidence = evidenceFor(shared, degree)
-
-        return linkRepository.save(link)
     }
 
     private fun weightOf(source: AccountLinkSource): Double =

@@ -139,6 +139,51 @@ interface AccountLinkRepository : JpaRepository<AccountLink, Long> {
 
     fun findAllBySuppressedFalse(): List<AccountLink>
 
+    /** The live edges a scan wrote or renewed: what its clusters are built from. */
+    fun findAllBySuppressedFalseAndLastSeenAtGreaterThanEqual(scanAt: Instant): List<AccountLink>
+
+    /**
+     * Writes every pair of [userIds] for one shared value, in one statement
+     * (EG-543): new pairs are inserted, known ones renewed, and either way the
+     * pair is live. Returns the pairs written.
+     *
+     * Replaces a find and a save per pair, each find making Hibernate
+     * dirty-check everything the scan had written so far. The pairs come from
+     * the ids themselves, ordered `a < b` as the table's CHECK wants, and the
+     * ids travel as one comma-separated parameter whatever the group's size.
+     * The row id comes from the entity's own sequence, as Hibernate's would:
+     * the column's BIGSERIAL default exists only on migrated databases.
+     */
+    @Modifying
+    @Query(
+        value = """
+        insert into account_links
+            (id, user_a_id, user_b_id, source, detail_value, weight, detail_degree, suppressed, evidence,
+             first_seen_at, last_seen_at, created_at, updated_at)
+        select nextval('account_links_seq'), a.id, b.id, :source, :detailValue, :weight, :degree, false, :evidence,
+               :seenAt, :seenAt, :seenAt, :seenAt
+        from unnest(cast(string_to_array(:userIds, ',') as bigint[])) as a(id)
+        join unnest(cast(string_to_array(:userIds, ',') as bigint[])) as b(id) on a.id < b.id
+        on conflict (user_a_id, user_b_id, source, detail_value) do update
+        set weight = excluded.weight,
+            detail_degree = excluded.detail_degree,
+            suppressed = false,
+            evidence = excluded.evidence,
+            last_seen_at = excluded.last_seen_at,
+            updated_at = excluded.updated_at
+        """,
+        nativeQuery = true,
+    )
+    fun upsertPairs(
+        source: String,
+        detailValue: String,
+        userIds: String,
+        weight: Double,
+        degree: Int,
+        evidence: String,
+        seenAt: Instant,
+    ): Int
+
     /**
      * Suppresses every live pair resting on one value, in one statement: what a
      * scan does once that value has turned out to be infrastructure (EG-543).

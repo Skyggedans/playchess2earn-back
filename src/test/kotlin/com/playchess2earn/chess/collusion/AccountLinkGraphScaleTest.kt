@@ -118,20 +118,38 @@ class AccountLinkGraphScaleTest : PostgresRepositoryTest() {
 
     @Test
     fun `an address that crosses the cap between two scans takes its old pairs down with it`() {
-        signIn(accounts(6), ip = CAFE)
+        signIn(accounts(10), ip = CAFE)
         graph().rebuild()
 
-        assertThat(liveRows(AccountLinkSource.SESSION_IP, CAFE)).isEqualTo(15)
+        // Ten accounts is still the cap, not over it.
+        assertThat(liveRows(AccountLinkSource.SESSION_IP, CAFE)).isEqualTo(45)
 
-        signIn(accounts(6), ip = CAFE)
+        signIn(accounts(1), ip = CAFE)
         graph().rebuild()
 
-        // Twelve accounts, over the cap of ten: what the first scan wrote is
-        // suppressed, and nothing is added for the newcomers.
+        // The eleventh: what the first scan wrote is suppressed, and nothing is
+        // added for the newcomer.
         assertThat(liveRows(AccountLinkSource.SESSION_IP, CAFE)).isZero()
-        assertThat(rows(AccountLinkSource.SESSION_IP, CAFE)).isEqualTo(15)
+        assertThat(rows(AccountLinkSource.SESSION_IP, CAFE)).isEqualTo(45)
         assertThat(infrastructure.findAll().map { Triple(it.source, it.detailValue, it.degree) })
-            .containsExactly(Triple(AccountLinkSource.SESSION_IP, CAFE, 12))
+            .containsExactly(Triple(AccountLinkSource.SESSION_IP, CAFE, 11))
+    }
+
+    @Test
+    fun `an address and browser shared by a sixth account is infrastructure`() {
+        val office = accounts(6)
+
+        signIn(office.take(5), ip = CAFE, browser = { CHROME })
+        graph().rebuild()
+
+        assertThat(liveRows(AccountLinkSource.SESSION_IP_UA, "$CAFE|$CHROME")).isEqualTo(10)
+
+        signIn(office.drop(5), ip = CAFE, browser = { CHROME })
+        graph().rebuild()
+
+        assertThat(liveRows(AccountLinkSource.SESSION_IP_UA, "$CAFE|$CHROME")).isZero()
+        assertThat(infrastructure.findAll().map { Triple(it.source, it.detailValue, it.degree) })
+            .containsExactly(Triple(AccountLinkSource.SESSION_IP_UA, "$CAFE|$CHROME", 6))
     }
 
     @Test
