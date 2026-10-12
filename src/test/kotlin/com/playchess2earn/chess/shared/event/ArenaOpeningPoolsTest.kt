@@ -32,6 +32,7 @@ import com.playchess2earn.chess.rating.RatingService
 import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.config.AsyncConfig
+import com.playchess2earn.chess.shared.config.room
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
@@ -203,11 +204,19 @@ class ArenaOpeningPoolsTest {
                     .`as`("left for the resubmission job")
                     .containsExactlyInAnyOrder(LobbyGameReadyToStartEvent("b3"), LobbyGameReadyToStartEvent("b4"))
 
-                // What EG-510's job does with them.
-                context.getBean(IncompleteEventPublications::class.java).resubmitIncompletePublications { true }
+                // What EG-510's job does with them: a pass hands the pool no
+                // more than it has room for, one here, and the next pass the
+                // rest. Both in one pass raced the pool's only thread to the
+                // queue's only place, and b4 was refused again whenever the
+                // thread had not yet taken b3 off it (EG-551).
+                assertThat(resubmitAsTheJobDoes(context)).`as`("handed over by the first pass").isEqualTo(1)
+                awaitUntil { outbox.findIncompletePublications().size == 1 }
+
+                assertThat(resubmitAsTheJobDoes(context)).`as`("handed over by the second pass").isEqualTo(1)
                 awaitUntil { outbox.findIncompletePublications().isEmpty() }
 
                 assertThat(outbox.findIncompletePublications()).`as`("left once resubmitted").isEmpty()
+                assertThat(refused(context, GAME_START)).`as`("refusals, none of them a resubmission").isEqualTo(2.0)
                 assertThat(starts).`as`("where every start ran").hasSize(4).allMatch { it.startsWith("gameStart-") }
             }
     }
@@ -257,6 +266,22 @@ class ArenaOpeningPoolsTest {
         held.await(HELD_MS, TimeUnit.MILLISECONDS)
 
         return answer()
+    }
+
+    /**
+     * One pass of [EventPublicationResubmission] over the game starts: the
+     * publications it takes, no more than [GAME_START] has room for. Returns
+     * how many it handed over.
+     */
+    private fun resubmitAsTheJobDoes(context: AssertableApplicationContext): Int {
+        var room = context.getBean(GAME_START, ThreadPoolTaskExecutor::class.java).room()
+        var handed = 0
+
+        context.getBean(IncompleteEventPublications::class.java).resubmitIncompletePublications {
+            (room-- > 0).also { taken -> if (taken) handed++ }
+        }
+
+        return handed
     }
 
     private fun inOneCommit(
