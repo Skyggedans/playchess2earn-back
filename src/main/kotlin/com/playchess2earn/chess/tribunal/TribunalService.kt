@@ -361,13 +361,21 @@ class TribunalService(
         choice: VoteChoice,
         rationale: String,
     ) {
+        // Under the case's row lock, before anything is counted: of a vote and
+        // the sweep, or of the last two votes, the second waits here for the
+        // first to commit, then counts what it wrote (EG-531).
         val case =
-            tribunalCaseRepository
-                .findById(caseId)
-                .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId") }
+            tribunalCaseRepository.findByIdForUpdate(caseId)
+                ?: throw ApiException(HttpStatus.NOT_FOUND, "No case with id $caseId")
 
         if (case.status != CaseStatus.OPEN) {
             throw ApiException(HttpStatus.CONFLICT, "This case is not open for voting")
+        }
+
+        // Its term is up: the sweep decides it, and a vote now would race the
+        // sweep's verdict with one of its own (EG-531, owner decision 1).
+        if (case.closesAt?.let { !Date().before(it) } == true) {
+            throw ApiException(HttpStatus.CONFLICT, "Voting on this case has closed")
         }
 
         if (rationale.trim().length < props.minRationaleChars) {
@@ -464,14 +472,16 @@ class TribunalService(
      * Closes one case whose clock has run out. Returns false when there was
      * nothing to do.
      *
-     * The re-read inside this transaction is the whole safety story: between the
-     * scan and here, the fifth reviewer may have sealed their vote and resolved
-     * the case the ordinary way. Then the status no longer matches and this backs
-     * out, rather than stamping a second verdict over a real one.
+     * The re-read inside this transaction, under the case's row lock, is the
+     * whole safety story: between the scan and here, the fifth reviewer may
+     * have sealed their vote and resolved the case the ordinary way, or be
+     * doing so right now. The lock makes this wait for that vote to commit
+     * (EG-531); then the status no longer matches and this backs out, rather
+     * than stamping a second verdict over a real one.
      */
     @Transactional
     fun resolveOnTimeout(caseId: Long): Boolean {
-        val case = tribunalCaseRepository.findById(caseId).orElse(null) ?: return false
+        val case = tribunalCaseRepository.findByIdForUpdate(caseId) ?: return false
 
         if (case.status != CaseStatus.OPEN && case.status != CaseStatus.ESCALATED) return false
 
@@ -619,7 +629,17 @@ class TribunalService(
             return
         }
 
-        val accusedUserId = userRepository.findByNickname(case.accusedNickname)?.id
+        val accused = userRepository.findByNickname(case.accusedNickname)
+        val accusedUserId = accused?.id
+
+        // Before the sentence writes anybody's row: the accused's and the
+        // victim's users rows, lowest id first, as a game's settlement takes
+        // them. The sentence writes the accused's row (the penalty), both
+        // balances (the refund), then the victim's ratings; a settlement of the
+        // same two players locks both users rows first and moves the money
+        // after, so with money enforced each held what the other wanted next
+        // (EG-531, from EG-508).
+        if (verdict == Verdict.GUILTY && accused != null) fairPlayRefundService.lockParties(case, accused)
 
         tribunalCaseRepository.save(
             case.copy(

@@ -13,6 +13,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
@@ -38,6 +39,14 @@ import java.util.Optional
  */
 class TribunalTimeoutTest {
     private val caseRepository = mock(TribunalCaseRepository::class.java)
+
+    @BeforeEach
+    fun lockedReadsAnswerAsFindByIdDoes() {
+        // A vote and the sweep read the case under its row lock (EG-531); the
+        // stubs here name findById, and the lock reads what it would.
+        given(caseRepository.findByIdForUpdate(anyLong())).willAnswer { caseRepository.findById(it.arguments[0] as Long).orElse(null) }
+    }
+
     private val voteRepository = mock(TribunalVoteRepository::class.java)
     private val moderatorService = mock(TribunalModeratorService::class.java)
     private val userRepository = mock(UserRepository::class.java)

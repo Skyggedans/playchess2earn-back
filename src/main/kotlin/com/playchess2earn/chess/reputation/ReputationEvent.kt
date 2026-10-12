@@ -18,6 +18,13 @@ import jakarta.persistence.*
     indexes = [
         Index(name = "idx_reputation_events_user", columnList = "user_id, created_at"),
     ],
+    // One event per tribunal case and source: a verdict's penalty once, an
+    // overturn's correction once (EG-531). The resolution is serialised on
+    // the case's row; this is the backstop. Events with no case never
+    // collide: Postgres keeps NULLs distinct.
+    uniqueConstraints = [
+        UniqueConstraint(name = "uq_reputation_events_case_source", columnNames = ["case_id", "source"]),
+    ],
 )
 class ReputationEvent(
     @Id

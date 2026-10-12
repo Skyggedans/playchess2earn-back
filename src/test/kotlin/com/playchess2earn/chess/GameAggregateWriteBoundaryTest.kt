@@ -9,6 +9,7 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.playchess2earn.chess.tribunal.TribunalCaseRowLockImpl
 import com.playchess2earn.chess.user.UserRowRefreshImpl
 import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaClasses
@@ -82,8 +83,8 @@ class GameAggregateWriteBoundaryTest {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
         // classes, inlined lambdas) are part of it and stay allowed. So are the
-        // lobby's row lock and the users row re-read, which only read through
-        // it — see the next two tests.
+        // lobby's and the tribunal case's row locks and the users row re-read,
+        // which only read through it — see the next three tests.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
@@ -91,6 +92,8 @@ class GameAggregateWriteBoundaryTest {
             .doNotHaveFullyQualifiedName(LobbyRowLockImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(UserRowRefreshImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(TribunalCaseRowLockImpl::class.java.name)
             .should()
             .dependOnClassesThat()
             .haveFullyQualifiedName(EntityManager::class.java.name)
@@ -123,6 +126,37 @@ class GameAggregateWriteBoundaryTest {
         val calls =
             production
                 .get(LobbyRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * Another holder for the same reason as the lobby's: a tribunal case has
+     * to be locked before a vote or the timeout sweep counts it, and read
+     * again even when the persistence context already has it (EG-531). It may
+     * find, lock and refresh, and nothing else.
+     */
+    @Test
+    fun `the tribunal case's row lock only finds, locks and refreshes`() {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(TribunalCaseRowLockImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(TribunalCaseRowLockImpl::class.java)
                 .methodCallsFromSelf
                 .filter { it.targetOwner.name == EntityManager::class.java.name }
                 .map { it.name }

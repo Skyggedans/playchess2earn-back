@@ -5,7 +5,9 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.Date
 
-interface TribunalCaseRepository : JpaRepository<TribunalCase, Long> {
+interface TribunalCaseRepository :
+    JpaRepository<TribunalCase, Long>,
+    TribunalCaseRowLock {
     /**
      * Resolved cases fit to be asked about in a calibration test.
      *

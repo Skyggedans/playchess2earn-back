@@ -89,25 +89,13 @@ class FairPlayRefundService(
         val namedRound = case.roundNumber
 
         val parties =
-            if (namedRound != null) {
-                // The round the case is about (EG-489), and no other: a later
-                // round of the series is a wager of its own, and refunding it
-                // instead would repay the wrong stake to — since every rematch
-                // swaps the colours — possibly the wrong player.
-                gameRepository.findSettledRound(gameId, namedRound, GameStatus.FINISHED)
-                    ?: return nothing(caseId, gameId, namedRound, "it has no result")
-            } else {
-                // A case opened before cases named their round keeps the old
-                // rule: the latest round that settled. The round's own record
-                // first: the games row holds only the current round's
-                // settlement, and a rematch clears it — a verdict delivered
-                // while the next round is played would otherwise find nothing
-                // (EG-434). The row stays the fallback for rounds settled before
-                // the rounds kept theirs.
-                gameRepository.findSettledRounds(gameId, GameStatus.FINISHED, LATEST).firstOrNull()
-                    ?: gameRepository.findSettledParties(gameId)
-                    ?: return nothing(caseId, gameId, null, "no round of it settled a result")
-            }
+            roundOf(gameId, namedRound)
+                ?: return nothing(
+                    caseId,
+                    gameId,
+                    namedRound,
+                    if (namedRound != null) "it has no result" else "no round of it settled a result",
+                )
 
         val round = parties.roundNumber
 
@@ -199,6 +187,61 @@ class FairPlayRefundService(
 
         return refund
     }
+
+    /**
+     * Locks [accused]'s users row and their opponent's on the round
+     * [refundFromVerdict] would refund, lowest id first, as a game's
+     * settlement locks its two players (EG-531).
+     *
+     * The verdict calls it before it writes anything. Its sentence writes the
+     * accused's row, then both balances, then the victim's ratings, and a
+     * settlement of the same two players takes both users rows first and moves
+     * the money after: with money enforced, each could hold what the other
+     * wanted next. A case that refunds nobody locks the accused alone, whose
+     * row the penalty writes. Inside the verdict's transaction only, as
+     * [RatingService.lockPlayers] requires.
+     */
+    fun lockParties(
+        case: TribunalCase,
+        accused: User,
+    ) {
+        val opponent =
+            case.gameId
+                ?.takeIf { case.type.refundsVictim }
+                ?.let { roundOf(it, case.roundNumber) }
+                ?.let {
+                    when (case.accusedNickname) {
+                        it.whiteNickname -> it.blackNickname
+                        it.blackNickname -> it.whiteNickname
+                        else -> null
+                    }
+                }?.let { userRepository.findByNickname(it) }
+
+        ratingService.lockPlayers(*listOfNotNull(accused, opponent).toTypedArray())
+    }
+
+    /** The round a verdict on [gameId] refunds: [namedRound], or the latest that settled. */
+    private fun roundOf(
+        gameId: String,
+        namedRound: Int?,
+    ): SettledGameParties? =
+        if (namedRound != null) {
+            // The round the case is about (EG-489), and no other: a later
+            // round of the series is a wager of its own, and refunding it
+            // instead would repay the wrong stake to — since every rematch
+            // swaps the colours — possibly the wrong player.
+            gameRepository.findSettledRound(gameId, namedRound, GameStatus.FINISHED)
+        } else {
+            // A case opened before cases named their round keeps the old
+            // rule: the latest round that settled. The round's own record
+            // first: the games row holds only the current round's
+            // settlement, and a rematch clears it — a verdict delivered
+            // while the next round is played would otherwise find nothing
+            // (EG-434). The row stays the fallback for rounds settled before
+            // the rounds kept theirs.
+            gameRepository.findSettledRounds(gameId, GameStatus.FINISHED, LATEST).firstOrNull()
+                ?: gameRepository.findSettledParties(gameId)
+        }
 
     /**
      * A verdict that repays nothing, said: the case names a round, and why that
