@@ -49,4 +49,10 @@ enum class GameConclusionReason {
      * board.
      */
     NO_FIRST_MOVE,
+
+    /**
+     * The flag fell, against a side that cannot mate by any series of legal
+     * moves (EG-533, FIDE 6.9): a draw, under the variant's rule.
+     */
+    TIMEOUT_INSUFFICIENT_MATERIAL,
 }

@@ -173,6 +173,21 @@ class PgnWriterTest {
     }
 
     @Test
+    fun `a flag against a side that cannot mate is a draw that still ended on time`() {
+        // As lichess writes it (EG-533): the result is the draw, the
+        // termination is the flag.
+        val g = game()
+        val round =
+            round(g, status = GameStatus.DRAW, winner = null).apply {
+                conclusionReason = GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL
+            }
+
+        assertThat(tags(PgnWriter.write(g, round)!!))
+            .containsEntry("Result", "1/2-1/2")
+            .containsEntry("Termination", "Time forfeit")
+    }
+
+    @Test
     fun `ratings are omitted, never guessed`() {
         // The only rating available is today's, and a PGN Elo means the rating
         // at the time — the one place a chess database will believe a wrong

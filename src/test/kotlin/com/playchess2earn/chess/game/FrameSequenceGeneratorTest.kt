@@ -215,6 +215,25 @@ class FrameSequenceGeneratorTest {
     }
 
     @Test
+    fun `a flag drawn for want of mating material ends on a frame of its own, as a flag does`() {
+        // The sweep, or a command after the flag, settles it (EG-533): never
+        // the move frame.
+        val reason = GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL
+        val game = game(status = GameStatus.DRAW, reason = reason)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "e7e5", "e5", at = 2_000),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.DRAW, reason = reason)))
+
+        assertThat(frames.map { it["s"].asText() }).containsExactly("START", "START", "PROGRESS", "DRAW")
+        assertThat(frames.last()["cr"].asText()).isEqualTo("TIMEOUT_INSUFFICIENT_MATERIAL")
+        assertThat(frames.last().has("w")).isFalse()
+    }
+
+    @Test
     @GameRule("GR-FRAME-01")
     fun `an evaluation rides on its own frame, repeating the move`() {
         val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
