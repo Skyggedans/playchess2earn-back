@@ -86,6 +86,24 @@ class KycStandingOrderTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the open attempt is the standing, though another replica's clock dates a rejection after it`() {
+        // Two replicas' clocks need not agree: the draft was begun after the
+        // rejection was, on a replica a few seconds behind the other one.
+        attempt(
+            KycVerificationStatus.REJECTED,
+            startedAt = now.plusSeconds(5),
+            submittedAt = now.minus(2, ChronoUnit.DAYS),
+            decidedAt = now.minus(1, ChronoUnit.DAYS),
+            note = "The selfie is blurred",
+        )
+        attempt(KycVerificationStatus.DRAFT, startedAt = now)
+        settle()
+
+        assertThat(service.standing(user).status).isEqualTo(KycStatus.DRAFT)
+        assertThat(adapter.standingFor(user.id!!).status).isEqualTo(KycStatus.DRAFT)
+    }
+
+    @Test
     fun `of two rejections the later one is the standing, though it holds the lower id`() {
         val laterDecided = Date.from(now.minus(1, ChronoUnit.HOURS))
         attempt(

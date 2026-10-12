@@ -34,6 +34,8 @@ import java.util.Date
     name = "kyc_verifications",
     indexes = [
         Index(name = "idx_kyc_verifications_status", columnList = "status, submitted_at"),
+        // The attempt begun last (EG-513, V137).
+        Index(name = "idx_kyc_verifications_user", columnList = "user_id, created_at"),
     ],
 )
 class KycVerification(

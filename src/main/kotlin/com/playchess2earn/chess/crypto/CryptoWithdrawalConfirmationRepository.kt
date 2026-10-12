@@ -12,8 +12,12 @@ interface CryptoWithdrawalConfirmationRepository : JpaRepository<CryptoWithdrawa
     /** The account's live challenge, if it has one. At most one exists (V106). */
     fun findFirstByUserIdAndConsumedAtIsNull(userId: Long): CryptoWithdrawalConfirmation?
 
-    /** The newest challenge of any kind — what the resend cooldown is measured from. */
-    fun findFirstByUserIdOrderByIdDesc(userId: Long): CryptoWithdrawalConfirmation?
+    /**
+     * The challenge sent last, of any kind — what the resend cooldown is
+     * measured from. By when it was sent, never by id (EG-513): each replica
+     * hands out ids from a block of its own.
+     */
+    fun findFirstByUserIdOrderByCreatedAtDescIdDesc(userId: Long): CryptoWithdrawalConfirmation?
 
     /** How many have been asked for lately, for the hourly ceiling. */
     fun countByUserIdAndCreatedAtAfter(userId: Long, createdAt: Date): Long

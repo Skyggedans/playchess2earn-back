@@ -253,7 +253,7 @@ class CryptoWithdrawalConfirmationServiceTest {
 
     @Test
     fun `asking again too soon is refused rather than served`() {
-        given(repository.findFirstByUserIdOrderByIdDesc(anyLong()))
+        given(repository.findFirstByUserIdOrderByCreatedAtDescIdDesc(anyLong()))
             .willReturn(
                 CryptoWithdrawalConfirmation(
                     user = user,

@@ -17,6 +17,7 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.CALLS_REAL_METHODS
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -30,7 +31,8 @@ import java.util.Optional
 import javax.imageio.ImageIO
 
 class KycServiceTest {
-    private val kycVerificationRepository = mock(KycVerificationRepository::class.java)
+    // The standing rule is the repository's default method; it runs, over the stubs.
+    private val kycVerificationRepository = mock(KycVerificationRepository::class.java, CALLS_REAL_METHODS)
     private val kycDocumentRepository = mock(KycDocumentRepository::class.java)
     private val privateFileService = mock(PrivateFileService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)

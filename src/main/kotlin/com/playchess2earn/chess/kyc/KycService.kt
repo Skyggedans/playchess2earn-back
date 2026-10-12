@@ -241,9 +241,7 @@ class KycService(
         return verification
     }
 
-    private fun latest(userId: Long): KycVerification? =
-        kycVerificationRepository.findFirstByUserIdAndStatus(userId, KycVerificationStatus.APPROVED)
-            ?: kycVerificationRepository.findFirstByUserIdOrderByIdDesc(userId)
+    private fun latest(userId: Long): KycVerification? = kycVerificationRepository.findStandingAttempt(userId)
 
     private fun toStanding(verification: KycVerification?): KycStandingDto {
         val documents = verification?.let { kycDocumentRepository.findAllByVerificationId(it.id!!) }.orEmpty()

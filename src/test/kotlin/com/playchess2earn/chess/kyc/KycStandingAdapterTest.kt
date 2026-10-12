@@ -8,11 +8,13 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.CALLS_REAL_METHODS
 import org.mockito.Mockito.mock
 import java.util.Date
 
 class KycStandingAdapterTest {
-    private val kycVerificationRepository = mock(KycVerificationRepository::class.java)
+    // The standing rule is the repository's default method; it runs, over the stubs.
+    private val kycVerificationRepository = mock(KycVerificationRepository::class.java, CALLS_REAL_METHODS)
 
     private fun <T> nn(value: T?): T = value as T
 
@@ -39,7 +41,7 @@ class KycStandingAdapterTest {
 
     @Test
     fun `a submission waiting for a person is in review and not verified`() {
-        given(kycVerificationRepository.findFirstByUserIdOrderByIdDesc(anyLong()))
+        given(kycVerificationRepository.findFirstByUserIdOrderByCreatedAtDescIdDesc(anyLong()))
             .willReturn(verification(KycVerificationStatus.PENDING))
 
         val standing = adapter.standingFor(1L)
@@ -58,7 +60,7 @@ class KycStandingAdapterTest {
 
     @Test
     fun `a refusal is not verified and is not still in review`() {
-        given(kycVerificationRepository.findFirstByUserIdOrderByIdDesc(anyLong()))
+        given(kycVerificationRepository.findFirstByUserIdOrderByCreatedAtDescIdDesc(anyLong()))
             .willReturn(verification(KycVerificationStatus.REJECTED))
 
         val standing = adapter.standingFor(1L)
@@ -74,7 +76,7 @@ class KycStandingAdapterTest {
         // history on the strength of that answer.
         given(kycVerificationRepository.findFirstByUserIdAndStatus(anyLong(), nn(any())))
             .willReturn(verification(KycVerificationStatus.APPROVED))
-        given(kycVerificationRepository.findFirstByUserIdOrderByIdDesc(anyLong()))
+        given(kycVerificationRepository.findFirstByUserIdOrderByCreatedAtDescIdDesc(anyLong()))
             .willReturn(verification(KycVerificationStatus.DRAFT))
 
         assertThat(adapter.standingFor(1L).isVerified).isTrue()

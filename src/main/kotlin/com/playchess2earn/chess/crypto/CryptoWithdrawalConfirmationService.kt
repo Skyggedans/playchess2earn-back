@@ -52,7 +52,7 @@ class CryptoWithdrawalConfirmationService(
         val config = cryptoProperties.withdrawal.confirmation
         val now = Date()
 
-        repository.findFirstByUserIdOrderByIdDesc(user.id!!)?.createdAt?.let { last ->
+        repository.findFirstByUserIdOrderByCreatedAtDescIdDesc(user.id!!)?.createdAt?.let { last ->
             if (now.time - last.time < config.resendCooldown.toMillis()) {
                 throw throttled()
             }
