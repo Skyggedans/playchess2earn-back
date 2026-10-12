@@ -176,9 +176,27 @@ class FakeSponsorCampaignRepository :
         return 1
     }
 
+    // EG-552: the boost is committed by a conditional update too.
+    override fun commitBoost(
+        id: Long,
+        boost: BigDecimal,
+    ): Int {
+        val row = rows[id]?.takeIf { it.committedBoost + boost <= it.prizeBoostBudget } ?: return 0
+
+        rows[id] = row.copy(committedBoost = row.committedBoost + boost)
+
+        return 1
+    }
+
+    // A save of an existing campaign leaves committed_boost as it stands
+    // (updatable = false), as Hibernate does.
     override fun <S : SponsorCampaign> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
-        val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
+        val stored =
+            (
+                entity.id?.let { id -> rows[id]?.let { entity.copy(committedBoost = it.committedBoost) } ?: entity }
+                    ?: entity.withId(nextId++)
+            ) as S
 
         rows[stored.id!!] = stored
 

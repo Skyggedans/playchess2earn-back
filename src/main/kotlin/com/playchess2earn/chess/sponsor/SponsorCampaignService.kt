@@ -249,9 +249,10 @@ class SponsorCampaignService(
 
         if (campaign.status != SponsorCampaignStatus.LIVE) return false
 
-        val committed = campaign.committedBoost.add(boost)
-
-        if (committed > campaign.prizeBoostBudget) return false
+        // The database decides whether the boost still fits, under the row's
+        // lock: two tournaments attached at once both read the same total, and
+        // a read-then-save lost one of the boosts (EG-552).
+        if (campaignRepository.commitBoost(campaignId, boost) == 0) return false
 
         campaignEventRepository.save(
             SponsorCampaignEvent(
@@ -261,8 +262,6 @@ class SponsorCampaignService(
                 escrowedAt = Date(),
             ),
         )
-
-        campaignRepository.save(campaign.copy(committedBoost = committed))
 
         return true
     }

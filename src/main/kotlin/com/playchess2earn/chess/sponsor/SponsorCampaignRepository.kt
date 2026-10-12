@@ -34,6 +34,29 @@ interface SponsorCampaignRepository : JpaRepository<SponsorCampaign, Long> {
         @Param("amount") amount: BigDecimal,
     ): Int
 
+    /**
+     * Adds an attached event's [boost] to what the campaign has committed, if
+     * it still fits the prize-boost budget: 1 when it did, 0 when the campaign
+     * would commit more than it promised.
+     *
+     * `committedBoost` is written only here (EG-552). A read-then-save let two
+     * tournaments attached at once both find room, and the second save wrote
+     * back the total it had read, losing the first one's boost.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update SponsorCampaign c
+           set c.committedBoost = c.committedBoost + :boost
+         where c.id = :id
+           and c.committedBoost + :boost <= c.prizeBoostBudget
+        """,
+    )
+    fun commitBoost(
+        @Param("id") id: Long,
+        @Param("boost") boost: BigDecimal,
+    ): Int
+
     /** Gives back what a deleted mission had set aside. */
     @IgnorableReturnValue
     @Modifying(flushAutomatically = true)
