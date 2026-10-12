@@ -252,14 +252,53 @@ class MissionBudgetRaceTest : PostgresRepositoryTest() {
         assertThat(campaignColumn("committed_missions")).isEqualByComparingTo("60.00")
     }
 
+    @Test
+    fun `closing a campaign ends its missions on their rows as they stand - what was not paid goes back, nothing stays promised`() {
+        val mission = activeMission(budgetFor = 3)
+        val (a) = claimable(mission, players[0])
+
+        service.claim(players[0].id!!, a)
+        claimable(mission, players[1])
+
+        inTransaction { service.close(campaign.id!!) }
+
+        assertThat(status(mission)).isEqualTo(SponsorMissionStatus.ENDED.name)
+        assertThat(column(mission, "paid")).isEqualByComparingTo(REWARD)
+        assertThat(column(mission, "refunded")).isEqualByComparingTo(REWARD.multiply(BigDecimal(2)))
+        assertThat(column(mission, "committed")).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `launching opens the draft missions and only them`() {
+        val draft = activeMission(budgetFor = 1, status = SponsorMissionStatus.DRAFT)
+        val exhausted = activeMission(budgetFor = 1, status = SponsorMissionStatus.EXHAUSTED)
+
+        inTransaction { service.activate(campaign.id!!) }
+
+        assertThat(status(draft)).isEqualTo(SponsorMissionStatus.ACTIVE.name)
+        assertThat(status(exhausted)).isEqualTo(SponsorMissionStatus.EXHAUSTED.name)
+    }
+
+    @Test
+    fun `deleting a mission gives back what it set aside`() {
+        val created = service.create(brand.slug, 1L, campaign.id!!, missionOf(budget = "60.00"))
+
+        service.delete(brand.slug, 1L, campaign.id!!, created.id)
+
+        assertThat(campaignColumn("committed_missions")).isEqualByComparingTo(BigDecimal.ZERO)
+    }
+
     /** A live SOLVE_PUZZLE mission paying [REWARD], with a budget for [budgetFor] of them. */
-    private fun activeMission(budgetFor: Int): Long =
+    private fun activeMission(
+        budgetFor: Int,
+        status: SponsorMissionStatus = SponsorMissionStatus.ACTIVE,
+    ): Long =
         missions
             .save(
                 SponsorMission(
                     campaign = campaign,
                     template = MissionTemplate.SOLVE_PUZZLE,
-                    status = SponsorMissionStatus.ACTIVE,
+                    status = status,
                     rewardAmount = REWARD,
                     totalBudget = REWARD.multiply(BigDecimal(budgetFor)),
                 ),
