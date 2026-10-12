@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
@@ -148,6 +149,7 @@ class GameServiceTimeoutMaterialTest {
     // ---- the sweep -----------------------------------------------------------------
 
     @Test
+    @GameRule("GR-CLOCK-13")
     fun `a flag against a lone king is a draw - no winner, both stakes back, half a point each`() {
         sweep(board(TimeoutMaterialGame.LONE_BLACK_KING))
 
