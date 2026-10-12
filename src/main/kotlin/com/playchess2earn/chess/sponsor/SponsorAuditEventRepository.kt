@@ -3,5 +3,6 @@ package com.playchess2earn.chess.sponsor
 import org.springframework.data.jpa.repository.JpaRepository
 
 interface SponsorAuditEventRepository : JpaRepository<SponsorAuditEvent, Long> {
-    fun findTop100BySponsorIdOrderByIdDesc(sponsorId: Long): List<SponsorAuditEvent>
+    /** A brand's latest hundred events, newest first — by time, never by id (EG-513). */
+    fun findTop100BySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorAuditEvent>
 }

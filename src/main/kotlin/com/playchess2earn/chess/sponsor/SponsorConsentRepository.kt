@@ -9,7 +9,12 @@ interface SponsorConsentRepository : JpaRepository<SponsorConsent, Long> {
         purpose: SponsorConsentPurpose,
     ): SponsorConsent?
 
-    fun findAllByUserIdOrderByIdDesc(userId: Long): List<SponsorConsent>
+    /**
+     * Everything [userId] has agreed to, the agreement made last first: by
+     * when it was granted, which a re-grant moves, and never by id (EG-513) —
+     * each replica hands out ids from a block of its own.
+     */
+    fun findAllByUserIdOrderByGrantedAtDescIdDesc(userId: Long): List<SponsorConsent>
 
     /** What a brand may actually act on: granted, and not taken back. */
     fun findAllBySponsorIdAndWithdrawnAtIsNull(sponsorId: Long): List<SponsorConsent>

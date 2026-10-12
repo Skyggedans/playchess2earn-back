@@ -140,7 +140,7 @@ class SponsorConsentService(
 
     /** Everything this player has ever agreed to, withdrawn or not. */
     fun mine(userId: Long): List<SponsorConsentDto> = consentRepository
-        .findAllByUserIdOrderByIdDesc(userId)
+        .findAllByUserIdOrderByGrantedAtDescIdDesc(userId)
         .map { toDto(it, sponsorRepository.findById(it.sponsorId).orElse(null)) }
 
     /**

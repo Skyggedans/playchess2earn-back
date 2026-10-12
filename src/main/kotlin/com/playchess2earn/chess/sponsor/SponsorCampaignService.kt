@@ -76,7 +76,7 @@ class SponsorCampaignService(
         val access = guard.require(slug, userId, SponsorCapability.VIEW)
 
         return campaignRepository
-            .findAllBySponsorIdOrderByIdDesc(access.sponsor.id!!)
+            .findAllBySponsorIdOrderByCreatedAtDescIdDesc(access.sponsor.id!!)
             .map { toDto(it) }
     }
 

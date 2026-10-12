@@ -38,6 +38,8 @@ class SponsorListOrderTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var consents: SponsorConsentRepository
 
+    @Autowired private lateinit var auditEvents: SponsorAuditEventRepository
+
     @Autowired private lateinit var entityManager: EntityManager
 
     @Autowired private lateinit var dataSource: DataSource
@@ -87,6 +89,20 @@ class SponsorListOrderTest : PostgresRepositoryTest() {
         val listed = consentService().mine(player.id!!)
 
         assertThat(listed.map { it.id }).containsExactly(renewed.id, recent.id, older.id)
+    }
+
+    @Test
+    fun `a brand's audit trail lists the event written last first, though it holds the lower id`() {
+        // Nothing lists the trail yet; the query is there for whoever does.
+        val launched = auditEvents.save(SponsorAuditEvent(sponsorId = brand.id!!, action = "CAMPAIGN_LAUNCHED"))
+        val registered = auditEvents.save(SponsorAuditEvent(sponsorId = brand.id!!, action = SponsorAuditEvent.REGISTERED))
+        settle()
+        val dated = "update sponsor_audit_events set created_at = ? where id = ?"
+        jdbc.update(dated, Timestamp.from(now), launched.id)
+        jdbc.update(dated, Timestamp.from(now.minus(7, ChronoUnit.DAYS)), registered.id)
+
+        assertThat(auditEvents.findTop100BySponsorIdOrderByCreatedAtDescIdDesc(brand.id!!).map { it.id })
+            .containsExactly(launched.id, registered.id)
     }
 
     private fun campaign(

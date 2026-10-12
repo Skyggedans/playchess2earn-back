@@ -35,12 +35,13 @@ interface FollowRepository : JpaRepository<Follow, Long> {
     fun findFollowedIds(followerId: Long, followeeIds: Collection<Long>): List<Long>
 
     /**
-     * Everyone [followerId] follows, most recently followed first.
+     * Everyone [followerId] follows, most recently followed first — by when,
+     * never by id (EG-513): each replica hands out ids from a block of its own.
      *
      * Unbounded on purpose: a follow list is a personal, hand-curated set, and
      * the caller that needs it (the tournament page's "Following" card) has to
      * intersect the whole set with the boards in play, not a page of it.
      */
-    @Query("select f.followee from Follow f where f.follower.id = :followerId order by f.id desc")
+    @Query("select f.followee from Follow f where f.follower.id = :followerId order by f.createdAt desc, f.id desc")
     fun findFollowees(followerId: Long): List<User>
 }

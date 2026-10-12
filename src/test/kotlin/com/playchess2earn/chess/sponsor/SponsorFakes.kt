@@ -147,8 +147,10 @@ class FakeSponsorCampaignRepository :
 
     override fun findById(id: Long): Optional<SponsorCampaign> = Optional.ofNullable(rows[id])
 
-    override fun findAllBySponsorIdOrderByIdDesc(sponsorId: Long): List<SponsorCampaign> =
-        rows.values.filter { it.sponsor.id == sponsorId }.sortedByDescending { it.id }
+    override fun findAllBySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorCampaign> =
+        rows.values
+            .filter { it.sponsor.id == sponsorId }
+            .sortedWith(compareByDescending<SponsorCampaign> { it.createdAt }.thenByDescending { it.id })
 
     override fun <S : SponsorCampaign> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
@@ -298,8 +300,10 @@ class FakeSponsorConsentRepository :
         it.userId == userId && it.sponsorId == sponsorId && it.purpose == purpose
     }
 
-    override fun findAllByUserIdOrderByIdDesc(userId: Long): List<SponsorConsent> =
-        rows.values.filter { it.userId == userId }.sortedByDescending { it.id }
+    override fun findAllByUserIdOrderByGrantedAtDescIdDesc(userId: Long): List<SponsorConsent> =
+        rows.values
+            .filter { it.userId == userId }
+            .sortedWith(compareByDescending<SponsorConsent> { it.grantedAt }.thenByDescending { it.id })
 
     override fun findAllBySponsorIdAndWithdrawnAtIsNull(sponsorId: Long): List<SponsorConsent> =
         rows.values.filter { it.sponsorId == sponsorId && it.withdrawnAt == null }.sortedBy { it.id }
