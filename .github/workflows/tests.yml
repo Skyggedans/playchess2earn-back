@@ -175,20 +175,29 @@ jobs:
 
       # The jar the e2e job boots. Its own step, so "the suite is red" and "the
       # jar does not build" are two different lines in the log.
+      # The ls fails the step by name if the jar is not where the cache step
+      # looks: actions/cache/save only warns about a path that matches nothing.
       - name: Build the boot jar
-        run: ./gradlew bootJar --build-cache --console=plain
+        run: |
+          ./gradlew bootJar --build-cache --console=plain
+          ls -l build/libs/playchess2earn-back-*-SNAPSHOT.jar
 
-      # ~200 MB of already-deflated zip entries: level 0 skips a pointless
-      # second compression pass. The glob leaves the -plain.jar out (it does
-      # not end in -SNAPSHOT.jar). One day: a handoff, not a release.
-      - name: Upload the boot jar
-        uses: actions/upload-artifact@v7
+      # Handed to e2e through the Actions cache, not an artifact. Artifact
+      # storage is metered in GB-hours against an allowance the whole
+      # organisation shares for the billing month, and a 200 MB jar kept for
+      # a day is ~5 GB-hours. On 2026-10-12, after 39 such jars that month,
+      # every upload was refused ("Artifact storage quota has been hit") with
+      # almost nothing left stored, and e2e stopped running: deleting
+      # artifacts does not give spent GB-hours back. The cache is a separate
+      # 10 GB per repository that evicts the least recently used entry instead
+      # of refusing. The key is the run, so e2e boots exactly the jar this job
+      # tested; e2e deletes it once green. The glob leaves the -plain.jar out
+      # (it does not end in -SNAPSHOT.jar).
+      - name: Keep the boot jar for e2e
+        uses: actions/cache/save@v6
         with:
-          name: bootjar
           path: build/libs/playchess2earn-back-*-SNAPSHOT.jar
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
+          key: bootjar-${{ github.run_id }}
 
       - name: Annotate test results
         if: ${{ !cancelled() }}
@@ -200,8 +209,11 @@ jobs:
           require_tests: false
           fail_on_parse_error: false
 
+      # Only a red run has a report worth reading. An upload refused by the
+      # artifact quota must not paint a run red that the tests did not.
       - name: Upload test reports
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: backend-test-reports
@@ -229,6 +241,10 @@ jobs:
     # Boot is budgeted at 180 s and the scenario at 90 s; twenty minutes is the
     # wall for a runner having a bad day, not an expectation.
     timeout-minutes: 20
+    # actions: write only to delete this run's jar from the cache when done.
+    permissions:
+      contents: read
+      actions: write
     services:
       # mirror.gcr.io for the reason TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX exists
       # in `test`: Docker Hub and ECR Public both throttle anonymous pulls from
@@ -275,11 +291,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Download the boot jar
-        uses: actions/download-artifact@v8
+      # Restored to the path it was saved from (the cache keys paths, not
+      # names), then moved out of the checkout: see "Boot the jar".
+      - name: Restore the boot jar
+        uses: actions/cache/restore@v6
         with:
-          name: bootjar
-          path: /tmp/pc2e
+          path: build/libs/playchess2earn-back-*-SNAPSHOT.jar
+          key: bootjar-${{ github.run_id }}
+          fail-on-cache-miss: true
+
+      - name: Move the boot jar out of the checkout
+        run: mkdir -p /tmp/pc2e && mv build/libs/playchess2earn-back-*-SNAPSHOT.jar /tmp/pc2e/
 
       # The context refuses to start without a signing key and a parseable
       # Google service-account file; both are generated here, not stored.
@@ -408,9 +430,19 @@ jobs:
 
       - name: Upload the application log
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: e2e-app-log
           path: /tmp/pc2e/app.log
           if-no-files-found: ignore
           retention-days: 7
+
+      # A green run's jar has served its purpose. A red one stays, so "Re-run
+      # failed jobs" finds it; the cache evicts it in time.
+      - name: Drop the boot jar from the cache
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache delete "bootjar-${{ github.run_id }}" -R "$GITHUB_REPOSITORY"
