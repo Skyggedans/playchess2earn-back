@@ -110,6 +110,26 @@ data class LinkProperties(
      */
     val maxDegreeFromAddress: Int = 4,
     /**
+     * Accounts sharing one network address and browser string before it is
+     * treated as infrastructure (EG-543).
+     *
+     * One office's standard laptop image, or a campus behind one NAT, puts
+     * dozens of honest people on the same pair. Above this no pair is written
+     * at all: N accounts would otherwise make N(N−1)/2 of them.
+     */
+    val maxDegreeSessionIpUa: Int = 5,
+    /**
+     * Accounts sharing one network address before it is infrastructure (EG-543).
+     *
+     * Higher than the browser-string ceiling because a household or a small
+     * office shares an address legitimately; a carrier's NAT puts thousands
+     * behind one, and 1194 accounts on the EG-503 stand's gateway made 712k
+     * pairs and a scan that ran for over fifteen minutes.
+     */
+    val maxDegreeSessionIp: Int = 10,
+    /** Shared values written per transaction, so no transaction ever spans the whole graph. */
+    val writeBatch: Int = 200,
+    /**
      * Beyond this a component is not a person's set of accounts.
      *
      * A real ring is small. Two hundred linked accounts means an infrastructure

@@ -11,6 +11,7 @@ import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.transaction.PlatformTransactionManager
 import java.util.UUID
 
 /**
@@ -37,7 +38,11 @@ class CollusionTextRepositoryTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var members: AccountLinkClusterMemberRepository
 
+    @Autowired private lateinit var infrastructure: AccountLinkInfrastructureRepository
+
     @Autowired private lateinit var findings: CollusionFindingRepository
+
+    @Autowired private lateinit var transactionManager: PlatformTransactionManager
 
     @Autowired private lateinit var entityManager: EntityManager
 
@@ -69,8 +74,10 @@ class CollusionTextRepositoryTest : PostgresRepositoryTest() {
             addressRepository = addresses,
             clusterRepository = clusters,
             memberRepository = members,
+            infrastructureRepository = infrastructure,
             properties = CollusionProperties(),
             antiCheat = AntiCheatProperties(),
+            transactionManager = transactionManager,
         ).rebuild()
 
         reload()

@@ -7,6 +7,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.times
+import org.springframework.transaction.PlatformTransactionManager
 
 /**
  * Rewriting a cluster's membership.
@@ -29,8 +30,10 @@ class AccountLinkGraphRebuildTest {
             addressRepository = mock(CollusionAddressRepository::class.java),
             clusterRepository = clusterRepository,
             memberRepository = memberRepository,
+            infrastructureRepository = mock(AccountLinkInfrastructureRepository::class.java),
             properties = CollusionProperties(),
             antiCheat = AntiCheatProperties(),
+            transactionManager = mock(PlatformTransactionManager::class.java),
         )
 
     private fun <T> nn(value: T?): T = value as T

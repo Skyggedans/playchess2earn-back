@@ -8,6 +8,7 @@ import com.playchess2earn.chess.analysis.GameAnalysisRepository
 import com.playchess2earn.chess.collusion.AccountLinkClusterMemberRepository
 import com.playchess2earn.chess.collusion.AccountLinkClusterRepository
 import com.playchess2earn.chess.collusion.AccountLinkGraphService
+import com.playchess2earn.chess.collusion.AccountLinkInfrastructureRepository
 import com.playchess2earn.chess.collusion.AccountLinkRepository
 import com.playchess2earn.chess.collusion.AccountLinkSourceRepository
 import com.playchess2earn.chess.collusion.CollusionAddressRepository
@@ -33,6 +34,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
+import org.springframework.transaction.PlatformTransactionManager
 import java.math.BigDecimal
 import java.util.Date
 
@@ -197,8 +199,10 @@ class AntiCheatKillSwitchTest {
                 addressRepository = mock(CollusionAddressRepository::class.java),
                 clusterRepository = mock(AccountLinkClusterRepository::class.java),
                 memberRepository = mock(AccountLinkClusterMemberRepository::class.java),
+                infrastructureRepository = mock(AccountLinkInfrastructureRepository::class.java),
                 properties = CollusionProperties(),
                 antiCheat = off,
+                transactionManager = mock(PlatformTransactionManager::class.java),
             )
 
         assertThat(service.rebuild()).isZero()

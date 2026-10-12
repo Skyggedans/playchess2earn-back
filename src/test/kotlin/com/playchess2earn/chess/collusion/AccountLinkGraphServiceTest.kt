@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.springframework.transaction.PlatformTransactionManager
 
 /**
  * Fusing edges into links.
@@ -23,8 +24,10 @@ class AccountLinkGraphServiceTest {
             addressRepository = mock(CollusionAddressRepository::class.java),
             clusterRepository = mock(AccountLinkClusterRepository::class.java),
             memberRepository = mock(AccountLinkClusterMemberRepository::class.java),
+            infrastructureRepository = mock(AccountLinkInfrastructureRepository::class.java),
             properties = properties,
             antiCheat = AntiCheatProperties(),
+            transactionManager = mock(PlatformTransactionManager::class.java),
         )
 
     private fun edge(
