@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.security.oauth2.CustomOAuth2UserService
 import com.playchess2earn.chess.shared.security.oauth2.GoogleOAuthResolver
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationFailureHandler
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationSuccessHandler
+import com.playchess2earn.chess.shared.security.oauth2.RedisOAuth2AuthorizationRequestRepository
 import com.playchess2earn.chess.shared.web.CorsProperties
 import com.playchess2earn.chess.user.UserRole
 import jakarta.servlet.DispatcherType
@@ -50,6 +51,7 @@ class WebSecurityConfig(
     private val jwtAuthenticationFilter: JwtAuthenticationFilter,
     private val entryPoint: JwtAuthenticationEntryPoint,
     private val resolver: GoogleOAuthResolver,
+    private val authorizationRequests: RedisOAuth2AuthorizationRequestRepository,
 ) {
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
@@ -341,6 +343,10 @@ class WebSecurityConfig(
             oauth2Login {
                 authorizationEndpoint {
                     authorizationRequestResolver = resolver
+                    // In Redis, not the HTTP session: Google's callback may land
+                    // on the other replica, or after a restart (EG-521). The
+                    // login filter takes the same repository.
+                    authorizationRequestRepository = authorizationRequests
                 }
                 userInfoEndpoint {
                     userService = customOAuth2UserService

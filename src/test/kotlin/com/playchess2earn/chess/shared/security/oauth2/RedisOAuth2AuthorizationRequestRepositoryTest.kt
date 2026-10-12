@@ -207,6 +207,17 @@ class RedisOAuth2AuthorizationRequestRepositoryTest : RedisTest() {
         assertThat(bindingCookie(response).path).isEqualTo("/login/oauth2")
     }
 
+    /** A stray callback must not cut short the sign-in this browser has under way. */
+    @Test
+    fun `a callback that finds nothing leaves the cookie alone`() {
+        val browser = start(replicaA, authorizationRequest("web")).cookies
+        val response = MockHttpServletResponse()
+
+        replicaB.removeAuthorizationRequest(callback("desktop", browser), response)
+
+        assertThat(response.getCookie(RedisOAuth2AuthorizationRequestRepository.BINDING_COOKIE)).isNull()
+    }
+
     @Test
     fun `saving no request takes the started one away`() {
         val browser = start(replicaA, authorizationRequest("web")).cookies
