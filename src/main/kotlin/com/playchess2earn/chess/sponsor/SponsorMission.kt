@@ -29,6 +29,18 @@ import java.util.Date
  * fail. The database holds `paid + refunded <= total_budget`; this class is not
  * trusted with it.
  *
+ * ### Why the money and the status are never written from this class
+ *
+ * [status], [committed], [paid] and [refunded] are `updatable = false`, and
+ * each move of them is a targeted, conditional update in
+ * [SponsorMissionRepository]. Every write used to merge a whole copy of the
+ * row: two players reaching the bar at once both read `committed` and both
+ * wrote it plus one reward, so one promise was lost and one more player than
+ * the budget covered was shown a Claim button; a copy read before the mission
+ * ran out put it back to ACTIVE (EG-532). Now the database decides whether a
+ * reward still fits, on the row as it stands, and a stale copy cannot carry
+ * these columns back.
+ *
  * ### Why [tournamentId] is a plain String
  *
  * Same reason [SponsorCampaignEvent] gives: the foreign key is fine — `sponsor`
@@ -69,7 +81,7 @@ class SponsorMission(
     val template: MissionTemplate,
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     val status: SponsorMissionStatus = SponsorMissionStatus.DRAFT,
 
     @Enumerated(EnumType.STRING)
@@ -94,15 +106,15 @@ class SponsorMission(
     val totalBudget: BigDecimal = BigDecimal.ZERO,
 
     /** Reached a player. */
-    @Column(nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, updatable = false, precision = 19, scale = 2)
     val paid: BigDecimal = BigDecimal.ZERO,
 
     /** Promised to a claim that has not been collected yet. */
-    @Column(nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, updatable = false, precision = 19, scale = 2)
     val committed: BigDecimal = BigDecimal.ZERO,
 
     /** Went back unspent. */
-    @Column(nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, updatable = false, precision = 19, scale = 2)
     val refunded: BigDecimal = BigDecimal.ZERO,
 
     @Column(name = "min_reputation", nullable = false)

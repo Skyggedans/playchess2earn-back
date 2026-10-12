@@ -76,7 +76,10 @@ class MissionService(
      */
     @Transactional
     fun record(signal: MissionSignal) {
-        val missions = missionsFor(signal)
+        // In id order: each mission's budget row is locked by the promise
+        // that reserves from it, and two signals locking two missions in
+        // opposite orders would deadlock (EG-532).
+        val missions = missionsFor(signal).sortedBy { it.id }
 
         if (missions.isEmpty()) return
 
@@ -137,6 +140,16 @@ class MissionService(
             throw ApiException(HttpStatus.CONFLICT, "This reward has already been collected")
         }
 
+        // From promised to paid, on the mission's row as it stands and only if
+        // its budget covers it (EG-532). A read-then-save let two claims
+        // collected at once both write `paid` plus their own amount, and a
+        // claim promised beyond the budget failed on the database's spend
+        // check as "That value is already taken". Before any money moves; the
+        // refusal rolls the claim back to CLAIMABLE.
+        if (missionRepository.pay(missionId, amount) == 0) {
+            throw ApiException(HttpStatus.CONFLICT, BUDGET_USED_UP)
+        }
+
         // A code mission never touches escrow: its ceiling is the pool, and
         // handing one out is allocation rather than payment.
         if (mission.rewardType == MissionRewardType.PROMO_CODE) {
@@ -160,17 +173,6 @@ class MissionService(
                 throw ApiException(HttpStatus.CONFLICT, "This campaign can no longer cover the reward")
             }
         }
-
-        // Re-read for the same reason: the instance in hand is detached, and
-        // its `copy` would touch the campaign proxy on the way out.
-        val fresh = missionRepository.findById(missionId).orElseThrow()
-
-        missionRepository.save(
-            fresh.copy(
-                paid = fresh.paid.add(amount),
-                committed = fresh.committed.subtract(amount).max(BigDecimal.ZERO),
-            ),
-        )
 
         return toClaimDto(claimRepository.findById(claimId).orElseThrow())
     }
@@ -270,14 +272,14 @@ class MissionService(
             throw ApiException(HttpStatus.BAD_REQUEST, "One reward cannot exceed the mission's whole budget")
         }
 
-        val committed = campaign.committedMissions.add(budget)
-
-        // The database holds this too; refusing here means a legible sentence
-        // rather than a constraint violation.
-        if (committed > campaign.missionBudget) {
+        // Set aside on the campaign's row as it stands (EG-532): of two
+        // missions created at once, the second is judged against the first's
+        // budget. The database holds the ceiling too; refusing here means a
+        // legible sentence rather than a constraint violation.
+        if (campaignRepository.commitToMissions(campaign.id!!, budget) == 0) {
             throw ApiException(
                 HttpStatus.BAD_REQUEST,
-                "That campaign has ${campaign.missionBudget.subtract(campaign.committedMissions)} left for missions",
+                "That campaign has ${campaign.missionBudget.subtract(campaign.committedMissions).max(BigDecimal.ZERO)} left for missions",
             )
         }
 
@@ -301,8 +303,6 @@ class MissionService(
 
         codes.forEach { promoCodeRepository.save(SponsorPromoCode(mission = saved, code = it)) }
 
-        campaignRepository.save(campaign.copy(committedMissions = committed))
-
         return toDto(saved)
     }
 
@@ -322,12 +322,7 @@ class MissionService(
         if (mission.campaign.id != campaignId) throw ApiException(HttpStatus.NOT_FOUND, "No such mission")
 
         missionRepository.delete(mission)
-
-        campaignRepository.save(
-            campaign.copy(
-                committedMissions = campaign.committedMissions.subtract(mission.totalBudget).max(BigDecimal.ZERO),
-            ),
-        )
+        campaignRepository.releaseFromMissions(campaignId, mission.totalBudget)
     }
 
     /**
@@ -338,10 +333,7 @@ class MissionService(
      */
     @Transactional
     fun activate(campaignId: Long) {
-        missionRepository
-            .findAllByCampaignIdOrderByIdAsc(campaignId)
-            .filter { it.status == SponsorMissionStatus.DRAFT }
-            .forEach { missionRepository.save(it.copy(status = SponsorMissionStatus.ACTIVE)) }
+        missionRepository.activateDrafts(campaignId)
     }
 
     /** Closes every mission of a campaign that has finished. */
@@ -351,13 +343,7 @@ class MissionService(
             .findAllByCampaignIdOrderByIdAsc(campaignId)
             .filterNot { it.status.isTerminal }
             .forEach { mission ->
-                missionRepository.save(
-                    mission.copy(
-                        status = SponsorMissionStatus.ENDED,
-                        refunded = mission.totalBudget.subtract(mission.paid).max(BigDecimal.ZERO),
-                        committed = BigDecimal.ZERO,
-                    ),
-                )
+                missionRepository.end(mission.id!!)
 
                 // Anything reached but never collected lapses with the mission.
                 // The money behind it goes back through the campaign's own
@@ -510,15 +496,11 @@ class MissionService(
         // Reserved at the moment the bar is reached, not at payment: a Claim
         // button that cannot work is worse than a mission that says it is out.
         // A code mission has no money to reserve — what runs out is the pool.
-        if (!hasRoom(mission)) {
-            missionRepository.save(mission.copy(status = SponsorMissionStatus.EXHAUSTED))
+        if (!promise(mission)) {
+            missionRepository.markExhausted(mission.id!!)
             save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
 
             return
-        }
-
-        if (mission.rewardType.consumesBudget) {
-            missionRepository.save(mission.copy(committed = mission.committed.add(mission.rewardAmount)))
         }
 
         save(mission, candidate.userId, period, existing, progress, MissionClaimState.CLAIMABLE, now)
@@ -569,15 +551,18 @@ class MissionService(
     }
 
     /**
-     * Whether one more player can be promised this reward.
+     * Promises one more player this reward, if it still fits.
      *
      * Two ceilings, one question: cash comes out of a budget, a code comes out
      * of a pool. Both run out, and both must say so rather than showing a Claim
-     * button that fails.
+     * button that fails. The budget is judged and reserved in one conditional
+     * update on the mission's row as it stands (EG-532): judged on the
+     * instance in hand, two players reaching the bar at once both found room
+     * and one promise was lost.
      */
-    private fun hasRoom(mission: SponsorMission): Boolean =
+    private fun promise(mission: SponsorMission): Boolean =
         if (mission.rewardType.consumesBudget) {
-            mission.canPromise(mission.rewardAmount)
+            missionRepository.promise(mission.id!!, mission.rewardAmount) == 1
         } else {
             promoCodeRepository.countByMissionIdAndClaimedByUserIdIsNull(mission.id!!) > 0
         }
@@ -614,4 +599,9 @@ class MissionService(
     }
 
     private val isMoneyOn: Boolean get() = properties.enforce && moneyProperties.enforce
+
+    companion object {
+        /** The refusal of a claim the mission's budget can no longer cover (EG-532, owner decision 2). */
+        const val BUDGET_USED_UP = "This campaign's reward budget is used up"
+    }
 }

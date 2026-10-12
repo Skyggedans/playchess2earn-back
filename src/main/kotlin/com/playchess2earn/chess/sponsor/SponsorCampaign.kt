@@ -64,8 +64,14 @@ class SponsorCampaign(
     @Column(name = "mission_budget", nullable = false, precision = 19, scale = 2)
     val missionBudget: BigDecimal = BigDecimal.ZERO,
 
-    /** Sum of the budgets actually handed to missions. Never exceeds it. */
-    @Column(name = "committed_missions", nullable = false, precision = 19, scale = 2)
+    /**
+     * Sum of the budgets actually handed to missions. Never exceeds it.
+     *
+     * Written only by [SponsorCampaignRepository.commitToMissions] and
+     * [SponsorCampaignRepository.releaseFromMissions]: a save of a copy of the
+     * campaign leaves it alone (EG-532).
+     */
+    @Column(name = "committed_missions", nullable = false, updatable = false, precision = 19, scale = 2)
     val committedMissions: BigDecimal = BigDecimal.ZERO,
 
     /** Sum of the boosts actually escrowed onto events. Never exceeds the budget. */

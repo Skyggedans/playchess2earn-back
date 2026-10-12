@@ -4,6 +4,7 @@ import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.mockito.Mockito.mock
+import java.math.BigDecimal
 import java.util.Date
 import java.util.Optional
 
@@ -152,6 +153,29 @@ class FakeSponsorCampaignRepository :
             .filter { it.sponsor.id == sponsorId }
             .sortedWith(compareByDescending<SponsorCampaign> { it.createdAt }.thenByDescending { it.id })
 
+    // The conditional updates, as the database runs them (EG-532).
+    override fun commitToMissions(
+        id: Long,
+        amount: BigDecimal,
+    ): Int {
+        val row = rows[id]?.takeIf { it.committedMissions + amount <= it.missionBudget } ?: return 0
+
+        rows[id] = row.copy(committedMissions = row.committedMissions + amount)
+
+        return 1
+    }
+
+    override fun releaseFromMissions(
+        id: Long,
+        amount: BigDecimal,
+    ): Int {
+        val row = rows[id] ?: return 0
+
+        rows[id] = row.copy(committedMissions = (row.committedMissions - amount).max(BigDecimal.ZERO))
+
+        return 1
+    }
+
     override fun <S : SponsorCampaign> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
         val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
@@ -208,6 +232,58 @@ class FakeSponsorMissionRepository :
         status: SponsorMissionStatus,
     ): List<SponsorMission> =
         rows.values.filter { it.template == template && it.status == status }.sortedBy { it.id }
+
+    // The conditional updates, as the database runs them (EG-532).
+    override fun promise(
+        id: Long,
+        reward: BigDecimal,
+    ): Int =
+        update(id, { it.totalBudget - it.paid - it.committed >= reward }) {
+            it.copy(committed = it.committed + reward)
+        }
+
+    override fun pay(
+        id: Long,
+        amount: BigDecimal,
+    ): Int =
+        update(id, { it.paid + it.refunded + amount <= it.totalBudget }) {
+            it.copy(paid = it.paid + amount, committed = (it.committed - amount).max(BigDecimal.ZERO))
+        }
+
+    override fun markExhausted(id: Long): Int =
+        update(id, { it.status == SponsorMissionStatus.ACTIVE }) {
+            it.copy(status = SponsorMissionStatus.EXHAUSTED)
+        }
+
+    override fun activateDrafts(campaignId: Long): Int =
+        rows.values
+            .filter { it.campaign.id == campaignId }
+            .sumOf { mission ->
+                update(mission.id!!, { it.status == SponsorMissionStatus.DRAFT }) {
+                    it.copy(status = SponsorMissionStatus.ACTIVE)
+                }
+            }
+
+    override fun end(id: Long): Int =
+        update(id, { !it.status.isTerminal }) {
+            it.copy(
+                status = SponsorMissionStatus.ENDED,
+                refunded = (it.totalBudget - it.paid).max(BigDecimal.ZERO),
+                committed = BigDecimal.ZERO,
+            )
+        }
+
+    private fun update(
+        id: Long,
+        where: (SponsorMission) -> Boolean,
+        set: (SponsorMission) -> SponsorMission,
+    ): Int {
+        val row = rows[id]?.takeIf(where) ?: return 0
+
+        rows[id] = set(row)
+
+        return 1
+    }
 
     override fun <S : SponsorMission> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
