@@ -89,6 +89,7 @@ frozen client, not a rule of the game).
 | GR-SCORE-10 | A draw credits neither side: every total — the series score and both head-to-head rows, this match and all meetings — counts wins only. | GameServiceSeriesScoreTest#a draw credits neither side | head_to_head_test.dart · `both totals are wins, whole numbers, and a drawn board adds to neither` |
 | GR-SCORE-11 | A round won by a player a fair-play verdict found guilty counts in neither the series score nor head-to-head, and stays listed with a mark; overturned on appeal, it counts again. | RoundAnnulmentServiceTest#a round won by a player found guilty counts nowhere until the verdict is overturned | head_to_head_test.dart · `an annulled round stays listed with its mark, and counts in neither total` |
 | GR-SCORE-12 | Two rated games of one player that end at the same moment both count: the category counts both, and the second is settled from the rating the first left. | RatingSettlementRaceTest#two rated games of one player that end at once both count, the second from the rating the first left | — |
+| GR-SCORE-13 | A fair-play verdict, or its overturn, and a command on the same game never undo each other's part of the series score: the command neither writes back nor frames the score it read before the verdict, and the verdict counts a round decided while it recounted. | GameSeriesScoreVerdictRaceTest#a resignation that read the game before a verdict counts its own round and not the annulled one | — |
 
 ## Frames
 

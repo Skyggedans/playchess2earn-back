@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game
 
+import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.game.dto.StompGameDto
 import com.playchess2earn.chess.game.dto.StompGameInteractionDto
@@ -233,6 +234,7 @@ class GameSeriesScoreVerdictRaceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    @GameRule("GR-SCORE-13")
     fun `a resignation that read the game before a verdict counts its own round and not the annulled one`() {
         roundTwoUnderWay()
 
