@@ -72,11 +72,23 @@ class Game(
     val blackPlayerNickname: String? = null,
     @Column
     val whitePlayerTime: Int = 0,
-    @Column
+    /**
+     * The series score: the wins of whoever sits white, and black, now --
+     * `SeriesScore` over the rounds (EG-445), which are the record. Written only
+     * by [GameRepository.recountSeriesScore], from the rounds, by the save that
+     * decides a round or opens one and by a fair-play verdict or its overturn,
+     * each holding the row. Not updatable through the entity (EG-549): every
+     * command copies the game it read and merges the copy back whole, and the
+     * recount leaves the version alone, so a command that read the game before
+     * a verdict committed wrote the score it had read back over the recount. A
+     * copy still carries what it read; the frame takes the row's.
+     */
+    @Column(updatable = false)
     val whitePlayerScore: Int = 0,
     @Column
     val blackPlayerTime: Int = 0,
-    @Column
+    /** Black's half of the series score; see [whitePlayerScore]. */
+    @Column(updatable = false)
     val blackPlayerScore: Int = 0,
     @Column
     @Enumerated(EnumType.STRING)

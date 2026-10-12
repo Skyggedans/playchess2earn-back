@@ -17,8 +17,10 @@ data class RoundOutcome(
  * had a winner (a draw credits neither side) and was not taken out by a
  * fair-play verdict. Credited to the player, through the round's own seats:
  * every rematch swaps the colours (EG-501), so a colour says nothing about who
- * won across rounds. The frames' `ws`/`bs`, the head-to-head panel's two totals
- * and the synthesized frames all count with this.
+ * won across rounds. The head-to-head panel's two totals and the synthesized
+ * frames count with this; the games row's, which the live frames' `ws`/`bs`
+ * carry, is counted by the same rule in SQL (`GameRepository.recountSeriesScore`,
+ * held to this one by `SeriesScoreRecountTest`).
  */
 object SeriesScore {
     fun winsByPlayer(rounds: Iterable<RoundOutcome>): Map<Long, Int> =
@@ -35,6 +37,15 @@ object SeriesScore {
             else -> null
         }
 }
+
+/**
+ * The series score as a games row holds it: the wins of whoever sits white,
+ * and black, now. Written only by `GameRepository.recountSeriesScore`.
+ */
+data class SeriesScoreCounters(
+    val white: Int,
+    val black: Int,
+)
 
 /** This round's part in its series' score, seated as it was played. */
 val GameRound.outcome: RoundOutcome

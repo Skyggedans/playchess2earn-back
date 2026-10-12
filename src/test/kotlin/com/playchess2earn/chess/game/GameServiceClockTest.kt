@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -60,7 +61,11 @@ import java.util.concurrent.TimeUnit
  * the bytes the sweep reads are the bytes the writers write.
  */
 class GameServiceClockTest : RedisTest() {
-    private val gameRepository = mock(GameRepository::class.java)
+    private val gameRepository =
+        mock(GameRepository::class.java).also {
+            // The row's series score, which every save frames (EG-549).
+            given(it.findSeriesScore(anyString())).willReturn(SeriesScoreCounters(0, 0))
+        }
     private val entityManager = mock(EntityManager::class.java)
     private val gameMapper = mock(GameMapper::class.java)
     private val gamePresenceService = mock(GamePresenceService::class.java)

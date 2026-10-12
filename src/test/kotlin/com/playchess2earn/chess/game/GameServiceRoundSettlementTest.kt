@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.cache.CacheManager
@@ -47,7 +48,11 @@ class GameServiceRoundSettlementTest {
             entityManager = mock(EntityManager::class.java),
             gameMapper = gameMapper,
             gameMoveMapper = mock(GameMoveMapper::class.java),
-            gameRepository = mock(GameRepository::class.java),
+            gameRepository =
+                mock(GameRepository::class.java).also {
+                    // The row's series score, which every save frames (EG-549).
+                    given(it.findSeriesScore(anyString())).willReturn(SeriesScoreCounters(0, 0))
+                },
             gamePresenceService = mock(GamePresenceService::class.java),
             gameRoundRepository = gameRoundRepository,
             lichessMapper = mock(LichessMapper::class.java),

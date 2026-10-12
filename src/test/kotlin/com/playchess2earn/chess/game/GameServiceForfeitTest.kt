@@ -201,7 +201,6 @@ class GameServiceForfeitTest {
         assertThat(saved.value.status).isEqualTo(GameStatus.FORFEIT)
         assertThat(saved.value.winnerSide).isEqualTo(GameSide.BLACK)
         assertThat(saved.value.currentSide).isNull()
-        assertThat(saved.value.blackPlayerScore).isEqualTo(1)
     }
 
     @Test
@@ -527,7 +526,6 @@ class GameServiceForfeitTest {
         assertThat(saved.value.conclusionReason).isEqualTo(GameConclusionReason.DISCONNECT)
         assertThat(saved.value.concludedBy).isEqualTo("u2")
         assertThat(saved.value.winnerSide).isNull()
-        assertThat(saved.value.whitePlayerScore + saved.value.blackPlayerScore).isZero()
         assertThat(saved.value.settled).isTrue()
 
         val charged = ArgumentCaptor.forClass(User::class.java)

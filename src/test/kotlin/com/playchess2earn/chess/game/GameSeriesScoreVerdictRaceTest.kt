@@ -96,8 +96,6 @@ class GameSeriesScoreVerdictRaceTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var rounds: GameRoundRepository
 
-    @Autowired private lateinit var headToHead: HeadToHeadRepository
-
     @Autowired private lateinit var entityManager: EntityManager
 
     @Autowired private lateinit var transactionManager: PlatformTransactionManager
@@ -172,7 +170,6 @@ class GameSeriesScoreVerdictRaceTest : PostgresRepositoryTest() {
                 RoundAnnulmentService(
                     gameRepository = games,
                     gameRoundRepository = rounds,
-                    headToHeadRepository = headToHead,
                     cacheManager = cacheManager,
                     gameService = mock(GameService::class.java),
                 ),

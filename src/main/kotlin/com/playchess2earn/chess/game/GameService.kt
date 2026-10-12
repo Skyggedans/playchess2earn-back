@@ -341,8 +341,6 @@ class GameService(
                         )
                     }
                 }.let {
-                    withSeriesScore(it)
-                }.let {
                     settleRating(it)
                 }
 
@@ -499,8 +497,6 @@ class GameService(
                     status = GameStatus.FORFEIT,
                     conclusionReason = GameConclusionReason.DISCONNECT,
                 ).let {
-                    withSeriesScore(it)
-                }.let {
                     settleRating(it)
                 }
 
@@ -656,13 +652,11 @@ class GameService(
     ): Game {
         val winner = absent.negate()
         val lost =
-            withSeriesScore(
-                game.copy(
-                    currentSide = null,
-                    winnerSide = winner,
-                    status = GameStatus.FORFEIT,
-                    conclusionReason = reason,
-                ),
+            game.copy(
+                currentSide = null,
+                winnerSide = winner,
+                status = GameStatus.FORFEIT,
+                conclusionReason = reason,
             )
 
         cleanUp(lost)
@@ -1461,7 +1455,7 @@ class GameService(
                         // Every round's first moves are on the deadline, not only
                         // the first round's.
                         firstMoveDeadline = firstMoveDeadlineFrom(processedGame.lobby, System.currentTimeMillis()),
-                    ).let { withSeriesScore(it) }
+                    )
             } else {
                 processedGame
             }
@@ -1549,12 +1543,37 @@ class GameService(
         // save wrote. A save that rolls back writes nothing.
         if (saved.lobby.timeLimit == GameTimeLimit.LIMITED) afterCommit { armClock(saved) }
         syncCurrentRound(saved)
+
+        val score = seriesScoreOf(saved)
+
         creditReferrals(saved)
         creditTrophies(saved)
         creditTournament(saved)
         publishGameConcluded(saved)
 
-        return gameMapper.mapToStompDto(saved)
+        return gameMapper.mapToStompDto(saved.copy(whitePlayerScore = score.white, blackPlayerScore = score.black))
+    }
+
+    /**
+     * The series score [game]'s frame carries: the row's once this save is
+     * written, never the copy's (EG-549). A copy carries the score its command
+     * read, and a fair-play verdict may have recounted it since.
+     *
+     * Recounted first, from the rounds, by a save that can change what it
+     * counts: one off the board -- the save that decides a round, and every
+     * later save of a finished one, which puts a stale count right -- and the
+     * rematch's, which opens the next round and swaps the seats the score is
+     * read by. Under the row's lock, taken before the recount: this save's
+     * write holds it already when it changed the row, and a verdict waits for
+     * it, or this save waited for the verdict.
+     */
+    private fun seriesScoreOf(game: Game): SeriesScoreCounters {
+        if (!game.status.isInProgress || game.status == GameStatus.START) {
+            gameRepository.lockRow(game.id)
+            gameRepository.recountSeriesScore(game.id, GameStatus.FINISHED)
+        }
+
+        return gameRepository.findSeriesScore(game.id)
     }
 
     /**
@@ -2017,8 +2036,7 @@ class GameService(
                 conclusionReason = GameConclusionReason.CHECKMATE,
                 currentSide = null,
                 winnerSide = side,
-            ).let { withSeriesScore(it) }
-            .also { cleanUp(it) }
+            ).also { cleanUp(it) }
             .let { settleRating(it) }
 
     /**
@@ -2061,8 +2079,7 @@ class GameService(
                 winnerSide = null,
                 concludedBy = proposedBy,
                 conclusionReason = reason,
-            ).let { withSeriesScore(it) }
-            .also { cleanUp(it) }
+            ).also { cleanUp(it) }
             .let { settleRating(it) }
 
     private fun draw(
@@ -2257,33 +2274,8 @@ class GameService(
                 conclusionReason = GameConclusionReason.RESIGNATION,
                 winnerSide = winner,
                 concludedBy = user.nickname,
-            ).let { withSeriesScore(it) }
-            .also { cleanUp(it) }
+            ).also { cleanUp(it) }
             .let { settleRating(it) }
-    }
-
-    /**
-     * [game] with its series score recounted from its rounds (EG-445) — never
-     * added to: `whitePlayerScore`/`blackPlayerScore` are the frame's copy of
-     * [SeriesScore], the wins of whoever sits white and black now. The round
-     * being decided counts as [game] has it, the earlier ones as their rows
-     * do, a verdict's annulment included. Called wherever a round's result is
-     * decided; a fair-play verdict recounts through [RoundAnnulmentService].
-     */
-    private fun withSeriesScore(game: Game): Game {
-        val earlier =
-            gameRoundRepository
-                .findAllByGameIdOrderByNumberAsc(game.id)
-                .filter { it.number != game.currentRoundNumber }
-                .map { it.outcome }
-        val now = game.seats
-        val current = RoundOutcome(game.status, game.winnerSide, now.whitePlayerId, now.blackPlayerId, isAnnulled = false)
-        val wins = SeriesScore.winsByPlayer(earlier + current)
-
-        return game.copy(
-            whitePlayerScore = now.whitePlayerId?.let { wins[it] } ?: 0,
-            blackPlayerScore = now.blackPlayerId?.let { wins[it] } ?: 0,
-        )
     }
 
     /**

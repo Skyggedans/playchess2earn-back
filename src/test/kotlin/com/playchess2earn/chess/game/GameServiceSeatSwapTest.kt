@@ -172,7 +172,7 @@ class GameServiceSeatSwapTest {
     @GameRule("GR-ROUND-11")
     fun `a rematch swaps the seats, and the player who sat black moves first`() {
         val before = System.currentTimeMillis()
-        val board = finished().copy(whitePlayerScore = 1, blackPlayerScore = 0)
+        val board = finished()
 
         // Alice won round 1 as white.
         rounds(played(board, 1, GameSide.WHITE, white = alice, black = bob))
@@ -189,9 +189,9 @@ class GameServiceSeatSwapTest {
         assertThat(round2.firstMoveDeadline?.time).isBetween(before + 30_000, System.currentTimeMillis() + 30_000)
         assertThat(round2.whitePlayerTime).isEqualTo(180_000)
         assertThat(round2.blackPlayerTime).isEqualTo(180_000)
-        // Her win goes with her: it is black's number now.
-        assertThat(round2.whitePlayerScore).isEqualTo(0)
-        assertThat(round2.blackPlayerScore).isEqualTo(1)
+        // Her win goes with her, black's number now: the save that opens the
+        // round recounts the row's score for the new seats (EG-549) --
+        // GameServiceSeriesScoreTest, against Postgres.
     }
 
     @Test
@@ -215,47 +215,18 @@ class GameServiceSeatSwapTest {
     }
 
     @Test
-    fun `each player's wins go with them into the other seat`() {
-        // Alice won round 1 as white: 1 – 0 on the board. In round 2 she sits
-        // black, and the board reads 0 – 1.
-        val board = finished().copy(whitePlayerScore = 1, blackPlayerScore = 0)
-
-        rounds(played(board, 1, GameSide.WHITE, white = alice, black = bob))
-
-        val round2 = service.rematch(confirm(), bob, board)
-
-        assertThat(round2.whitePlayerScore).isEqualTo(0)
-        assertThat(round2.blackPlayerScore).isEqualTo(1)
-    }
-
-    @Test
     fun `a swapped game keeps every player's own numbers with them`() {
         val swapped =
             finished()
-                .copy(whitePlayerScore = 1, blackPlayerScore = 0, whiteRatingDelta = 8, blackRatingDelta = -8)
+                .copy(whiteRatingDelta = 8, blackRatingDelta = -8)
                 .withSeatsSwapped()
 
         assertThat(swapped.lobby.whitePlayer).isEqualTo(bob)
         assertThat(swapped.lobby.blackPlayer).isEqualTo(alice)
         assertThat(swapped.whitePlayerNickname).isEqualTo("bob")
         assertThat(swapped.blackPlayerNickname).isEqualTo("alice")
-        assertThat(swapped.whitePlayerScore).isEqualTo(0)
-        assertThat(swapped.blackPlayerScore).isEqualTo(1)
         assertThat(swapped.whiteRatingDelta).isEqualTo(-8)
         assertThat(swapped.blackRatingDelta).isEqualTo(8)
-    }
-
-    @Test
-    fun `the score the next round opens with is recounted from the rounds`() {
-        // Counters a release before EG-445 left off: the rounds are the record.
-        val board = finished().copy(whitePlayerScore = 5, blackPlayerScore = 3)
-
-        rounds(played(board, 1, GameSide.WHITE, white = alice, black = bob))
-
-        val round2 = service.rematch(confirm(), bob, board)
-
-        assertThat(round2.whitePlayerScore).isEqualTo(0)
-        assertThat(round2.blackPlayerScore).isEqualTo(1)
     }
 
     @Test

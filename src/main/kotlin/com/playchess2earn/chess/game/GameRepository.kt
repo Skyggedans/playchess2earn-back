@@ -8,6 +8,8 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.util.Date
 
@@ -290,9 +292,9 @@ interface GameRepository : JpaRepository<Game, String> {
      * every move, and bumping would refuse the next command a player computed
      * before it landed. The columns these set are all self-healing (a duration
      * is recomputed on every terminal save, an evaluation is superseded by the
-     * next move and re-read fresh, series counters are recounted whenever a
-     * round is decided), so last-writer-wins on them is acceptable where it
-     * would not be on the board.
+     * next move and re-read fresh), so last-writer-wins on them is acceptable
+     * where it would not be on the board. The series score is not left to the
+     * last writer: [recountSeriesScore] counts it under the row's lock.
      */
     @IgnorableReturnValue
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -396,18 +398,70 @@ interface GameRepository : JpaRepository<Game, String> {
     fun clearEvaluation(id: String): Int
 
     /**
-     * Sets only the series counters of one game — the recount a fair-play
-     * verdict or its overturn causes (`RoundAnnulmentService`); see
-     * [updateDurationMs] for why targeted.
+     * Holds one game's row until the caller's transaction ends: a lock and
+     * nothing else, the one a write of the row takes (`for no key update`).
+     * Taken before [recountSeriesScore], always: by a fair-play verdict or its
+     * overturn before it reads or marks a round, and by a save that recounts,
+     * which holds the row already when its write changed it (EG-549). Its id,
+     * or null when there is no such game.
      */
     @IgnorableReturnValue
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update Game g set g.whitePlayerScore = :white, g.blackPlayerScore = :black where g.id = :id")
-    fun updateSeriesScore(
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(nativeQuery = true, value = "select id from games where id = :id for no key update")
+    fun lockRow(id: String): String?
+
+    /**
+     * Writes one game's series score, counted from its rounds by this
+     * statement (EG-549): for each seat, the rounds won by the player sitting
+     * there now -- `SeriesScore.winsByPlayer` in SQL, and pinned to it by
+     * `SeriesScoreRecountTest`. A round is a win for the player who won it, by
+     * its own seats (EG-501; a row without them, by the game's), once it has
+     * reached one of [finished] and while no fair-play verdict has taken it out
+     * (`annulledByCaseId`); a draw is nobody's.
+     *
+     * Only after [lockRow], in the same transaction. A statement counts the
+     * rounds as they were committed when it began, so one that had to wait
+     * for the row would write a count without the round, or the verdict, it
+     * waited for. Started holding the row, it counts every round decided and
+     * every verdict committed before, and nothing it counts can change until
+     * the transaction ends: a round is decided, and a verdict marks one, only
+     * by a transaction that holds the row.
+     *
+     * Flushes, so the round the caller's own save wrote is counted; does not
+     * clear, as it sets only columns [Game] cannot update.
+     */
+    @IgnorableReturnValue
+    @Modifying(flushAutomatically = true)
+    @Query(
+        """
+        update Game g
+        set g.whitePlayerScore = (
+                select cast(count(r) as Integer) from GameRound r, LobbyGame l
+                where l.id = g.id and r.gameId = g.id and r.status in :finished and r.annulledByCaseId is null
+                  and ((r.winnerSide = com.playchess2earn.chess.game.GameSide.WHITE
+                          and coalesce(r.whitePlayerId, l.whitePlayer.id) = l.whitePlayer.id)
+                    or (r.winnerSide = com.playchess2earn.chess.game.GameSide.BLACK
+                          and coalesce(r.blackPlayerId, l.blackPlayer.id) = l.whitePlayer.id))
+            ),
+            g.blackPlayerScore = (
+                select cast(count(r) as Integer) from GameRound r, LobbyGame l
+                where l.id = g.id and r.gameId = g.id and r.status in :finished and r.annulledByCaseId is null
+                  and ((r.winnerSide = com.playchess2earn.chess.game.GameSide.WHITE
+                          and coalesce(r.whitePlayerId, l.whitePlayer.id) = l.blackPlayer.id)
+                    or (r.winnerSide = com.playchess2earn.chess.game.GameSide.BLACK
+                          and coalesce(r.blackPlayerId, l.blackPlayer.id) = l.blackPlayer.id))
+            )
+        where g.id = :id
+        """,
+    )
+    fun recountSeriesScore(
         id: String,
-        white: Int,
-        black: Int,
+        finished: Collection<GameStatus>,
     ): Int
+
+    /** The series score as the row holds it now: what a save's frame carries (EG-549). */
+    @Query("select new com.playchess2earn.chess.game.SeriesScoreCounters(g.whitePlayerScore, g.blackPlayerScore) from Game g where g.id = :id")
+    fun findSeriesScore(id: String): SeriesScoreCounters
 
     /** Games with one of [statuses] that involve any of [userIds] as a player. */
     @Query(

@@ -313,12 +313,56 @@ class GameAggregateWriteBoundaryTest {
                 .mapNotNull { it.getAnnotation(Query::class.java)?.value }
 
         assertThat(readOnly).contains("evaluationCp", "evaluationMate", "evaluationDepth", "evaluationBestMove", "evaluationEngine")
+        assertThat(readOnly).contains(*SERIES_SCORE)
         assertThat(readOnly.filterNot { column -> updates.any { "g.$column =" in it } })
             .`as`("games columns not updatable through Game that no targeted update writes")
             .isEmpty()
     }
 
+    /**
+     * The series score is the rounds' (EG-445), and is counted where it is
+     * written (EG-549). A command's copy carries the score it read; merged back
+     * whole, it put that score back over a fair-play verdict's recount, and a
+     * recount from rounds read before a round was decided wrote a score
+     * without it. So the two columns are not updatable through `Game` (above),
+     * the one update that writes them counts the rounds in the statement, and
+     * whoever calls it holds the row first ([GameRepository.lockRow]): a
+     * recount that waited for the row would count the rounds as they were
+     * before the write it waited for.
+     */
+    @Test
+    fun `the series score is written only by its recount from the rounds, under the row's lock`() {
+        val writers =
+            GameRepository::class.java.methods
+                .filter { it.isAnnotationPresent(Modifying::class.java) }
+                .filter { method ->
+                    val query = method.getAnnotation(Query::class.java)?.value.orEmpty()
+
+                    SERIES_SCORE.any { "g.$it =" in query }
+                }
+
+        assertThat(writers.map { it.name }).containsExactly("recountSeriesScore")
+        assertThat(writers.single().getAnnotation(Query::class.java).value).contains("from GameRound r")
+
+        val recounters =
+            production.filter { type ->
+                type.methodCallsFromSelf.any { it.targetOwner.name == GameRepository::class.java.name && it.name == "recountSeriesScore" }
+            }
+
+        // Not vacuous: the save and the verdict both recount.
+        assertThat(recounters.map { it.name }).contains(GameService::class.java.name, RoundAnnulmentService::class.java.name)
+
+        recounters.forEach { type ->
+            assertThat(type.methodCallsFromSelf.filter { it.targetOwner.name == GameRepository::class.java.name }.map { it.name })
+                .`as`("${type.simpleName} recounts the series score, so it takes the row's lock")
+                .contains("lockRow")
+        }
+    }
+
     private companion object {
+        /** The series score's two columns on `Game`. */
+        val SERIES_SCORE = arrayOf("whitePlayerScore", "blackPlayerScore")
+
         /** A call of a GameRound setter whose column the entity does update. */
         val setsAnUpdatableRoundColumn: DescribedPredicate<JavaMethodCall> =
             DescribedPredicate.describe("set a column GameRound updates") { call ->
@@ -329,10 +373,10 @@ class GameAggregateWriteBoundaryTest {
                         ?.updatable != false
             }
 
-        /** The columns an `update Game g set … where …` query sets. */
+        /** The columns an `update Game g set … where …` query sets; a subquery in its `set` has a `where` of its own. */
         fun setColumns(query: String): Set<String> =
             Regex("\\bg\\.(\\w+)\\s*=")
-                .findAll(query.substringAfter(" set ").substringBefore(" where "))
+                .findAll(query.substringAfter(" set ").substringBeforeLast(" where "))
                 .map { it.groupValues[1] }
                 .toSet()
 

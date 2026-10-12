@@ -90,7 +90,7 @@ class GameVersionRepositoryTest : PostgresRepositoryTest() {
 
         // Round trip 2: a copy of a MOVED row still writes. This is the line that
         // fails if copy() forgets the version (it would carry 0 against a row at 1).
-        entityManager.merge(once.copy(whitePlayerScore = 1))
+        entityManager.merge(once.copy(halfMoves = 1))
         entityManager.flush()
         entityManager.clear()
 
@@ -102,8 +102,8 @@ class GameVersionRepositoryTest : PostgresRepositoryTest() {
         val loaded = entityManager.find(Game::class.java, "m1")
         // Both copies taken BEFORE the first merge: the merge writes onto the
         // loaded instance itself, so a copy taken afterwards would be current.
-        val first = loaded.copy(whitePlayerScore = 1)
-        val stale = loaded.copy(blackPlayerScore = 1)
+        val first = loaded.copy(halfMoves = 1)
+        val stale = loaded.copy(fullMoves = 1)
 
         entityManager.merge(first)
         entityManager.flush()

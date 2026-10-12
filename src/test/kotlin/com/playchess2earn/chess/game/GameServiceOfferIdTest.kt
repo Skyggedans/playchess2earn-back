@@ -57,7 +57,11 @@ class GameServiceOfferIdTest {
             entityManager = entityManager,
             gameMapper = gameMapper,
             gameMoveMapper = mock(GameMoveMapper::class.java),
-            gameRepository = mock(GameRepository::class.java),
+            gameRepository =
+                mock(GameRepository::class.java).also {
+                    // The row's series score, which every save frames (EG-549).
+                    given(it.findSeriesScore(anyString())).willReturn(SeriesScoreCounters(0, 0))
+                },
             gamePresenceService = mock(GamePresenceService::class.java),
             gameRoundRepository = mock(GameRoundRepository::class.java),
             lichessMapper = object : LichessMapper() {},

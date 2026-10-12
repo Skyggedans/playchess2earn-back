@@ -210,16 +210,16 @@ val Game.seats: RoundSeats
 /**
  * This game with its two players in each other's seats, as every rematch
  * leaves it (EG-501). What is a player's goes with them: the lobby's seat, the
- * nickname, the series score and the match's rating change so far. The clocks
- * and the side to move are the new round's to set.
+ * nickname and the match's rating change so far. The series score goes with
+ * them too, but not by this copy: the save that opens the round recounts it
+ * for the seats it writes (EG-549). The clocks and the side to move are the
+ * new round's to set.
  */
 fun Game.withSeatsSwapped(): Game =
     copy(
         lobby = lobby.copy(whitePlayer = lobby.blackPlayer, blackPlayer = lobby.whitePlayer),
         whitePlayerNickname = blackPlayerNickname,
         blackPlayerNickname = whitePlayerNickname,
-        whitePlayerScore = blackPlayerScore,
-        blackPlayerScore = whitePlayerScore,
         whiteRatingDelta = blackRatingDelta,
         blackRatingDelta = whiteRatingDelta,
     )

@@ -22,12 +22,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * so an overturn lifts exactly its own. After either, the game's cached frame
  * goes and a fresh one is published once the verdict commits: the game may be
  * over, and no other save would ever bring the score up to date.
+ *
+ * Either holds the game's row from before it reads a round until the verdict
+ * commits, and recounts the score from the rounds in SQL (EG-549). A round
+ * decided before the lock was granted is in the recount; a command that read
+ * the game earlier waits for the verdict and writes no score of its own -- the
+ * counters are not updatable through `Game`. This is the verdict's last lock:
+ * the refund before it restores a rating under the player's row lock, which a
+ * game's own settlement also takes before its save locks the game's row.
  */
 @Service
 class RoundAnnulmentService(
     private val gameRepository: GameRepository,
     private val gameRoundRepository: GameRoundRepository,
-    private val headToHeadRepository: HeadToHeadRepository,
     private val cacheManager: CacheManager,
     @param:Lazy private val gameService: GameService,
 ) {
@@ -47,6 +54,8 @@ class RoundAnnulmentService(
         roundNumber: Int,
         accusedNickname: String,
     ): Boolean {
+        if (gameRepository.lockRow(gameId) == null) return false
+
         val round = gameRoundRepository.findByGameIdAndNumber(gameId, roundNumber) ?: return false
 
         if (round.annulledByCaseId != null) return false
@@ -60,8 +69,8 @@ class RoundAnnulmentService(
         // saved whole, the round read above went back as it was read, over the
         // seats a rematch had given it since; and of two verdicts crossing,
         // both passed the check above and the later mark won. The loaded round
-        // is told too, for the recount below — the column is not updatable
-        // through the entity, so that writes nothing.
+        // is told too, for whatever reads it later in this transaction — the
+        // column is not updatable through the entity, so that writes nothing.
         if (gameRoundRepository.markAnnulled(caseId, gameId, roundNumber) == 0) return false
 
         round.annulledByCaseId = caseId
@@ -80,14 +89,20 @@ class RoundAnnulmentService(
 
         if (rounds.isEmpty()) return emptyList()
 
-        // As the mark went in, by a targeted update, and the loaded rounds told.
+        val restored = rounds.map { GameRoundId(it.game.id, it.number) }
+        val gameIds = restored.map { it.gameId }.distinct().sorted()
+
+        // The games' rows first, in id order, as a verdict takes its one.
+        gameIds.forEach { gameRepository.lockRow(it) }
+
+        // As the mark went in, by a targeted update, and the loaded rounds
+        // told: a verdict still standing on one of them reads it next, to put
+        // its own mark back.
         val _ = gameRoundRepository.liftAnnulment(caseId)
 
         rounds.forEach { it.annulledByCaseId = null }
 
-        val restored = rounds.map { GameRoundId(it.game.id, it.number) }
-
-        restored.map { it.gameId }.distinct().forEach { gameId ->
+        gameIds.forEach { gameId ->
             log.info("Fair-play case {} overturned: its rounds of game {} count again", caseId, gameId)
 
             rescore(gameId)
@@ -97,18 +112,12 @@ class RoundAnnulmentService(
     }
 
     /**
-     * Recounts the series score of [gameId] onto the seats it has now, drops
-     * its cached frame, and republishes once the verdict has committed.
+     * Recounts the series score of [gameId], whose row the caller holds, from
+     * its rounds onto the seats it has now, drops its cached frame, and
+     * republishes once the verdict has committed.
      */
     private fun rescore(gameId: String) {
-        val seats = headToHeadRepository.findSeats(gameId) ?: return
-        val wins = SeriesScore.winsByPlayer(gameRoundRepository.findAllByGameIdOrderByNumberAsc(gameId).map { it.outcome })
-
-        gameRepository.updateSeriesScore(
-            gameId,
-            white = seats.whitePlayerId?.let { wins[it] } ?: 0,
-            black = seats.blackPlayerId?.let { wins[it] } ?: 0,
-        )
+        gameRepository.recountSeriesScore(gameId, GameStatus.FINISHED)
         cacheManager.getCache(CACHE_GAMES)?.evict(gameId)
 
         afterCommit { gameService.publishGameState(gameId) }

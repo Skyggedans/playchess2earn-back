@@ -650,8 +650,9 @@ class TribunalService(
         }
 
         // A round the cheat won counts for nobody (EG-445) — whether or not the
-        // accused still has an account to sentence. Last: the recount it causes
-        // clears the persistence context.
+        // accused still has an account to sentence. Last: it holds the game's
+        // row until the verdict commits (EG-549), and takes it after the
+        // players' rows the refund locked, in the order a game's settlement does.
         if (verdict == Verdict.GUILTY) annulWonRound(case)
 
         if (accusedUserId != null) {

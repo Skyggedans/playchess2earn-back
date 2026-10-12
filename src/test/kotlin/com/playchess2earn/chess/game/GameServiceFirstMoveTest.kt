@@ -64,7 +64,11 @@ class GameServiceFirstMoveTest {
     private val cacheManager = mock(CacheManager::class.java)
     private val entityManager = mock(EntityManager::class.java)
     private val gameMapper = mock(GameMapper::class.java)
-    private val gameRepository = mock(GameRepository::class.java)
+    private val gameRepository =
+        mock(GameRepository::class.java).also {
+            // The row's series score, which every save frames (EG-549).
+            given(it.findSeriesScore(anyString())).willReturn(SeriesScoreCounters(0, 0))
+        }
     private val moneyService = mock(MoneyService::class.java)
     private val ratingService = mock(RatingService::class.java)
     private val reputationPort = mock(ReputationPort::class.java)
@@ -214,8 +218,6 @@ class GameServiceFirstMoveTest {
         assertThat(voided.conclusionReason).isEqualTo(GameConclusionReason.NO_FIRST_MOVE)
         assertThat(voided.concludedBy).isEqualTo("alice")
         assertThat(voided.winnerSide).isNull()
-        assertThat(voided.whitePlayerScore).isZero()
-        assertThat(voided.blackPlayerScore).isZero()
         // Both stakes back, the penalty off the one who did not move, and
         // nothing rated.
         verify(moneyService).cancelReserve(GAME)
@@ -271,7 +273,6 @@ class GameServiceFirstMoveTest {
         assertThat(lost.conclusionReason).isEqualTo(GameConclusionReason.NO_FIRST_MOVE)
         // A forfeit names nobody, as on a disconnect: the winner says who lost.
         assertThat(lost.concludedBy).isNull()
-        assertThat(lost.blackPlayerScore).isEqualTo(1)
         // No void and no cancel penalty: the arena scores the pairing. Nothing
         // was played, so nothing is rated either.
         verify(moneyService, never()).cancelReserve(anyString())

@@ -14,6 +14,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
@@ -33,7 +34,11 @@ import java.util.Optional
  * analysis, a PGN — reads them there.
  */
 class GameServiceRoundSeatsTest {
-    private val gameRepository = mock(GameRepository::class.java)
+    private val gameRepository =
+        mock(GameRepository::class.java).also {
+            // The row's series score, which every save frames (EG-549).
+            given(it.findSeriesScore(anyString())).willReturn(SeriesScoreCounters(0, 0))
+        }
     private val gameRoundRepository = mock(GameRoundRepository::class.java)
     private val gameMapper =
         mock(GameMapper::class.java).also {
