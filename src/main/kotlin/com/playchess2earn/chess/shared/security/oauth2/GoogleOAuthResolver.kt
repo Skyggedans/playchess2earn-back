@@ -13,6 +13,19 @@ import org.springframework.stereotype.Component
 import java.util.Base64
 
 
+/**
+ * Spring's authorization request for Google, with the place the sign-in must
+ * return to written into its `state`: the device's name, or the app's own
+ * redirect_uri behind [DYNAMIC_PREFIX]. The success and failure handlers read
+ * it back from the callback through [OAuth2RedirectTargetResolver], so even a
+ * callback whose request is gone is sent home with its error.
+ *
+ * The target rides behind Spring's random state, after [TARGET_SEPARATOR],
+ * never instead of it (EG-521). A state that is only `web` is the same for
+ * every web sign-in, so an attacker's callback would match the request of a
+ * victim whose own sign-in is under way, and sign the victim in as the
+ * attacker.
+ */
 @Component
 class GoogleOAuthResolver(
     private val deviceAuthProps: DeviceAuthProperties,
@@ -53,19 +66,30 @@ class GoogleOAuthResolver(
             redirectUri != null -> {
                 if (!deviceAuthProps.isAllowedRedirectUri(redirectUri))
                     throw ApiException(HttpStatus.BAD_REQUEST, "redirect_uri not allowed")
-                authRequest.state(DYNAMIC_PREFIX + Base64.getUrlEncoder().encodeToString(redirectUri.toByteArray()))
+                authRequest.state(withTarget(base, DYNAMIC_PREFIX + Base64.getUrlEncoder().encodeToString(redirectUri.toByteArray())))
             }
             device != null -> {
                 if (deviceAuthProps.getRedirectUri(device) == null)
                     throw ApiException(HttpStatus.NOT_FOUND, "Device not found")
-                authRequest.state(device)
+                authRequest.state(withTarget(base, device))
             }
         }
 
         return authRequest.build()
     }
 
+    private fun withTarget(
+        base: OAuth2AuthorizationRequest,
+        target: String,
+    ): String = base.state + TARGET_SEPARATOR + target
+
     companion object {
         const val DYNAMIC_PREFIX = "dynamic:"
+
+        /**
+         * Between the random part of the state and the target. Spring's state
+         * is URL-safe Base64, which has no dot.
+         */
+        const val TARGET_SEPARATOR = "."
     }
 }

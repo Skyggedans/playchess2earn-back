@@ -7,7 +7,9 @@ import java.util.Base64
 
 /**
  * Turns the OAuth `state` minted by [GoogleOAuthResolver] back into the
- * endpoint the popup must return to.
+ * endpoint the popup must return to. The target is what follows the random
+ * part and its [GoogleOAuthResolver.TARGET_SEPARATOR]; a state without one is
+ * read whole, as states were before EG-521.
  *
  * One place for both the success and the failure handler, so the two cannot
  * drift: a refusal must go exactly where a success would have gone, and never
@@ -26,7 +28,7 @@ class OAuth2RedirectTargetResolver(
     private val deviceAuthProps: DeviceAuthProperties,
 ) {
     fun resolve(state: String?): String? {
-        val key = state ?: ""
+        val key = (state ?: "").substringAfter(GoogleOAuthResolver.TARGET_SEPARATOR)
 
         if (!key.startsWith(GoogleOAuthResolver.DYNAMIC_PREFIX)) {
             return deviceAuthProps.getRedirectUri(key)?.endpoint

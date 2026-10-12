@@ -168,8 +168,8 @@ class RedisOAuth2AuthorizationRequestRepositoryTest : RedisTest() {
     }
 
     /**
-     * The state is not random here: [GoogleOAuthResolver] replaces it with
-     * the device's name, so every web sign-in in production carries `web`.
+     * The state is not the browser's. Before EG-521 [GoogleOAuthResolver]
+     * replaced it with the device's name, so every web sign-in carried `web`.
      */
     @Test
     fun `two browsers signing in at once with the same state each get their own request`() {

@@ -28,10 +28,11 @@ import java.util.HexFormat
  * the first leg sets a random flow id in [BINDING_COOKIE], and the request is
  * stored under a hash of that id and the state. A callback without the
  * cookie, or with another browser's, names a key that holds nothing, so it can
- * neither finish a sign-in nor spend somebody else's: login CSRF stays closed.
- * The state alone cannot be the key. [GoogleOAuthResolver] replaces Spring's
- * random state with the device's name or the app's redirect_uri, so every
- * web sign-in carries `web`.
+ * neither finish a sign-in nor spend somebody else's. The state, random again
+ * (see [GoogleOAuthResolver]), names the one sign-in, so a callback carrying
+ * another sign-in's state finds nothing even in a browser with a sign-in of
+ * its own under way: login CSRF stays closed. The key takes both, and never
+ * the state alone, which before EG-521 was `web` for every web sign-in.
  *
  * SameSite=Lax, not Strict: Google's redirect back is a top-level navigation
  * from another site, in a popup too, and Lax cookies travel on it. The path
