@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /** A shared value and everybody who used it. */
 private data class SharedValue(
@@ -34,10 +35,12 @@ data class WeightedLink(
  * this goes wrong:
  *
  * **Degree filtering, on lifetime counts.** An exchange hot wallet is the
- * funding source for thousands of unrelated customers. Without a ceiling the
- * first scan links half the platform into one component. Lifetime rather than
- * windowed, because an address that looked personal in January and is plainly a
- * service by June has to invalidate the January edge too.
+ * funding source for thousands of unrelated customers, and a carrier's NAT is
+ * the sign-in address of thousands more. Without a ceiling the first scan links
+ * half the platform into one component. Lifetime rather than windowed, because
+ * an address that looked personal in January and is plainly a service by June
+ * has to invalidate the January edge too. Over the ceiling no pair is written
+ * at all (EG-543): N accounts would make N(N−1)/2 of them.
  *
  * **Noisy-OR rather than a sum.** Four weak edges must not add up to a strong
  * one; a household and a university campus would both clear a summed floor.
@@ -67,8 +70,12 @@ class AccountLinkGraphService(
     fun rebuild(): Int {
         if (!antiCheat.enabled || !properties.enabled) return 0
 
+        val scanAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val shared = collectSharedValues()
-        val edges = shared.flatMap { emitEdges(it) }
+        val edges = shared.flatMap { emitEdges(it, scanAt) }
+
+        infrastructureRepository.unmarkUnseenSince(scanAt)
+
         val combined = combine(edges)
         val clusters = cluster(combined)
 
@@ -154,20 +161,26 @@ class AccountLinkGraphService(
 
     // --- edges --------------------------------------------------------------
 
-    private fun emitEdges(shared: SharedValue): List<AccountLink> {
+    private fun emitEdges(
+        shared: SharedValue,
+        scanAt: Instant,
+    ): List<AccountLink> {
         val degree = shared.userIds.size
         val isInfrastructure = isOverDegree(shared, degree)
 
         recordAddress(shared, degree, isInfrastructure)
 
+        if (isInfrastructure) {
+            markInfrastructure(shared, degree, scanAt)
+
+            return emptyList()
+        }
+
         val ids = shared.userIds.sorted()
 
-        return ids.indices
-            .flatMap { i ->
-                (i + 1 until ids.size).map { j ->
-                    persistEdge(shared, ids[i], ids[j], degree, isInfrastructure)
-                }
-            }.filterNot { it.suppressed }
+        return ids.indices.flatMap { i ->
+            (i + 1 until ids.size).map { j -> persistEdge(shared, ids[i], ids[j], degree) }
+        }
     }
 
     private fun isOverDegree(
@@ -177,6 +190,8 @@ class AccountLinkGraphService(
         when (shared.source) {
             AccountLinkSource.WITHDRAWAL_TO_ADDRESS -> degree > properties.link.maxDegreeToAddress
             AccountLinkSource.DEPOSIT_FROM_ADDRESS -> degree > properties.link.maxDegreeFromAddress
+            AccountLinkSource.SESSION_IP_UA -> degree > properties.link.maxDegreeSessionIpUa
+            AccountLinkSource.SESSION_IP -> degree > properties.link.maxDegreeSessionIp
             else -> false
         }
 
@@ -218,12 +233,40 @@ class AccountLinkGraphService(
         addressRepository.save(row)
     }
 
+    /**
+     * A value over its cap gets no pairs at all (EG-543). N accounts behind one
+     * NAT would make N(N−1)/2 of them, every one suppressed, and 1194 on the
+     * EG-503 stand's gateway made 712k per source. Instead the pairs written
+     * while the value was still under its cap are put down in one statement,
+     * and a sign-in value leaves one row saying why; an address has its own
+     * already ([recordAddress]).
+     */
+    private fun markInfrastructure(
+        shared: SharedValue,
+        degree: Int,
+        scanAt: Instant,
+    ) {
+        if (shared.network == null) {
+            infrastructureRepository.mark(shared.source.name, shared.value, degree, scanAt)
+        }
+
+        val suppressed =
+            linkRepository.suppressAll(shared.source.name, shared.value, degree, evidenceFor(shared, degree))
+
+        if (suppressed > 0) {
+            log.info(
+                "Account-link graph: {} pair(s) on one {} value suppressed as infrastructure",
+                suppressed,
+                shared.source,
+            )
+        }
+    }
+
     private fun persistEdge(
         shared: SharedValue,
         a: Long,
         b: Long,
         degree: Int,
-        isInfrastructure: Boolean,
     ): AccountLink {
         val now = Instant.now()
 
@@ -241,9 +284,9 @@ class AccountLinkGraphService(
 
         link.weight = weightOf(shared.source)
         link.detailDegree = degree
-        // Re-evaluated every scan rather than written once: this is what makes a
-        // link disappear when the value it rests on turns out to be a service.
-        link.suppressed = isInfrastructure
+        // Re-evaluated every scan rather than written once: a value back under
+        // its cap links again, and one over it is put down by [markInfrastructure].
+        link.suppressed = false
         link.lastSeenAt = now
         link.evidence = evidenceFor(shared, degree)
 

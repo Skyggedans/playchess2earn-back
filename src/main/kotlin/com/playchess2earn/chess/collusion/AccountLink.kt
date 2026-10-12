@@ -12,6 +12,8 @@ import jakarta.persistence.Index
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 
 /**
@@ -136,6 +138,28 @@ interface AccountLinkRepository : JpaRepository<AccountLink, Long> {
     ): AccountLink?
 
     fun findAllBySuppressedFalse(): List<AccountLink>
+
+    /**
+     * Suppresses every live pair resting on one value, in one statement: what a
+     * scan does once that value has turned out to be infrastructure (EG-543).
+     *
+     * Returns how many pairs it put down.
+     */
+    @Modifying
+    @Query(
+        value = """
+        update account_links
+        set suppressed = true, detail_degree = :degree, evidence = :evidence, updated_at = now()
+        where source = :source and detail_value = :detailValue and not suppressed
+        """,
+        nativeQuery = true,
+    )
+    fun suppressAll(
+        source: String,
+        detailValue: String,
+        degree: Int,
+        evidence: String,
+    ): Int
 
     fun findAllByUserAIdOrUserBId(
         userAId: Long,

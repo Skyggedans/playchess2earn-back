@@ -11,6 +11,8 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import java.time.Instant
 
 /**
@@ -52,4 +54,33 @@ class AccountLinkInfrastructure(
     var lastSeenAt: Instant? = null,
 ) : AbstractEntity()
 
-interface AccountLinkInfrastructureRepository : JpaRepository<AccountLinkInfrastructure, Long>
+interface AccountLinkInfrastructureRepository : JpaRepository<AccountLinkInfrastructure, Long> {
+    /**
+     * Marks [detailValue] as infrastructure, or renews the mark.
+     *
+     * An upsert, so a value marked by every scan keeps one row and the time it
+     * was first seen over the cap.
+     */
+    @Modifying
+    @Query(
+        value = """
+        insert into account_link_infrastructure
+            (source, detail_value, degree, first_seen_at, last_seen_at, created_at, updated_at)
+        values (:source, :detailValue, :degree, :seenAt, :seenAt, :seenAt, :seenAt)
+        on conflict (source, detail_value) do update
+        set degree = excluded.degree, last_seen_at = excluded.last_seen_at, updated_at = excluded.updated_at
+        """,
+        nativeQuery = true,
+    )
+    fun mark(
+        source: String,
+        detailValue: String,
+        degree: Int,
+        seenAt: Instant,
+    )
+
+    /** Drops the marks a scan did not renew: those values are back under the cap, or gone. */
+    @Modifying
+    @Query(value = "delete from account_link_infrastructure where last_seen_at < :scanAt", nativeQuery = true)
+    fun unmarkUnseenSince(scanAt: Instant)
+}

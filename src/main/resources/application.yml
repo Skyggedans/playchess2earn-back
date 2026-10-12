@@ -723,11 +723,16 @@ collusion:
   #
   # The degree ceilings are not optional. An exchange hot wallet is the funding
   # source for thousands of unrelated customers, and without a ceiling the first
-  # scan links half the platform into a single component.
+  # scan links half the platform into a single component. The same holds for a
+  # sign-in address: everyone behind one office, campus or carrier NAT shares
+  # it. A value over its ceiling gets no pairs at all (EG-543); 1194 accounts on
+  # one address made 712k of them and a scan that ran for over fifteen minutes.
   link:
     floor: ${COLLUSION_LINK_FLOOR:0.60}
     max-degree-to-address: ${COLLUSION_MAX_DEGREE_TO:3}
     max-degree-from-address: ${COLLUSION_MAX_DEGREE_FROM:4}
+    max-degree-session-ip-ua: ${COLLUSION_MAX_DEGREE_SESSION_IP_UA:5}
+    max-degree-session-ip: ${COLLUSION_MAX_DEGREE_SESSION_IP:10}
     max-cluster-size: ${COLLUSION_MAX_CLUSTER:25}
   # Win-trading. `min-throw-z` is a hard gate, not a weight: without a
   # play-quality baseline showing the loser collapsed specifically in these
