@@ -107,6 +107,17 @@ left: the player was playing, a moment too late. Its INFO line reads
 frame built after the flag and before the timeout carries `0` for the clock
 on move, never the time stored on the last ply.
 
+A flag against a side that cannot mate is a draw (EG-533, FIDE 6.9), whichever
+path settles it: `s` = `DRAW`, `cr` = `TIMEOUT_INSUFFICIENT_MATERIAL`, no `w`
+and no `cb`, and the flagged side's clock `0` — the clock that reads 0 is the
+side whose flag fell. "Cannot mate" is scalachess's answer for the variant,
+asked of the saved game's board: a lone king; in standard chess and Chess960
+also a knight against queens only, or bishops against no knight, no pawn and
+no bishop on the other colour; never in crazyhouse, King of the Hill or Racing
+Kings. The flag did fall, so `pc2e_game_timeouts_total` counts it under its
+kind like any other. An older client reads the unknown `cr` as none and shows
+a plain draw.
+
 ## The start position on a snapshot
 
 A full frame served on SUBSCRIBE carries `sf`, the position the round started

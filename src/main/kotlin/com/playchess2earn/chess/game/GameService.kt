@@ -317,19 +317,27 @@ class GameService(
      * came after the flag (EG-516). Both settle it the same way, so a flag
      * ends the round alike whichever finds it first; the row's version lets
      * one of them commit.
+     *
+     * Against a side that cannot mate the flag is a draw (EG-533, FIDE 6.9):
+     * no winner, so both stakes come back and the rating scores it half a
+     * point each, and the series score counts it for nobody. The flag still
+     * fell -- the clock reads 0 and the timeout is counted -- and nobody chose
+     * the draw, so [Game.concludedBy] stays null.
      */
     private fun settleTimeout(
         loaded: Game,
         loser: GameSide,
         timeout: GameTimeout,
     ): SettledTimeout {
+        val drawn = standingSideCannotMate(loaded, loser)
         val game =
             loaded
                 .copy(
                     currentSide = null,
-                    winnerSide = loser.negate(),
-                    status = GameStatus.TIMEOUT,
-                    conclusionReason = GameConclusionReason.TIMEOUT,
+                    winnerSide = if (drawn) null else loser.negate(),
+                    status = if (drawn) GameStatus.DRAW else GameStatus.TIMEOUT,
+                    conclusionReason =
+                        if (drawn) GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL else GameConclusionReason.TIMEOUT,
                 ).let {
                     if (loser == GameSide.WHITE) {
                         it.copy(
@@ -353,6 +361,51 @@ class GameService(
         timeoutMetrics.record(timeout)
 
         return SettledTimeout(game, gameDto)
+    }
+
+    /**
+     * Whether the side whose flag stands, [loser]'s opponent, cannot mate by
+     * any series of legal moves on the saved game's board -- scalachess's
+     * answer for the variant, as lichess gives it (EG-533, owner decision 2):
+     * a lone king; in standard chess and Chess960 also a knight against
+     * queens only, or bishops against no knight, no pawn and no bishop on the
+     * other colour; never in crazyhouse, King of the Hill or Racing Kings.
+     *
+     * The wrapper's `isInsufficientMaterial` is scalachess's
+     * `opponentHasInsufficientMaterial`, its timeout predicate: it asks about
+     * the side NOT to move. Every flag is judged with the flagged side on move
+     * -- the sweep's and a command's loser is the row's side to move, a late
+     * move's is the mover -- so it is asked about the side whose flag stands.
+     * A board with the other side on move would answer the wrong question,
+     * and is judged by the old rule.
+     *
+     * The board is the saved rows', a Chess960 round's from its recorded
+     * start, as a move's is (GR-INTER-20); the cache is never asked. A board
+     * that does not replay is counted ([refuseUnreplayable]) and judged by
+     * the old rule too: refusing would leave the flag unsettled on every tick.
+     */
+    private fun standingSideCannotMate(
+        game: Game,
+        loser: GameSide,
+    ): Boolean {
+        val board =
+            try {
+                boardAfter(game, game.moves.sortedBy { it.number })
+            } catch (e: GameException) {
+                log.warn("Game {} round {}: no board to judge {}'s flag on: {}", game.id, game.currentRoundNumber, loser, e.message)
+
+                return false
+            }
+
+        val onMove = lichessMapper.mapToGameSide(board.currentColor)
+
+        if (onMove != loser) {
+            log.warn("Game {} round {}: {} is on move on the board, so {}'s flag loses", game.id, game.currentRoundNumber, onMove, loser)
+
+            return false
+        }
+
+        return board.isInsufficientMaterial
     }
 
     /** A round [settleTimeout] ended, and the frame its save produced. */

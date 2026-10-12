@@ -261,6 +261,17 @@ class GameServiceTimeoutMaterialTest {
     }
 
     @Test
+    fun `a row whose side to move is not the board's is judged by the old rule`() {
+        // The wrapper answers for the side not to move on its board. The row
+        // says black is on move, the board white: asked, it would answer for
+        // black -- the flagged side, a lone king -- and draw a lost flag.
+        sweep(board(TimeoutMaterialGame.LONE_BLACK_KING).copy(currentSide = GameSide.BLACK))
+
+        assertThat(savedGame().status).isEqualTo(GameStatus.TIMEOUT)
+        assertThat(savedGame().winnerSide).isEqualTo(GameSide.WHITE)
+    }
+
+    @Test
     fun `a flag drawn for want of material is still counted as a flag`() {
         sweep(board(TimeoutMaterialGame.LONE_BLACK_KING))
 
@@ -284,6 +295,7 @@ class GameServiceTimeoutMaterialTest {
         assertThat(savedGame().status).isEqualTo(GameStatus.DRAW)
         assertThat(savedGame().conclusionReason).isEqualTo(GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL)
         assertThat(savedGame().winnerSide).isNull()
+        assertThat(savedGame().concludedBy).isNull()
         assertThat(savedGame().moves).hasSize(32)
     }
 
@@ -305,6 +317,8 @@ class GameServiceTimeoutMaterialTest {
         assertThat(savedGame().status).isEqualTo(GameStatus.DRAW)
         assertThat(savedGame().conclusionReason).isEqualTo(GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL)
         assertThat(savedGame().winnerSide).isNull()
+        // Not the resignation's sender: the flag drew it.
+        assertThat(savedGame().concludedBy).isNull()
     }
 
     // ---- fixtures -----------------------------------------------------------------

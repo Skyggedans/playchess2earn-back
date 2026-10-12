@@ -125,10 +125,13 @@ object PgnWriter {
         }
 
     private fun termination(round: GameRound): String? =
-        when (round.status) {
-            GameStatus.FINISH, GameStatus.DRAW, GameStatus.RESIGN -> "Normal"
-            GameStatus.TIMEOUT -> "Time forfeit"
-            GameStatus.FORFEIT, GameStatus.CANCEL -> "Abandoned"
+        when {
+            // Drawn, as the side whose flag stood could not mate (EG-533), but
+            // ended by the flag: lichess writes it so.
+            round.conclusionReason == GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL -> "Time forfeit"
+            round.status in listOf(GameStatus.FINISH, GameStatus.DRAW, GameStatus.RESIGN) -> "Normal"
+            round.status == GameStatus.TIMEOUT -> "Time forfeit"
+            round.status in listOf(GameStatus.FORFEIT, GameStatus.CANCEL) -> "Abandoned"
             else -> null
         }
 

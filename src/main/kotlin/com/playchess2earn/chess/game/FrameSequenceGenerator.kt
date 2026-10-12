@@ -310,6 +310,7 @@ class FrameSequenceGenerator(
                 GameConclusionReason.TIMEOUT,
                 GameConclusionReason.DISCONNECT,
                 GameConclusionReason.ABORTED,
+                GameConclusionReason.TIMEOUT_INSUFFICIENT_MATERIAL,
             )
     }
 }
