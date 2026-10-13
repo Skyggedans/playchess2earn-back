@@ -79,12 +79,24 @@ data class SponsorTournamentRowDto(
  * The billing member, because they are the one whose balance actually carries
  * the brand's money — "behind the sponsor" is a truer description of them than
  * of anybody else on the team. No e-mail: a public page is not a directory of
- * addresses.
+ * addresses. The name is no new disclosure: first and last name are already
+ * public on every profile and in every game frame.
  */
 data class SponsorPersonDto(
+    /** The account behind the card — what the client's `POST /messages/conversations {userId}` takes. */
+    @param:JsonProperty("userId") val userId: Long,
     @param:JsonProperty("nickname") val nickname: String,
+    /** First and last name joined by a space; null when the profile has neither. */
+    @param:JsonProperty("name") val name: String?,
     @param:JsonProperty("avatarUrl") val avatarUrl: String?,
     @param:JsonProperty("role") val role: String,
+    /**
+     * True only when the person takes messages from everyone. A visitor is not
+     * their friend, so anything narrower means the DM guard would refuse the
+     * message — and a "Message" button that ends in a refusal is worse than
+     * none.
+     */
+    @param:JsonProperty("acceptsMessages") val acceptsMessages: Boolean,
 )
 
 /** The company facts card. */

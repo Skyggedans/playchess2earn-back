@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.settings.UserSettingsRepository
+import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPersonDto
@@ -37,6 +39,7 @@ class SponsorQueryService(
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
     private val analyticsService: SponsorAnalyticsService,
+    private val userSettingsRepository: UserSettingsRepository,
 ) {
     /**
      * The brand's dashboard.
@@ -137,10 +140,30 @@ class SponsorQueryService(
     /** Null until somebody is billing — a brand mid-registration has nobody yet. */
     private fun personFor(sponsorId: Long): SponsorPersonDto? =
         memberRepository.findBySponsorIdAndIsBillingTrue(sponsorId)?.let {
+            val user = it.user
+            val userId = user.id!!
+
             SponsorPersonDto(
-                nickname = it.user.nickname,
-                avatarUrl = it.user.avatarUrl,
+                userId = userId,
+                nickname = user.nickname,
+                name = listOfNotNull(user.firstName, user.lastName)
+                    .map(String::trim)
+                    .filter(String::isNotEmpty)
+                    .joinToString(" ")
+                    .ifEmpty { null },
+                avatarUrl = user.avatarUrl,
                 role = it.role.name,
+                acceptsMessages = acceptsMessages(userId),
             )
         }
+
+    /**
+     * Whether a visitor's message would get through, read exactly as
+     * `friend`'s `DirectMessageAdapter` reads it: FRIENDS when the settings row
+     * is missing, the entity default. A visitor is not a friend, so only
+     * EVERYONE lets one through.
+     */
+    private fun acceptsMessages(userId: Long): Boolean =
+        (userSettingsRepository.findByUserId(userId)?.messagePolicy ?: AudiencePolicy.FRIENDS) ==
+            AudiencePolicy.EVERYONE
 }
