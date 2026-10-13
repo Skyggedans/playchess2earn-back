@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.settings.UserSettings
+import com.playchess2earn.chess.settings.UserSettingsRepository
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -564,6 +566,19 @@ class FakeVisitDayRow(private val day: java.time.LocalDate, private val total: L
     override fun getDay(): java.time.LocalDate = day
 
     override fun getTotal(): Long = total
+}
+
+/** One settings row per account, or none — the brand page's only read of it. */
+class FakeUserSettingsRepository : UserSettingsRepository by mock(UserSettingsRepository::class.java) {
+    private val rows = mutableMapOf<Long, UserSettings>()
+
+    fun add(settings: UserSettings): UserSettings {
+        rows[settings.userId] = settings
+
+        return settings
+    }
+
+    override fun findByUserId(userId: Long): UserSettings? = rows[userId]
 }
 
 class FakeUserRepository : UserRepository by mock(UserRepository::class.java) {
