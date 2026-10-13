@@ -15,6 +15,12 @@
 //   takeback: e2e4/e7e5, white plays g1f3 and asks for it back, black grants
 //     it; white plays d2d4 instead and black answers d7d5; white offers a
 //     draw, black leaves it standing, and white resigns over it.
+//   phone: the game screen at a phone's width (EG-565). e2e4/e7e5,
+//     g1f3/b8c6; white offers a draw from the "…" menu and black leaves it
+//     standing; white resigns over it from the phase button, offers a rematch
+//     from the info bar once the result card is closed, and black accepts.
+//     Round 2 seats this script at white: it opens e2e4, the client answers
+//     e7e5 and black resigns -- 1-1.
 //   crazyhouse: a crazyhouse game (EG-464). e2e4/d7d5, e4d5/d8d5 -- each side
 //     now holds the pawn it took -- then white drops P@e3 and black answers
 //     with its own drop, P@e4; both hands are empty again and black resigns.
@@ -37,7 +43,7 @@
 //
 // Environment: HTTP_URL (default http://localhost:18080), WS_URL (default:
 // HTTP_URL as ws(s) + /ws/websocket), E2E_BLACK (`email:password`, required),
-// E2E_SCENARIO (first-game, rematch, takeback or crazyhouse), E2E_WHITE_NICKNAME
+// E2E_SCENARIO (first-game, rematch, takeback, phone or crazyhouse), E2E_WHITE_NICKNAME
 // (optional: when set, the player who sits down must be them), CLOCK_MS (the
 // lobby clock, default 900000 — nothing may run out while the client compiles
 // and plays), ACCEPT_TIMEOUT_MS (how long the lobby waits for white, default
@@ -62,7 +68,7 @@ const ACCEPT_TIMEOUT_MS = parseInt(__ENV.ACCEPT_TIMEOUT_MS || '900000');
 const TIMEOUT_MS = parseInt(__ENV.TIMEOUT_MS || '1200000');
 const POLL_MS = parseInt(__ENV.POLL_MS || '1000');
 
-const SCENARIOS = ['first-game', 'rematch', 'takeback', 'crazyhouse'];
+const SCENARIOS = ['first-game', 'rematch', 'takeback', 'phone', 'crazyhouse'];
 /** The variant black posts: the scenario's own, else a classic board. */
 const VARIANTS = { crazyhouse: 'CRAZY_HOUSE' };
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w';
@@ -188,6 +194,8 @@ const OUTCOMES = {
   // Round 2 seats the client at black (EG-501), and this script, white, resigns it.
   rematch: { rn: 3, hm: 2, w: 'BLACK', ws: 1, bs: 2, rounds: [['RESIGN', 'BLACK', 6], ['RESIGN', 'BLACK', 4], ['RESIGN', 'BLACK', 2]] },
   takeback: { rn: 1, hm: 4, w: 'BLACK', ws: 0, bs: 1, rounds: [['RESIGN', 'BLACK', 4]], offerGone: true },
+  // Round 2 seats the client at black, and this script, white, resigns it.
+  phone: { rn: 2, hm: 2, w: 'BLACK', ws: 1, bs: 1, rounds: [['RESIGN', 'BLACK', 4], ['RESIGN', 'BLACK', 2]] },
   crazyhouse: { rn: 1, hm: 6, w: 'WHITE', ws: 1, bs: 0, rounds: [['RESIGN', 'WHITE', 6]] },
 };
 
@@ -532,6 +540,20 @@ export default function () {
       theirMove(1, 3, 'd2d4', 'd7d5'),
       drawOffered(4),
       theyResign(1, 4, 0, 1, null, true),
+    ],
+    // Every action comes from the phone layout's own controls: the draw from
+    // the "…" menu, the resignation from the phase button, the rematch from
+    // the info bar's row once the result card is closed.
+    phone: () => [
+      snapshot(),
+      theirMove(1, 1, 'e2e4', 'e7e5'),
+      theirMove(1, 3, 'g1f3', 'b8c6'),
+      drawOffered(4),
+      theyResign(1, 4, 0, 1, () => say('waiting for ' + them() + ' to offer a rematch'), true),
+      rematchOffered(1, them, () => interaction('CONFIRM', 'REMATCH')),
+      roundStarted(2, 1, 0, () => { say(me + ' has white in round 2 and opens with e2e4'); move('e2e4', 1); }),
+      theirMove(2, 2, 'e7e5', null, () => { say(me + ' resigns round 2'); interaction('OFFER', 'RESIGN'); }),
+      weResigned(2, 2, 1, 1, () => finish()),
     ],
     crazyhouse: () => [
       snapshot(),
