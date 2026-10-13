@@ -12,10 +12,13 @@ import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.springframework.data.domain.Pageable
 import java.time.Instant
 
 /**
@@ -81,6 +84,77 @@ class TournamentSponsorRowsTest {
     }
 
     @Test
+    fun `a row says when its event ends, and shows its winner's avatar beside the nickname`() {
+        given(tournamentRepository.findAllById(nn(anyCollection())))
+            .willReturn(listOf(tournament("t1", TournamentVisibility.PUBLIC, TournamentStatus.COMPLETED)))
+        given(tournamentRepository.findWinners(nn(anyCollection())))
+            .willReturn(listOf(winner("t1", "e2eWhite", "https://cdn.example.com/a/1.png")))
+
+        val row = service.rowsByIds(listOf("t1")).single()
+
+        assertThat(row.endsAt).isEqualTo(Instant.parse("2026-08-24T13:00:00Z"))
+        assertThat(row.winnerNickname).isEqualTo("e2eWhite")
+        assertThat(row.winnerAvatarUrl).isEqualTo("https://cdn.example.com/a/1.png")
+    }
+
+    @Test
+    fun `the public page's rows carry the same end and winner's avatar`() {
+        given(
+            tournamentRepository.findAllBySponsorIdAndVisibilityOrderByStartsAtDesc(
+                anyLong(),
+                nn(any(TournamentVisibility::class.java)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(tournament("t1", TournamentVisibility.PUBLIC, TournamentStatus.COMPLETED)))
+        given(tournamentRepository.findWinners(nn(anyCollection())))
+            .willReturn(listOf(winner("t1", "e2eWhite", "https://cdn.example.com/a/1.png")))
+
+        val row = service.sponsorRows(42L).single()
+
+        assertThat(row.endsAt).isEqualTo(Instant.parse("2026-08-24T13:00:00Z"))
+        assertThat(row.winnerAvatarUrl).isEqualTo("https://cdn.example.com/a/1.png")
+    }
+
+    @Test
+    fun `a winner with no avatar reads null, and an event nobody won has neither`() {
+        given(tournamentRepository.findAllById(nn(anyCollection())))
+            .willReturn(
+                listOf(
+                    tournament("won", TournamentVisibility.PUBLIC, TournamentStatus.COMPLETED),
+                    tournament("open", TournamentVisibility.PUBLIC),
+                ),
+            )
+        given(tournamentRepository.findWinners(nn(anyCollection())))
+            .willReturn(listOf(winner("won", "e2eWhite", avatarUrl = null)))
+
+        val rows = service.rowsByIds(listOf("won", "open")).associateBy { it.id }
+
+        assertThat(rows.getValue("won").winnerNickname).isEqualTo("e2eWhite")
+        assertThat(rows.getValue("won").winnerAvatarUrl).isNull()
+        assertThat(rows.getValue("open").winnerNickname).isNull()
+        assertThat(rows.getValue("open").winnerAvatarUrl).isNull()
+    }
+
+    @Test
+    fun `the avatar rides on the winners query, not a query of its own`() {
+        given(tournamentRepository.findAllById(nn(anyCollection())))
+            .willReturn(
+                listOf(
+                    tournament("t1", TournamentVisibility.PUBLIC, TournamentStatus.COMPLETED),
+                    tournament("t2", TournamentVisibility.PUBLIC, TournamentStatus.COMPLETED),
+                ),
+            )
+        given(tournamentRepository.findWinners(nn(anyCollection())))
+            .willReturn(listOf(winner("t1", "a", "https://cdn.example.com/a.png"), winner("t2", "b", null)))
+
+        service.rowsByIds(listOf("t1", "t2"))
+
+        assertThat(callsTo(tournamentRepository, "findWinners")).hasSize(1)
+        assertThat(mockingDetails(tournamentRepository).invocations).hasSize(2)
+        assertThat(mockingDetails(playerRepository).invocations).hasSize(1)
+    }
+
+    @Test
     fun `no ids means no query at all`() {
         assertThat(service.rowsByIds(emptyList())).isEmpty()
         assertThat(mockingDetails(tournamentRepository).invocations).isEmpty()
@@ -93,7 +167,24 @@ class TournamentSponsorRowsTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
-    private fun tournament(id: String, visibility: TournamentVisibility): Tournament {
+    private fun winner(
+        tournamentId: String,
+        nickname: String,
+        avatarUrl: String?,
+    ): TournamentWinnerRow =
+        object : TournamentWinnerRow {
+            override fun getTournamentId(): String = tournamentId
+
+            override fun getNickname(): String = nickname
+
+            override fun getAvatarUrl(): String? = avatarUrl
+        }
+
+    private fun tournament(
+        id: String,
+        visibility: TournamentVisibility,
+        status: TournamentStatus = TournamentStatus.SCHEDULED,
+    ): Tournament {
         val now = Instant.parse("2026-08-24T12:00:00Z")
 
         return Tournament(
@@ -101,7 +192,7 @@ class TournamentSponsorRowsTest {
             name = "Friday Night Blitz",
             slug = "fnb$id",
             visibility = visibility,
-            status = TournamentStatus.SCHEDULED,
+            status = status,
             organizer = User(id = 1, email = "o@example.com", nickname = "organizer", roles = listOf(UserRole.USER)),
             variant = GameVariant.CLASSIC,
             speed = Speed.BLITZ,

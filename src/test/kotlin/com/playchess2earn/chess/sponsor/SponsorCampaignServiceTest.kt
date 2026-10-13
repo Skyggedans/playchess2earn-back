@@ -438,11 +438,13 @@ class SponsorCampaignServiceTest {
         timeBaseMs = 180_000,
         timeIncrementMs = 0,
         startsAt = Instant.parse("2026-08-24T18:00:00Z"),
+        endsAt = Instant.parse("2026-08-24T19:00:00Z"),
         status = status,
         entrants = 12,
         pool = BigDecimal("1500"),
         sponsorBoost = BigDecimal("500"),
         winnerNickname = null,
+        winnerAvatarUrl = null,
     )
 
     /** The receipt is what "settled" means — see `SponsorCampaignService`. */

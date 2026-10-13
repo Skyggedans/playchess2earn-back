@@ -248,6 +248,32 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         assertThat(tournaments.findById(id).get().sponsorLogoUrl).isEqualTo(logo).hasSizeGreaterThan(255)
     }
 
+    @Test
+    fun `a brand page's winners carry the nickname and avatar of whoever placed first, and nobody else`() {
+        // Native SQL into an interface projection: the column aliases are the
+        // getter names, so a misspelt alias is a silent null at runtime, not a
+        // compile error — only Postgres can say the avatar really comes back.
+        val won = save(tournament(slug = "won", status = TournamentStatus.COMPLETED))
+        val bare = save(tournament(slug = "bare", status = TournamentStatus.COMPLETED))
+        val open = save(tournament(slug = "open"))
+        val champion = users.save(user("champion", avatarUrl = "https://cdn.example.com/a/champion.png"))
+        val runnerUp = users.save(user("runnerup", avatarUrl = "https://cdn.example.com/a/runnerup.png"))
+        val faceless = users.save(user("faceless"))
+        players.saveAndFlush(TournamentPlayer(tournament = won, user = champion, place = 1))
+        players.saveAndFlush(TournamentPlayer(tournament = won, user = runnerUp, place = 2))
+        players.saveAndFlush(TournamentPlayer(tournament = bare, user = faceless, place = 1))
+        players.saveAndFlush(TournamentPlayer(tournament = open, user = runnerUp))
+        entityManager.clear()
+
+        val winners = tournaments.findWinners(listOf(won.id, bare.id, open.id)).associateBy { it.getTournamentId() }
+
+        assertThat(winners.keys).containsExactlyInAnyOrder(won.id, bare.id)
+        assertThat(winners.getValue(won.id).getNickname()).isEqualTo("champion")
+        assertThat(winners.getValue(won.id).getAvatarUrl()).isEqualTo("https://cdn.example.com/a/champion.png")
+        assertThat(winners.getValue(bare.id).getNickname()).isEqualTo("faceless")
+        assertThat(winners.getValue(bare.id).getAvatarUrl()).isNull()
+    }
+
     private fun save(tournament: Tournament): Tournament = tournaments.saveAndFlush(tournament).also { entityManager.clear() }
 
     private fun schedule(
@@ -307,10 +333,13 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         sponsorLogoUrl = sponsorLogoUrl,
     )
 
-    private fun user(nickname: String) =
-        User(
-            email = "$nickname@example.com",
-            nickname = nickname,
-            roles = listOf(UserRole.USER),
-        )
+    private fun user(
+        nickname: String,
+        avatarUrl: String? = null,
+    ) = User(
+        email = "$nickname@example.com",
+        nickname = nickname,
+        roles = listOf(UserRole.USER),
+        avatarUrl = avatarUrl,
+    )
 }
