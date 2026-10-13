@@ -269,11 +269,11 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
     )
     fun countEntriesBySponsor(sponsorId: Long): Long
 
-    /** Winner nicknames for [tournamentIds], for the "won by" line on a brand page. */
+    /** Winner nicknames and avatars for [tournamentIds], for the "won by" line on a brand page. */
     @Query(
         nativeQuery = true,
         value = """
-            select p.tournament_id as tournamentId, u.nickname as nickname
+            select p.tournament_id as tournamentId, u.nickname as nickname, u.avatar_url as avatarUrl
             from tournament_players p
             join users u on u.id = p.user_id
             where p.tournament_id in (:tournamentIds) and p.place = 1
@@ -294,6 +294,9 @@ interface TournamentWinnerRow {
     fun getTournamentId(): String
 
     fun getNickname(): String
+
+    /** Null when the winner has no avatar. */
+    fun getAvatarUrl(): String?
 }
 
 /** One `(day, speed, time control)` bucket of the calendar aggregate. */

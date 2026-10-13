@@ -28,10 +28,14 @@ data class SponsorTournamentRow(
     val timeBaseMs: Int,
     val timeIncrementMs: Int,
     val startsAt: Instant,
+    /** When the arena closes: a live row counts down to it, a past one ended then. */
+    val endsAt: Instant,
     val status: TournamentStatus,
     val entrants: Long,
     val pool: BigDecimal,
     val sponsorBoost: BigDecimal,
     /** Set only once somebody has actually won it. */
     val winnerNickname: String?,
+    /** The winner's avatar; null when nobody has won it or the winner has none. */
+    val winnerAvatarUrl: String?,
 )

@@ -65,12 +65,16 @@ data class SponsorTournamentRowDto(
     @param:JsonProperty("timeBaseMs") val timeBaseMs: Int,
     @param:JsonProperty("timeIncrementMs") val timeIncrementMs: Int,
     @param:JsonProperty("startsAt") val startsAt: Long,
+    /** Epoch millis, like [startsAt]: a live row counts down to it, a past one ended then. */
+    @param:JsonProperty("endsAt") val endsAt: Long,
     @param:JsonProperty("status") val status: String,
     @param:JsonProperty("players") val players: Long,
     @param:JsonProperty("pool") val pool: BigDecimal,
     @param:JsonProperty("sponsorBoost") val sponsorBoost: BigDecimal,
     /** Set only once somebody has actually won it. */
     @param:JsonProperty("winnerNickname") val winnerNickname: String?,
+    /** The winner's avatar; null when nobody has won it or the winner has none. */
+    @param:JsonProperty("winnerAvatarUrl") val winnerAvatarUrl: String?,
 )
 
 /**

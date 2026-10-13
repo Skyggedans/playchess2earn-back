@@ -179,10 +179,12 @@ class SponsorMapper {
         timeBaseMs = row.timeBaseMs,
         timeIncrementMs = row.timeIncrementMs,
         startsAt = row.startsAt.toEpochMilli(),
+        endsAt = row.endsAt.toEpochMilli(),
         status = row.status.name,
         players = row.entrants,
         pool = row.pool,
         sponsorBoost = row.sponsorBoost,
         winnerNickname = row.winnerNickname,
+        winnerAvatarUrl = row.winnerAvatarUrl,
     )
 }

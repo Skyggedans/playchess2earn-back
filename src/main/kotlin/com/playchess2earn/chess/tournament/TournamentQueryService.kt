@@ -544,7 +544,7 @@ class TournamentQueryService(
 
         val ids = tournaments.map { it.id }
         val entrants = tournamentPlayerRepository.countsByTournamentIds(ids).associate { it.getTournamentId() to it.getTotal() }
-        val winners = tournamentRepository.findWinners(ids).associate { it.getTournamentId() to it.getNickname() }
+        val winners = tournamentRepository.findWinners(ids).associateBy { it.getTournamentId() }
 
         return tournaments.map { tournament ->
             val count = entrants[tournament.id] ?: 0L
@@ -557,12 +557,14 @@ class TournamentQueryService(
                 timeBaseMs = tournament.timeBaseMs,
                 timeIncrementMs = tournament.timeIncrementMs,
                 startsAt = tournament.startsAt,
+                endsAt = tournament.endsAt,
                 status = tournament.status,
                 entrants = count,
                 pool = TournamentPrizes.poolFor(tournament, count),
                 sponsorBoost = tournament.sponsorAmount,
                 // Only a finished event has one, and only if somebody placed.
-                winnerNickname = winners[tournament.id],
+                winnerNickname = winners[tournament.id]?.getNickname(),
+                winnerAvatarUrl = winners[tournament.id]?.getAvatarUrl(),
             )
         }
     }
