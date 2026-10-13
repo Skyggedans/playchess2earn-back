@@ -216,6 +216,73 @@ wait "$BLACK_PID"         # black's exit code is the verdict on the backend's si
 scripts/e2e-stack.sh down
 ```
 
+### A brand for the sponsor page (scripts/e2e-sponsor.sh)
+
+`scripts/e2e-sponsor.sh visitor|member` seeds what the client's public brand
+page (`/sponsors/{slug}`) draws, on top of `e2e-accounts.sh`'s players: black
+runs the brand, white won its last event. Through the API, as black: a name on
+the profile (`PUT /user/@me`, the rest of the form sent back as read), messages
+from everyone (`GET`, then `PUT /user/@me/settings` with `messagePolicy:
+EVERYONE`), the brand (`POST /brands`, the derived slug read back), its perk and
+accent (`PUT /brands/{slug}`), three public tournaments with `sponsorId` (`POST
+/tournaments`, two hours out, 60 minutes, 3+2). By SQL what no endpoint does on
+this stack: verifying the brand (before the tournaments — only a VERIFIED brand
+may be named on one), the past event's state, pool and winner, the live event's
+clock and white's avatar. The membership is SQL as well, though `POST
+/brands/{slug}/members` would add it: that also leaves white a "you were added"
+notification. Its id comes from `sponsor_members_seq`, moved past the table
+first and never backwards.
+
+| what | state |
+|---|---|
+| brand "Nordwing E2E" | `AVIATION_TRAVEL`, VERIFIED, `sponsor_since` 200 days ago, perk `NW-E2E15` for 30 days, accent `#c9d645`, black OWNER and billing |
+| person | black: `name` "Maja Lindqvist", `acceptsMessages` true |
+| upcoming: "Nordwing Weekly Arena #12" | SCHEDULED, starts in two hours |
+| past: "Nordwing Weekly Arena #11" | COMPLETED three days ago; `sponsor_amount` 1500.00 — a FREE event's pool *is* its sponsor amount (`TournamentPrizes.poolFor`), and with `SPONSOR_ENFORCE` off the create zeroes it — split 1000/500; white place 1 with `avatar_url`, black place 2 |
+| live: "Nordwing Lunch Blitz" | RUNNING since now, ends in 45 minutes, nobody entered |
+| `member` only | white in `sponsor_members` as FINANCE, not billing, accepted (`GET /brands` as white lists the brand with `myRole: FINANCE`) |
+
+The live event is safe to leave running: the lifecycle tick cancels an
+underfilled tournament only when it would start it (SCHEDULED at its start
+time). A RUNNING one is left alone until `ends_at`, the arena pairs nobody out
+of an empty field, and the start-time check still queued two hours out finds it
+no longer SCHEDULED. After 45 minutes it finishes and drops into the past list
+with no winner.
+
+It ends by reading `GET /sponsors/{slug}` back as a visitor and fails unless the
+brand is verified, the person accepts messages and the three events sit in
+their lists with white as the past one's winner. It runs again on the same
+stack harmlessly: the brand and events are found by name, their SQL state is
+written again (the live clock restarts). Like `e2e-fund.sh` it refuses a
+database with more than ten users. Stdout is `export` lines only, for `eval`:
+
+| variable | value |
+|---|---|
+| `E2E_SPONSOR_SLUG` | the brand's slug as the server derived it (`nordwing-e2e`) |
+| `E2E_SPONSOR_NAME` | `Nordwing E2E` |
+| `E2E_SPONSOR_PERSON_NAME` | `Maja Lindqvist` |
+| `E2E_SPONSOR_PERK` | `NW-E2E15` |
+| `E2E_SPONSOR_UPCOMING` / `E2E_SPONSOR_PAST` / `E2E_SPONSOR_LIVE` | the three events' names |
+| `E2E_SPONSOR_WINNER_AVATAR` | white's avatar URL |
+
+| variable | default | |
+|---|---|---|
+| `E2E_BLACK`, `E2E_WHITE_NICKNAME`, `E2E_BLACK_NICKNAME` | — (required) | from `e2e-accounts.sh` |
+| `HTTP_URL` / `PSQL` | as for `e2e-accounts.sh` | |
+| `E2E_SPONSOR_WINNER_AVATAR` | `https://avatars.e2e.invalid/winner.png` | a host that never resolves: the client's fallback shows, the same on every run, with no network |
+
+The wire mapper leaves nulls out, so a past row nobody won has no
+`winnerNickname`/`winnerAvatarUrl` keys at all, and a person with no avatar no
+`avatarUrl`.
+
+```bash
+scripts/e2e-stack.sh up
+eval "$(scripts/e2e-accounts.sh)"
+eval "$(scripts/e2e-sponsor.sh visitor)"    # or member
+curl -s "http://localhost:18080/sponsors/$E2E_SPONSOR_SLUG" | jq .
+scripts/e2e-stack.sh down
+```
+
 ## The long game
 
 `e2e/long-game.js` plays Kasparov - Topalov, Wijk aan Zee 1999 between the two
