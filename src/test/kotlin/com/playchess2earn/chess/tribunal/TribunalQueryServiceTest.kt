@@ -1,11 +1,14 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
+import com.playchess2earn.chess.game.CaseRoundRow
+import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.money.FairPlayRefund
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
 import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
+import com.playchess2earn.chess.tribunal.dto.TribunalCaseGameDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -15,8 +18,12 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentCaptor
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import java.util.Date
 import java.util.Optional
 
@@ -33,6 +40,7 @@ class TribunalQueryServiceTest {
     private val moderatorBondService = mock(ModeratorBondService::class.java)
     private val calibrationService = mock(CalibrationService::class.java)
     private val refundRepository = mock(FairPlayRefundRepository::class.java)
+    private val gameRepository = mock(GameRepository::class.java)
 
     private val service =
         TribunalQueryService(
@@ -46,6 +54,7 @@ class TribunalQueryServiceTest {
             calibrationService,
             props,
             refundRepository,
+            gameRepository,
         )
 
     @Suppress("UNCHECKED_CAST")
@@ -594,5 +603,138 @@ class TribunalQueryServiceTest {
         assertThat(state.statement).isNull()
         assertThat(state.clawedBackAmount).isNull()
         assertThat(state.clawbackReturnedAt).isNull()
+    }
+
+    // --------------------------------------- the case's game in the archive (EG-576)
+
+    private data class Round(
+        override val gameId: String,
+        override val roundNumber: Int,
+        override val whiteNickname: String?,
+        override val blackNickname: String?,
+        override val timeBase: Int = 300_000,
+        override val timeIncrement: Int = 3_000,
+        override val stake: BigDecimal = BigDecimal("10.00"),
+        override val playedAt: Long = 1_699_000_000_000,
+    ) : CaseRoundRow
+
+    /** A resolved engine case against winged004 on [round] of [gameId]. */
+    private fun decidedOn(
+        id: Long,
+        gameId: String?,
+        round: Int?,
+    ) = TribunalCase(
+        id = id,
+        gameId = gameId,
+        roundNumber = round,
+        type = TribunalCaseType.ENGINE_ASSISTANCE,
+        accusedNickname = "winged004",
+        status = CaseStatus.RESOLVED,
+        verdict = Verdict.GUILTY,
+        penaltySummary = "−40 reputation · winnings from the flagged games returned",
+        resolvedAt = Date(1_700_000_000_000),
+    )
+
+    private fun givenArchive(vararg cases: TribunalCase) {
+        given(caseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)).willReturn(cases.toList())
+        given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(emptyList())
+    }
+
+    @Test
+    fun `an archived case names its game - the round, the opponent, the time control, the stake and when it was played`() {
+        givenArchive(decidedOn(1531L, "g1", 2))
+        given(gameRepository.findCaseRounds(listOf("g1"))).willReturn(
+            listOf(
+                Round("g1", 1, whiteNickname = "winged004", blackNickname = "kingslayer_x"),
+                Round("g1", 2, whiteNickname = "kingslayer_x", blackNickname = "winged004", playedAt = 1_699_500_000_000),
+            ),
+        )
+
+        assertThat(service.archive().single().game).isEqualTo(
+            TribunalCaseGameDto(
+                gameId = "g1",
+                roundNumber = 2,
+                opponentNickname = "kingslayer_x",
+                timeBase = 300_000,
+                timeIncrement = 3_000,
+                stake = BigDecimal("10.00"),
+                playedAt = 1_699_500_000_000,
+            ),
+        )
+    }
+
+    /** Every rematch swaps the colours (EG-501): the opponent is read off the round, from either side. */
+    @Test
+    fun `the opponent is whoever sat across from the accused in that round, white or black`() {
+        givenArchive(decidedOn(1531L, "g1", 1))
+        given(gameRepository.findCaseRounds(listOf("g1"))).willReturn(
+            listOf(
+                Round("g1", 1, whiteNickname = "winged004", blackNickname = "kingslayer_x"),
+                Round("g1", 2, whiteNickname = "queens_gambit_irl", blackNickname = "winged004"),
+            ),
+        )
+
+        assertThat(service.archive().single().game?.opponentNickname).isEqualTo("kingslayer_x")
+    }
+
+    @Test
+    fun `a case with no game, or whose round is not on record, has no game`() {
+        givenArchive(decidedOn(1531L, null, null), decidedOn(1532L, "g1", 3))
+        given(gameRepository.findCaseRounds(listOf("g1"))).willReturn(
+            listOf(Round("g1", 1, whiteNickname = "winged004", blackNickname = "kingslayer_x")),
+        )
+
+        assertThat(service.archive().map { it.game }).containsExactly(null, null)
+    }
+
+    @Test
+    fun `an archive with no game in it asks for none`() {
+        givenArchive(decidedOn(1531L, null, null))
+
+        assertThat(service.archive().single().game).isNull()
+        verify(gameRepository, never()).findCaseRounds(nn(any()))
+    }
+
+    @Test
+    fun `the archive reads the games of all its cases in one query`() {
+        givenArchive(decidedOn(1L, "g1", 1), decidedOn(2L, "g2", 1), decidedOn(3L, "g1", 2), decidedOn(4L, null, null))
+        given(gameRepository.findCaseRounds(nn(any()))).willReturn(
+            listOf(
+                Round("g1", 1, whiteNickname = "winged004", blackNickname = "a"),
+                Round("g1", 2, whiteNickname = "b", blackNickname = "winged004"),
+                Round("g2", 1, whiteNickname = "c", blackNickname = "winged004"),
+            ),
+        )
+
+        val archive = service.archive()
+
+        @Suppress("UNCHECKED_CAST")
+        val asked = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<String>>
+
+        verify(gameRepository, times(1)).findCaseRounds(nn(asked.capture()))
+        assertThat(asked.value).containsExactlyInAnyOrder("g1", "g2")
+        assertThat(archive.map { it.game?.opponentNickname }).containsExactly("a", "c", "b", null)
+    }
+
+    @Test
+    fun `one archived case names its game too`() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(decidedOn(1531L, "g1", 1)))
+        given(voteRepository.findAllByCaseIdIn(listOf(1531L))).willReturn(emptyList())
+        given(gameRepository.findCaseRounds(listOf("g1"))).willReturn(
+            listOf(Round("g1", 1, whiteNickname = "winged004", blackNickname = "kingslayer_x")),
+        )
+
+        assertThat(service.archivedCase(1531L).game?.opponentNickname).isEqualTo("kingslayer_x")
+    }
+
+    /**
+     * The archive is public. The detector's figures go to the assigned panel
+     * through the dossier and nowhere else, so the game a case names carries
+     * none of them — no engine match, no accuracy.
+     */
+    @Test
+    fun `the case's game carries no engine figure`() {
+        assertThat(TribunalCaseGameDto::class.java.declaredFields.filterNot { it.isSynthetic }.map { it.name })
+            .containsExactlyInAnyOrder("gameId", "roundNumber", "opponentNickname", "timeBase", "timeIncrement", "stake", "playedAt")
     }
 }

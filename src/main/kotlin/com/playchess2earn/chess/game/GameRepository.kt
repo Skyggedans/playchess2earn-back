@@ -107,6 +107,33 @@ interface GameRepository : JpaRepository<Game, String> {
         statuses: List<GameStatus>,
     ): SettledGameParties?
 
+    /**
+     * Every round of [gameIds], for the Tribunal archive to name each case's
+     * game from (EG-576): one statement for a whole page of cases, never one
+     * per case. The seats are the round's own (EG-501), the time control and
+     * the stake the lobby's, read as the game history reads them, and the
+     * round is dated when it ended.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT r.game_id                                                   AS "gameId",
+                   r.number                                                    AS "roundNumber",
+                   coalesce(r.white_player_nickname, g.white_player_nickname)  AS "whiteNickname",
+                   coalesce(r.black_player_nickname, g.black_player_nickname)  AS "blackNickname",
+                   l.time                                                      AS "timeBase",
+                   l.time_increment                                            AS "timeIncrement",
+                   l.bet                                                       AS "stake",
+                   cast(extract(epoch FROM coalesce(r.ended_at, r.settled_at, g.updated_at, g.created_at)) * 1000 AS bigint)
+                                                                               AS "playedAt"
+              FROM game_rounds r
+              JOIN games g ON g.id = r.game_id
+              JOIN lobby l ON l.id = r.game_id
+             WHERE r.game_id IN (:gameIds)
+        """,
+    )
+    fun findCaseRounds(gameIds: Collection<String>): List<CaseRoundRow>
+
     fun findAllByStatusIn(status: List<GameStatus>): List<Game>
 
     /**

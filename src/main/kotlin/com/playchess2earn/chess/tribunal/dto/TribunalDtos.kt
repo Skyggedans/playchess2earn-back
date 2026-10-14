@@ -96,6 +96,17 @@ data class TribunalResolvedCaseDto(
      * this flag beside it, a reader has no way to tell that from a panel of two.
      */
     val timedOut: Boolean = false,
+    val game: TribunalCaseGameDto? = null,
+)
+
+data class TribunalCaseGameDto(
+    val gameId: String,
+    val roundNumber: Int,
+    val opponentNickname: String,
+    val timeBase: Int,
+    val timeIncrement: Int,
+    val stake: BigDecimal,
+    val playedAt: Long,
 )
 
 /** The current user's have/need standing against the moderator requirements. */
