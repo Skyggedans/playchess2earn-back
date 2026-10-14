@@ -43,6 +43,9 @@ val NotificationType.priority: NotificationPriority
             // Money moved, or is about to. Every one of these carries an amount
             // in `message`.
             NotificationType.FAIRPLAY_REFUND_PAID,
+            // The follow-up to the refund above: the verdict that paid it is
+            // gone, and the money stays where it landed — the amount it names.
+            NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
             NotificationType.GAME_STAKE_WON,
             NotificationType.GAME_STAKE_LOST,
             NotificationType.DEPOSIT_CREDITED,
@@ -72,7 +75,6 @@ val NotificationType.priority: NotificationPriority
             NotificationType.TRIBUNAL_VERDICT,
             NotificationType.TRIBUNAL_CASE_OPENED,
             NotificationType.TRIBUNAL_APPEAL_DECIDED,
-            NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
             NotificationType.SPONSOR_INVITE,
             // Not ACT_NOW: that band is documented as "waiting on the user AND
             // will expire or time out", and a message expires never.

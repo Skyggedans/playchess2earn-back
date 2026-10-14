@@ -188,12 +188,60 @@ class FairPlayRefundService(
         return refund
     }
 
-    /** Stub (EG-571). */
-    @IgnorableReturnValue
+    /**
+     * Gives the accused back what [refundFromVerdict] clawed back off them, now
+     * that an appeal has overturned the verdict that took it (EG-571). Returns
+     * the case's refund whether or not this call moved anything, or null when
+     * the verdict refunded nobody.
+     *
+     * Only the clawback comes back. The victim keeps the refund and the rating
+     * credited to them, and the platform carries all of it: the owner's
+     * decision (2026-10-14) is that nobody innocent is debited for the
+     * platform's mistake — the victim did nothing but lose a game the
+     * platform then told them was unfair.
+     *
+     * Once. The stamp is a conditional update the database decides
+     * ([FairPlayRefundRepository.markClawbackReturned]), so a retried or
+     * replayed overturn finds it taken and credits nothing. A verdict that took
+     * nothing — the accused's balance was empty by then, and the platform
+     * covered the lot — has nothing to give back, and is never stamped.
+     *
+     * Not gated by `money.enforce`, like the clawback it reverses: it gives back
+     * a movement that happened. Inside the overturn's transaction, after its
+     * reputation correction has written the accused's users row — the users row
+     * first, then the balance, the order a settlement takes them in (EG-531).
+     */
     fun returnClawback(
         originalCaseId: Long,
         now: Date,
-    ): FairPlayRefund? = null
+    ): FairPlayRefund? {
+        val refund = fairPlayRefundRepository.findByCaseId(originalCaseId) ?: return null
+
+        if (refund.clawedBackAmount <= BigDecimal.ZERO || refund.clawbackReturnedAt != null) return refund
+
+        val offender = userRepository.findById(refund.offenderUserId).orElse(null) ?: return refund
+
+        if (fairPlayRefundRepository.markClawbackReturned(originalCaseId, now) == 0) return refund
+
+        moneyService.credit(
+            user = offender,
+            amount = refund.clawedBackAmount,
+            type = BalanceTxType.FAIRPLAY_CLAWBACK_RETURN,
+            referenceType = MoneyService.REF_TRIBUNAL_CASE,
+            referenceId = originalCaseId.toString(),
+        )
+
+        log.info(
+            "Fair-play case {} overturned: {} given back to {}, the {} refund stays with {}",
+            originalCaseId,
+            refund.clawedBackAmount,
+            offender.nickname,
+            refund.refundedAmount,
+            refund.victim.id,
+        )
+
+        return refund
+    }
 
     /**
      * Locks [accused]'s users row and their opponent's on the round

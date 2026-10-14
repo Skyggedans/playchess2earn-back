@@ -1019,8 +1019,16 @@ class NotificationService(
         self.sendFairPlayRefund(victim, event.gameId, event.amountUsd, event.ratingRestored, listOf(event.caseId, event.gameId))
     }
 
-    /** Stub (EG-571). */
-    fun onFairPlayVerdictOverturned(event: FairPlayVerdictOverturnedEvent) = Unit
+    /** No `@Transactional` — `@ApplicationModuleListener` already implies REQUIRES_NEW. */
+    @ApplicationModuleListener
+    fun onFairPlayVerdictOverturned(event: FairPlayVerdictOverturnedEvent) {
+        val opponent =
+            userRepository.findById(event.opponentUserId).orElseThrow {
+                ApiException(HttpStatus.NOT_FOUND, "User ${event.opponentUserId} not found")
+            }
+
+        self.sendFairPlayVerdictOverturned(opponent, event.caseId, event.refundUsd, listOf(event.caseId))
+    }
 
     @ApplicationModuleListener
     fun onTribunalCaseOpened(event: TribunalCaseOpenedEvent) {
@@ -1091,6 +1099,35 @@ class NotificationService(
                 toUser = toUser,
                 targetId = gameId,
                 message = "A Tribunal confirmed cheating in one of your games — \$$amountUsd is back on your balance$rating.",
+            ),
+            about,
+        )
+    }
+
+    /**
+     * The player on the other side of an overturned verdict (EG-571). The refund
+     * the verdict paid them is named and promised to stay, and nothing about
+     * money is said when it paid none.
+     */
+    @Transactional
+    fun sendFairPlayVerdictOverturned(
+        toUser: User,
+        caseId: Long,
+        refundUsd: java.math.BigDecimal?,
+        about: List<Any?>,
+    ) {
+        val refund =
+            refundUsd
+                ?.setScale(2, java.math.RoundingMode.HALF_UP)
+                ?.let { " The \$${it.toPlainString()} refund stays yours." }
+                .orEmpty()
+
+        deliverInApp(
+            Notification(
+                type = NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
+                toUser = toUser,
+                targetId = caseId.toString(),
+                message = "Tribunal case #$caseId was overturned on appeal, and your game's result stands again.$refund",
             ),
             about,
         )
@@ -1421,7 +1458,8 @@ class NotificationService(
             }
 
             NotificationType.FAIRPLAY_VERDICT_OVERTURNED -> {
-                "Notification" to notification.message.orEmpty()
+                "Fair play — a verdict was overturned" to
+                    (notification.message ?: "A Tribunal verdict about one of your games was overturned on appeal.")
             }
 
             // Only ever fired for an untimed board, so "your turn" is the whole

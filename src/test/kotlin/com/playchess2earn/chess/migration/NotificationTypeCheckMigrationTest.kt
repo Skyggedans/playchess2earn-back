@@ -22,8 +22,11 @@ import java.sql.DriverManager
  *
  * The assertion is written against [NotificationType.entries] rather than a
  * hard-coded list on purpose — adding a value without widening the constraint
- * must break here, which is the whole point. When a new widening lands, move
- * [migrate]'s target to it; that is the only edit this file should ever need.
+ * must break here, which is the whole point. When a new widening lands, point
+ * [LATEST_WIDENING] at it; that is the only edit this file should ever need.
+ * The chain runs only to V107: V110 alters a tournament table unguarded, which
+ * this stub does not have, so the latest widening runs from its own file after
+ * it (EG-571, V139), as `BalanceTxTypeCheckMigrationTest` runs its own.
  */
 class NotificationTypeCheckMigrationTest {
     private lateinit var connection: Connection
@@ -72,6 +75,10 @@ class NotificationTypeCheckMigrationTest {
             .load()
             .also { it.baseline() }
             .migrate()
+
+        connection.createStatement().use { statement ->
+            statement.execute(javaClass.classLoader.getResource("db/migration/$LATEST_WIDENING")!!.readText())
+        }
     }
 
     private fun insert(type: String): Result<Unit> =
@@ -169,6 +176,9 @@ class NotificationTypeCheckMigrationTest {
     }
 
     companion object {
+        /** The newest migration that recreates `notifications_type_check`. */
+        private const val LATEST_WIDENING = "V139__fairplay_clawback_return.sql"
+
         private val postgres =
             PostgreSQLContainer("postgres:18-alpine")
                 .withDatabaseName("notificationtypemigration")

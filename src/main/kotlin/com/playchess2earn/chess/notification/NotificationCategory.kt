@@ -87,6 +87,10 @@ val NotificationType.category: NotificationCategory?
             // anywhere, is not an acceptable outcome.
             NotificationType.FAIRPLAY_REFUND_PAID -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
+            // Filed with the refund it is about (EG-571): whoever was told the
+            // money arrived is told it stays, under the same switch.
+            NotificationType.FAIRPLAY_VERDICT_OVERTURNED -> NotificationCategory.DEPOSITS_WITHDRAWALS
+
             // Money leaving a member's own balance, so it belongs with the rest
             // of what moves on it.
             NotificationType.SPONSORSHIP_SETTLED -> NotificationCategory.DEPOSITS_WITHDRAWALS
@@ -120,7 +124,6 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
-            NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
             -> null
         }
 

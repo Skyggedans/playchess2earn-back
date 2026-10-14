@@ -70,6 +70,11 @@ fun linkFor(notification: Notification): String {
         NotificationType.TRIBUNAL_CASE_OPENED,
         -> MY_TRIBUNAL
 
+        // The archive, on the same tab, is where the overturn is published
+        // against the case (EG-571).
+        NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
+        -> MY_TRIBUNAL
+
         // The appeal screen, not the Tribunal tab: this is the one page that
         // renders the decision, and it stays reachable after the lock is lifted.
         NotificationType.TRIBUNAL_APPEAL_DECIDED,
@@ -117,7 +122,5 @@ fun linkFor(notification: Notification): String {
         NotificationType.FRIENDSHIP_DECLINED,
         NotificationType.FOLLOWED,
         -> sender?.let { "/@$it" } ?: HOME
-
-        NotificationType.FAIRPLAY_VERDICT_OVERTURNED -> HOME
     }
 }

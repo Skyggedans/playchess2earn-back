@@ -2,11 +2,14 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.chat.ChatModerationService
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.game.RoundAnnulmentService
+import com.playchess2earn.chess.money.FairPlayRefund
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
+import com.playchess2earn.chess.shared.event.FairPlayVerdictOverturnedEvent
 import com.playchess2earn.chess.shared.event.TribunalAppealDecidedEvent
 import com.playchess2earn.chess.shared.event.TribunalCaseOpenedEvent
 import com.playchess2earn.chess.shared.event.TribunalVerdictEvent
@@ -585,6 +588,11 @@ class TribunalService(
             )
         }
 
+        // What the verdict clawed back goes back to the accused, and the victim
+        // keeps their refund (EG-571). After the reputation correction: the
+        // accused's users row, then their balance, as a settlement takes them.
+        val refund = fairPlayRefundService.returnClawback(originalCaseId, now)
+
         // The archive is where the verdict was published, so it is where the
         // correction has to appear. Leaving it out would let the original stand
         // for every reader but the appellant.
@@ -601,6 +609,48 @@ class TribunalService(
                 .firstOrNull { it.id != originalCaseId && it.type.annulsWonRound }
                 ?.let(::annulWonRound)
         }
+
+        tellTheOpponent(original, refund)
+    }
+
+    /**
+     * Tells the player on the other side of [original]'s game that its verdict
+     * was overturned (EG-571): the one its [refund] paid, who keeps it, or —
+     * when it paid nobody — the other player on the round the case names. A
+     * case nobody played against, or whose round is not on record, tells
+     * nobody.
+     */
+    private fun tellTheOpponent(
+        original: TribunalCase,
+        refund: FairPlayRefund?,
+    ) {
+        val opponentUserId = refund?.victim?.id ?: opponentOnRound(original) ?: return
+
+        eventPublisher.publishEvent(
+            FairPlayVerdictOverturnedEvent(
+                caseId = original.id!!,
+                opponentUserId = opponentUserId,
+                refundUsd = refund?.refundedAmount,
+            ),
+        )
+    }
+
+    /** Whoever sat across from the accused on the round a fair-play [case] names, or null. */
+    private fun opponentOnRound(case: TribunalCase): Long? {
+        if (!case.type.refundsVictim) return null
+
+        val gameId = case.gameId ?: return null
+        val round = case.roundNumber ?: return null
+        val parties = gameRepository.findSettledRound(gameId, round, GameStatus.FINISHED) ?: return null
+
+        val opponent =
+            when (case.accusedNickname) {
+                parties.whiteNickname -> parties.blackNickname
+                parties.blackNickname -> parties.whiteNickname
+                else -> null
+            } ?: return null
+
+        return userRepository.findByNickname(opponent)?.id
     }
 
     /** Takes [case]'s round out of the score when its type says so and it names one (EG-445). */
