@@ -2,12 +2,14 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
+import com.playchess2earn.chess.game.CaseRoundRow
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
+import com.playchess2earn.chess.tribunal.dto.TribunalCaseGameDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
 import com.playchess2earn.chess.tribunal.dto.TribunalPanelistDto
 import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
@@ -81,8 +83,9 @@ class TribunalQueryService(
             tribunalVoteRepository
                 .findAllByCaseIdIn(cases.mapNotNull { it.id })
                 .groupBy { it.caseId }
+        val rounds = roundsOf(cases)
 
-        return cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty()) }
+        return cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty(), rounds) }
     }
 
     /**
@@ -100,17 +103,63 @@ class TribunalQueryService(
             throw ApiException(HttpStatus.NOT_FOUND, "Case $caseId is not resolved")
         }
 
-        return toResolvedCaseDto(case, tribunalVoteRepository.findAllByCaseIdIn(listOf(caseId)))
+        return toResolvedCaseDto(case, tribunalVoteRepository.findAllByCaseIdIn(listOf(caseId)), roundsOf(listOf(case)))
+    }
+
+    /**
+     * The rounds [cases] name, by game and number: one query for the whole
+     * page, never one per case (EG-576), and none when no case names a round.
+     */
+    private fun roundsOf(cases: List<TribunalCase>): Map<Pair<String, Int>, CaseRoundRow> {
+        val gameIds = cases.filter { it.roundNumber != null }.mapNotNull { it.gameId }.distinct()
+
+        if (gameIds.isEmpty()) return emptyMap()
+
+        return gameRepository.findCaseRounds(gameIds).associateBy { it.gameId to it.roundNumber }
+    }
+
+    /**
+     * The game [case] is about, as one row of the archive (EG-576): the round
+     * it names and whoever sat across from the accused in it. Null for a case
+     * with no game or no round, a round not on record, or one the accused did
+     * not play.
+     */
+    private fun gameOf(
+        case: TribunalCase,
+        rounds: Map<Pair<String, Int>, CaseRoundRow>,
+    ): TribunalCaseGameDto? {
+        val gameId = case.gameId ?: return null
+        val number = case.roundNumber ?: return null
+        val round = rounds[gameId to number] ?: return null
+
+        val opponent =
+            when (case.accusedNickname) {
+                round.whiteNickname -> round.blackNickname
+                round.blackNickname -> round.whiteNickname
+                else -> null
+            } ?: return null
+
+        return TribunalCaseGameDto(
+            gameId = gameId,
+            roundNumber = number,
+            opponentNickname = opponent,
+            timeBase = round.timeBase,
+            timeIncrement = round.timeIncrement,
+            stake = round.stake,
+            playedAt = round.playedAt,
+        )
     }
 
     /**
      * Lifted verbatim out of [archive]'s map body so both assemble an identical
-     * payload. [archive] keeps its batched `findAllByCaseIdIn` (N+1 avoidance
-     * across many cases) and passes the pre-grouped votes in.
+     * payload. [archive] keeps its batched `findAllByCaseIdIn` and [roundsOf]
+     * (N+1 avoidance across many cases) and passes the pre-grouped votes and
+     * rounds in.
      */
     private fun toResolvedCaseDto(
         case: TribunalCase,
         votes: List<TribunalVote>,
+        rounds: Map<Pair<String, Int>, CaseRoundRow>,
     ): TribunalResolvedCaseDto {
         val verdict = case.verdict!!
 
@@ -143,6 +192,7 @@ class TribunalQueryService(
             overturnedAt = case.overturnedAt?.time,
             overturnedByCaseId = case.overturnedByCaseId,
             timedOut = case.timedOut,
+            game = gameOf(case, rounds),
         )
     }
 

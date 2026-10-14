@@ -96,9 +96,26 @@ data class TribunalResolvedCaseDto(
      * this flag beside it, a reader has no way to tell that from a panel of two.
      */
     val timedOut: Boolean = false,
+    /**
+     * The round the case is about, as a game row a reader can open (EG-576);
+     * null when the case names no game or round, or the round is not on
+     * record.
+     */
     val game: TribunalCaseGameDto? = null,
 )
 
+/**
+ * The one round a case names, as the archive and the lockout screen show it:
+ * who the accused played, at what time control and stake, and when (EG-576).
+ *
+ * [opponentNickname] is whoever sat across from the accused in that round —
+ * every rematch swaps the colours. [timeBase] and [timeIncrement] are in the
+ * units `GameHistoryDto` uses; [playedAt] is epoch millis.
+ *
+ * **No engine figure, ever.** This is public, and the detector's measurements
+ * reach only the assigned panel, through the dossier — the same rule as
+ * [TribunalResolvedCaseDto.evidence]. A test pins the field list.
+ */
 data class TribunalCaseGameDto(
     val gameId: String,
     val roundNumber: Int,
