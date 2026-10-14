@@ -29,7 +29,11 @@ data class TribunalCaseDto(
      * front of them is different, and so is the bar.
      */
     val appealOfCaseId: Long? = null,
-    /** The appellant's statement, on an appeal. It is the evidence they added. */
+    /**
+     * The appellant's statement, on an appeal: the evidence they added. Only
+     * for a reviewer on this case's panel; null for everyone else, on a
+     * public endpoint (EG-572).
+     */
     val statement: String? = null,
 )
 

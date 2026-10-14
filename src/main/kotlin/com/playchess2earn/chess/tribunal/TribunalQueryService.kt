@@ -59,7 +59,11 @@ class TribunalQueryService(
                 canReview = myVote != null && myVote.sealedAt == null,
                 hasVoted = myVote?.sealedAt != null,
                 appealOfCaseId = case.appealOfCaseId,
-                statement = case.statement,
+                // The appellant's own account of a live case against them, on a
+                // public endpoint: the reviewers hearing it read it, and nobody
+                // else does (EG-572). Assigned is enough — one who has voted
+                // still sits on the panel.
+                statement = case.statement.takeIf { myVote != null },
             )
         }
     }
