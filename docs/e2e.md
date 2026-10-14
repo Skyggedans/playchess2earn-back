@@ -284,6 +284,70 @@ curl -s "http://localhost:18080/sponsors/$E2E_SPONSOR_SLUG" | jq .
 scripts/e2e-stack.sh down
 ```
 
+### A guilty engine verdict (scripts/e2e-fairplay.sh)
+
+`scripts/e2e-fairplay.sh accused|victim` puts one of `e2e-accounts.sh`'s players
+under a guilty ENGINE_ASSISTANCE verdict about a real staked round, for the
+client's lock-screen, appeal and refund E2E. The stack must run with
+`E2E_MONEY_ENFORCE=true`: a refund pays only on a round the ledger settled, and
+without enforcement none is.
+
+1. `e2e-fund.sh` gives both players $20, and `e2e/staked-round.js` (k6) plays a
+   $10 challenge: 1.e4 e5, and the loser resigns. The round settles at stake
+   10.00 and rake 0.50, and the script checks that it did.
+2. It registers five more players through `e2e-accounts.sh` (`e2eMod1`…`e2eMod5`,
+   `e2e-modN@ci.invalid`, the players' password) and grants them `MODERATOR`
+   in `user_roles`. Becoming one through `POST /tribunal/moderator` takes a
+   500-game, six-month-old account and a bond. Seating a reviewer on a panel
+   checks only the role.
+3. SQL opens the case, because nothing else can: only the detector opens an
+   ENGINE_ASSISTANCE case, and it is off (the stack runs without analysis
+   too). The row is OPEN, about round 1, closes in 72 hours, and carries the
+   detector's figure-free evidence line. The panel is four GUILTY votes, sealed,
+   under reviewer names that belong to nobody (`e2eReviewerAda`… — visible in
+   the public archive), plus `e2eMod1`'s open seat. The names are fake because
+   an appeal seats only moderators who were not on the original panel. With
+   four real ones there, the four left would not exist, and the appeal would
+   answer 503 `APPEAL_NO_REVIEWERS`.
+4. `e2eMod1` votes GUILTY on `POST /tribunal/cases/{id}/vote`. That completes
+   the panel, and `resolveOriginal` passes the real sentence: the permanent
+   lock, −40 reputation, the clawback of stake plus fee from the accused
+   (10.50, `debitUpTo`), the refund to the opponent and the round's annulment.
+   The script checks the verdict, the refund row and the open lock.
+5. `victim` only: the accused appeals (`POST /tribunal/cases/{id}/appeal`).
+   `e2eMod2`…`e2eMod5`, the only moderators left to seat, are the fresh panel,
+   and all four vote NOT_GUILTY. `undoVerdict` then lifts the lock, gives the
+   accused the clawback back (EG-571) and tells the opponent, who keeps the
+   refund. The script checks that the archive row is overturned.
+
+| role | accused | white sees |
+|---|---|---|
+| `accused` | white (won the round as white) | the lock screen; files the appeal and votes the panel in itself |
+| `victim` | black (won the round as black) | the refund, the "verdict overturned" notification, the archive's "Overturned on appeal" |
+
+Not idempotent: every run plays a new round and opens a new case. Run it once
+on a fresh stack. It refuses a database that already has more than five
+users, since it adds five. Stdout is `export` lines only, for `eval`:
+
+| variable | value |
+|---|---|
+| `E2E_FAIRPLAY_ROLE` | `accused` / `victim` |
+| `E2E_FAIRPLAY_CASE_ID` | the convicted case |
+| `E2E_FAIRPLAY_GAME_ID` | the round's game |
+| `E2E_FAIRPLAY_ACCUSED` / `E2E_FAIRPLAY_OPPONENT` | the two nicknames |
+| `E2E_FAIRPLAY_CLAWBACK` / `E2E_FAIRPLAY_REFUND` | `10.50` / `10.50` with both players funded |
+| `E2E_FAIRPLAY_ACCUSED_AVAILABLE` / `E2E_FAIRPLAY_OPPONENT_AVAILABLE` | each one's available balance once the seed is done: `accused` 19.00 / 20.50; `victim` 29.50 / 20.50 (the accused paid back on the overturn) |
+| `E2E_FAIRPLAY_PANEL` | the appeal panel's e-mails, comma-separated (password: `E2E_PASSWORD`) |
+| `E2E_FAIRPLAY_APPEAL_ID` | `victim`: the appeal that overturned the verdict; empty for `accused` |
+
+```bash
+E2E_MONEY_ENFORCE=true scripts/e2e-stack.sh up
+eval "$(scripts/e2e-accounts.sh)"
+eval "$(scripts/e2e-fairplay.sh accused)"    # or victim
+curl -s "http://localhost:18080/tribunal/archive/$E2E_FAIRPLAY_CASE_ID" | jq .
+scripts/e2e-stack.sh down
+```
+
 ## The long game
 
 `e2e/long-game.js` plays Kasparov - Topalov, Wijk aan Zee 1999 between the two
