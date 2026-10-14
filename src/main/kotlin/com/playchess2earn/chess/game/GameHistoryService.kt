@@ -61,6 +61,7 @@ class GameHistoryService(
                 fairPlayRefund = refund?.refundedAmount,
                 fairPlayCaseId = refund?.caseId,
                 fairPlayRatingRestored = refund?.ratingRestored,
+                fairPlayRefundPaidAt = refund?.paidAt?.time,
             )
         }
     }

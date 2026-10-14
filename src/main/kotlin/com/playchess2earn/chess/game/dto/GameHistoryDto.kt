@@ -71,5 +71,6 @@ data class GameHistoryDto(
      * to say the same.
      */
     val fairPlayRatingRestored: Int? = null,
+    /** When [fairPlayRefund] was paid, epoch millis (EG-578); null with it. */
     val fairPlayRefundPaidAt: Long? = null,
 )
