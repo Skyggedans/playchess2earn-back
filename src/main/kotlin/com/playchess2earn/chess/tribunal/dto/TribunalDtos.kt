@@ -281,6 +281,9 @@ data class AppealStateDto(
     /** NOT_GUILTY means overturned; GUILTY means the original verdict stands. */
     val appealOutcome: Verdict?,
     val overturnedAt: Long?,
+    val statement: String? = null,
+    val clawedBackAmount: BigDecimal? = null,
+    val clawbackReturnedAt: Long? = null,
 )
 
 /** POST body for filing an appeal. Text only — there are no attachments. */

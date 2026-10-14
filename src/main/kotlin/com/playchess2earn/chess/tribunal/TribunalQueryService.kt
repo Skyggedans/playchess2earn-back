@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
+import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
@@ -31,6 +32,7 @@ class TribunalQueryService(
     private val moderatorBondService: ModeratorBondService,
     private val calibrationService: CalibrationService,
     private val props: TribunalProperties,
+    private val fairPlayRefundRepository: FairPlayRefundRepository,
 ) {
     fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
         val cases = tribunalCaseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN)

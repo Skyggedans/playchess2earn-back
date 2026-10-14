@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.tribunal
 
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
+import com.playchess2earn.chess.money.FairPlayRefund
+import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
 import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
@@ -30,6 +32,7 @@ class TribunalQueryServiceTest {
 
     private val moderatorBondService = mock(ModeratorBondService::class.java)
     private val calibrationService = mock(CalibrationService::class.java)
+    private val refundRepository = mock(FairPlayRefundRepository::class.java)
 
     private val service =
         TribunalQueryService(
@@ -42,6 +45,7 @@ class TribunalQueryServiceTest {
             moderatorBondService,
             calibrationService,
             props,
+            refundRepository,
         )
 
     @Suppress("UNCHECKED_CAST")
@@ -506,5 +510,89 @@ class TribunalQueryServiceTest {
             .willReturn(null)
 
         assertThat(service.myLatestAppeal("winged004")).isNull()
+    }
+
+    // ------------------------- what the accused filed, and what was taken (EG-577)
+
+    private fun filedAppeal(statement: String?) =
+        TribunalCase(
+            id = 1600L,
+            type = TribunalCaseType.ENGINE_ASSISTANCE,
+            accusedNickname = "winged004",
+            status = CaseStatus.OPEN,
+            appealOfCaseId = 1531L,
+            statement = statement,
+            openedAt = Date(),
+            closesAt = Date(),
+        )
+
+    /** What case 1531's verdict paid: 10.50 to the victim, 9.50 of it clawed back off winged004. */
+    private fun refundOf1531(returnedAt: Date?) =
+        FairPlayRefund(
+            id = 40L,
+            caseId = 1531L,
+            gameId = "g1",
+            roundNumber = 1,
+            victim = User(id = 3L, email = "v@example.com", nickname = "victim", roles = listOf(UserRole.USER)),
+            offenderUserId = 9L,
+            stakeAmount = BigDecimal("10.00"),
+            feeAmount = BigDecimal("0.50"),
+            refundedAmount = BigDecimal("10.50"),
+            clawedBackAmount = BigDecimal("9.50"),
+            platformCoveredAmount = BigDecimal("1.00"),
+            paidAt = Date(1_690_000_000_000),
+            clawbackReturnedAt = returnedAt,
+        )
+
+    private fun givenAppealed(statement: String?) {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(true)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(filedAppeal(statement))
+        given(voteRepository.findAllByCaseId(1600L)).willReturn(emptyList())
+    }
+
+    /** The accused reads back what they sent, from the server, however long ago they sent it. */
+    @Test
+    fun `the appeal state carries the statement the accused filed`() {
+        givenAppealed("The preparation file predates the game by a month, and I can show it.")
+
+        assertThat(service.appealState(1531L, "winged004").statement)
+            .isEqualTo("The preparation file predates the game by a month, and I can show it.")
+    }
+
+    @Test
+    fun `the appeal state says what the verdict clawed back, while it stands`() {
+        givenAppealed("statement")
+        given(refundRepository.findByCaseId(1531L)).willReturn(refundOf1531(returnedAt = null))
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.clawedBackAmount).isEqualByComparingTo("9.50")
+        assertThat(state.clawbackReturnedAt).isNull()
+    }
+
+    @Test
+    fun `the appeal state says when an overturn gave the clawback back`() {
+        givenAppealed("statement")
+        given(refundRepository.findByCaseId(1531L)).willReturn(refundOf1531(returnedAt = Date(1_700_000_000_000)))
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.clawedBackAmount).isEqualByComparingTo("9.50")
+        assertThat(state.clawbackReturnedAt).isEqualTo(1_700_000_000_000)
+    }
+
+    @Test
+    fun `with no appeal filed and no refund paid there is no statement and no clawback`() {
+        given(caseRepository.findById(1531L)).willReturn(Optional.of(convicted()))
+        given(caseRepository.existsByAppealOfCaseId(1531L)).willReturn(false)
+        given(caseRepository.findByAppealOfCaseId(1531L)).willReturn(null)
+        given(refundRepository.findByCaseId(1531L)).willReturn(null)
+
+        val state = service.appealState(1531L, "winged004")
+
+        assertThat(state.statement).isNull()
+        assertThat(state.clawedBackAmount).isNull()
+        assertThat(state.clawbackReturnedAt).isNull()
     }
 }
