@@ -48,6 +48,7 @@ class NotificationTypeContractTest {
                 "TRIBUNAL_CASE_OPENED",
                 "TRIBUNAL_APPEAL_DECIDED",
                 "FAIRPLAY_REFUND_PAID",
+                "FAIRPLAY_VERDICT_OVERTURNED",
                 "TOURNAMENT_GAME_READY",
                 "TOURNAMENT_PRIZE_WON",
                 "AUTO_WITHDRAWAL_FILED",

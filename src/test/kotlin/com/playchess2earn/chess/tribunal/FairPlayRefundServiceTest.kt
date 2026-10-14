@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
@@ -550,5 +551,105 @@ class FairPlayRefundServiceTest {
         refund()
 
         assertThat(savedRefund().ratingRestored).isNull()
+    }
+
+    // ------------------------------------- an overturn returns the clawback (EG-571)
+
+    /** What case 1531's verdict paid: 10.50 to the victim, [clawedBack] of it off the cheat. */
+    private fun paidRefund(
+        clawedBack: String = "9.50",
+        returnedAt: Date? = null,
+    ) = FairPlayRefund(
+        id = 40L,
+        caseId = 1531L,
+        gameId = "g1",
+        roundNumber = 1,
+        victim = victim,
+        offenderUserId = 9L,
+        stakeAmount = BigDecimal("10.00"),
+        feeAmount = BigDecimal("0.50"),
+        refundedAmount = BigDecimal("10.50"),
+        clawedBackAmount = BigDecimal(clawedBack),
+        platformCoveredAmount = BigDecimal("10.50").subtract(BigDecimal(clawedBack)),
+        paidAt = now,
+        clawbackReturnedAt = returnedAt,
+    )
+
+    private fun verifyNothingReturned() {
+        verify(moneyService, never()).credit(
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(any(BalanceTxType::class.java)),
+            anyString(),
+            anyString(),
+        )
+    }
+
+    @Test
+    fun `an overturned verdict gives the accused back exactly what it clawed back, and takes nothing off the victim`() {
+        val refund = paidRefund()
+
+        given(refundRepository.findByCaseId(1531L)).willReturn(refund)
+        given(refundRepository.markClawbackReturned(1531L, now)).willReturn(1)
+
+        assertThat(service.returnClawback(1531L, now)).isSameAs(refund)
+
+        verify(moneyService).credit(
+            nn(eq(cheat)),
+            nn(eq(BigDecimal("9.50"))),
+            nn(eq(BalanceTxType.FAIRPLAY_CLAWBACK_RETURN)),
+            nn(eq(MoneyService.REF_TRIBUNAL_CASE)),
+            nn(eq("1531")),
+        )
+        verify(moneyService, never()).debitUpTo(
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(any(BalanceTxType::class.java)),
+            anyString(),
+            anyString(),
+        )
+    }
+
+    @Test
+    fun `a verdict that refunded nobody has no clawback to return`() {
+        given(refundRepository.findByCaseId(1531L)).willReturn(null)
+
+        assertThat(service.returnClawback(1531L, now)).isNull()
+
+        verifyNothingReturned()
+    }
+
+    /** The cheat's balance was empty when the verdict came: the platform covered all of it, and nothing was taken. */
+    @Test
+    fun `a verdict that clawed back nothing returns nothing, and still names its refund`() {
+        val refund = paidRefund(clawedBack = "0.00")
+
+        given(refundRepository.findByCaseId(1531L)).willReturn(refund)
+
+        assertThat(service.returnClawback(1531L, now)).isSameAs(refund)
+
+        verify(refundRepository, never()).markClawbackReturned(anyLong(), nn(any(Date::class.java)))
+        verifyNothingReturned()
+    }
+
+    @Test
+    fun `a clawback already returned is not returned again`() {
+        given(refundRepository.findByCaseId(1531L)).willReturn(paidRefund(returnedAt = Date(1_700_000_000_000)))
+
+        service.returnClawback(1531L, now)
+
+        verify(refundRepository, never()).markClawbackReturned(anyLong(), nn(any(Date::class.java)))
+        verifyNothingReturned()
+    }
+
+    /** Read as unreturned, and stamped by somebody else first: the database's answer wins. */
+    @Test
+    fun `a clawback the database says was stamped meanwhile is not returned again`() {
+        given(refundRepository.findByCaseId(1531L)).willReturn(paidRefund())
+        given(refundRepository.markClawbackReturned(1531L, now)).willReturn(0)
+
+        service.returnClawback(1531L, now)
+
+        verifyNothingReturned()
     }
 }

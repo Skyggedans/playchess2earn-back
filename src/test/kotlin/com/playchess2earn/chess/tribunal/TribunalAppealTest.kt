@@ -3,11 +3,16 @@ package com.playchess2earn.chess.tribunal
 import com.playchess2earn.chess.chat.ChatModerationService
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRoundId
+import com.playchess2earn.chess.game.GameSide
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.game.RoundAnnulmentService
+import com.playchess2earn.chess.game.SettledGameParties
+import com.playchess2earn.chess.money.FairPlayRefund
 import com.playchess2earn.chess.reputation.AccountLockService
 import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
+import com.playchess2earn.chess.shared.event.FairPlayVerdictOverturnedEvent
 import com.playchess2earn.chess.shared.event.TribunalAppealDecidedEvent
 import com.playchess2earn.chess.shared.event.TribunalVerdictEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
@@ -32,6 +37,7 @@ import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
+import java.math.BigDecimal
 import java.time.Duration
 import java.util.Date
 import java.util.Optional
@@ -527,5 +533,121 @@ class TribunalAppealTest {
         assertThat(event.value.overturned).isTrue()
 
         verify(eventPublisher, never()).publishEvent(nn(any(TribunalVerdictEvent::class.java)))
+    }
+
+    // ------------------------------------- the clawback comes back (EG-571)
+
+    /** What case 1's verdict paid [victim]: 10.50, 9.50 of it clawed back off the accused. */
+    private fun paidRefund(victim: User) =
+        FairPlayRefund(
+            id = 40L,
+            caseId = 1L,
+            gameId = "g1",
+            roundNumber = 3,
+            victim = victim,
+            offenderUserId = 7L,
+            stakeAmount = BigDecimal("10.00"),
+            feeAmount = BigDecimal("0.50"),
+            refundedAmount = BigDecimal("10.50"),
+            clawedBackAmount = BigDecimal("9.50"),
+            platformCoveredAmount = BigDecimal("1.00"),
+            paidAt = Date(),
+        )
+
+    private fun player(
+        id: Long,
+        nickname: String,
+    ) = User(id = id, email = "$nickname@example.com", nickname = nickname, roles = listOf(UserRole.USER))
+
+    /** Round 3 of g1, as the case names it: [white] beat [black]. */
+    private fun roundThree(
+        white: String,
+        black: String,
+    ) {
+        given(gameRepository.findSettledRound("g1", 3, GameStatus.FINISHED)).willReturn(
+            SettledGameParties(
+                gameId = "g1",
+                whiteNickname = white,
+                blackNickname = black,
+                winnerSide = GameSide.WHITE,
+                stakeAmount = BigDecimal("10.00"),
+                rakeAmount = BigDecimal("0.50"),
+                settled = true,
+                roundNumber = 3,
+            ),
+        )
+    }
+
+    private fun overturnedEvents(): List<FairPlayVerdictOverturnedEvent> {
+        val events = ArgumentCaptor.forClass(Any::class.java)
+
+        verify(eventPublisher, org.mockito.Mockito.atLeastOnce()).publishEvent(nn(events.capture()))
+
+        return events.allValues.filterIsInstance<FairPlayVerdictOverturnedEvent>()
+    }
+
+    @Test
+    fun anOverturnReturnsTheClawbackOfTheCaseItOverturnsOnce() {
+        fourNotGuilty()
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        verify(fairPlayRefundService, times(1)).returnClawback(org.mockito.ArgumentMatchers.eq(1L), nn(any(Date::class.java)))
+    }
+
+    @Test
+    fun anAppealThatFallsShortReturnsNothing() {
+        givenAppealVotes(
+            VoteChoice.NOT_GUILTY,
+            VoteChoice.NOT_GUILTY,
+            VoteChoice.NOT_GUILTY,
+            VoteChoice.GUILTY,
+            VoteChoice.GUILTY,
+        )
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        verify(fairPlayRefundService, never()).returnClawback(anyLong(), nn(any(Date::class.java)))
+        assertThat(overturnedEvents()).isEmpty()
+    }
+
+    @Test
+    fun anOverturnTellsTheVictimItRefundedThatTheRefundStaysTheirs() {
+        fourNotGuilty()
+        given(fairPlayRefundService.returnClawback(org.mockito.ArgumentMatchers.eq(1L), nn(any(Date::class.java))))
+            .willReturn(paidRefund(player(9L, "victim")))
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        val event = overturnedEvents().single()
+
+        assertThat(event.caseId).isEqualTo(1L)
+        assertThat(event.opponentUserId).isEqualTo(9L)
+        assertThat(event.refundUsd).isEqualByComparingTo("10.50")
+    }
+
+    /** A round that refunded nobody — casual, or never settled — still had somebody on the other side of it. */
+    @Test
+    fun anOverturnThatRefundedNobodyTellsTheOtherPlayerOnTheCaseRound() {
+        fourNotGuilty()
+        roundThree(white = "opponent", black = "accused")
+        given(userRepository.findByNickname("opponent")).willReturn(player(11L, "opponent"))
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        val event = overturnedEvents().single()
+
+        assertThat(event.caseId).isEqualTo(1L)
+        assertThat(event.opponentUserId).isEqualTo(11L)
+        assertThat(event.refundUsd).isNull()
+    }
+
+    @Test
+    fun anOverturnWithNobodyOnTheOtherSideTellsNobody() {
+        fourNotGuilty()
+
+        service.castVote("n5", 2L, VoteChoice.GUILTY, validRationale)
+
+        assertThat(overturnedEvents()).isEmpty()
     }
 }

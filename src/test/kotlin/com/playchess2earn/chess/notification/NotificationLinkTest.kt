@@ -102,6 +102,8 @@ class NotificationLinkTest {
     fun `tribunal, wallet and settings types open their own screen`() {
         assertThat(linkFor(notification(NotificationType.TRIBUNAL_VERDICT))).isEqualTo("/@me/tribunal")
         assertThat(linkFor(notification(NotificationType.TRIBUNAL_CASE_OPENED))).isEqualTo("/@me/tribunal")
+        // Where the archive shows the case overturned (EG-571).
+        assertThat(linkFor(notification(NotificationType.FAIRPLAY_VERDICT_OVERTURNED))).isEqualTo("/@me/tribunal")
 
         assertThat(linkFor(notification(NotificationType.DEPOSIT_CREDITED))).isEqualTo("/@me/wallet")
         assertThat(linkFor(notification(NotificationType.AUTO_WITHDRAWAL_FILED))).isEqualTo("/@me/wallet")

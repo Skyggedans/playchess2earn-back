@@ -188,6 +188,13 @@ class FairPlayRefundService(
         return refund
     }
 
+    /** Stub (EG-571). */
+    @IgnorableReturnValue
+    fun returnClawback(
+        originalCaseId: Long,
+        now: Date,
+    ): FairPlayRefund? = null
+
     /**
      * Locks [accused]'s users row and their opponent's on the round
      * [refundFromVerdict] would refund, lowest id first, as a game's

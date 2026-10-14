@@ -106,4 +106,15 @@ enum class BalanceTxType {
      * `balance_transactions.type` CHECK — see V133.
      */
     CANCEL_PENALTY,
+
+    /**
+     * What a [FAIRPLAY_CLAWBACK] took, given back to the accused once an appeal
+     * overturned the verdict that took it (EG-571), under the original case's
+     * reference. The victim keeps the [FAIRPLAY_REFUND]: the platform carries
+     * its own mistake, and nobody innocent is debited for it.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V139.
+     */
+    FAIRPLAY_CLAWBACK_RETURN,
 }

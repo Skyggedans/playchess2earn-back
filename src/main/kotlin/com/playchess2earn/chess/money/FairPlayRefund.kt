@@ -94,4 +94,11 @@ class FairPlayRefund(
     val ratingRestored: Int? = null,
     @Column(name = "paid_at", nullable = false)
     val paidAt: Date,
+    /**
+     * When [clawedBackAmount] went back to the offender, because an appeal
+     * overturned the verdict (EG-571). Null while the verdict stands, and for
+     * good when nothing was clawed back. The refund itself is never taken back.
+     */
+    @Column(name = "clawback_returned_at")
+    val clawbackReturnedAt: Date? = null,
 ) : AbstractEntity()

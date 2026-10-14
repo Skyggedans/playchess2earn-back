@@ -153,6 +153,13 @@ class NotificationTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the overturned fair-play verdict is the one V139 is for`() {
+        migrate()
+
+        assertThat(insert(NotificationType.FAIRPLAY_VERDICT_OVERTURNED.name).isSuccess).isTrue()
+    }
+
+    @Test
     fun `the constraint is still a constraint`() {
         // A migration that dropped the CHECK and forgot to add it back would
         // pass both tests above.

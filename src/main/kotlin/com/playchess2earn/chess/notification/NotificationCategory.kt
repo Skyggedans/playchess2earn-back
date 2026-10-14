@@ -120,6 +120,7 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
+            NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
             -> null
         }
 

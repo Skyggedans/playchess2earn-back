@@ -117,5 +117,7 @@ fun linkFor(notification: Notification): String {
         NotificationType.FRIENDSHIP_DECLINED,
         NotificationType.FOLLOWED,
         -> sender?.let { "/@$it" } ?: HOME
+
+        NotificationType.FAIRPLAY_VERDICT_OVERTURNED -> HOME
     }
 }

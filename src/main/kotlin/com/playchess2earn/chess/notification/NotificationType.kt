@@ -29,6 +29,14 @@ enum class NotificationType {
     FAIRPLAY_REFUND_PAID,
 
     /**
+     * A guilty verdict on the other player of one of your games was overturned
+     * on appeal (EG-571): the game's result stands again. When that verdict had
+     * refunded you, the refund stays yours — the platform gives the accused back
+     * what it took off them, and takes nothing off you.
+     */
+    FAIRPLAY_VERDICT_OVERTURNED,
+
+    /**
      * The arena paired you and your board is open. The tournament FAQ tells
      * players it is safe to play in another tab while they wait, which is a
      * promise only this notification keeps.

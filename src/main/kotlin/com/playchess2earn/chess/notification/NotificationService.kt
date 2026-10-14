@@ -1019,6 +1019,9 @@ class NotificationService(
         self.sendFairPlayRefund(victim, event.gameId, event.amountUsd, event.ratingRestored, listOf(event.caseId, event.gameId))
     }
 
+    /** Stub (EG-571). */
+    fun onFairPlayVerdictOverturned(event: FairPlayVerdictOverturnedEvent) = Unit
+
     @ApplicationModuleListener
     fun onTribunalCaseOpened(event: TribunalCaseOpenedEvent) {
         event.reviewerUserIds.forEach { reviewerId ->
@@ -1417,6 +1420,10 @@ class NotificationService(
                 "Fair play — your stake is back" to (notification.message ?: "A game you lost was found unfair.")
             }
 
+            NotificationType.FAIRPLAY_VERDICT_OVERTURNED -> {
+                "Notification" to notification.message.orEmpty()
+            }
+
             // Only ever fired for an untimed board, so "your turn" is the whole
             // message — there is no clock to report against.
             NotificationType.YOUR_MOVE -> {
@@ -1723,6 +1730,7 @@ class NotificationService(
             NotificationType.GAME_DECLINED,
             NotificationType.TRIBUNAL_VERDICT,
             NotificationType.TRIBUNAL_CASE_OPENED,
+            NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
             -> {
                 null
             }

@@ -150,6 +150,13 @@ class BalanceTxTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the returned clawback is the one V139 is for`() {
+        migrate()
+
+        assertThat(insert(BalanceTxType.FAIRPLAY_CLAWBACK_RETURN.name).isSuccess).isTrue()
+    }
+
+    @Test
     fun `a returned bond comes back as an ordinary release, like every other`() {
         // Same reason V90 and V97 give for their absent refund values: a
         // bespoke release type is invisible to `heldByUser`.

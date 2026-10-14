@@ -239,6 +239,20 @@ data class FairPlayRefundPaidEvent(
 )
 
 /**
+ * A guilty fair-play verdict was overturned on appeal, and [opponentUserId] —
+ * the player on the other side of the board — is told (EG-571).
+ *
+ * [caseId] is the overturned case, the number the opponent was told about when
+ * it paid them. [refundUsd] is what that verdict refunded them, which they keep;
+ * null when it refunded nothing, and the copy must then not mention money.
+ */
+data class FairPlayVerdictOverturnedEvent(
+    val caseId: Long,
+    val opponentUserId: Long,
+    val refundUsd: BigDecimal?,
+)
+
+/**
  * The arena opened a board for [userId].
  *
  * Carries the lobby game id rather than the tournament, because what the player
