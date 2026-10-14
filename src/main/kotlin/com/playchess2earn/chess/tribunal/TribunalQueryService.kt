@@ -172,6 +172,7 @@ class TribunalQueryService(
         val appeal = tribunalCaseRepository.findByAppealOfCaseId(caseId)
         val votes = appeal?.id?.let { tribunalVoteRepository.findAllByCaseId(it) }.orEmpty()
         val blockedBy = appealPolicy.blockReason(case, Date())
+        val refund = fairPlayRefundRepository.findByCaseId(caseId)
 
         return AppealStateDto(
             originalCaseId = caseId,
@@ -189,6 +190,9 @@ class TribunalQueryService(
             appealClosesAt = appeal?.closesAt?.time,
             appealOutcome = appeal?.verdict,
             overturnedAt = case.overturnedAt?.time,
+            statement = appeal?.statement,
+            clawedBackAmount = refund?.clawedBackAmount,
+            clawbackReturnedAt = refund?.clawbackReturnedAt?.time,
         )
     }
 

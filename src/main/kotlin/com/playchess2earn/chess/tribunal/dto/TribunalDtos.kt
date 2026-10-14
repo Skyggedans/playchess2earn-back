@@ -281,8 +281,18 @@ data class AppealStateDto(
     /** NOT_GUILTY means overturned; GUILTY means the original verdict stands. */
     val appealOutcome: Verdict?,
     val overturnedAt: Long?,
+    /**
+     * The appellant's statement as filed, read back to them from the server
+     * (EG-577); null until an appeal is filed. This endpoint answers only the
+     * accused, so it is theirs to read.
+     */
     val statement: String? = null,
+    /**
+     * What the verdict clawed back off the accused for the victim's refund, off
+     * the case's refund row; null when it refunded nobody (EG-577).
+     */
     val clawedBackAmount: BigDecimal? = null,
+    /** Epoch millis an overturn gave [clawedBackAmount] back (EG-571); null until it has. */
     val clawbackReturnedAt: Long? = null,
 )
 
