@@ -169,7 +169,10 @@ class GameHistoryRoundsTest : PostgresRepositoryTest() {
 
         assertThat(series.getValue(4).fairPlayRefund).isEqualByComparingTo("10.50")
         assertThat(series.getValue(4).fairPlayCaseId).isEqualTo(ANNULLING_CASE)
+        // When the refund landed, for the card to say so (EG-578).
+        assertThat(series.getValue(4).fairPlayRefundPaidAt).isEqualTo(PAID_AT.time)
         assertThat(series.getValue(1).fairPlayRefund).isNull()
+        assertThat(series.getValue(1).fairPlayRefundPaidAt).isNull()
         // PRE_V123 has one settled round on record — none — so the latest round takes it.
         assertThat(rows.filter { it.id == PRE_V123 }.associate { it.roundNumber to it.fairPlayRefund })
             .containsEntry(2, BigDecimal("5.25"))
@@ -240,10 +243,15 @@ class GameHistoryRoundsTest : PostgresRepositoryTest() {
                 refundedAmount = BigDecimal(amount),
                 clawedBackAmount = BigDecimal.ZERO,
                 platformCoveredAmount = BigDecimal(amount),
-                paidAt = Date(),
+                paidAt = PAID_AT,
             ),
         )
         entityManager.flush()
         entityManager.clear()
+    }
+
+    private companion object {
+        /** When every refund here was paid. */
+        val PAID_AT = Date(1_756_000_000_000)
     }
 }

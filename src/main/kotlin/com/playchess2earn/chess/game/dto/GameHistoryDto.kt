@@ -71,4 +71,5 @@ data class GameHistoryDto(
      * to say the same.
      */
     val fairPlayRatingRestored: Int? = null,
+    val fairPlayRefundPaidAt: Long? = null,
 )
