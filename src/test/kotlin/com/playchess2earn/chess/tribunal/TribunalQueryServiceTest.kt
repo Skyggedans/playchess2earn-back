@@ -108,6 +108,58 @@ class TribunalQueryServiceTest {
         assertThat(service.openCases("stranger").single().canReview).isFalse()
     }
 
+    // ------------------------------------------ an appeal's statement (EG-572)
+
+    private val filedStatement = "The preparation file predates the game by a month, and I can show it."
+
+    /** An open appeal of case 1500, its panel two: one sealed, one yet to vote. */
+    private fun givenAnOpenAppeal() {
+        given(caseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN))
+            .willReturn(
+                listOf(
+                    TribunalCase(
+                        id = 1L,
+                        type = TribunalCaseType.ENGINE_ASSISTANCE,
+                        accusedNickname = "kingslayer_x",
+                        status = CaseStatus.OPEN,
+                        closesAt = Date(1_700_000_000_000),
+                        appealOfCaseId = 1500L,
+                        statement = filedStatement,
+                    ),
+                ),
+            )
+        given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(
+            listOf(
+                vote("sealedMod", VoteChoice.NOT_GUILTY, sealed = true),
+                vote("freshMod", null, sealed = false),
+            ),
+        )
+    }
+
+    /**
+     * `GET /tribunal/cases` is public, and an appellant's statement is their
+     * own account of a live case against them: it goes to the reviewers
+     * hearing it, and to nobody else.
+     */
+    @Test
+    fun `an open appeal's statement reaches the panel hearing it and nobody else`() {
+        givenAnOpenAppeal()
+
+        assertThat(service.openCases(null).single().statement).`as`("anonymous").isNull()
+        assertThat(service.openCases("stranger").single().statement)
+            .`as`("another player, or a moderator off this panel")
+            .isNull()
+        assertThat(service.openCases("freshMod").single().statement).`as`("on the panel, yet to vote").isEqualTo(filedStatement)
+        assertThat(service.openCases("sealedMod").single().statement).`as`("on the panel, voted").isEqualTo(filedStatement)
+    }
+
+    @Test
+    fun `everyone still sees that an open case is an appeal`() {
+        givenAnOpenAppeal()
+
+        assertThat(service.openCases(null).single().appealOfCaseId).isEqualTo(1500L)
+    }
+
     @Test
     fun archiveRevealsTheAccusedAndTheFullPanel() {
         val resolved =
