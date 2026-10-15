@@ -22,9 +22,12 @@ import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.BDDMockito.willThrow
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.verifyNoMoreInteractions
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.util.Date
@@ -57,17 +60,21 @@ class CryptoWithdrawalServiceTest {
         id: Long,
         status: CryptoWithdrawalStatus,
         filedByAutoWithdrawal: Boolean = false,
+        owner: User = user,
+        totalChargeUsd: String = "100",
+        feeMode: CryptoWithdrawalFeeMode = CryptoWithdrawalFeeMode.DEDUCTED,
     ) = CryptoWithdrawal(
         id = id,
-        user = user,
+        user = owner,
         network = CryptoNetwork.ETH,
         token = CryptoToken.USDT,
         toAddress = "0xdest",
         amount = BigDecimal("100"),
         amountUsd = BigDecimal("100"),
         feeUsd = BigDecimal("1"),
-        totalChargeUsd = BigDecimal("100"),
+        totalChargeUsd = BigDecimal(totalChargeUsd),
         netAmount = BigDecimal("99"),
+        feeMode = feeMode,
         status = status,
         filedByAutoWithdrawal = filedByAutoWithdrawal,
     )
@@ -834,5 +841,160 @@ class CryptoWithdrawalServiceTest {
         assertThat(service().releaseExpiredHold(9L)).isFalse()
 
         assertNow(released().reviewStartedAt, before)
+    }
+
+    // ----------------------------------------------------------------- cancel
+
+    /** Puts [row] behind its row lock, where a cancel reads it. */
+    private fun locked(row: CryptoWithdrawal) {
+        given(cryptoWithdrawalRepository.findByIdForUpdate(row.id!!)).willReturn(row)
+    }
+
+    /** The answer to a cancel that came too late: a 409 the client branches on. */
+    private fun assertNotCancellable(cancel: () -> Any?) {
+        assertThatThrownBy { cancel() }
+            .isInstanceOf(CodedApiException::class.java)
+            .hasFieldOrPropertyWithValue("code", ApiErrorCode.WITHDRAWAL_NOT_CANCELLABLE)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.CONFLICT)
+    }
+
+    /** A refused cancel moved no money and wrote nothing. */
+    private fun assertUntouched() {
+        verify(moneyService, never()).releaseWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+    }
+
+    @Test
+    fun `a cancel returns the money at once and writes no ledger row`() {
+        // Filed with the fee on top, so what the filing reserved (101) is not
+        // what was asked for (100). The cancel gives back what was reserved.
+        locked(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, totalChargeUsd = "101", feeMode = CryptoWithdrawalFeeMode.ADDED))
+        val before = System.currentTimeMillis()
+
+        val result = service().cancel(user, 10L)
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.CANCELLED)
+        assertNow(result.cancelledAt, before)
+        assertThat(filed().status).`as`("the row as saved").isEqualTo(CryptoWithdrawalStatus.CANCELLED)
+
+        // The row lock first, then the balance: the order every decision on a
+        // withdrawal takes them in.
+        val order = inOrder(cryptoWithdrawalRepository, moneyService)
+
+        order.verify(cryptoWithdrawalRepository).findByIdForUpdate(10L)
+        order.verify(moneyService).releaseWithdrawal(user, BigDecimal("101"))
+
+        // Pending back to available and nothing else: a reserve is a hold, not a
+        // settled move, so the ledger never saw it and does not see it go.
+        verifyNoMoreInteractions(moneyService)
+        // Only a machine's request pauses an instruction, and a machine's
+        // request never gets this far.
+        verifyNoInteractions(autoWithdrawalPauseService)
+    }
+
+    @Test
+    fun `a request that was ever approved cannot be cancelled`() {
+        // Back in REQUESTED, but approved once. Only an approved row is ever
+        // signed, so this one may have a transaction out there.
+        locked(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED).copy(approvedAt = Date(1_700_000_000_000)))
+
+        assertNotCancellable { service().cancel(user, 10L) }
+        assertUntouched()
+    }
+
+    @Test
+    fun `a request whose transaction died cannot be cancelled`() {
+        // Dead past max-resends, a row goes back to REQUESTED with its tx
+        // fields cleared. The raw transaction it signed may still land, so the
+        // money stays reserved. Each clause on its own.
+        locked(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED).copy(resendCount = 1))
+        locked(withdrawal(11L, CryptoWithdrawalStatus.REQUESTED).copy(txHash = "0xdead"))
+
+        assertNotCancellable { service().cancel(user, 10L) }
+        assertNotCancellable { service().cancel(user, 11L) }
+        assertUntouched()
+    }
+
+    @Test
+    fun `a request filed by the auto-withdrawal instruction cannot be cancelled`() {
+        // Owner decision. The instruction is switched off in Settings, and a
+        // self-exclusion keeps draining the balance through its instruction.
+        locked(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, filedByAutoWithdrawal = true))
+
+        assertNotCancellable { service().cancel(user, 10L) }
+        assertUntouched()
+        verifyNoInteractions(autoWithdrawalPauseService)
+    }
+
+    @Test
+    fun `another user's withdrawal cannot be cancelled and is not revealed`() {
+        val stranger = User(id = 2L, email = "s@example.com", nickname = "s", roles = listOf(UserRole.USER))
+
+        locked(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, owner = stranger))
+
+        // Somebody else's id answers exactly as an id that does not exist.
+        listOf(10L, 404L).forEach { id ->
+            assertThatThrownBy { service().cancel(user, id) }
+                .isInstanceOf(ApiException::class.java)
+                .isNotInstanceOf(CodedApiException::class.java)
+                .hasFieldOrPropertyWithValue("status", HttpStatus.NOT_FOUND)
+                .hasMessageContaining("Withdrawal $id not found")
+        }
+
+        assertUntouched()
+    }
+
+    @Test
+    fun `an approved, processing or settled withdrawal cannot be cancelled`() {
+        // Settled includes one already cancelled: a second tap must not give
+        // the money back twice.
+        listOf(
+            CryptoWithdrawalStatus.APPROVED,
+            CryptoWithdrawalStatus.PROCESSING,
+            CryptoWithdrawalStatus.COMPLETED,
+            CryptoWithdrawalStatus.REJECTED,
+            CryptoWithdrawalStatus.FAILED,
+            CryptoWithdrawalStatus.CANCELLED,
+        ).forEachIndexed { i, status ->
+            locked(withdrawal(20L + i, status))
+
+            assertNotCancellable { service().cancel(user, 20L + i) }
+        }
+
+        assertUntouched()
+    }
+
+    @Test
+    fun `the DTO says cancellable exactly when the service would allow it`() {
+        val rows =
+            mapOf(
+                "queued" to withdrawal(30L, CryptoWithdrawalStatus.REQUESTED),
+                "under review" to
+                    withdrawal(31L, CryptoWithdrawalStatus.REQUESTED).copy(holdReason = "review", reviewStartedAt = Date()),
+                "held by a clock" to
+                    withdrawal(32L, CryptoWithdrawalStatus.REQUESTED)
+                        .copy(holdReason = "band", autoApproveAfter = Date(System.currentTimeMillis() + 3_600_000)),
+                "approved once" to withdrawal(33L, CryptoWithdrawalStatus.REQUESTED).copy(approvedAt = Date()),
+                "resent" to withdrawal(34L, CryptoWithdrawalStatus.REQUESTED).copy(resendCount = 1),
+                "with a transaction" to withdrawal(35L, CryptoWithdrawalStatus.REQUESTED).copy(txHash = "0xdead"),
+                "filed by a machine" to withdrawal(36L, CryptoWithdrawalStatus.REQUESTED, filedByAutoWithdrawal = true),
+                "approved" to withdrawal(37L, CryptoWithdrawalStatus.APPROVED),
+                "processing" to withdrawal(38L, CryptoWithdrawalStatus.PROCESSING),
+                "completed" to withdrawal(39L, CryptoWithdrawalStatus.COMPLETED),
+                "rejected" to withdrawal(40L, CryptoWithdrawalStatus.REJECTED),
+                "failed" to withdrawal(41L, CryptoWithdrawalStatus.FAILED),
+                "cancelled" to withdrawal(42L, CryptoWithdrawalStatus.CANCELLED),
+            )
+
+        rows.values.forEach { locked(it) }
+
+        val service = service()
+        val shown = rows.mapValues { (_, row) -> service.view(row).cancellable }
+        val allowed = rows.mapValues { (_, row) -> runCatching { service.cancel(user, row.id!!) }.isSuccess }
+
+        assertThat(shown).isEqualTo(allowed)
+        // A hold is not a decision: a request waiting on a review or a clock
+        // can still be called back.
+        assertThat(allowed.filterValues { it }.keys).containsExactlyInAnyOrder("queued", "under review", "held by a clock")
     }
 }

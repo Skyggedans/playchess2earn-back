@@ -7,19 +7,24 @@ import com.playchess2earn.chess.shared.kyc.KycStandingPort
 import com.playchess2earn.chess.shared.kyc.KycStanding
 import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.money.UserBalance
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.PostMapping
 import java.math.BigDecimal
 import java.time.Duration
 import java.util.Date
@@ -401,6 +406,94 @@ class CryptoWalletControllerTest {
         assertThat(balance.pendingWithdrawalUsd).isEqualByComparingTo("0")
         assertThat(balance.currency).isEqualTo("USD")
     }
+
+    @Test
+    fun `a refused cancel answers 409 with WITHDRAWAL_NOT_CANCELLABLE`() {
+        // Approved a moment ago, by an admin or by itself: too late to call back.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+
+        given(repository.findByIdForUpdate(7L)).willReturn(withdrawalOf(user, CryptoWithdrawalStatus.APPROVED))
+
+        assertThatThrownBy { cancelController(user, repository).cancel(mock(Authentication::class.java), 7L) }
+            .isInstanceOf(CodedApiException::class.java)
+            .hasFieldOrPropertyWithValue("code", ApiErrorCode.WITHDRAWAL_NOT_CANCELLABLE)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.CONFLICT)
+    }
+
+    @Test
+    fun `a successful cancel returns the CANCELLED withdrawal`() {
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+
+        given(repository.findByIdForUpdate(7L)).willReturn(withdrawalOf(user, CryptoWithdrawalStatus.REQUESTED))
+        given(repository.save(nn(any(CryptoWithdrawal::class.java)))).willAnswer { it.getArgument<CryptoWithdrawal>(0) }
+
+        val dto = cancelController(user, repository).cancel(mock(Authentication::class.java), 7L)
+
+        assertThat(dto.status).isEqualTo(CryptoWithdrawalStatus.CANCELLED)
+        assertThat(dto.cancelledAt).isNotNull()
+        assertThat(dto.cancellable).`as`("a cancelled withdrawal cannot be cancelled again").isFalse()
+        assertThat(dto.queuePosition).`as`("out of the queue").isNull()
+        // Where the front calls it: POST /wallet/withdrawals/{id}/cancel.
+        assertThat(
+            CryptoWalletController::cancel.annotations
+                .filterIsInstance<PostMapping>()
+                .single()
+                .value,
+        ).containsExactly("/withdrawals/{id}/cancel")
+    }
+
+    /** A withdrawal service as Spring wires it, over [repository], behind the wallet [user] is signed in to. */
+    private fun cancelController(
+        user: User,
+        repository: CryptoWithdrawalRepository,
+    ): CryptoWalletController {
+        val userService = mock(UserService::class.java)
+
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+
+        return CryptoWalletController(
+            mock(CryptoAddressService::class.java),
+            CryptoWithdrawalService(
+                CryptoProperties(),
+                repository,
+                mock(MoneyService::class.java),
+                mock(PayoutHoldPort::class.java),
+                mock(AutoWithdrawalPauseService::class.java),
+                notStarted(),
+                KycProperties(),
+                mock(CryptoWithdrawalConfirmationService::class.java),
+            ),
+            mock(CryptoWithdrawalConfirmationService::class.java),
+            mock(CryptoDepositIntentService::class.java),
+            mock(CryptoDepositRepository::class.java),
+            CryptoProperties(),
+            mock(MoneyService::class.java),
+            userService,
+            mock(CryptoAutoWithdrawalService::class.java),
+            mock(GeoGuard::class.java),
+            mock(ResponsiblePlayPort::class.java),
+        )
+    }
+
+    private fun withdrawalOf(
+        user: User,
+        status: CryptoWithdrawalStatus,
+    ) = CryptoWithdrawal(
+        id = 7L,
+        user = user,
+        network = CryptoNetwork.ETH,
+        token = CryptoToken.USDT,
+        toAddress = "0xdest",
+        amount = BigDecimal("100"),
+        amountUsd = BigDecimal("100"),
+        feeUsd = BigDecimal("1"),
+        totalChargeUsd = BigDecimal("100"),
+        netAmount = BigDecimal("99"),
+        status = status,
+        approvedAt = if (status == CryptoWithdrawalStatus.REQUESTED) null else Date(1_700_000_000_000),
+    )
 
     private fun balanceController(
         userService: UserService,

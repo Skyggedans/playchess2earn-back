@@ -262,6 +262,12 @@ class CryptoWithdrawalService(
         return rejected
     }
 
+    @Transactional
+    fun cancel(
+        user: User,
+        id: Long,
+    ): CryptoWithdrawal = TODO("EG-585")
+
     /** The wire form of [row]. */
     fun view(row: CryptoWithdrawal): CryptoWithdrawalDto = views(listOf(row)).single()
 

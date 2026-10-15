@@ -271,6 +271,12 @@ class CryptoWalletController(
         return cryptoWithdrawalService.view(cryptoWithdrawalService.create(user, dto))
     }
 
+    @PostMapping("/withdrawals/{id}/cancel")
+    fun cancel(
+        authentication: Authentication,
+        @PathVariable id: Long,
+    ): CryptoWithdrawalDto = TODO("EG-585")
+
     /** The caller's withdrawal history, newest first. */
     @GetMapping("/withdrawals")
     fun withdrawals(authentication: Authentication): List<CryptoWithdrawalDto> {

@@ -92,6 +92,7 @@ data class CryptoWithdrawalDto(
      * nobody back.
      */
     val queuePosition: Int? = null,
+    val cancellable: Boolean = false,
 )
 
 fun CryptoWithdrawal.toDto(

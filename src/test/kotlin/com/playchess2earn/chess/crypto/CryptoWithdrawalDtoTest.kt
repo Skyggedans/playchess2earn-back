@@ -147,6 +147,17 @@ class CryptoWithdrawalDtoTest {
     }
 
     @Test
+    fun `every withdrawal says on the wire whether it can still be cancelled`() {
+        // The client never re-derives the rule; it draws the button from this.
+        val queued = ObjectMapper().valueToTree<JsonNode>(withdrawal().toDto(reviewEtaHours = 2))
+        val sent = ObjectMapper().valueToTree<JsonNode>(withdrawal(status = CryptoWithdrawalStatus.PROCESSING).toDto(reviewEtaHours = 2))
+
+        assertThat(queued["cancellable"].isBoolean).describedAs("cancellable is a JSON boolean").isTrue()
+        assertThat(queued["cancellable"].asBoolean()).isTrue()
+        assertThat(sent["cancellable"].asBoolean()).isFalse()
+    }
+
+    @Test
     fun `the review ETA is the configured one, on every row the service shows`() {
         val service =
             CryptoWithdrawalService(

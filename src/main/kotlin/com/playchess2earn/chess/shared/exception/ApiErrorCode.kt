@@ -142,6 +142,15 @@ enum class ApiErrorCode {
     KYC_ALLOWANCE_EXCEEDED,
 
     /**
+     * The owner asked to call a withdrawal back once it was too late: approved,
+     * sent once, settled, or filed by a standing instruction rather than by hand.
+     *
+     * Carried on a 409. The client branches on THIS to reload the withdrawal and
+     * show where it got to, rather than offering the cancel again.
+     */
+    WITHDRAWAL_NOT_CANCELLABLE,
+
+    /**
      * The whole platform is down for scheduled work.
      *
      * Carried on a 503, and the client must branch on THIS rather than on the
