@@ -62,13 +62,13 @@ class CryptoWithdrawalDtoTest {
     fun `the broadcast moment is what the sent step is dated by`() {
         val sentAt = Date(1_700_000_000_000)
 
-        assertThat(withdrawal(status = CryptoWithdrawalStatus.PROCESSING, submittedAt = sentAt).toDto().submittedAt)
+        assertThat(withdrawal(status = CryptoWithdrawalStatus.PROCESSING, submittedAt = sentAt).toDto(reviewEtaHours = 2).submittedAt)
             .isEqualTo(1_700_000_000_000)
     }
 
     @Test
     fun `a request waiting on a person reads as under review`() {
-        val dto = withdrawal(holdReason = "Fair-play review in progress").toDto()
+        val dto = withdrawal(holdReason = "Fair-play review in progress").toDto(reviewEtaHours = 2)
 
         assertThat(dto.underReview).isTrue()
         assertThat(dto.heldUntil).isNull()
@@ -78,7 +78,7 @@ class CryptoWithdrawalDtoTest {
     fun `the reason a request is held never leaves the server`() {
         // A hold reason can name a fair-play review, and the engine's output is
         // never public. "Someone is looking" is the whole of what is shareable.
-        val dto = withdrawal(holdReason = "Collusion signal on address graph").toDto()
+        val dto = withdrawal(holdReason = "Collusion signal on address graph").toDto(reviewEtaHours = 2)
 
         assertThat(dto.toString()).doesNotContain("Collusion")
     }
@@ -88,7 +88,7 @@ class CryptoWithdrawalDtoTest {
         // A reputation-band hold is a term ("withdrawals held 48h"), not a
         // person reading the account, so it says when it ends.
         val until = Date(1_700_000_000_000)
-        val dto = withdrawal(holdReason = "Reputation band", autoApproveAfter = until).toDto()
+        val dto = withdrawal(holdReason = "Reputation band", autoApproveAfter = until).toDto(reviewEtaHours = 2)
 
         assertThat(dto.underReview).isFalse()
         assertThat(dto.heldUntil).isEqualTo(1_700_000_000_000)
@@ -99,7 +99,7 @@ class CryptoWithdrawalDtoTest {
         // The status screen was saying "no reason was recorded" over a row that
         // recorded one: a failure writes failureReason, never rejectionReason.
         val dto =
-            withdrawal(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted").toDto()
+            withdrawal(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted").toDto(reviewEtaHours = 2)
 
         assertThat(dto.failureReason).isEqualTo("On-chain transaction reverted")
         assertThat(dto.rejectionReason).isNull()
@@ -107,7 +107,7 @@ class CryptoWithdrawalDtoTest {
 
     @Test
     fun `an ordinary queued request is neither held nor sent`() {
-        val dto = withdrawal().toDto()
+        val dto = withdrawal().toDto(reviewEtaHours = 2)
 
         assertThat(dto.underReview).isFalse()
         assertThat(dto.heldUntil).isNull()

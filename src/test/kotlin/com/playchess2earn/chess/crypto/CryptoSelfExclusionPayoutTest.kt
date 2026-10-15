@@ -76,6 +76,7 @@ class CryptoSelfExclusionPayoutTest {
             netAmountUsd = null,
             valid = true,
             rejectionReason = null,
+            dailyResetsAt = 0,
         )
 
     private fun balance(available: String) {

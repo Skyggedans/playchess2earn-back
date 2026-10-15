@@ -5,6 +5,9 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.util.Date
 
 /**
  * Applies what a payout's poll found to the withdrawal and its money: a
@@ -51,7 +54,7 @@ class CryptoWithdrawalSettlement(
         val withdrawal = processing(id, txHash) ?: return false
 
         moneyService.settleWithdrawal(withdrawal.user, withdrawal.totalChargeUsd, withdrawal.id.toString())
-        cryptoWithdrawalRepository.save(withdrawal.copy(status = CryptoWithdrawalStatus.COMPLETED))
+        cryptoWithdrawalRepository.save(withdrawal.copy(status = CryptoWithdrawalStatus.COMPLETED, completedAt = Date()))
 
         return true
     }
@@ -74,21 +77,27 @@ class CryptoWithdrawalSettlement(
         val withdrawal = processing(id, txHash) ?: return false
         val cleared = withdrawal.copy(txHash = null, nonce = null, rawTx = null, submittedAt = null)
         val limit = cryptoProperties.withdrawal.maxResends
+        val now = Date()
 
         if (withdrawal.resendCount < limit) {
             cryptoWithdrawalRepository.save(
                 cleared.copy(status = CryptoWithdrawalStatus.APPROVED, resendCount = withdrawal.resendCount + 1),
             )
-            log.warn(
-                "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
-                    "Sending it again on a new one ({} of {})",
-                withdrawal.id,
-                withdrawal.txHash,
-                withdrawal.nonce,
-                withdrawal.resendCount + 1,
-                limit,
-            )
-            meterRegistry.counter(DEAD_METRIC, "outcome", "resent").increment()
+            // After the commit: a count or a line taken before it describes
+            // something that may never have happened, and the next poll
+            // would describe it again.
+            afterCommit {
+                log.warn(
+                    "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
+                        "Sending it again on a new one ({} of {})",
+                    withdrawal.id,
+                    withdrawal.txHash,
+                    withdrawal.nonce,
+                    withdrawal.resendCount + 1,
+                    limit,
+                )
+                meterRegistry.counter(DEAD_METRIC, "outcome", "resent").increment()
+            }
         } else {
             cryptoWithdrawalRepository.save(
                 cleared.copy(
@@ -97,17 +106,25 @@ class CryptoWithdrawalSettlement(
                         "Its transaction was knocked out by another one on the same nonce ${withdrawal.resendCount + 1} " +
                             "times. Check the hot wallet's transactions before approving it again.",
                     autoApproveAfter = null,
+                    // Back in the queue as of now, under a review that has no
+                    // term; the death counts, or the cancel rule that reads
+                    // the count would never see it with max-resends 0.
+                    resendCount = withdrawal.resendCount + 1,
+                    queuedAt = now,
+                    reviewStartedAt = withdrawal.reviewStartedAt ?: now,
                 ),
             )
-            log.warn(
-                "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
-                    "Sent {} times already: back to the admin queue",
-                withdrawal.id,
-                withdrawal.txHash,
-                withdrawal.nonce,
-                withdrawal.resendCount + 1,
-            )
-            meterRegistry.counter(DEAD_METRIC, "outcome", "held").increment()
+            afterCommit {
+                log.warn(
+                    "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
+                        "Sent {} times already: back to the admin queue",
+                    withdrawal.id,
+                    withdrawal.txHash,
+                    withdrawal.nonce,
+                    withdrawal.resendCount + 1,
+                )
+                meterRegistry.counter(DEAD_METRIC, "outcome", "held").increment()
+            }
         }
 
         return true
@@ -139,6 +156,21 @@ class CryptoWithdrawalSettlement(
         autoWithdrawalPauseService.pauseIfAutoFiled(failed, failed = true)
 
         return true
+    }
+
+    /** Runs [action] once the surrounding transaction has committed, or at once when there is none. */
+    private fun afterCommit(action: () -> Unit) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action()
+
+            return
+        }
+
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCommit() = action()
+            },
+        )
     }
 
     /**

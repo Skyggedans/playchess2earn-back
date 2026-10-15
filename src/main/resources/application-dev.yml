@@ -42,6 +42,8 @@ crypto:
       poll-interval-seconds: 5
       # Otterscan, which comes up with the local compose stack.
       explorer-tx-url: ${ETH_EXPLORER_TX_URL:http://localhost:5100/tx/{tx}}
+      # Anvil mines at once.
+      withdrawal-eta-minutes: 1
       # Anvil account #0 — the hot wallet (10000 ETH for gas), also the deployer
       # of the mock tokens below.
       hot-wallet-address: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"

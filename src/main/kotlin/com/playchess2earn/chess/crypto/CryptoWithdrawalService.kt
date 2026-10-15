@@ -89,6 +89,8 @@ class CryptoWithdrawalService(
                 amountUsd < config.autoApproveThresholdUsd &&
                 amountUsd < config.manualApprovalCeilingUsd
 
+        val now = Date()
+
         return cryptoWithdrawalRepository.save(
             CryptoWithdrawal(
                 user = user,
@@ -107,6 +109,12 @@ class CryptoWithdrawalService(
                 // waits for a human, which is what a null here means.
                 autoApproveAfter = hold?.delay?.let { Date(System.currentTimeMillis() + it.toMillis()) },
                 filedByAutoWithdrawal = origin != CryptoWithdrawalOrigin.USER,
+                // An auto-approved request never waited in the queue, and a
+                // queued one has not been approved. A hold with no term is a
+                // person's to look at, and that is when the look begins.
+                approvedAt = if (autoApprove) now else null,
+                queuedAt = if (autoApprove) null else now,
+                reviewStartedAt = if (hold != null && hold.delay == null) now else null,
             ),
         )
     }
@@ -147,7 +155,13 @@ class CryptoWithdrawalService(
         // A hold with no term is a human's to lift. A hold with a term is this
         // one, already served.
         if (hold != null && hold.delay == null) {
-            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = hold.reason, autoApproveAfter = null))
+            cryptoWithdrawalRepository.save(
+                withdrawal.copy(
+                    holdReason = hold.reason,
+                    autoApproveAfter = null,
+                    reviewStartedAt = withdrawal.reviewStartedAt ?: Date(),
+                ),
+            )
 
             return false
         }
@@ -157,6 +171,7 @@ class CryptoWithdrawalService(
                 status = CryptoWithdrawalStatus.APPROVED,
                 holdReason = null,
                 autoApproveAfter = null,
+                approvedAt = Date(),
             ),
         )
 
@@ -191,7 +206,13 @@ class CryptoWithdrawalService(
         val standing = hold?.takeUnless { it.delay != null && withdrawal.autoApproveAfter?.after(Date()) == false }
 
         if (standing != null) {
-            cryptoWithdrawalRepository.save(withdrawal.copy(holdReason = standing.reason))
+            // Only a hold with no term is a review; a live term is a wait.
+            cryptoWithdrawalRepository.save(
+                withdrawal.copy(
+                    holdReason = standing.reason,
+                    reviewStartedAt = if (standing.delay == null) withdrawal.reviewStartedAt ?: Date() else withdrawal.reviewStartedAt,
+                ),
+            )
 
             throw ApiException(HttpStatus.CONFLICT, standing.reason)
         }
@@ -201,6 +222,7 @@ class CryptoWithdrawalService(
                 status = CryptoWithdrawalStatus.APPROVED,
                 approvedBy = adminId,
                 holdReason = null,
+                approvedAt = Date(),
             ),
         )
     }
@@ -241,7 +263,11 @@ class CryptoWithdrawalService(
     fun view(row: CryptoWithdrawal): CryptoWithdrawalDto = views(listOf(row)).single()
 
     /** The wire form of [rows]: what a row cannot know of itself, the configuration, is added here. */
-    fun views(rows: List<CryptoWithdrawal>): List<CryptoWithdrawalDto> = rows.map { it.toDto(reviewEtaHours = 0) }
+    fun views(rows: List<CryptoWithdrawal>): List<CryptoWithdrawalDto> {
+        val reviewEtaHours = cryptoProperties.withdrawal.reviewEtaHours
+
+        return rows.map { it.toDto(reviewEtaHours = reviewEtaHours) }
+    }
 
     fun history(user: User): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 
@@ -277,7 +303,10 @@ class CryptoWithdrawalService(
     ): CryptoWithdrawalQuoteDto {
         val config = cryptoProperties.withdrawal
         val available = moneyService.findBalance(user)?.availableAmount ?: BigDecimal.ZERO
-        val remaining = config.dailyLimitUsd.subtract(usedTodayUsd(user)).max(BigDecimal.ZERO)
+        // One boundary for the used amount and the reset, read once: a quote
+        // asked across midnight must not count from one day and reset at another.
+        val windowStart = dailyWindowStart()
+        val remaining = config.dailyLimitUsd.subtract(usedSince(user, windowStart)).max(BigDecimal.ZERO)
         val refusal = amountUsd?.let { refusalReason(user, network, it) }
         val standing = kycStandingPort.standingFor(user.id!!)
         val allowanceRemaining = unverifiedRemainingUsd(user, CryptoWithdrawalOrigin.USER)
@@ -304,6 +333,7 @@ class CryptoWithdrawalService(
             unverifiedAllowanceUsd = allowanceRemaining?.let { kycProperties.allowance.lifetimeUsd },
             unverifiedUsedUsd = allowanceRemaining?.let { lifetimeWithdrawnUsd(user) },
             unverifiedRemainingUsd = allowanceRemaining,
+            dailyResetsAt = windowStart.plus(1, ChronoUnit.DAYS).toEpochMilli(),
         )
     }
 
@@ -413,11 +443,19 @@ class CryptoWithdrawalService(
      * describes a rolling 24h. Left as it is deliberately — changing it changes
      * behaviour and belongs in its own change.
      */
-    fun usedTodayUsd(user: User): BigDecimal {
-        val since = Date.from(Instant.now().truncatedTo(ChronoUnit.DAYS))
+    fun usedTodayUsd(user: User): BigDecimal = usedSince(user, dailyWindowStart())
 
-        return cryptoWithdrawalRepository.sumAmountUsdSince(user.id!!, DAILY_LIMIT_STATUSES, since)
-    }
+    /**
+     * Where today's limit window opens: the last UTC midnight. The one place it
+     * is decided, so what the limit counts from and when the quote says it
+     * resets (a day later) cannot drift apart.
+     */
+    private fun dailyWindowStart(): Instant = Instant.now().truncatedTo(ChronoUnit.DAYS)
+
+    private fun usedSince(
+        user: User,
+        windowStart: Instant,
+    ): BigDecimal = cryptoWithdrawalRepository.sumAmountUsdSince(user.id!!, DAILY_LIMIT_STATUSES, Date.from(windowStart))
 
     /**
      * The limit counts the gross amount — what the user asked for — so the cap

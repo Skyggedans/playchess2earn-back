@@ -119,7 +119,7 @@ class CryptoWalletController(
                     minWithdrawalUsd = cryptoWithdrawalService.minAmountUsd(withdrawal),
                     dailyWithdrawalLimitUsd = withdrawal.dailyLimitUsd,
                     explorerTxUrl = network.explorerTxUrl,
-                    withdrawalEtaMinutes = 0,
+                    withdrawalEtaMinutes = network.withdrawalEtaMinutes,
                 )
             }
     }

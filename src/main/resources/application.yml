@@ -291,6 +291,7 @@ crypto:
       sync-lag-blocks-warn: ${ETH_SYNC_LAG_BLOCKS_WARN:50}
       hot-wallet-min-native: ${ETH_HOT_WALLET_MIN_NATIVE:0.05}
       explorer-tx-url: ${ETH_EXPLORER_TX_URL:https://etherscan.io/tx/{tx}}
+      withdrawal-eta-minutes: ${ETH_WITHDRAWAL_ETA_MINUTES:5}
       tokens:
         usdt:
           contract-address: ${ETH_USDT_CONTRACT:0xdAC17F958D2ee523a2206206994597C13D831ec7}
@@ -311,6 +312,7 @@ crypto:
       sync-lag-blocks-warn: ${TRX_SYNC_LAG_BLOCKS_WARN:100}
       hot-wallet-min-native: ${TRX_HOT_WALLET_MIN_NATIVE:500}
       explorer-tx-url: ${TRX_EXPLORER_TX_URL:https://tronscan.org/#/transaction/{tx}}
+      withdrawal-eta-minutes: ${TRX_WITHDRAWAL_ETA_MINUTES:2}
       tokens:
         usdt:
           contract-address: ${TRX_USDT_CONTRACT:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t}
@@ -328,6 +330,8 @@ crypto:
     daily-limit-usd: ${CRYPTO_WITHDRAWAL_DAILY_LIMIT_USD:1000.00}
     fee-usd: ${CRYPTO_WITHDRAWAL_FEE_USD:1.00}
     min-amount-usd: ${CRYPTO_WITHDRAWAL_MIN_USD:5.00}
+    # How long a manual review usually takes, as the status screen tells the owner.
+    review-eta-hours: ${CRYPTO_WITHDRAWAL_REVIEW_ETA_HOURS:2}
     # OFF: the deploy that lands the endpoint must not simultaneously start
     # 400-ing every client in the field. Flip it once the confirmation step is
     # live in the app. Independent of KYC — it applies to everybody.

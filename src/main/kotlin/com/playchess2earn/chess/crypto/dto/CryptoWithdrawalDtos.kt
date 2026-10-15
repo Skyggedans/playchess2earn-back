@@ -87,7 +87,7 @@ data class CryptoWithdrawalDto(
     val reviewEtaHours: Int,
 )
 
-fun CryptoWithdrawal.toDto(reviewEtaHours: Int = 0): CryptoWithdrawalDto =
+fun CryptoWithdrawal.toDto(reviewEtaHours: Int): CryptoWithdrawalDto =
     CryptoWithdrawalDto(
         id = id!!,
         network = network,
@@ -106,11 +106,11 @@ fun CryptoWithdrawal.toDto(reviewEtaHours: Int = 0): CryptoWithdrawalDto =
         submittedAt = submittedAt?.time,
         underReview = holdReason != null && autoApproveAfter == null,
         heldUntil = autoApproveAfter?.time,
-        approvedAt = null,
-        completedAt = null,
-        cancelledAt = null,
-        reviewStartedAt = null,
-        kycReleasedAt = null,
+        approvedAt = approvedAt?.time,
+        completedAt = completedAt?.time,
+        cancelledAt = cancelledAt?.time,
+        reviewStartedAt = reviewStartedAt?.time,
+        kycReleasedAt = kycReleasedAt?.time,
         reviewEtaHours = reviewEtaHours,
     )
 
@@ -176,7 +176,7 @@ data class CryptoWithdrawalQuoteDto(
     /** What is still withdrawable without verifying — the "withdraw $80 anyway" figure. */
     val unverifiedRemainingUsd: BigDecimal? = null,
     /** The next UTC midnight: when the window [dailyRemainingUsd] counts from starts over. */
-    val dailyResetsAt: Long = 0,
+    val dailyResetsAt: Long,
 )
 
 /**

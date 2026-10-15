@@ -340,6 +340,7 @@ class CryptoAutoWithdrawalServiceTest {
                     netAmountUsd = null,
                     valid = true,
                     rejectionReason = null,
+                    dailyResetsAt = 0,
                 ),
             )
     }
