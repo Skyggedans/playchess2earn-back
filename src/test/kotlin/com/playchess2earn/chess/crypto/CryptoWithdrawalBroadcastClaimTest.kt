@@ -101,7 +101,7 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
     @Test
     fun `a withdrawal rejected after the processor listed it is never claimed`() {
         val id = approved()
-        val listed = withdrawals.findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED).single { it.id == id }
+        val listed = withdrawals.findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED).single { it.id == id }
 
         reject(id)
 
@@ -187,21 +187,26 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `approved withdrawals are listed oldest first, whatever their ids`() {
+    fun `approved withdrawals are listed oldest first whatever their ids, and by id when filed at the same instant`() {
         // Ids come from per-replica blocks (EG-513): the later filing can
-        // carry the lower id.
-        val newer = approved()
-        val older = approved()
+        // carry the lower id. Two filed at one instant still have one order,
+        // the lower id first, as the lobby list's total order does (EG-374).
+        val newer = approved(amount = SMALL)
+        val tiedFirst = approved(amount = SMALL)
+        val tiedSecond = approved(amount = SMALL)
+        val older = approved(amount = SMALL)
         val jdbc = JdbcTemplate(dataSource)
-        jdbc.update("update crypto_withdrawals set created_at = ? where id = ?", Date(System.currentTimeMillis() - 60_000), older)
+        val now = System.currentTimeMillis()
+        jdbc.update("update crypto_withdrawals set created_at = ? where id = ?", Date(now - 60_000), older)
+        jdbc.update("update crypto_withdrawals set created_at = ? where id in (?, ?)", Date(now - 30_000), tiedSecond, tiedFirst)
 
         val listed =
             withdrawals
-                .findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED)
+                .findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED)
                 .mapNotNull { it.id }
-                .filter { it == older || it == newer }
+                .filter { it in setOf(older, tiedFirst, tiedSecond, newer) }
 
-        assertThat(listed).containsExactly(older, newer)
+        assertThat(listed).containsExactly(older, tiedFirst, tiedSecond, newer)
     }
 
     /** The service as Spring wires it, over the real repositories and money, with nothing holding the payout. */
@@ -228,10 +233,10 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
 
     private fun reject(withdrawal: Long) = service().reject(withdrawal, REJECTER, "The address is not one this account has used")
 
-    /** A withdrawal of [AMOUNT] approved for sending, its money reserved in the same transaction, as an auto-approved filing does. */
-    private fun approved(): Long =
+    /** A withdrawal of [amount] approved for sending, its money reserved in the same transaction, as an auto-approved filing does. */
+    private fun approved(amount: BigDecimal = AMOUNT): Long =
         inTransaction {
-            money.reserveForWithdrawal(user, AMOUNT)
+            money.reserveForWithdrawal(user, amount)
 
             withdrawals
                 .save(
@@ -240,11 +245,11 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
                         network = CryptoNetwork.ETH,
                         token = CryptoToken.USDT,
                         toAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-                        amount = AMOUNT,
-                        amountUsd = AMOUNT,
+                        amount = amount,
+                        amountUsd = amount,
                         feeUsd = FEE,
-                        totalChargeUsd = AMOUNT,
-                        netAmount = AMOUNT.subtract(FEE),
+                        totalChargeUsd = amount,
+                        netAmount = amount.subtract(FEE),
                         status = CryptoWithdrawalStatus.APPROVED,
                     ),
                 ).id!!
@@ -340,6 +345,7 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
         const val RAW_TX = "0xf86c2a"
         val FUNDED = BigDecimal("200.00")
         val AMOUNT = BigDecimal("100.00")
+        val SMALL = BigDecimal("10.00")
         val FEE = BigDecimal("1.00")
     }
 }

@@ -6,8 +6,10 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
+import org.mockito.BDDMockito.given
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -89,6 +91,23 @@ class CryptoEthWithdrawalSenderTest : RedisTest() {
     }
 
     @Test
+    fun `a refusal whose put-back fails still throws the node's refusal and leaves its nonce to the next send`() {
+        chain.nextBroadcast = FakeEthChain.Broadcast.REFUSED
+        given(wallet.repository.releaseClaim(anyLong(), anyString(), nn(any()))).willThrow(IllegalStateException("connection lost"))
+        val sender = wallet.sender()
+
+        // The node's word is what the processor logs: the failed put-back
+        // rides along, it does not take the refusal's place.
+        assertThatThrownBy { sender.send(wallet.approved()) }
+            .hasMessageStartingWith("eth_sendRawTransaction failed")
+            .satisfies({ assertThat(it.suppressed.map { s -> s.message }).containsExactly("connection lost") })
+
+        val next = sender.send(wallet.approved(id = 6L))
+
+        assertThat(next.nonce).isEqualTo(0L)
+    }
+
+    @Test
     fun `a withdrawal no longer approved when its nonce comes up is not broadcast and its nonce goes back`() {
         // The processor listed it APPROVED; an admin rejected it before its
         // turn came, and the reject handed the money back (EG-581).
@@ -97,7 +116,7 @@ class CryptoEthWithdrawalSenderTest : RedisTest() {
         val sender = wallet.sender()
 
         assertThatThrownBy { sender.send(listed) }
-            .isInstanceOf(IllegalStateException::class.java)
+            .isInstanceOf(WithdrawalNoLongerApprovedException::class.java)
             .hasMessage("Withdrawal 5 is no longer approved; nothing was sent")
 
         assertThat(chain.received).`as`("transactions broadcast").isEmpty()

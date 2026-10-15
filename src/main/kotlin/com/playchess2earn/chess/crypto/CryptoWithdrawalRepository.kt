@@ -16,6 +16,8 @@ interface CryptoWithdrawalRepository :
     /** The withdrawals in [status], oldest first: the order the payout sender sends approved ones in. */
     fun findAllByStatusOrderByCreatedAtAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
+    fun findAllByStatusOrderByCreatedAtAscIdAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
+
     /**
      * Claims an approved withdrawal for the transaction about to carry it: the
      * row becomes PROCESSING and names [txHash], and on ETH its [nonce] and

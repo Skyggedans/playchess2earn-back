@@ -1,5 +1,9 @@
 package com.playchess2earn.chess.crypto
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -16,6 +20,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
 /**
@@ -67,7 +72,7 @@ class CryptoWithdrawalProcessorTest {
 
     private fun stubEmptyApproved() {
         given(sender.network).willReturn(CryptoNetwork.ETH)
-        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED)).willReturn(emptyList())
+        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED)).willReturn(emptyList())
         given(cryptoWithdrawalRepository.save(nn(any(CryptoWithdrawal::class.java))))
             .willAnswer { it.getArgument<CryptoWithdrawal>(0) }
     }
@@ -204,7 +209,7 @@ class CryptoWithdrawalProcessorTest {
                 status = CryptoWithdrawalStatus.APPROVED,
             )
         given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.APPROVED)).willReturn(listOf(newer, older))
-        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED))
+        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED))
             .willReturn(listOf(older, newer))
         given(sender.send(nn(any(CryptoWithdrawal::class.java)))).willAnswer { it.getArgument<CryptoWithdrawal>(0) }
 
@@ -214,6 +219,32 @@ class CryptoWithdrawalProcessorTest {
         sends.verify(sender).send(older)
         sends.verify(sender).send(newer)
         verify(sender, times(2)).send(nn(any(CryptoWithdrawal::class.java)))
+    }
+
+    @Test
+    fun `a withdrawal that stopped being approved is skipped, not logged as a failed send to retry`() {
+        // Rejected after this tick listed it: the sender claimed nothing and
+        // sent nothing, and there is nothing to try again.
+        stubEmptyApproved()
+        val rejected = processing(filedByAutoWithdrawal = false).copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
+        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED))
+            .willReturn(listOf(rejected))
+        given(sender.send(rejected)).willThrow(WithdrawalNoLongerApprovedException(5L))
+
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(CryptoWithdrawalProcessor::class.java) as Logger
+        logger.addAppender(appender)
+
+        try {
+            processor().process(CryptoNetwork.ETH)
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        assertThat(appender.list.filter { it.level == Level.WARN }).`as`("warnings").isEmpty()
+        assertThat(appender.list.filter { it.level == Level.INFO }.map { it.formattedMessage })
+            .singleElement()
+            .satisfies({ assertThat(it).contains("Withdrawal 5", "no longer approved", "skipped") })
     }
 
     @Test

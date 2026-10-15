@@ -29,6 +29,16 @@ import java.util.Date
 enum class WithdrawalSendResult { SUCCESS, FAILED, PENDING, DEAD }
 
 /**
+ * The withdrawal a sender was handed is no longer APPROVED when its turn
+ * comes, so nothing was claimed and nothing was sent (EG-581): an admin
+ * rejected it after the processor listed it. Not a failed send, and nothing
+ * is left to retry.
+ */
+class WithdrawalNoLongerApprovedException(
+    id: Long,
+) : IllegalStateException("Withdrawal $id is no longer approved; nothing was sent")
+
+/**
  * Broadcasts an approved withdrawal from the hot wallet and reports its on-chain
  * outcome. Per network; the hot-wallet key comes from [CryptoSecretProvider].
  *
