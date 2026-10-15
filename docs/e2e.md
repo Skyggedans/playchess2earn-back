@@ -387,8 +387,9 @@ What `up` adds, in this order:
 | `ETH_USDC_CONTRACT` / `ETH_USDT_CONTRACT` | the two mock tokens |
 | `ETH_EXPLORER_TX_URL` | empty: the stand has no explorer, so a transaction gets no link |
 | `CRYPTO_MASTER_MNEMONIC` | Anvil's, so user N's deposit address is Anvil account #N |
-| `CRYPTO_WITHDRAWAL_CHECK_RATE_MS` / `CRYPTO_PAYOUT_HOLD_CHECK_RATE_MS` | `2000` / `5000` (the defaults: 60 s / 5 min) |
-| `CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD` / `CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED` | `0` / `false`: every request waits for an admin, and none needs an e-mailed code. These are the defaults, set explicitly so the test does not depend on them |
+| `CRYPTO_WITHDRAWAL_CHECK_RATE_MS` | `2000` (the default: 60 s), so a test watches a request go from approved to credited |
+| `CRYPTO_PAYOUT_HOLD_CHECK_RATE_MS` | `3600000` (the default: 5 min). No wallet test needs a timed hold, and the sweep's backstop also releases a request waiting for the identity check. Run every few seconds, it would release one whether the approval's listener worked or not, and the KYC test would prove nothing. Its boot-time run comes before any request waits |
+| `CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD` / `CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED` | `0` / `false`: every request waits for an admin, and none needs an e-mailed code. `POST /wallet/withdrawal-code` answers 404, so the form shows no code field. These are the defaults, set explicitly so the test does not depend on them |
 | `KYC_ALLOWANCE_ENFORCE` / `KYC_ALLOWANCE_LIFETIME_USD` | `true` / `E2E_KYC_ALLOWANCE_USD`, default `100` |
 | `PRIVATE_FILES_LOCAL_DIR` | `$E2E_STATE_DIR/run/private`: KYC documents on disk, since the stand has no bucket |
 

@@ -291,11 +291,17 @@ boot_jar() {
 
     # Empty without a chain, so that boot's environment is the one it always
     # was. With one: ETH on the stand's Anvil, credited at one confirmation,
-    # the withdrawal and hold ticks fast enough for a test to watch a request
-    # go from approved to credited, no explorer link (there is no explorer),
-    # the no-KYC allowance enforced, KYC files kept in a directory, and the
-    # two withdrawal switches a test depends on said out loud: nothing
+    # the withdrawal tick fast enough for a test to watch a request go from
+    # approved to credited, no explorer link (there is no explorer), the
+    # no-KYC allowance enforced, KYC files kept in a directory, and the two
+    # withdrawal switches a test depends on said out loud: nothing
     # auto-approved, no e-mailed confirmation code.
+    #
+    # The payout-hold sweep runs hourly. No wallet test needs a timed hold,
+    # and the sweep's backstop also releases a request waiting for the
+    # identity check: at a few seconds it would release it whether the
+    # approval's listener worked or not, and the KYC test would prove nothing.
+    # Its boot-time run comes before any request waits.
     local chain_env=()
     if [[ "$CHAIN" == anvil ]]; then
         mkdir -m 700 "$RUN_DIR/private"
@@ -312,7 +318,7 @@ boot_jar() {
             ETH_EXPLORER_TX_URL=
             CRYPTO_MASTER_MNEMONIC="$ANVIL_MNEMONIC"
             CRYPTO_WITHDRAWAL_CHECK_RATE_MS=2000
-            CRYPTO_PAYOUT_HOLD_CHECK_RATE_MS=5000
+            CRYPTO_PAYOUT_HOLD_CHECK_RATE_MS=3600000
             CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD=0
             CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED=false
             KYC_ALLOWANCE_ENFORCE=true
