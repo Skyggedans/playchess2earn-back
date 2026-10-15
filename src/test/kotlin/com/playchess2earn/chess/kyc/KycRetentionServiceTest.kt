@@ -69,6 +69,36 @@ class KycRetentionServiceTest {
     }
 
     @Test
+    fun `a purge forgets the file name with the file`() {
+        // passport_john_smith.jpg is personal data in its own right.
+        val verification = verification(KycVerificationStatus.APPROVED)
+
+        due(KycVerificationStatus.APPROVED, verification)
+        given(kycDocumentRepository.findAllByVerificationId(anyLong()))
+            .willReturn(
+                listOf(
+                    KycDocument(
+                        id = 1L,
+                        verification = verification,
+                        kind = KycDocumentKind.ID_DOCUMENT,
+                        objectKey = "kyc/7/id_document/abc",
+                        contentType = "image/jpeg",
+                        sizeBytes = 1024,
+                        fileName = "passport_john_smith.jpg",
+                    ),
+                ),
+            )
+
+        val documents = ArgumentCaptor.forClass(KycDocument::class.java)
+
+        service.purgeExpired()
+
+        verify(kycDocumentRepository).save(nn(documents.capture()))
+
+        assertThat(documents.value.fileName).isNull()
+    }
+
+    @Test
     fun `a purge takes the photograph and leaves the decision`() {
         // The record that a person verified this account on this date is the
         // thing the collection was justified by, and it outlives the file.

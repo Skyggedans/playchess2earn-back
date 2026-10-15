@@ -71,4 +71,22 @@ class KycDtoTest {
 
         assertThat(purged.toAdminDto().isAvailable).isFalse()
     }
+
+    @Test
+    fun `the owner's own name for the photo rides on both views`() {
+        val verification = verification()
+        val named =
+            KycDocument(
+                id = 2L,
+                verification = verification,
+                kind = KycDocumentKind.SELFIE,
+                objectKey = "kyc/7/selfie/abc",
+                contentType = "image/jpeg",
+                sizeBytes = 2048,
+                fileName = "passport.jpg",
+            )
+
+        assertThat(named.toDto().fileName).isEqualTo("passport.jpg")
+        assertThat(named.toAdminDto().fileName).isEqualTo("passport.jpg")
+    }
 }

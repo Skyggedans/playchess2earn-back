@@ -189,6 +189,31 @@ class KycServiceTest {
         verify(privateFileService).delete("kyc/7/selfie/old")
     }
 
+    private fun storedFileName(original: String?): String? {
+        given(kycVerificationRepository.findById(anyLong()))
+            .willReturn(Optional.of(verification(status = KycVerificationStatus.DRAFT)))
+
+        service.upload(user, KycDocumentKind.SELFIE, MockMultipartFile("file", original, "image/jpeg", photo()))
+
+        val captor = ArgumentCaptor.forClass(KycDocument::class.java)
+
+        verify(kycDocumentRepository).save(nn(captor.capture()))
+
+        return captor.value.fileName
+    }
+
+    @Test
+    fun `the file name is kept without its path or control characters, capped at 120`() {
+        assertThat(storedFileName("C:\\Users\\john\\passport\u0007_john.jpg")).isEqualTo("passport_john.jpg")
+        assertThat(storedFileName("../../etc/photo.jpg")).isEqualTo("photo.jpg")
+        assertThat(storedFileName("a".repeat(300) + ".jpg")).hasSize(120)
+    }
+
+    @Test
+    fun `a blank file name is stored as none`() {
+        assertThat(storedFileName("  ")).isNull()
+    }
+
     @Test
     fun `a verified account is not asked to prove itself again`() {
         given(
