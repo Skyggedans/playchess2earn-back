@@ -5,6 +5,12 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.Mockito.inOrder
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import java.math.BigInteger
 
 /**
@@ -17,16 +23,23 @@ import java.math.BigInteger
  * paid twice. Now one row is one nonce and one hash. "Dead" is the one proof
  * that its transaction can never be mined: another transaction took its nonce,
  * confirmationsRequired blocks deep, and no receipt names its hash.
+ *
+ * The record is a claim on the row as it is (EG-581), not a save of the copy
+ * the processor listed: a withdrawal rejected in between stays rejected, and
+ * nothing is sent for it.
  */
 @Timeout(60)
 class CryptoEthWithdrawalSenderTest : RedisTest() {
     private val chain = FakeEthChain()
     private val wallet = EthHotWallet(chain, redisson)
 
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
+
     @Test
     fun `the nonce, the hash and the signed bytes are recorded PROCESSING before the transaction leaves`() {
         var recordedOnArrival: CryptoWithdrawal? = null
-        chain.onArrival = { recordedOnArrival = wallet.saves.lastOrNull() }
+        chain.onArrival = { recordedOnArrival = wallet.rows[5L] }
 
         val sent = wallet.sender().send(wallet.approved())
         val tx = chain.received.single()
@@ -37,8 +50,16 @@ class CryptoEthWithdrawalSenderTest : RedisTest() {
         assertThat(recordedOnArrival!!.nonce).isEqualTo(tx.nonce.toLong())
         assertThat(recordedOnArrival!!.rawTx).isEqualTo(tx.raw)
         assertThat(recordedOnArrival!!.submittedAt).isNotNull()
+        assertThat(sent.status).isEqualTo(CryptoWithdrawalStatus.PROCESSING)
         assertThat(sent.txHash).isEqualTo(tx.hash)
+        assertThat(sent.nonce).isEqualTo(tx.nonce.toLong())
+        assertThat(sent.rawTx).isEqualTo(tx.raw)
         assertThat(wallet.rows[5L]!!.status).isEqualTo(CryptoWithdrawalStatus.PROCESSING)
+
+        // Claimed by the conditional update (EG-581), never saved from the
+        // copy the processor listed.
+        verify(wallet.repository).claimForBroadcast(eq(5L), nn(eq(tx.hash)), eq(tx.nonce.toLong()), eq(tx.raw), nn(any()), nn(any()))
+        verify(wallet.repository, never()).save(nn(any(CryptoWithdrawal::class.java)))
     }
 
     @Test
@@ -49,16 +70,47 @@ class CryptoEthWithdrawalSenderTest : RedisTest() {
         assertThatThrownBy { sender.send(wallet.approved()) }.isInstanceOf(IllegalStateException::class.java)
 
         val back = wallet.rows[5L]!!
+        val refused = chain.received.single()
 
         assertThat(back.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
         assertThat(listOf(back.txHash, back.nonce, back.rawTx, back.submittedAt)).containsOnlyNulls()
-        assertThat(wallet.saves.map { it.status })
-            .containsExactly(CryptoWithdrawalStatus.PROCESSING, CryptoWithdrawalStatus.APPROVED)
+
+        // Put back by the claim that named the refused transaction, never by a
+        // save of a copy.
+        val writes = inOrder(wallet.repository)
+        writes.verify(wallet.repository).claimForBroadcast(eq(5L), nn(eq(refused.hash)), eq(0L), eq(refused.raw), nn(any()), nn(any()))
+        writes.verify(wallet.repository).releaseClaim(eq(5L), nn(eq(refused.hash)), nn(any()))
+        verify(wallet.repository, never()).save(nn(any(CryptoWithdrawal::class.java)))
 
         val retried = sender.send(back)
 
         assertThat(retried.nonce).isEqualTo(0L)
         assertThat(chain.received.map { it.nonce }).containsExactly(BigInteger.ZERO, BigInteger.ZERO)
+    }
+
+    @Test
+    fun `a withdrawal no longer approved when its nonce comes up is not broadcast and its nonce goes back`() {
+        // The processor listed it APPROVED; an admin rejected it before its
+        // turn came, and the reject handed the money back (EG-581).
+        val listed = wallet.approved()
+        wallet.rows[5L] = listed.copy(status = CryptoWithdrawalStatus.REJECTED, rejectionReason = "Not an address this account has used")
+        val sender = wallet.sender()
+
+        assertThatThrownBy { sender.send(listed) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("Withdrawal 5 is no longer approved; nothing was sent")
+
+        assertThat(chain.received).`as`("transactions broadcast").isEmpty()
+        assertThat(wallet.rows[5L]!!.status).isEqualTo(CryptoWithdrawalStatus.REJECTED)
+        assertThat(listOf(wallet.rows[5L]!!.txHash, wallet.rows[5L]!!.nonce, wallet.rows[5L]!!.rawTx)).containsOnlyNulls()
+        verify(wallet.repository).claimForBroadcast(eq(5L), anyString(), eq(0L), anyString(), nn(any()), nn(any()))
+        verify(wallet.repository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+
+        // The nonce it would have used is the next send's.
+        val next = sender.send(wallet.approved(id = 6L))
+
+        assertThat(next.nonce).isEqualTo(0L)
+        assertThat(chain.received.map { it.hash }).containsExactly(next.txHash)
     }
 
     @Test

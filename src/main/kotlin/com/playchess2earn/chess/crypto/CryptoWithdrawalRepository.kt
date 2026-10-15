@@ -11,6 +11,23 @@ interface CryptoWithdrawalRepository :
     CryptoWithdrawalRowLock {
     fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
+    fun findAllByStatusOrderByCreatedAtAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
+
+    fun claimForBroadcast(
+        id: Long,
+        txHash: String,
+        nonce: Long?,
+        rawTx: String?,
+        submittedAt: Date,
+        now: Date,
+    ): Int = TODO("EG-581: the claim lands with the fix")
+
+    fun releaseClaim(
+        id: Long,
+        txHash: String,
+        now: Date,
+    ): Int = TODO("EG-581: the release lands with the fix")
+
     /**
      * Requests whose delayed hold has run out and which may now approve
      * themselves. Only a reputation-band hold sets `autoApproveAfter`, so this is

@@ -10,8 +10,10 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import java.math.BigDecimal
@@ -65,7 +67,7 @@ class CryptoWithdrawalProcessorTest {
 
     private fun stubEmptyApproved() {
         given(sender.network).willReturn(CryptoNetwork.ETH)
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.APPROVED)).willReturn(emptyList())
+        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED)).willReturn(emptyList())
         given(cryptoWithdrawalRepository.save(nn(any(CryptoWithdrawal::class.java))))
             .willAnswer { it.getArgument<CryptoWithdrawal>(0) }
     }
@@ -179,6 +181,39 @@ class CryptoWithdrawalProcessorTest {
         assertThat(listOf(held.txHash, held.nonce, held.rawTx, held.submittedAt)).containsOnlyNulls()
         assertThat(registry.counter("pc2e.crypto.withdrawals.dead", "outcome", "held").count()).isEqualTo(1.0)
         verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+    }
+
+    @Test
+    fun `approved withdrawals are sent oldest first`() {
+        // Ids come from per-replica blocks (EG-513), so the newer request can
+        // carry the lower id: the order is the time each was filed.
+        given(sender.network).willReturn(CryptoNetwork.ETH)
+        val older = processing(filedByAutoWithdrawal = false).copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
+        val newer =
+            CryptoWithdrawal(
+                id = 4L,
+                user = user,
+                network = CryptoNetwork.ETH,
+                token = CryptoToken.USDT,
+                toAddress = "0xdest",
+                amount = BigDecimal("10"),
+                amountUsd = BigDecimal("10"),
+                feeUsd = BigDecimal("1"),
+                totalChargeUsd = BigDecimal("10"),
+                netAmount = BigDecimal("9"),
+                status = CryptoWithdrawalStatus.APPROVED,
+            )
+        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.APPROVED)).willReturn(listOf(newer, older))
+        given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED))
+            .willReturn(listOf(older, newer))
+        given(sender.send(nn(any(CryptoWithdrawal::class.java)))).willAnswer { it.getArgument<CryptoWithdrawal>(0) }
+
+        processor().process(CryptoNetwork.ETH)
+
+        val sends = inOrder(sender)
+        sends.verify(sender).send(older)
+        sends.verify(sender).send(newer)
+        verify(sender, times(2)).send(nn(any(CryptoWithdrawal::class.java)))
     }
 
     @Test
