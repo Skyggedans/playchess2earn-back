@@ -21,6 +21,38 @@ interface CryptoWithdrawalRepository :
     fun findAllByStatusOrderByCreatedAtAscIdAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
     /**
+     * The requests waiting for a person, oldest in the queue first and of two
+     * that joined at one instant the lower id first: the admin queue, in the
+     * order [countQueuedAhead] counts them in (EG-586). Unlike the payout
+     * sender's order, which is by filing time, this one is by [CryptoWithdrawal.queuedAt]:
+     * a request released from AWAITING_KYC or from a hold joins the queue
+     * when it is released, not when it was first filed.
+     */
+    fun findAllByStatusOrderByQueuedAtAscIdAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
+
+    /**
+     * How many requests waiting for a person, of every user, joined the queue
+     * before the one queued at [queuedAt] with [id]. Held requests, by a
+     * review or by a timed hold, are not in the queue and are not counted.
+     * One that joined at the same instant counts when its id is lower, so two
+     * requests never share a place.
+     */
+    @Query(
+        """
+        select count(w)
+        from CryptoWithdrawal w
+        where w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.REQUESTED
+          and w.holdReason is null
+          and w.autoApproveAfter is null
+          and (w.queuedAt < :queuedAt or (w.queuedAt = :queuedAt and w.id < :id))
+        """,
+    )
+    fun countQueuedAhead(
+        @Param("queuedAt") queuedAt: Date,
+        @Param("id") id: Long,
+    ): Long
+
+    /**
      * Claims an approved withdrawal for the transaction about to carry it: the
      * row becomes PROCESSING and names [txHash], and on ETH its [nonce] and
      * signed [rawTx]. 1 when it was claimed; 0 when it is no longer APPROVED or

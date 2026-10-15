@@ -85,10 +85,19 @@ data class CryptoWithdrawalDto(
     val kycReleasedAt: Long?,
     /** How many hours a manual review usually takes. */
     val reviewEtaHours: Int,
+    /**
+     * Its place among the requests waiting for a person, of every user, by the
+     * time each joined the queue: 1 is next. Null when it is not waiting for a
+     * person. A held request is outside the queue: it has no place and pushes
+     * nobody back.
+     */
     val queuePosition: Int? = null,
 )
 
-fun CryptoWithdrawal.toDto(reviewEtaHours: Int): CryptoWithdrawalDto =
+fun CryptoWithdrawal.toDto(
+    reviewEtaHours: Int,
+    queuePosition: Int? = null,
+): CryptoWithdrawalDto =
     CryptoWithdrawalDto(
         id = id!!,
         network = network,
@@ -113,6 +122,7 @@ fun CryptoWithdrawal.toDto(reviewEtaHours: Int): CryptoWithdrawalDto =
         reviewStartedAt = reviewStartedAt?.time,
         kycReleasedAt = kycReleasedAt?.time,
         reviewEtaHours = reviewEtaHours,
+        queuePosition = queuePosition,
     )
 
 /**

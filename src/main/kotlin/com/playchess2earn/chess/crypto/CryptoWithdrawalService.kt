@@ -269,12 +269,35 @@ class CryptoWithdrawalService(
     fun views(rows: List<CryptoWithdrawal>): List<CryptoWithdrawalDto> {
         val reviewEtaHours = cryptoProperties.withdrawal.reviewEtaHours
 
-        return rows.map { it.toDto(reviewEtaHours = reviewEtaHours) }
+        return rows.map { it.toDto(reviewEtaHours = reviewEtaHours, queuePosition = queuePosition(it)) }
+    }
+
+    /**
+     * A request's place in the payout queue: 1 plus the requests of every user
+     * that wait for a person and joined the queue before it. Null for a
+     * request that is not waiting for a person: held (by a review or by a
+     * clock), approved, waiting for verification or settled.
+     *
+     * A held request is outside the queue, so it neither has a place nor
+     * pushes anybody back. The place is a count over the other requests, so
+     * it moves up as the ones ahead are decided. One count per waiting row;
+     * the settled rows of a history cost nothing.
+     */
+    private fun queuePosition(row: CryptoWithdrawal): Int? {
+        val queuedAt = row.queuedAt
+        val id = row.id
+
+        if (row.status != CryptoWithdrawalStatus.REQUESTED || row.holdReason != null || row.autoApproveAfter != null) return null
+        if (queuedAt == null || id == null) return null
+
+        return 1 + cryptoWithdrawalRepository.countQueuedAhead(queuedAt, id).toInt()
     }
 
     fun history(user: User): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 
-    fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByStatus(status)
+    /** The withdrawals in [status], the longest in the queue first, so the place the owner is told is the place in this list. */
+    fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> =
+        cryptoWithdrawalRepository.findAllByStatusOrderByQueuedAtAscIdAsc(status)
 
     /**
      * How much of this user's held balance is on its way out, and across how
