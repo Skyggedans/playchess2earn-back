@@ -27,15 +27,30 @@ interface CryptoWithdrawalRepository :
      * sender's order, which is by filing time, this one is by [CryptoWithdrawal.queuedAt]:
      * a request released from AWAITING_KYC or from a hold joins the queue
      * when it is released, not when it was first filed.
+     *
+     * A row with no queue time joined at its filing time. During a rolling
+     * deploy a replica that predates the column still files requests without
+     * one, and those would otherwise sort last, behind everyone filed after.
      */
-    fun findAllByStatusOrderByQueuedAtAscIdAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
+    @Query(
+        """
+        select w
+        from CryptoWithdrawal w
+        where w.status = :status
+        order by coalesce(w.queuedAt, w.createdAt), w.id
+        """,
+    )
+    fun findAllByStatusInQueueOrder(
+        @Param("status") status: CryptoWithdrawalStatus,
+    ): List<CryptoWithdrawal>
 
     /**
      * How many requests waiting for a person, of every user, joined the queue
      * before the one queued at [queuedAt] with [id]. Held requests, by a
      * review or by a timed hold, are not in the queue and are not counted.
      * One that joined at the same instant counts when its id is lower, so two
-     * requests never share a place.
+     * requests never share a place. A row with no queue time joined at its
+     * filing time, as in [findAllByStatusInQueueOrder].
      */
     @Query(
         """
@@ -44,7 +59,10 @@ interface CryptoWithdrawalRepository :
         where w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.REQUESTED
           and w.holdReason is null
           and w.autoApproveAfter is null
-          and (w.queuedAt < :queuedAt or (w.queuedAt = :queuedAt and w.id < :id))
+          and (
+            coalesce(w.queuedAt, w.createdAt) < :queuedAt
+            or (coalesce(w.queuedAt, w.createdAt) = :queuedAt and w.id < :id)
+          )
         """,
     )
     fun countQueuedAhead(

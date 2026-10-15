@@ -506,9 +506,12 @@ class CryptoWithdrawalService(
      * pushes anybody back. The place is a count over the other requests, so
      * it moves up as the ones ahead are decided. One count per waiting row;
      * the settled rows of a history cost nothing.
+     *
+     * A request with no queue time, filed by a replica that predates it while
+     * a deploy rolls out, joined the queue when it was filed.
      */
     private fun queuePosition(row: CryptoWithdrawal): Int? {
-        val queuedAt = row.queuedAt
+        val queuedAt = row.queuedAt ?: row.createdAt
         val id = row.id
 
         if (row.status != CryptoWithdrawalStatus.REQUESTED || row.holdReason != null || row.autoApproveAfter != null) return null
@@ -521,7 +524,7 @@ class CryptoWithdrawalService(
 
     /** The withdrawals in [status], the longest in the queue first, so the place the owner is told is the place in this list. */
     fun pending(status: CryptoWithdrawalStatus): List<CryptoWithdrawal> =
-        cryptoWithdrawalRepository.findAllByStatusOrderByQueuedAtAscIdAsc(status)
+        cryptoWithdrawalRepository.findAllByStatusInQueueOrder(status)
 
     /**
      * How much of this user's held balance is on its way out, and across how
