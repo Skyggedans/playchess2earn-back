@@ -17,6 +17,18 @@ enum class CryptoWithdrawalStatus {
     COMPLETED,
     REJECTED,
     FAILED,
+
+    /**
+     * The owner called the request back before anyone approved or sent it. Terminal;
+     * the money is back in available.
+     */
+    CANCELLED,
+
+    /**
+     * Filed past the no-verification allowance. The money is reserved and the
+     * request waits for an approved identity check to release it.
+     */
+    AWAITING_KYC,
     ;
 
     companion object {

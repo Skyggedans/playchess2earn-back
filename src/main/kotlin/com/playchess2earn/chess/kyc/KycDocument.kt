@@ -68,6 +68,9 @@ class KycDocument(
     val rejectionReason: String? = null,
     @Column(name = "purged_at")
     val purgedAt: Date? = null,
+    /** The photograph's name as the uploader sent it, shown back to them. */
+    @Column(name = "file_name")
+    val fileName: String? = null,
 ) : AbstractEntity() {
     fun copy(
         status: KycDocumentStatus = this.status,
@@ -84,5 +87,6 @@ class KycDocument(
         sizeBytes = this.sizeBytes,
         rejectionReason = rejectionReason,
         purgedAt = purgedAt,
+        fileName = this.fileName,
     )
 }

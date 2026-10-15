@@ -131,6 +131,24 @@ class CryptoWithdrawal(
     val networkFee: BigDecimal? = null,
     @Column(name = "submitted_at")
     val submittedAt: Date? = null,
+    /** When the request was approved, by an admin or by itself. */
+    @Column(name = "approved_at")
+    val approvedAt: Date? = null,
+    /** When the payout confirmed on the chain. */
+    @Column(name = "completed_at")
+    val completedAt: Date? = null,
+    /** When the owner called the request back. */
+    @Column(name = "cancelled_at")
+    val cancelledAt: Date? = null,
+    /** When a reviewer took the request up. */
+    @Column(name = "review_started_at")
+    val reviewStartedAt: Date? = null,
+    /** When the request joined the queue for payout. */
+    @Column(name = "queued_at")
+    val queuedAt: Date? = null,
+    /** When an approved identity check released a request that waited for KYC. */
+    @Column(name = "kyc_released_at")
+    val kycReleasedAt: Date? = null,
 ) : AbstractEntity()
 
 fun CryptoWithdrawal.copy(
@@ -147,6 +165,12 @@ fun CryptoWithdrawal.copy(
     resendCount: Int = this.resendCount,
     networkFee: BigDecimal? = this.networkFee,
     submittedAt: Date? = this.submittedAt,
+    approvedAt: Date? = this.approvedAt,
+    completedAt: Date? = this.completedAt,
+    cancelledAt: Date? = this.cancelledAt,
+    reviewStartedAt: Date? = this.reviewStartedAt,
+    queuedAt: Date? = this.queuedAt,
+    kycReleasedAt: Date? = this.kycReleasedAt,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): CryptoWithdrawal =
@@ -176,6 +200,12 @@ fun CryptoWithdrawal.copy(
         resendCount = resendCount,
         networkFee = networkFee,
         submittedAt = submittedAt,
+        approvedAt = approvedAt,
+        completedAt = completedAt,
+        cancelledAt = cancelledAt,
+        reviewStartedAt = reviewStartedAt,
+        queuedAt = queuedAt,
+        kycReleasedAt = kycReleasedAt,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt
