@@ -79,9 +79,17 @@ class CryptoWithdrawalSettlement(
         val limit = cryptoProperties.withdrawal.maxResends
         val now = Date()
 
+        // Read before the save: it merges onto this very instance, and the
+        // lines below run after the commit, by when it has lost its transaction
+        // and counted this death.
+        val id = withdrawal.id
+        val deadTx = withdrawal.txHash
+        val deadNonce = withdrawal.nonce
+        val attempt = withdrawal.resendCount + 1
+
         if (withdrawal.resendCount < limit) {
             cryptoWithdrawalRepository.save(
-                cleared.copy(status = CryptoWithdrawalStatus.APPROVED, resendCount = withdrawal.resendCount + 1),
+                cleared.copy(status = CryptoWithdrawalStatus.APPROVED, resendCount = attempt),
             )
             // After the commit: a count or a line taken before it describes
             // something that may never have happened, and the next poll
@@ -90,10 +98,10 @@ class CryptoWithdrawalSettlement(
                 log.warn(
                     "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
                         "Sending it again on a new one ({} of {})",
-                    withdrawal.id,
-                    withdrawal.txHash,
-                    withdrawal.nonce,
-                    withdrawal.resendCount + 1,
+                    id,
+                    deadTx,
+                    deadNonce,
+                    attempt,
                     limit,
                 )
                 meterRegistry.counter(DEAD_METRIC, "outcome", "resent").increment()
@@ -103,25 +111,27 @@ class CryptoWithdrawalSettlement(
                 cleared.copy(
                     status = CryptoWithdrawalStatus.REQUESTED,
                     holdReason =
-                        "Its transaction was knocked out by another one on the same nonce ${withdrawal.resendCount + 1} " +
+                        "Its transaction was knocked out by another one on the same nonce $attempt " +
                             "times. Check the hot wallet's transactions before approving it again.",
                     autoApproveAfter = null,
                     // Back in the queue as of now, under a review that has no
                     // term; the death counts, or the cancel rule that reads
                     // the count would never see it with max-resends 0.
-                    resendCount = withdrawal.resendCount + 1,
+                    resendCount = attempt,
                     queuedAt = now,
-                    reviewStartedAt = withdrawal.reviewStartedAt ?: now,
+                    // A PROCESSING row has no hold in force: any earlier stamp
+                    // belongs to a review its approval ended.
+                    reviewStartedAt = now,
                 ),
             )
             afterCommit {
                 log.warn(
                     "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
                         "Sent {} times already: back to the admin queue",
-                    withdrawal.id,
-                    withdrawal.txHash,
-                    withdrawal.nonce,
-                    withdrawal.resendCount + 1,
+                    id,
+                    deadTx,
+                    deadNonce,
+                    attempt,
                 )
                 meterRegistry.counter(DEAD_METRIC, "outcome", "held").increment()
             }

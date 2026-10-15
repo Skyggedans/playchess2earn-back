@@ -178,7 +178,10 @@ class CryptoWithdrawalService(
         return true
     }
 
-    @Transactional
+    // The refusal below throws after it has written the hold and the start of
+    // the review, and those writes must outlive the 409. Every other
+    // ApiException in here is thrown before anything is written.
+    @Transactional(noRollbackFor = [ApiException::class])
     fun approve(
         id: Long,
         adminId: Long,
@@ -307,7 +310,7 @@ class CryptoWithdrawalService(
         // asked across midnight must not count from one day and reset at another.
         val windowStart = dailyWindowStart()
         val remaining = config.dailyLimitUsd.subtract(usedSince(user, windowStart)).max(BigDecimal.ZERO)
-        val refusal = amountUsd?.let { refusalReason(user, network, it) }
+        val refusal = amountUsd?.let { refusalReason(user, network, it, windowStart = windowStart) }
         val standing = kycStandingPort.standingFor(user.id!!)
         val allowanceRemaining = unverifiedRemainingUsd(user, CryptoWithdrawalOrigin.USER)
 
@@ -351,6 +354,7 @@ class CryptoWithdrawalService(
         network: CryptoNetwork,
         amountUsd: BigDecimal,
         origin: CryptoWithdrawalOrigin = CryptoWithdrawalOrigin.USER,
+        windowStart: Instant = dailyWindowStart(),
     ): Refusal? {
         val config = cryptoProperties.withdrawal
         val minimum = minAmountUsd(config)
@@ -361,7 +365,7 @@ class CryptoWithdrawalService(
             !cryptoProperties.network(network).enabled -> Refusal(message = "Network $network is not enabled")
             amountUsd <= BigDecimal.ZERO -> Refusal(message = "Amount must be positive")
             amountUsd < minimum -> Refusal(message = "Minimum withdrawal is $minimum")
-            usedTodayUsd(user).add(amountUsd) > config.dailyLimitUsd -> Refusal(message = DAILY_LIMIT_EXCEEDED)
+            usedSince(user, windowStart).add(amountUsd) > config.dailyLimitUsd -> Refusal(message = DAILY_LIMIT_EXCEEDED)
             allowanceRemaining != null && amountUsd > allowanceRemaining ->
                 Refusal(
                     message =
