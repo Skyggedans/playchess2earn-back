@@ -432,6 +432,73 @@ scripts/e2e-stack.sh status
 scripts/e2e-stack.sh down
 ```
 
+### A wallet seed (scripts/e2e-wallet.sh)
+
+`scripts/e2e-wallet.sh withdraw|kyc` seeds `e2e-accounts.sh`'s two players for
+the client's withdrawal and KYC E2E (EG-592): white is a funded player, black
+is an admin who can approve or reject what white asks for. The stack must run
+with `E2E_CHAIN=anvil` (above): the script reads `GET /wallet/networks` as
+white and refuses a stack that does not list ETH, and a database with more than
+the two players.
+
+1. White funds $300 through `e2e-fund.sh`, and black gets the `ADMIN` row in
+   `user_roles` (roles are read per request, so no new login).
+2. `kyc` only. As white, `scripts/e2e-fixtures/kyc-photo.jpg` goes up twice on
+   `POST /kyc/documents`: as `ID_DOCUMENT` under the file name
+   `passport-front.jpg`, and as `SELFIE` under `selfie.jpg`. Then
+   `POST /kyc/submit`.
+3. `kyc` only. As black, the script finds white's PENDING verification on
+   `GET /admin/kyc?status=PENDING` and rejects it on
+   `POST /admin/kyc/{id}/reject` with a reason for the ID alone. A selfie with
+   no reason is ACCEPTED, so this is the state a retake starts from. It then
+   reads `GET /kyc` as white and checks the verification is REJECTED, the ID
+   REJECTED with that reason and the selfie ACCEPTED.
+4. The balance is read back from `user_balances` and the allowance from
+   `GET /wallet/withdrawal-quote?network=ETH` (`unverifiedAllowanceUsd`), and
+   `GET /admin/withdrawals` must answer 200 for black.
+
+| role | white sees |
+|---|---|
+| `withdraw` | $300.00 available, no KYC (`NOT_STARTED`), a $100.00 allowance without it |
+| `kyc` | the same balance, and a rejected verification: ID photo rejected with the reason, selfie accepted |
+
+The `kyc` role needs a jar with the retake carry-over, file names and local
+private storage (EG-590, EG-591); `E2E_CHAIN=anvil` supplies the directory.
+Not idempotent: every run funds white another $300 and, for `kyc`, files
+another verification. Run it once on a fresh stack. Stdout is `export` lines
+only, for `eval`:
+
+| variable | value |
+|---|---|
+| `E2E_WALLET_ROLE` | `withdraw` / `kyc` |
+| `E2E_WALLET_ADMIN_EMAIL` | black's e-mail (password: `E2E_PASSWORD`) |
+| `E2E_WALLET_AVAILABLE` | white's available balance, `300.00` |
+| `E2E_WALLET_ALLOWANCE` | what white may withdraw without KYC, as the quote says: `100.00` (`E2E_KYC_ALLOWANCE_USD`) |
+| `E2E_WALLET_DESTINATION` | Anvil account #9, `0xa0Ee7A142d267C1f36714E4a8F75612F20a79720`, for the withdrawal address |
+| `E2E_WALLET_RPC_URL` | `http://127.0.0.1:18545` (`E2E_ANVIL_PORT`) |
+| `E2E_WALLET_USDT` / `E2E_WALLET_USDC` | the mock tokens' contracts (table above) |
+| `E2E_WALLET_KYC_REASON` | `kyc`: the reason black gave for the ID photo |
+
+`scripts/e2e-fixtures/kyc-photo.jpg` is a 480x480 JPEG (the upload needs at
+least 400x400), 5.6 KB: a blue gradient with a white card and a darker block
+on it. It was made with ImageMagick:
+
+```bash
+magick -size 480x480 gradient:'#2f5d8a-#d9e6f2' -fill '#ffffff' -draw 'rectangle 60,140 420,340' \
+  -fill '#2f5d8a' -draw 'rectangle 80,170 200,300' -quality 80 scripts/e2e-fixtures/kyc-photo.jpg
+```
+
+```bash
+E2E_CHAIN=anvil scripts/e2e-stack.sh up
+eval "$(scripts/e2e-accounts.sh)"
+eval "$(scripts/e2e-wallet.sh kyc)"      # or withdraw
+curl -s -H "Authorization: Bearer $(curl -s -XPOST http://localhost:18080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"e2e-white@ci.invalid\",\"password\":\"E2e-Play-9f2c1a7b\"}" | jq -r .accessToken)" \
+  http://localhost:18080/kyc | jq .
+scripts/e2e-stack.sh down
+```
+
 ## The long game
 
 `e2e/long-game.js` plays Kasparov - Topalov, Wijk aan Zee 1999 between the two
