@@ -77,6 +77,7 @@ class KycDocument(
         objectKey: String? = this.objectKey,
         rejectionReason: String? = this.rejectionReason,
         purgedAt: Date? = this.purgedAt,
+        fileName: String? = this.fileName,
     ) = KycDocument(
         id = this.id,
         verification = this.verification,
@@ -87,6 +88,6 @@ class KycDocument(
         sizeBytes = this.sizeBytes,
         rejectionReason = rejectionReason,
         purgedAt = purgedAt,
-        fileName = this.fileName,
+        fileName = fileName,
     )
 }

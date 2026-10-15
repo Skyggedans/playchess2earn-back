@@ -70,7 +70,7 @@ class KycRetentionService(
                     .onFailure { log.warn("Could not remove a KYC document blob", it) }
             }
 
-            kycDocumentRepository.save(document.copy(objectKey = null, purgedAt = document.purgedAt ?: now))
+            kycDocumentRepository.save(document.copy(objectKey = null, fileName = null, purgedAt = document.purgedAt ?: now))
         }
 
         kycVerificationRepository.save(verification.copy(purgedAt = verification.purgedAt ?: now))

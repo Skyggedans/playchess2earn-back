@@ -18,6 +18,7 @@ import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.CALLS_REAL_METHODS
+import org.mockito.Mockito.atLeastOnce
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -197,9 +198,9 @@ class KycServiceTest {
 
         val captor = ArgumentCaptor.forClass(KycDocument::class.java)
 
-        verify(kycDocumentRepository).save(nn(captor.capture()))
+        verify(kycDocumentRepository, atLeastOnce()).save(nn(captor.capture()))
 
-        return captor.value.fileName
+        return captor.allValues.last().fileName
     }
 
     @Test

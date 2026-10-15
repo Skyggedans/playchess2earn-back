@@ -91,6 +91,7 @@ class KycService(
                 ),
                 contentType = stored.contentType,
                 sizeBytes = stored.bytes.size.toLong(),
+                fileName = sanitiseKycFileName(file.originalFilename),
             ),
         )
 

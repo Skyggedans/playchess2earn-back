@@ -44,6 +44,8 @@ data class KycDocumentDto(
     val kind: KycDocumentKind,
     val status: KycDocumentStatus,
     val uploadedAt: Long?,
+    /** The owner's own name for the photo, shown so they recognise what they sent; never a link. */
+    val fileName: String?,
     /** Which document failed and why, so a re-take fixes the right thing. */
     val rejectionReason: String?,
 )
@@ -56,6 +58,8 @@ data class KycAdminDocumentDto(
     val sizeBytes: Long,
     val uploadedAt: Long?,
     val rejectionReason: String?,
+    /** The owner's own name for the photo, shown so they recognise what they sent; never a link. */
+    val fileName: String?,
     /** False once the retention sweep has taken the file. */
     val isAvailable: Boolean,
 )
@@ -118,6 +122,7 @@ fun KycDocument.toDto() =
         kind = kind,
         status = status,
         uploadedAt = createdAt?.time,
+        fileName = fileName,
         rejectionReason = rejectionReason,
     )
 
@@ -129,6 +134,7 @@ fun KycDocument.toAdminDto() =
         sizeBytes = sizeBytes,
         uploadedAt = createdAt?.time,
         rejectionReason = rejectionReason,
+        fileName = fileName,
         isAvailable = objectKey != null,
     )
 
