@@ -85,6 +85,7 @@ data class CryptoWithdrawalDto(
     val kycReleasedAt: Long?,
     /** How many hours a manual review usually takes. */
     val reviewEtaHours: Int,
+    val queuePosition: Int? = null,
 )
 
 fun CryptoWithdrawal.toDto(reviewEtaHours: Int): CryptoWithdrawalDto =
