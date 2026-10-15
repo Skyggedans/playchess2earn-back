@@ -163,6 +163,18 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a TRX claim with no nonce and no raw transaction is recorded`() {
+        // The TRX sender signs, claims, then broadcasts: it has a transaction
+        // id but no nonce, and keeps no raw transaction to resend. Null binds
+        // for both must still claim the row.
+        val id = approved(network = CryptoNetwork.TRX)
+        val now = Date()
+
+        assertThat(withdrawals.claimForBroadcast(id, TRX_TX_ID, null, null, now, now)).`as`("rows claimed").isEqualTo(1)
+        assertThat(row(id)).isEqualTo(mapOf("status" to "PROCESSING", "tx_hash" to TRX_TX_ID, "nonce" to null, "raw_tx" to null))
+    }
+
+    @Test
     fun `a refused send goes back to approved only from the claim that made it`() {
         val id = approved()
         val now = Date()
@@ -233,8 +245,11 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
 
     private fun reject(withdrawal: Long) = service().reject(withdrawal, REJECTER, "The address is not one this account has used")
 
-    /** A withdrawal of [amount] approved for sending, its money reserved in the same transaction, as an auto-approved filing does. */
-    private fun approved(amount: BigDecimal = AMOUNT): Long =
+    /** A withdrawal of [amount] on [network] approved for sending, its money reserved in the same transaction, as an auto-approved filing does. */
+    private fun approved(
+        amount: BigDecimal = AMOUNT,
+        network: CryptoNetwork = CryptoNetwork.ETH,
+    ): Long =
         inTransaction {
             money.reserveForWithdrawal(user, amount)
 
@@ -242,7 +257,7 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
                 .save(
                     CryptoWithdrawal(
                         user = user,
-                        network = CryptoNetwork.ETH,
+                        network = network,
                         token = CryptoToken.USDT,
                         toAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
                         amount = amount,
@@ -343,6 +358,7 @@ class CryptoWithdrawalBroadcastClaimTest : PostgresRepositoryTest() {
         const val TX_HASH = "0x5a1e"
         const val NONCE = 41L
         const val RAW_TX = "0xf86c2a"
+        const val TRX_TX_ID = "7c2d9e0f3b"
         val FUNDED = BigDecimal("200.00")
         val AMOUNT = BigDecimal("100.00")
         val SMALL = BigDecimal("10.00")
