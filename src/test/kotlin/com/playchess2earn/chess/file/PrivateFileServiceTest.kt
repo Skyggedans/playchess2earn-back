@@ -6,19 +6,24 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.mockito.ArgumentCaptor
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.any
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.springframework.http.HttpStatus
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
 
 class PrivateFileServiceTest {
     private val storage = mock(Storage::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
-    private fun service(bucket: String = "kyc-private") = PrivateFileService(bucket, storage)
+    private fun service(bucket: String = "kyc-private", localDir: String = "") =
+        PrivateFileService(bucket, localDir, storage)
 
     @Test
     fun `an uploaded object never carries an ACL`() {
@@ -66,5 +71,47 @@ class PrivateFileServiceTest {
         given(storage.delete(nn(any(com.google.cloud.storage.BlobId::class.java)))).willReturn(false)
 
         assertThat(service().delete("kyc/1/selfie/gone")).isFalse()
+    }
+
+    @Test
+    fun `with a local dir an upload is a file under it and a delete removes it`(@TempDir dir: Path) {
+        val local = service(bucket = "", localDir = dir.toString())
+
+        assertThat(local.upload("kyc/1/selfie/abc", byteArrayOf(1, 2, 3), "image/jpeg")).isEqualTo("kyc/1/selfie/abc")
+        assertThat(Files.readAllBytes(dir.resolve("kyc/1/selfie/abc"))).containsExactly(1, 2, 3)
+
+        assertThat(local.delete("kyc/1/selfie/abc")).isTrue()
+        assertThat(Files.exists(dir.resolve("kyc/1/selfie/abc"))).isFalse()
+        assertThat(local.delete("kyc/1/selfie/abc")).isFalse()
+    }
+
+    @Test
+    fun `a signed URL is not available on local storage`(@TempDir dir: Path) {
+        assertThatThrownBy { service(bucket = "", localDir = dir.toString()).signedUrl("k", Duration.ofMinutes(5)) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Signed links are not available on local storage")
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.NOT_IMPLEMENTED)
+    }
+
+    @Test
+    fun `a key escaping the directory is refused`(@TempDir dir: Path) {
+        val local = service(bucket = "", localDir = dir.resolve("private").toString())
+
+        assertThatThrownBy { local.upload("../outside", byteArrayOf(1), "image/jpeg") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { local.upload("/etc/passwd", byteArrayOf(1), "image/jpeg") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { local.delete("../outside") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(Files.exists(dir.resolve("outside"))).isFalse()
+    }
+
+    @Test
+    fun `a bucket name and a local dir together refuse to start`(@TempDir dir: Path) {
+        assertThatThrownBy { service(bucket = "kyc-private", localDir = dir.toString()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("gcp.private-bucket.name")
+            .hasMessageContaining("gcp.private-bucket.local-dir")
     }
 }
