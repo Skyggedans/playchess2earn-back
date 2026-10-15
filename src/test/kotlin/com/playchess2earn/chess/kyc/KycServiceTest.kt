@@ -147,6 +147,29 @@ class KycServiceTest {
     }
 
     @Test
+    fun `an upload after a rejection moves the accepted documents to the new draft`() {
+        val rejected = verification(id = 5L, status = KycVerificationStatus.REJECTED)
+
+        given(kycVerificationRepository.findFirstByUserIdOrderByCreatedAtDescIdDesc(anyLong())).willReturn(rejected)
+        given(kycVerificationRepository.findById(anyLong()))
+            .willReturn(Optional.of(verification(status = KycVerificationStatus.DRAFT)))
+
+        service.upload(user, KycDocumentKind.ID_DOCUMENT, upload())
+
+        verify(kycDocumentRepository).moveAccepted(5L, 7L)
+    }
+
+    @Test
+    fun `an upload with no previous attempt moves nothing`() {
+        given(kycVerificationRepository.findById(anyLong()))
+            .willReturn(Optional.of(verification(status = KycVerificationStatus.DRAFT)))
+
+        service.upload(user, KycDocumentKind.SELFIE, upload())
+
+        verify(kycDocumentRepository, never()).moveAccepted(anyLong(), anyLong())
+    }
+
+    @Test
     fun `a second upload of one kind replaces the first and takes its file with it`() {
         // A reviewer must never have to work out which of three passport
         // photographs is the current one.
