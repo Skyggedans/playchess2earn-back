@@ -17,6 +17,7 @@ import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.crypto.dto.toWalletDto
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.UserService
 import com.playchess2earn.chess.shared.geo.GeoGuard
@@ -239,6 +240,10 @@ class CryptoWalletController(
      * function the form draws itself from — and it is a courtesy, not the gate:
      * the gate is still `create`.
      *
+     * With `awaitVerification`, a request whose one refusal is the
+     * no-verification allowance gets its code too: `create` files it to wait
+     * for the identity check, and asks for the code as for any other (EG-587).
+     *
      * No GeoGuard, like the withdrawal itself: money out is never geo-gated.
      */
     @PostMapping("/withdrawal-code")
@@ -253,7 +258,11 @@ class CryptoWalletController(
             throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, quote.rejectionReason ?: "Withdrawals are disabled")
         }
 
-        if (!quote.valid) {
+        // The allowance is the last refusal the quote checks, so when it is
+        // the one reported it is the only one there is.
+        val isDeferred = dto.awaitVerification && quote.rejectionCode == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED.name
+
+        if (!quote.valid && !isDeferred) {
             throw ApiException(HttpStatus.BAD_REQUEST, quote.rejectionReason ?: "That withdrawal cannot go through")
         }
 

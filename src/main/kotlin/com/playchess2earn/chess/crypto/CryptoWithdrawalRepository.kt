@@ -138,7 +138,11 @@ interface CryptoWithdrawalRepository :
 
     fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<CryptoWithdrawal>
 
-    /** Every settled payout for a user — the source of the auto-withdrawal whitelist. */
+    /**
+     * A user's withdrawals in one status: the settled payouts the
+     * auto-withdrawal whitelist is drawn from, and the request waiting for
+     * the identity check (EG-587).
+     */
     fun findAllByUserIdAndStatus(
         userId: Long,
         status: CryptoWithdrawalStatus,

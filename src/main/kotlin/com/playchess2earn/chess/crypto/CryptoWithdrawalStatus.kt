@@ -26,7 +26,8 @@ enum class CryptoWithdrawalStatus {
 
     /**
      * Filed past the no-verification allowance. The money is reserved and the
-     * request waits for an approved identity check to release it.
+     * request waits for an approved identity check to release it. One per
+     * account (`uq_crypto_withdrawals_awaiting_kyc`).
      */
     AWAITING_KYC,
     ;
@@ -35,12 +36,14 @@ enum class CryptoWithdrawalStatus {
         /**
          * The states whose funds are still held in
          * [UserBalance.pendingAmount][com.playchess2earn.chess.money.UserBalance.pendingAmount]:
-         * filed, not yet gone and not yet given back.
+         * filed, not yet gone and not yet given back. A request waiting for the
+         * identity check is one of them: its money is withdrawal money, and the
+         * wallet calls whatever pending money is not in this list escrow.
          *
          * One list rather than one per caller — reconciliation sums it across
          * every user and the balance endpoint sums it for one, and those two
          * answers disagreeing is exactly the bug nobody would notice.
          */
-        val PENDING_STATUSES = listOf(REQUESTED, APPROVED, PROCESSING)
+        val PENDING_STATUSES = listOf(REQUESTED, APPROVED, PROCESSING, AWAITING_KYC)
     }
 }

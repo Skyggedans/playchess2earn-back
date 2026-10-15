@@ -7,7 +7,8 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 /**
- * Releases withdrawals whose timed hold has run out.
+ * Releases withdrawals whose timed hold has run out, and those still waiting
+ * for an identity check that has nothing left to wait for.
  *
  * This is what makes the profile's "withdrawals held 48 h" a term rather than a
  * queue. Without it a delayed hold would be indistinguishable from an indefinite
@@ -18,8 +19,17 @@ import org.springframework.stereotype.Component
  * fair-play review may have opened in the meantime. A clock running out is
  * permission to look again, not permission to pay.
  *
+ * The second half is the backstop of the KYC release (EG-587). The approval's
+ * listener releases the waiting request first, but a request filed while the
+ * approval was committing is not there yet when the listener looks, and the
+ * event does not come again. So each tick releases what still waits on an
+ * account that is verified by now, or everything waiting once the allowance is
+ * no longer enforced. The release re-checks under the row lock, so the
+ * listener and the sweep at once release a request once.
+ *
  * One instance cluster-wide via @SchedulerLock; one transaction and one try/catch
- * per row, in the shape the other crypto schedules established.
+ * per row (per account for the KYC release), in the shape the other crypto
+ * schedules established.
  */
 @Component
 class CryptoPayoutHoldSchedule(
@@ -41,6 +51,16 @@ class CryptoPayoutHoldSchedule(
                 }
             } catch (e: Exception) {
                 log.warn("Withdrawal {} could not be released after its hold expired: {}", id, e.message)
+            }
+        }
+
+        cryptoWithdrawalService.releasableAwaitingKycUserIds().forEach { userId ->
+            try {
+                val released = cryptoWithdrawalService.releaseAwaitingKyc(userId)
+
+                if (released > 0) log.info("{} withdrawal(s) of user {} released from the identity-check wait by the sweep", released, userId)
+            } catch (e: Exception) {
+                log.warn("Withdrawals of user {} waiting for the identity check could not be released: {}", userId, e.message)
             }
         }
     }

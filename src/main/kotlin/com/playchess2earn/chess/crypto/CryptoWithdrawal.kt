@@ -19,9 +19,9 @@ import java.util.Date
 
 /**
  * A user's request to withdraw to an external address. Funds are held in
- * [UserBalance.pendingAmount] from REQUESTED and only leave the ledger on
- * COMPLETED; REJECTED/FAILED return the hold, and so does CANCELLED, the
- * owner calling it back while [isCancellable].
+ * [UserBalance.pendingAmount] from REQUESTED (or AWAITING_KYC) and only
+ * leave the ledger on COMPLETED; REJECTED/FAILED return the hold, and so does
+ * CANCELLED, the owner calling it back while [isCancellable].
  *
  * [approvedBy] is the admin id as a scalar (no FK, matching the repo's
  * cross-module id style). [totalChargeUsd] is what is held on the ledger and

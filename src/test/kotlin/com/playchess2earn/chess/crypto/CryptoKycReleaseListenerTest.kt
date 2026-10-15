@@ -9,6 +9,7 @@ import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -264,6 +265,20 @@ class CryptoKycReleaseListenerTest {
         assertThat(listOf(7L, 8L, 9L).map { row(it).status })
             .containsExactly(CryptoWithdrawalStatus.APPROVED, CryptoWithdrawalStatus.REQUESTED, CryptoWithdrawalStatus.REQUESTED)
         assertThat(service().view(row(7L)).kycReleasedAt).isEqualTo(row(7L).kycReleasedAt!!.time)
+    }
+
+    @Test
+    fun `a release that fails is not swallowed`() {
+        // The failure leaves the event's publication incomplete, so the release
+        // is tried again; a listener that caught it would leave only the sweep.
+        verified(alice)
+        waiting(7L, alice)
+        given(payoutHoldPort.hold(1L)).willThrow(IllegalStateException("fair-play is down"))
+
+        assertThatThrownBy { listener().onKycDecided(approved(alice)) }
+            .isInstanceOf(IllegalStateException::class.java)
+
+        assertThat(row(7L).status).isEqualTo(CryptoWithdrawalStatus.AWAITING_KYC)
     }
 
     @Suppress("UNCHECKED_CAST")

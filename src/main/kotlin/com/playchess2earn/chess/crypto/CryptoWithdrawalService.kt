@@ -11,6 +11,8 @@ import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.kyc.KycStandingPort
 import com.playchess2earn.chess.user.User
+import org.hibernate.exception.ConstraintViolationException
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -28,6 +30,11 @@ import java.util.Date
  * that status on the row as read under its lock, so two at once cannot both apply
  * (EG-581). The actual on-chain send and settlement happen later in
  * [CryptoWithdrawalProcessor].
+ *
+ * A person past the no-verification allowance may file the request to wait for
+ * the identity check instead (EG-587): reserved as AWAITING_KYC, one per
+ * account, and released by create's own rules once the check is approved —
+ * [releaseAwaitingKyc], run by the approval's listener and by the hold sweep.
  *
  * Stablecoins are 1:1, so the requested token [CryptoWithdrawalRequestDto.amount]
  * is also its USD value. The amount is what leaves the balance; a flat fee comes
@@ -50,6 +57,13 @@ class CryptoWithdrawalService(
      * filed the request — and it is what any rule that only applies to a person
      * at a keyboard is allowed to branch on. It defaults to [CryptoWithdrawalOrigin.USER]
      * because the wallet controller is the only caller that can be a person.
+     *
+     * With [CryptoWithdrawalRequestDto.awaitVerification], a request whose one
+     * refusal is the no-verification allowance is reserved and saved as
+     * AWAITING_KYC instead of refused (EG-587). Nothing is decided for it yet:
+     * no hold is looked at and nothing approves itself until the check has
+     * passed, and then [releaseAwaitingKyc] decides by the same [route]. One
+     * may wait per account; a second is a 409 `WITHDRAWAL_AWAITING_KYC`.
      */
     @Transactional
     fun create(
@@ -62,7 +76,18 @@ class CryptoWithdrawalService(
         // Disabled withdrawals are the state of the service, not of the request.
         if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
 
-        refusalReason(user, dto.network, dto.amount, origin)?.let { throw it.toException() }
+        val refusal = refusalReason(user, dto.network, dto.amount, origin)
+
+        // The allowance is the last refusal checked, so when it is the one
+        // reported, it is the only one there is. Only a person may wait: no
+        // scheduler passes an identity check.
+        val awaitsVerification =
+            dto.awaitVerification && origin.isHuman && refusal?.code == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED
+
+        if (refusal != null && !awaitsVerification) throw refusal.toException()
+
+        // Before the code, so a second waiting request never costs one.
+        if (awaitsVerification && isAwaitingKyc(user)) throw alreadyAwaitingKyc()
 
         // After the cheap refusals, so that being under the minimum or over a
         // limit never costs somebody their code — and only for a request a
@@ -80,19 +105,9 @@ class CryptoWithdrawalService(
 
         moneyService.reserveForWithdrawal(user, amountUsd)
 
-        // A hold does not reject the request or touch the reserve — it only
-        // withholds the automatic approval, so the payout waits for a human
-        // while a fair-play question about the account is open.
-        val hold = payoutHoldPort.hold(user.id!!)
+        val routing = if (awaitsVerification) Routing.AWAITING_KYC else route(user.id!!, amountUsd, dto.network, Date())
 
-        val autoApprove =
-            hold == null &&
-                amountUsd < config.autoApproveThresholdUsd &&
-                amountUsd < config.manualApprovalCeilingUsd
-
-        val now = Date()
-
-        return cryptoWithdrawalRepository.save(
+        val filed =
             CryptoWithdrawal(
                 user = user,
                 network = dto.network,
@@ -104,21 +119,174 @@ class CryptoWithdrawalService(
                 totalChargeUsd = amountUsd,
                 netAmount = netAmount,
                 feeMode = CryptoWithdrawalFeeMode.DEDUCTED,
-                status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
-                holdReason = hold?.reason,
-                // Only a hold that carries a term gets a clock. Everything else
-                // waits for a human, which is what a null here means.
-                autoApproveAfter = hold?.delay?.let { Date(System.currentTimeMillis() + it.toMillis()) },
+                status = routing.status,
+                holdReason = routing.holdReason,
+                autoApproveAfter = routing.autoApproveAfter,
                 filedByAutoWithdrawal = origin != CryptoWithdrawalOrigin.USER,
-                // An auto-approved request never waited in the queue, and a
-                // queued one has not been approved. A hold with no term is a
-                // person's to look at, and that is when the look begins.
-                approvedAt = if (autoApprove) now else null,
-                queuedAt = if (autoApprove) null else now,
-                reviewStartedAt = if (hold != null && hold.delay == null) now else null,
-            ),
+                approvedAt = routing.approvedAt,
+                queuedAt = routing.queuedAt,
+                reviewStartedAt = routing.reviewStartedAt,
+            )
+
+        return if (awaitsVerification) saveAwaitingKyc(filed) else cryptoWithdrawalRepository.save(filed)
+    }
+
+    /**
+     * Where a request goes once it is filed: held, approved at once, or queued
+     * for an admin. Create's rules, and the very ones an approved identity
+     * check releases a waiting request by, so the two cannot drift apart.
+     *
+     * A hold does not reject the request or touch the reserve — it only
+     * withholds the automatic approval, so the payout waits for a human
+     * while a fair-play question about the account is open. Nor does anything
+     * approve itself while withdrawals or its network are switched off: create
+     * has refused it by then, but a request released from the wait may meet
+     * either, and nothing would send it. It waits for an admin instead.
+     */
+    private fun route(
+        userId: Long,
+        amountUsd: BigDecimal,
+        network: CryptoNetwork,
+        now: Date,
+    ): Routing {
+        val config = cryptoProperties.withdrawal
+        val hold = payoutHoldPort.hold(userId)
+
+        val autoApprove =
+            hold == null &&
+                config.enabled &&
+                cryptoProperties.network(network).enabled &&
+                amountUsd < config.autoApproveThresholdUsd &&
+                amountUsd < config.manualApprovalCeilingUsd
+
+        return Routing(
+            status = if (autoApprove) CryptoWithdrawalStatus.APPROVED else CryptoWithdrawalStatus.REQUESTED,
+            holdReason = hold?.reason,
+            // Only a hold that carries a term gets a clock. Everything else
+            // waits for a human, which is what a null here means.
+            autoApproveAfter = hold?.delay?.let { Date(now.time + it.toMillis()) },
+            // An auto-approved request never waited in the queue, and a
+            // queued one has not been approved. A hold with no term is a
+            // person's to look at, and that is when the look begins.
+            approvedAt = if (autoApprove) now else null,
+            queuedAt = if (autoApprove) null else now,
+            reviewStartedAt = if (hold != null && hold.delay == null) now else null,
         )
     }
+
+    /** What [route] decided: the status a request enters and the facts that go with it. */
+    private data class Routing(
+        val status: CryptoWithdrawalStatus,
+        val holdReason: String? = null,
+        val autoApproveAfter: Date? = null,
+        val approvedAt: Date? = null,
+        val queuedAt: Date? = null,
+        val reviewStartedAt: Date? = null,
+    ) {
+        companion object {
+            /** Waiting for the identity check: nothing decided, so nothing stamped. */
+            val AWAITING_KYC = Routing(status = CryptoWithdrawalStatus.AWAITING_KYC)
+        }
+    }
+
+    private fun isAwaitingKyc(user: User): Boolean =
+        cryptoWithdrawalRepository.findAllByUserIdAndStatus(user.id!!, CryptoWithdrawalStatus.AWAITING_KYC).isNotEmpty()
+
+    /**
+     * Writes a request that waits for the identity check, flushed, so the
+     * partial unique index `uq_crypto_withdrawals_awaiting_kyc` answers inside
+     * this call rather than at commit. Two filed at once both read "none
+     * waiting" before either committed; the second insert waits on the first
+     * and is refused. It gets the same 409 as the check in [create], and its
+     * rollback takes its reserve with it.
+     */
+    private fun saveAwaitingKyc(row: CryptoWithdrawal): CryptoWithdrawal =
+        try {
+            cryptoWithdrawalRepository.saveAndFlush(row)
+        } catch (e: DataIntegrityViolationException) {
+            if (!e.violates(AWAITING_KYC_INDEX)) throw e
+
+            throw alreadyAwaitingKyc()
+        }
+
+    private fun alreadyAwaitingKyc() =
+        CodedApiException(
+            HttpStatus.CONFLICT,
+            ApiErrorCode.WITHDRAWAL_AWAITING_KYC,
+            "A withdrawal is already waiting for your identity check",
+        )
+
+    /**
+     * Releases [userId]'s request waiting for the identity check, once there
+     * is nothing left for it to wait for: the account is verified, or the
+     * allowance is no longer enforced. Returns how many went (EG-587).
+     *
+     * Each is read again under its row lock and released only while it is
+     * still AWAITING_KYC. An approval delivered twice, the listener and the
+     * sweep at once, or the owner's cancel in between then cannot release one
+     * twice or bring a cancelled one back. The verification is asked again
+     * rather than taken from the event, so a stale message releases nothing.
+     *
+     * Released by [route], create's rules applied now rather than when it was
+     * filed: held, approved at once, or queued from this moment, so a request
+     * that waited for its check does not jump the queue. Stamped
+     * [CryptoWithdrawal.kycReleasedAt], which is what "Continue withdrawal"
+     * opens. The money stays where create reserved it.
+     */
+    @Transactional
+    fun releaseAwaitingKyc(userId: Long): Int =
+        cryptoWithdrawalRepository
+            .findAllByUserIdAndStatus(userId, CryptoWithdrawalStatus.AWAITING_KYC)
+            .mapNotNull { it.id }
+            .count { releaseAwaitingKycRow(it) }
+
+    private fun releaseAwaitingKycRow(id: Long): Boolean {
+        val withdrawal = cryptoWithdrawalRepository.findByIdForUpdate(id) ?: return false
+
+        if (withdrawal.status != CryptoWithdrawalStatus.AWAITING_KYC) return false
+
+        val userId = withdrawal.user.id!!
+
+        if (!hasNothingToWaitFor(userId)) return false
+
+        val now = Date()
+        val routing = route(userId, withdrawal.amountUsd, withdrawal.network, now)
+
+        cryptoWithdrawalRepository.save(
+            withdrawal.copy(
+                status = routing.status,
+                holdReason = routing.holdReason,
+                autoApproveAfter = routing.autoApproveAfter,
+                approvedAt = routing.approvedAt,
+                queuedAt = routing.queuedAt,
+                reviewStartedAt = routing.reviewStartedAt,
+                kycReleasedAt = now,
+            ),
+        )
+
+        return true
+    }
+
+    /**
+     * The accounts with a request still waiting for the identity check that
+     * has nothing left to wait for, for the hold sweep to release (EG-587).
+     *
+     * The approval's listener is the release's first chance, and it misses a
+     * request filed while the approval was committing: the listener looked
+     * before that request was there, and the event does not come again. With
+     * the allowance switched off there is nothing to wait for at all.
+     */
+    @Transactional(readOnly = true)
+    fun releasableAwaitingKycUserIds(): List<Long> =
+        cryptoWithdrawalRepository
+            .findAllByStatus(CryptoWithdrawalStatus.AWAITING_KYC)
+            .map { it.user.id!! }
+            .distinct()
+            .filter { hasNothingToWaitFor(it) }
+
+    /** Whether a request of [userId] waiting for the identity check may go: verified, or no check required. */
+    private fun hasNothingToWaitFor(userId: Long): Boolean =
+        !kycProperties.allowance.enforce || kycStandingPort.standingFor(userId).isVerified
 
     /**
      * Requests whose timed hold has run out. Read-only; the release re-reads each
@@ -239,7 +407,9 @@ class CryptoWithdrawalService(
     ): CryptoWithdrawal {
         val withdrawal = loadForUpdate(id)
 
-        if (withdrawal.status != CryptoWithdrawalStatus.REQUESTED && withdrawal.status != CryptoWithdrawalStatus.APPROVED) {
+        // A request waiting for the identity check may be turned down too: the
+        // check may never come, and its money is reserved meanwhile.
+        if (withdrawal.status !in REJECTABLE_STATUSES) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Withdrawal cannot be rejected")
         }
 
@@ -474,8 +644,11 @@ class CryptoWithdrawalService(
      * Everything this account has ever taken out, gross.
      *
      * Gross for the reason [usedTodayUsd] is: two caps computed on different
-     * bases is a bug nobody notices. Rejected and failed withdrawals gave the
-     * money back, so they never left without verification and do not count.
+     * bases is a bug nobody notices. Rejected, failed and cancelled withdrawals
+     * gave the money back, so they never left without verification and do not
+     * count. Nor does a request waiting for the identity check: it leaves only
+     * once the check has passed, so what is still allowed without verifying
+     * stays withdrawable beside it (EG-587).
      *
      * Read only while an account is unverified. That is only correct because
      * approval cannot be revoked — `uq_kyc_verifications_approved` makes it
@@ -485,7 +658,7 @@ class CryptoWithdrawalService(
      * can exclude what left with a verified identity behind it.
      */
     fun lifetimeWithdrawnUsd(user: User): BigDecimal =
-        cryptoWithdrawalRepository.sumAmountUsd(user.id!!, DAILY_LIMIT_STATUSES)
+        cryptoWithdrawalRepository.sumAmountUsd(user.id!!, LIFETIME_STATUSES)
 
     /**
      * A refusal on its way out: the sentence a person reads, and — where a
@@ -559,15 +732,61 @@ class CryptoWithdrawalService(
         private const val WITHDRAWALS_DISABLED = "Withdrawals are disabled"
         private const val DAILY_LIMIT_EXCEEDED = "Daily withdrawal limit exceeded"
 
+        /** The partial unique index that lets one request per account wait for the identity check (V140). */
+        private const val AWAITING_KYC_INDEX = "uq_crypto_withdrawals_awaiting_kyc"
+
+        /**
+         * What counts against today's limit: what was filed and has not given
+         * its money back. A request waiting for the identity check counts —
+         * its money was filed on the day it was filed.
+         */
         private val DAILY_LIMIT_STATUSES =
             listOf(
                 CryptoWithdrawalStatus.REQUESTED,
                 CryptoWithdrawalStatus.APPROVED,
                 CryptoWithdrawalStatus.PROCESSING,
                 CryptoWithdrawalStatus.COMPLETED,
+                CryptoWithdrawalStatus.AWAITING_KYC,
+            )
+
+        /**
+         * What counts against the no-verification allowance: what has left, or
+         * is on its way, without an identity check behind it. The daily list
+         * without AWAITING_KYC — see [lifetimeWithdrawnUsd].
+         */
+        private val LIFETIME_STATUSES =
+            listOf(
+                CryptoWithdrawalStatus.REQUESTED,
+                CryptoWithdrawalStatus.APPROVED,
+                CryptoWithdrawalStatus.PROCESSING,
+                CryptoWithdrawalStatus.COMPLETED,
+            )
+
+        /** What an admin may still turn down: anything not yet sent, or waiting for the check. */
+        private val REJECTABLE_STATUSES =
+            listOf(
+                CryptoWithdrawalStatus.REQUESTED,
+                CryptoWithdrawalStatus.APPROVED,
+                CryptoWithdrawalStatus.AWAITING_KYC,
             )
     }
 }
+
+/**
+ * Whether this failure, or one it was caused by, is the database refusing a
+ * write by [constraint]. The name is the tell: Hibernate reports it on its
+ * [ConstraintViolationException], and Spring's translation keeps it in its
+ * message.
+ */
+private fun Throwable.violates(constraint: String): Boolean =
+    generateSequence(this) { it.cause }
+        .take(MAX_CAUSE_DEPTH)
+        .any {
+            (it as? ConstraintViolationException)?.constraintName?.contains(constraint, ignoreCase = true) == true ||
+                it.message?.contains(constraint, ignoreCase = true) == true
+        }
+
+private const val MAX_CAUSE_DEPTH = 10
 
 /** What [CryptoWithdrawalService.pendingHold] answers: held USD and how many requests hold it. */
 data class CryptoPendingHold(

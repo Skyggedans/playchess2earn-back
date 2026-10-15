@@ -133,7 +133,7 @@ fun CryptoWithdrawal.toDto(
         // would describe a wait that is over ("Talk to a human" on a cancelled
         // request). One waiting for the identity check has had no hold looked at.
         underReview = status == CryptoWithdrawalStatus.REQUESTED && holdReason != null && autoApproveAfter == null,
-        heldUntil = autoApproveAfter?.takeIf { status == CryptoWithdrawalStatus.REQUESTED }?.time,
+        heldUntil = if (status == CryptoWithdrawalStatus.REQUESTED) autoApproveAfter?.time else null,
         approvedAt = approvedAt?.time,
         completedAt = completedAt?.time,
         cancelledAt = cancelledAt?.time,
