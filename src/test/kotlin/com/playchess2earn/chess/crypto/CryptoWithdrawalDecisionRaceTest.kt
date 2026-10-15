@@ -119,6 +119,26 @@ class CryptoWithdrawalDecisionRaceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `an approve refused by a live hold keeps the hold and the review start on the row`() {
+        // The 409 is an exception out of the transaction that wrote them; left
+        // to the default rollback rule, neither would have been kept.
+        val withdrawal = requested()
+
+        val thrown = runCatching { service(PayoutHold(REVIEW, null)).approve(withdrawal, APPROVER) }.exceptionOrNull()
+
+        assertThat((thrown as? ApiException)?.statusCode).isEqualTo(HttpStatus.CONFLICT)
+
+        val saved =
+            JdbcTemplate(dataSource).queryForMap(
+                "select status, hold_reason, review_started_at from crypto_withdrawals where id = ?",
+                withdrawal,
+            )
+
+        assertThat(saved).containsEntry("status", "REQUESTED").containsEntry("hold_reason", REVIEW)
+        assertThat(saved["review_started_at"]).`as`("review_started_at").isNotNull()
+    }
+
+    @Test
     fun `a reject that waits on an approve releases the money once and leaves it rejected`() {
         // Filed while a review was open, approved once it had cleared: the
         // approve takes the note off. A reject that saved the copy it read
@@ -152,7 +172,7 @@ class CryptoWithdrawalDecisionRaceTest : PostgresRepositoryTest() {
     }
 
     /** The service as Spring wires it, over the real repositories and money, with nothing holding the payout. */
-    private fun service(): CryptoWithdrawalService =
+    private fun service(hold: PayoutHold? = null): CryptoWithdrawalService =
         transactional(
             CryptoWithdrawalService(
                 cryptoProperties = CryptoProperties(),
@@ -160,7 +180,7 @@ class CryptoWithdrawalDecisionRaceTest : PostgresRepositoryTest() {
                 moneyService = money,
                 payoutHoldPort =
                     object : PayoutHoldPort {
-                        override fun hold(userId: Long): PayoutHold? = null
+                        override fun hold(userId: Long): PayoutHold? = hold
                     },
                 autoWithdrawalPauseService = AutoWithdrawalPauseService(autoWithdrawals, ApplicationEventPublisher {}),
                 kycStandingPort =

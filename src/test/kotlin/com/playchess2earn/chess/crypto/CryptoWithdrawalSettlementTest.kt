@@ -12,6 +12,10 @@ import com.playchess2earn.chess.shared.event.transactional
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
@@ -25,6 +29,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.verifyNoMoreInteractions
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.jdbc.core.JdbcTemplate
@@ -78,6 +83,9 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
     private val pauses = mock(AutoWithdrawalPauseService::class.java)
     private val registry = SimpleMeterRegistry()
 
+    private val settlementLog = LoggerFactory.getLogger(CryptoWithdrawalSettlement::class.java) as Logger
+    private val appender = ListAppender<ILoggingEvent>()
+
     private lateinit var money: MoneyService
     private lateinit var user: User
 
@@ -85,6 +93,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
 
     @BeforeEach
     fun setUp() {
+        appender.start()
+        settlementLog.addAppender(appender)
         money = MoneyService(balances, ledger, MoneyProperties())
         user = users.save(User(email = "eg582@example.com", nickname = "eg582", roles = listOf(UserRole.USER)))
 
@@ -93,6 +103,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
 
     @AfterEach
     fun tearDown() {
+        settlementLog.detachAppender(appender)
+
         executor.shutdownNow()
 
         val jdbc = JdbcTemplate(dataSource)
@@ -259,7 +271,7 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `a dead transaction whose own transaction rolls back counts and says nothing`() {
+    fun `a dead transaction whose own transaction rolls back counts nothing and logs nothing`() {
         // A count taken before the commit counts something that never
         // happened, and the next poll counts it again.
         val id = processing()
@@ -272,7 +284,45 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
         assertThat(row(id)).containsEntry("status", "PROCESSING")
         assertThat(registry.counter(DEAD, "outcome", "resent").count()).isZero()
         assertThat(registry.counter(DEAD, "outcome", "held").count()).isZero()
+        assertThat(warnings()).isEmpty()
     }
+
+    @Test
+    fun `a dead transaction past max-resends starts the review clock afresh, not at an earlier review's time`() {
+        val id = processing(resendCount = 3, reviewStartedAt = Date(1_700_000_000_000))
+        val before = System.currentTimeMillis()
+
+        assertThat(settlement().resend(id, TX_HASH)).isTrue()
+
+        assertThat((row(id)["review_started_at"] as java.sql.Timestamp).time).isBetween(before - 1_000, System.currentTimeMillis() + 1_000)
+    }
+
+    @Test
+    fun `the resend line names the dead transaction, its nonce and which attempt this is`() {
+        val id = processing(resendCount = 0)
+
+        assertThat(settlement().resend(id, TX_HASH)).isTrue()
+
+        assertThat(warnings()).containsExactly(
+            "Withdrawal $id: tx $TX_HASH at nonce 4 can never be mined, another transaction took its nonce. " +
+                "Sending it again on a new one (1 of 3)",
+        )
+    }
+
+    @Test
+    fun `the held line names the dead transaction, its nonce and how many times it was sent`() {
+        val id = processing(resendCount = 3)
+
+        assertThat(settlement().resend(id, TX_HASH)).isTrue()
+
+        assertThat(warnings()).containsExactly(
+            "Withdrawal $id: tx $TX_HASH at nonce 7 can never be mined, another transaction took its nonce. " +
+                "Sent 4 times already: back to the admin queue",
+        )
+        assertThat(row(id)["hold_reason"] as String).contains("same nonce 4 times")
+    }
+
+    private fun warnings(): List<String> = appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
 
     @Test
     fun `a failed auto-filed payout gives the money back, fails the row and pauses the instruction in one go`() {
@@ -368,6 +418,7 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
         autoApproveAfter: Date? = null,
         approvedAt: Date? = null,
         filedByAutoWithdrawal: Boolean = false,
+        reviewStartedAt: Date? = null,
     ): Long =
         inTransaction {
             money.reserveForWithdrawal(user, AMOUNT)
@@ -392,6 +443,7 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
                         resendCount = resendCount,
                         autoApproveAfter = autoApproveAfter,
                         approvedAt = approvedAt,
+                        reviewStartedAt = reviewStartedAt,
                         filedByAutoWithdrawal = filedByAutoWithdrawal,
                     ),
                 ).id!!
