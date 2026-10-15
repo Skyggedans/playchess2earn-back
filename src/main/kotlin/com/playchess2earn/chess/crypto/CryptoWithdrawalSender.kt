@@ -1,13 +1,16 @@
 package com.playchess2earn.chess.crypto
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.playchess2earn.chess.crypto.util.CryptoBase58
 import com.playchess2earn.chess.crypto.util.CryptoErc20
 import com.playchess2earn.chess.crypto.util.CryptoTrxSigner
+import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import org.web3j.crypto.Credentials
 import org.web3j.crypto.ECKeyPair
@@ -105,7 +108,7 @@ class CryptoEthWithdrawalSender(
             // nothing sent.
             val claimed = cryptoWithdrawalRepository.claimForBroadcast(withdrawal.id!!, txHash, nonce.longValueExact(), signed, now, now)
 
-            if (claimed == 0) throw IllegalStateException("Withdrawal ${withdrawal.id} is no longer approved; nothing was sent")
+            if (claimed == 0) throw WithdrawalNoLongerApprovedException(withdrawal.id!!)
 
             val recorded =
                 withdrawal.copy(
@@ -151,15 +154,12 @@ class CryptoEthWithdrawalSender(
             }
 
         if (response.hasError() && !isAlreadyKnown(response.error.message)) {
-            if (cryptoWithdrawalRepository.releaseClaim(recorded.id!!, recorded.txHash!!, Date.from(Instant.now())) == 0) {
-                log.warn(
-                    "Withdrawal {}: the node refused tx {}, and the row no longer holds that claim; left as it is",
-                    recorded.id,
-                    recorded.txHash,
-                )
-            }
-
-            throw IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}")
+            cryptoWithdrawalRepository.putBackRefused(
+                recorded.id!!,
+                recorded.txHash!!,
+                IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}"),
+                log,
+            )
         }
 
         return recorded
@@ -320,27 +320,36 @@ class CryptoTrxWithdrawalSender(
         // landed since was written over, and the refunded money was sent. A row
         // no longer APPROVED is not claimed, and nothing is broadcast for it.
         if (cryptoWithdrawalRepository.claimForBroadcast(id, txId, null, null, now, now) == 0) {
-            throw IllegalStateException("Withdrawal $id is no longer approved; nothing was sent")
+            throw WithdrawalNoLongerApprovedException(id)
         }
 
-        try {
-            trxRestClient
-                .post()
-                .uri("/wallet/broadcasttransaction")
-                .body(broadcastBody)
-                .retrieve()
-                .body(JsonNode::class.java)
-        } catch (e: Exception) {
-            // Back to APPROVED for the next tick, as a failed broadcast was left
-            // before the claim. A throw with no answer does not prove the
-            // transaction stayed here, but unlike ETH (EG-514) the TRX poll has
-            // no proof of a dead transaction to wait for: kept PROCESSING, a
-            // lost one would hold the money for good.
-            if (cryptoWithdrawalRepository.releaseClaim(id, txId, Date.from(Instant.now())) == 0) {
-                log.warn("Withdrawal {}: the broadcast of tx {} failed, and the row no longer holds that claim; left as it is", id, txId)
+        when (val answer = broadcast(broadcastBody)) {
+            TrxBroadcast.Accepted -> {}
+
+            is TrxBroadcast.Refused -> {
+                cryptoWithdrawalRepository.putBackRefused(
+                    id,
+                    txId,
+                    IllegalStateException("TronGrid refused tx $txId: ${answer.reason}"),
+                    log,
+                )
             }
 
-            throw e
+            is TrxBroadcast.Unclear -> {
+                // No answer proves nothing either way, as on ETH (EG-514). Were
+                // it put back to APPROVED, the next tick would sign a second
+                // transaction while this one may be on its way. It stays
+                // PROCESSING with its txID and its money held: the poll settles
+                // it if it confirms, and otherwise only an admin, or a later
+                // proof that the transaction is dead, moves it.
+                log.warn(
+                    "Withdrawal {}: no clear answer to the broadcast of tx {} ({}). It stays PROCESSING with its money held; " +
+                        "only an admin, or a proof that the transaction is dead, moves it",
+                    id,
+                    txId,
+                    answer.reason,
+                )
+            }
         }
 
         return withdrawal.copy(
@@ -349,6 +358,76 @@ class CryptoTrxWithdrawalSender(
             submittedAt = now,
             updatedAt = now,
         )
+    }
+
+    /**
+     * What TronGrid made of the signed transaction.
+     *
+     * Only a refusal proves the transaction did not get into the node's pool:
+     * an HTTP 4xx, an `Error` (the request did not read as a transaction), or
+     * one of [REFUSED], the codes java-tron answers before it takes a
+     * transaction or when its checks throw while taking it. TronGrid sends
+     * those as HTTP 200, with `result` false or absent.
+     *
+     * Anything else proves nothing either way: no answer, a 5xx, a body that
+     * does not read, neither a result nor an error, or a code the node may
+     * answer once it holds the transaction. DUP_TRANSACTION_ERROR is the node
+     * saying it has it already. NOT_ENOUGH_EFFECTIVE_CONNECTION is also what it
+     * answers when it took the transaction and found no peer to relay it to.
+     * OTHER_ERROR is its catch-all, which can come after it took it too.
+     */
+    private fun broadcast(body: ObjectNode): TrxBroadcast {
+        val text =
+            try {
+                trxRestClient
+                    .post()
+                    .uri("/wallet/broadcasttransaction")
+                    .body(body)
+                    .retrieve()
+                    .body(String::class.java)
+            } catch (e: HttpClientErrorException) {
+                return TrxBroadcast.Refused("HTTP ${e.statusCode.value()} ${e.responseBodyAsString}".trim())
+            } catch (e: Exception) {
+                return TrxBroadcast.Unclear(e.message ?: e.javaClass.simpleName)
+            }
+
+        val answer =
+            try {
+                text?.let { objectMapper.readTree(it) }
+            } catch (e: JsonProcessingException) {
+                null
+            } ?: return TrxBroadcast.Unclear("an answer that does not read: $text")
+
+        if (answer.path("result").asBoolean(false)) return TrxBroadcast.Accepted
+
+        val error = answer.get("Error")
+
+        if (error != null) return TrxBroadcast.Refused(error.asText())
+
+        val code = answer.get("code")?.asText() ?: return TrxBroadcast.Unclear("neither a result nor an error: $text")
+        val reason = "$code ${message(answer)}".trim()
+
+        return if (code in REFUSED) TrxBroadcast.Refused(reason) else TrxBroadcast.Unclear(reason)
+    }
+
+    /** The node's message, which TronGrid hex-encodes; as it came when it is not hex. */
+    private fun message(answer: JsonNode): String {
+        val raw = answer.get("message")?.asText() ?: return ""
+
+        return if (HEX.matches(raw)) String(Numeric.hexStringToByteArray(raw), Charsets.UTF_8) else raw
+    }
+
+    /** What a broadcast came to; see [broadcast]. */
+    private sealed interface TrxBroadcast {
+        data object Accepted : TrxBroadcast
+
+        data class Refused(
+            val reason: String,
+        ) : TrxBroadcast
+
+        data class Unclear(
+            val reason: String,
+        ) : TrxBroadcast
     }
 
     override fun poll(withdrawal: CryptoWithdrawal): WithdrawalSendResult {
@@ -379,5 +458,57 @@ class CryptoTrxWithdrawalSender(
 
     companion object {
         private const val FEE_LIMIT_SUN = 15_000_000L
+
+        /**
+         * java-tron's answers that keep a transaction out of the node's pool:
+         * turned away before the node took it (no peer, too busy), or refused
+         * by the checks it runs while taking it.
+         */
+        private val REFUSED =
+            setOf(
+                "SIGERROR",
+                "CONTRACT_VALIDATE_ERROR",
+                "CONTRACT_EXE_ERROR",
+                "BANDWITH_ERROR",
+                "TAPOS_ERROR",
+                "TOO_BIG_TRANSACTION_ERROR",
+                "TRANSACTION_EXPIRATION_ERROR",
+                "SERVER_BUSY",
+                "NO_CONNECTION",
+            )
+
+        private val HEX = Regex("^(?:[0-9a-fA-F]{2})+$")
     }
+}
+
+/**
+ * Puts back the claim on a transaction the node refused, the row APPROVED
+ * again for the next tick, then throws [refusal].
+ *
+ * A put-back that fails rides along on [refusal] as a suppressed exception
+ * instead of taking its place: the refusal is what the processor logs. The
+ * row then stays PROCESSING, its money held, until an admin looks.
+ */
+private fun CryptoWithdrawalRepository.putBackRefused(
+    id: Long,
+    txHash: String,
+    refusal: Exception,
+    log: Logger,
+): Nothing {
+    try {
+        if (releaseClaim(id, txHash, Date.from(Instant.now())) == 0) {
+            log.warn("Withdrawal {}: tx {} was refused, and the row no longer holds that claim; left as it is", id, txHash)
+        }
+    } catch (e: Exception) {
+        refusal.addSuppressed(e)
+        log.error(
+            "Withdrawal {}: tx {} was refused, and putting it back to APPROVED failed: {}. It stays PROCESSING with its money held " +
+                "until an admin looks",
+            id,
+            txHash,
+            e.message,
+        )
+    }
+
+    throw refusal
 }

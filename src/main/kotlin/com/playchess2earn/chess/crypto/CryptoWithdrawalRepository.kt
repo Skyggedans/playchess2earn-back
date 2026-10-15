@@ -13,9 +13,11 @@ interface CryptoWithdrawalRepository :
     CryptoWithdrawalRowLock {
     fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
-    /** The withdrawals in [status], oldest first: the order the payout sender sends approved ones in. */
-    fun findAllByStatusOrderByCreatedAtAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
-
+    /**
+     * The withdrawals in [status], oldest first, and of two filed at one
+     * instant the lower id first: one total order, as the lobby list keeps
+     * (EG-374). The order the payout sender sends approved ones in.
+     */
     fun findAllByStatusOrderByCreatedAtAscIdAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
     /**

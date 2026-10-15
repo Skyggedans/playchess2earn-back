@@ -10,8 +10,9 @@ import org.springframework.stereotype.Service
  * polls PROCESSING → COMPLETED (settle the ledger) / FAILED (refund the hold),
  * or back to APPROVED when its transaction provably can never be mined (DEAD).
  * Each withdrawal is advanced in isolation; a send failure leaves it APPROVED to
- * retry, and PENDING poll results are left alone so a still-live tx is never
- * refunded (double-pay guard). Runs single-instance under @SchedulerLock.
+ * retry, one rejected since it was listed is skipped, and PENDING poll results
+ * are left alone so a still-live tx is never refunded (double-pay guard). Runs
+ * single-instance under @SchedulerLock.
  */
 @Service
 class CryptoWithdrawalProcessor(
@@ -37,15 +38,17 @@ class CryptoWithdrawalProcessor(
         network: CryptoNetwork,
         sender: CryptoWithdrawalSender,
     ) {
-        // Oldest first, so a request is never overtaken by one filed after it.
+        // Within a tick, the requests filed first are sent first (ties by id).
         // Each copy is as the row was at this read; the sender claims the row
         // before it sends, so one rejected in the meantime is skipped (EG-581).
         cryptoWithdrawalRepository
-            .findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED)
+            .findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED)
             .filter { it.network == network }
             .forEach { withdrawal ->
                 try {
                     val _ = sender.send(withdrawal)
+                } catch (e: WithdrawalNoLongerApprovedException) {
+                    log.info("Withdrawal {} skipped: no longer approved when its turn came, so nothing was sent", withdrawal.id)
                 } catch (e: Exception) {
                     log.warn("Withdrawal {} send failed, will retry: {}", withdrawal.id, e.message)
                 }
