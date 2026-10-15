@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional
  * Deliberately built on [CryptoAutoWithdrawalRepository] rather than
  * [CryptoAutoWithdrawalService]: that service already depends on
  * [CryptoWithdrawalService], and [CryptoWithdrawalService] is one of this
- * service's two callers (the other is [CryptoWithdrawalProcessor]) — routing
+ * service's two callers (the other is [CryptoWithdrawalSettlement]) — routing
  * through [CryptoAutoWithdrawalService] would close a bean-construction
  * cycle.
  */

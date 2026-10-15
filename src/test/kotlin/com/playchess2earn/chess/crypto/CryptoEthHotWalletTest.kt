@@ -114,10 +114,6 @@ class CryptoEthHotWalletTest : RedisTest() {
                 listOf(wallet.sender()),
                 wallet.repository,
                 CryptoWithdrawalSettlement(wallet.repository, moneyService, pauses, wallet.properties, registry),
-                moneyService,
-                pauses,
-                wallet.properties,
-                registry,
             )
         val withdrawal = wallet.approved()
 

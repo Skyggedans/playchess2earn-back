@@ -14,7 +14,7 @@ import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
 
 /**
- * Both `CryptoWithdrawalService.reject` and `CryptoWithdrawalProcessor.fail`
+ * Both `CryptoWithdrawalService.reject` and `CryptoWithdrawalSettlement.fail`
  * return a filed withdrawal's reserve to the balance. That reserve is the
  * scheduler's only idempotency key, so without switching the instruction off
  * here the next tick reads the same excess and refiles the identical request

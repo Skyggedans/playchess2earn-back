@@ -4,10 +4,8 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -59,16 +57,7 @@ class CryptoWithdrawalProcessorTest {
             submittedAt = java.util.Date(),
         )
 
-    private fun processor() =
-        CryptoWithdrawalProcessor(
-            listOf(sender),
-            cryptoWithdrawalRepository,
-            settlement,
-            mock(MoneyService::class.java),
-            mock(AutoWithdrawalPauseService::class.java),
-            CryptoProperties(),
-            SimpleMeterRegistry(),
-        )
+    private fun processor() = CryptoWithdrawalProcessor(listOf(sender), cryptoWithdrawalRepository, settlement)
 
     private fun stubEmptyApproved() {
         given(sender.network).willReturn(CryptoNetwork.ETH)

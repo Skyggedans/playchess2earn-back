@@ -1,7 +1,5 @@
 package com.playchess2earn.chess.crypto
 
-import com.playchess2earn.chess.money.MoneyService
-import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -11,18 +9,15 @@ import org.springframework.stereotype.Service
  * or back to APPROVED when its transaction provably can never be mined (DEAD).
  * Each withdrawal is advanced in isolation; a send failure leaves it APPROVED to
  * retry, one rejected since it was listed is skipped, and PENDING poll results
- * are left alone so a still-live tx is never refunded (double-pay guard). Runs
- * single-instance under @SchedulerLock.
+ * are left alone so a still-live tx is never refunded (double-pay guard). What
+ * a poll found is applied by [CryptoWithdrawalSettlement], the money and the
+ * status in one transaction (EG-582). Runs single-instance under @SchedulerLock.
  */
 @Service
 class CryptoWithdrawalProcessor(
     senders: List<CryptoWithdrawalSender>,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
     private val settlement: CryptoWithdrawalSettlement,
-    private val moneyService: MoneyService,
-    private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
-    private val cryptoProperties: CryptoProperties,
-    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -60,93 +55,44 @@ class CryptoWithdrawalProcessor(
         network: CryptoNetwork,
         sender: CryptoWithdrawalSender,
     ) {
+        // The poll asks the chain out of any transaction: a row lock held
+        // across a node's answer would hold up every other decision on it.
         cryptoWithdrawalRepository
             .findAllByStatus(CryptoWithdrawalStatus.PROCESSING)
             .filter { it.network == network }
             .forEach { withdrawal ->
                 try {
-                    when (sender.poll(withdrawal)) {
-                        WithdrawalSendResult.SUCCESS -> complete(withdrawal)
-                        WithdrawalSendResult.FAILED -> fail(withdrawal)
-                        WithdrawalSendResult.PENDING -> Unit
-                        WithdrawalSendResult.DEAD -> resend(withdrawal)
-                    }
+                    settle(withdrawal, sender.poll(withdrawal))
                 } catch (e: Exception) {
                     log.warn("Withdrawal {} poll failed: {}", withdrawal.id, e.message)
                 }
             }
     }
 
-    private fun complete(withdrawal: CryptoWithdrawal) {
-        moneyService.settleWithdrawal(withdrawal.user, withdrawal.totalChargeUsd, withdrawal.id.toString())
-        cryptoWithdrawalRepository.save(withdrawal.copy(status = CryptoWithdrawalStatus.COMPLETED))
-    }
-
     /**
-     * Its transaction can never be mined: another took its nonce (EG-514).
-     * Nothing left the hot wallet for it, so the hold stays as it is and the
-     * row goes back for a new nonce. After [CryptoProperties.Withdrawal.maxResends]
-     * it goes back to an admin instead: REQUESTED with a hold reason and no
-     * clock, so only a human approves it again. Each later death after that
-     * approval goes straight back to the admin.
+     * Hands [outcome], what the poll of [withdrawal]'s transaction found, to
+     * the settlement. The settlement reads the row again under its lock and
+     * acts only while it still names that transaction as PROCESSING: the copy
+     * this tick listed may be stale by now.
      */
-    private fun resend(withdrawal: CryptoWithdrawal) {
-        val cleared = withdrawal.copy(txHash = null, nonce = null, rawTx = null, submittedAt = null)
-        val limit = cryptoProperties.withdrawal.maxResends
+    private fun settle(
+        withdrawal: CryptoWithdrawal,
+        outcome: WithdrawalSendResult,
+    ) {
+        // Both senders answer PENDING for a row that names no transaction.
+        val txHash = withdrawal.txHash ?: return
+        val id = withdrawal.id!!
 
-        if (withdrawal.resendCount < limit) {
-            cryptoWithdrawalRepository.save(
-                cleared.copy(status = CryptoWithdrawalStatus.APPROVED, resendCount = withdrawal.resendCount + 1),
-            )
-            log.warn(
-                "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
-                    "Sending it again on a new one ({} of {})",
-                withdrawal.id,
-                withdrawal.txHash,
-                withdrawal.nonce,
-                withdrawal.resendCount + 1,
-                limit,
-            )
-            meterRegistry.counter(DEAD_METRIC, "outcome", "resent").increment()
-        } else {
-            cryptoWithdrawalRepository.save(
-                cleared.copy(
-                    status = CryptoWithdrawalStatus.REQUESTED,
-                    holdReason =
-                        "Its transaction was knocked out by another one on the same nonce ${withdrawal.resendCount + 1} " +
-                            "times. Check the hot wallet's transactions before approving it again.",
-                    autoApproveAfter = null,
-                ),
-            )
-            log.warn(
-                "Withdrawal {}: tx {} at nonce {} can never be mined, another transaction took its nonce. " +
-                    "Sent {} times already: back to the admin queue",
-                withdrawal.id,
-                withdrawal.txHash,
-                withdrawal.nonce,
-                withdrawal.resendCount + 1,
-            )
-            meterRegistry.counter(DEAD_METRIC, "outcome", "held").increment()
+        val applied =
+            when (outcome) {
+                WithdrawalSendResult.SUCCESS -> settlement.complete(id, txHash)
+                WithdrawalSendResult.FAILED -> settlement.fail(id, txHash)
+                WithdrawalSendResult.DEAD -> settlement.resend(id, txHash)
+                WithdrawalSendResult.PENDING -> return
+            }
+
+        if (!applied) {
+            log.info("Withdrawal {} skipped: it no longer names tx {} as PROCESSING, so nothing moved", id, txHash)
         }
-    }
-
-    private fun fail(withdrawal: CryptoWithdrawal) {
-        moneyService.releaseWithdrawal(withdrawal.user, withdrawal.totalChargeUsd)
-
-        val failed =
-            cryptoWithdrawalRepository.save(
-                withdrawal.copy(status = CryptoWithdrawalStatus.FAILED, failureReason = "On-chain transaction reverted"),
-            )
-
-        // Unlike a rejection, nothing human stands in this path: left running,
-        // the same standing instruction would broadcast the identical request
-        // to the identical failing address every following tick, burning gas
-        // on each revert.
-        autoWithdrawalPauseService.pauseIfAutoFiled(failed, failed = true)
-    }
-
-    companion object {
-        /** Withdrawals whose transaction could never be mined, by what became of them. */
-        const val DEAD_METRIC = "pc2e.crypto.withdrawals.dead"
     }
 }
