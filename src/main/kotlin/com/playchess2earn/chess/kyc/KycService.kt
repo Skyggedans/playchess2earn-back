@@ -70,7 +70,7 @@ class KycService(
 
         val stored = validateAndStore(file)
 
-        val verification = open ?: kycVerificationRepository.save(KycVerification(user = user))
+        val verification = open ?: beginDraft(user)
         val verificationId = verification.id!!
         val previous = kycDocumentRepository.findFirstByVerificationIdAndKind(verificationId, kind)
 
@@ -95,6 +95,37 @@ class KycService(
         )
 
         return toStanding(kycVerificationRepository.findById(verificationId).orElse(null))
+    }
+
+    /**
+     * Opens a new draft, already holding the photographs the last rejection accepted.
+     *
+     * The rejection screen promises that only the document named below needs
+     * another photo, so the accepted one travels to the draft instead of being
+     * shot again. A photograph the retention sweep already purged has no file
+     * left to carry and stays where it is, and the rejected one stays on the
+     * old attempt as its record. The old attempt is read before the draft is
+     * saved, because afterwards the newest attempt is the draft itself, and the
+     * move clears the persistence context, so the new draft is re-read after it.
+     */
+    private fun beginDraft(user: User): KycVerification {
+        val userId = user.id!!
+        val rejectedId =
+            kycVerificationRepository
+                .findFirstByUserIdOrderByCreatedAtDescIdDesc(userId)
+                ?.takeIf { it.status == KycVerificationStatus.REJECTED }
+                ?.id
+        val draft = kycVerificationRepository.save(KycVerification(user = user))
+
+        if (rejectedId == null) {
+            return draft
+        }
+
+        val draftId = draft.id!!
+
+        kycDocumentRepository.moveAccepted(rejectedId, draftId)
+
+        return kycVerificationRepository.findById(draftId).orElse(draft)
     }
 
     @Transactional
