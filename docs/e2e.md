@@ -132,7 +132,8 @@ ports of its own so it runs beside the dev stack: `pc2e-e2e-pg` and
 `pc2e-e2e-redis` containers, fresh secrets, the jar booted from an empty
 directory under `env -i` (nothing from the calling shell reaches it), the
 readiness wait with the log tail on failure. `up` is idempotent (a running
-stack is kept), `down` kills the JVM it started and removes both containers.
+stack is kept), `down` kills the JVM it started and removes both containers
+(and the chain's, when there is one: `E2E_CHAIN=anvil`, below).
 
 | variable | default | |
 |---|---|---|
@@ -142,6 +143,7 @@ stack is kept), `down` kills the JVM it started and removes both containers.
 | `E2E_READY_TIMEOUT` | 180 | seconds |
 | `JAR` | the one `build/libs/playchess2earn-back-*-SNAPSHOT.jar` that is not `-plain` | |
 | `CORS_SUBDOMAINS` | `http://localhost:18090` | where `patrol test --web-port 18090` serves the app |
+| `E2E_CHAIN` | empty | `anvil`: an Ethereum chain of its own and the jar's wallet on it ("A wallet with a live chain" below) |
 
 `scripts/e2e-accounts.sh` — two ordinary players through the public API:
 `POST /auth/signup`, the `EMAIL_CONFIRM` token read from the `tokens` table
@@ -348,6 +350,88 @@ curl -s "http://localhost:18080/tribunal/archive/$E2E_FAIRPLAY_CASE_ID" | jq .
 scripts/e2e-stack.sh down
 ```
 
+### A wallet with a live chain (E2E_CHAIN=anvil)
+
+`E2E_CHAIN=anvil scripts/e2e-stack.sh up` gives the stack an Ethereum chain of
+its own, so that a withdrawal is approved, broadcast and credited for real, for
+the client's wallet and KYC E2E (EG-592). Without the knob none of this happens,
+and the jar boots with the same environment as before, byte for byte.
+
+What `up` adds, in this order:
+
+1. **`pc2e-e2e-anvil`.** The Foundry image pinned by digest (`ANVIL_IMAGE`,
+   Anvil 1.7.1), published on `127.0.0.1:${E2E_ANVIL_PORT:-18545}`. Chain id
+   31337, a block every second (`--block-time 1`), Anvil's public mnemonic, and
+   the snapshot directory on a tmpfs as in the dev stack. `up` waits up to 30 s
+   for `cast block-number` to answer inside the container.
+2. **The two mock tokens, before the jar boots.** The jar's sweeper sends from
+   account #0 too, and the token addresses are that account's nonces 0 and 1.
+   - `up` refuses a chain where account #0 has already sent something.
+   - It deploys `scripts/local-crypto/MockErc20.bin` with `cast send --create`,
+     the constructor's arguments appended (`cast abi-encode
+     "constructor(string,string)" "USD Coin" "USDC"`, then `"Tether USD"
+     "USDT"`). The bytecode is committed, so there is no forge, no solc and no
+     download (`scripts/local-crypto/README.md` says how to regenerate it).
+   - It checks that both addresses carry code, mints 1,000,000 of each token to
+     the hot wallet, and checks the balances.
+   - A chain that already has both tokens (the JVM died, the container was
+     kept) is used as it is.
+3. **The jar, with this on top of the environment above:**
+
+| variable | value |
+|---|---|
+| `CRYPTO_ETH_ENABLED` | `true` |
+| `ETH_RPC_URL` | `http://127.0.0.1:18545` (the `E2E_ANVIL_PORT`) |
+| `ETH_CHAIN_ID` / `ETH_CONFIRMATIONS` / `ETH_POLL_INTERVAL_SECONDS` | `31337` / `1` / `1` |
+| `ETH_HOT_WALLET_ADDRESS` / `ETH_HOT_WALLET_PRIVATE_KEY` | Anvil account #0 |
+| `ETH_USDC_CONTRACT` / `ETH_USDT_CONTRACT` | the two mock tokens |
+| `ETH_EXPLORER_TX_URL` | empty: the stand has no explorer, so a transaction gets no link |
+| `CRYPTO_MASTER_MNEMONIC` | Anvil's, so user N's deposit address is Anvil account #N |
+| `CRYPTO_WITHDRAWAL_CHECK_RATE_MS` / `CRYPTO_PAYOUT_HOLD_CHECK_RATE_MS` | `2000` / `5000` (the defaults: 60 s / 5 min) |
+| `CRYPTO_WITHDRAWAL_AUTO_APPROVE_USD` / `CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED` | `0` / `false`: every request waits for an admin, and none needs an e-mailed code. These are the defaults, set explicitly so the test does not depend on them |
+| `KYC_ALLOWANCE_ENFORCE` / `KYC_ALLOWANCE_LIFETIME_USD` | `true` / `E2E_KYC_ALLOWANCE_USD`, default `100` |
+| `PRIVATE_FILES_LOCAL_DIR` | `$E2E_STATE_DIR/run/private`: KYC documents on disk, since the stand has no bucket |
+
+The addresses are Anvil's public defaults, the same ones `application-dev.yml`
+names. None of them is a secret:
+
+| what | address |
+|---|---|
+| hot wallet and deployer (account #0) | `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`, key `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` |
+| USDC (`USD Coin`, 6 decimals) | `0x5FbDB2315678afecb367f032d93F642f64180aa3` |
+| USDT (`Tether USD`, 6 decimals) | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` |
+
+Around it:
+- **stdout.** `up` prints one line there, `export
+  E2E_ETH_RPC_URL=http://127.0.0.1:18545`, for `eval`. Everything else goes to
+  stderr, as before.
+- **status.** It adds the mode the JVM was booted in (`chain anvil` or `chain
+  none`, kept in `$E2E_STATE_DIR/chain`) and the container with its URL. It
+  fails when the mode wants a chain that is not running.
+- **Modes do not mix.** A running JVM is kept only by an `up` in the same mode:
+  one booted without the chain has ETH off and cannot be handed one. One booted
+  with it is refused too once `pc2e-e2e-anvil` is gone, since a fresh chain
+  would not match its database and nonces. Either way `up` says so and asks for
+  a `down`.
+- **down.** It always removes `pc2e-e2e-anvil`, whatever `E2E_CHAIN` says and
+  whichever run started it.
+- **E2E_CONTAINERS=0** covers Postgres and Redis only. The chain is always this
+  script's container, since the deploy runs `cast` inside it.
+- **Balances** are still seeded by SQL (`e2e-fund.sh`). The deposit monitor
+  starts at the chain's head and reads no history.
+- **The dev stack's Anvil on :8545 is never touched**: another container name,
+  another port, its own chain.
+
+```bash
+eval "$(E2E_CHAIN=anvil scripts/e2e-stack.sh up)"
+eval "$(scripts/e2e-accounts.sh)"
+docker exec pc2e-e2e-anvil cast call --rpc-url http://127.0.0.1:8545 \
+  0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512 "balanceOf(address)(uint256)" \
+  0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266      # 1000000000000 [1e12]
+scripts/e2e-stack.sh status
+scripts/e2e-stack.sh down
+```
+
 ## The long game
 
 `e2e/long-game.js` plays Kasparov - Topalov, Wijk aan Zee 1999 between the two
@@ -421,7 +505,8 @@ before any money on an unrated board). Its players get their own e-mails
 accounts hold the `e2e-*` ones.
 
 `scripts/e2e-fund.sh <nickname>=<amount> ...` puts the money there: the stack
-has no deposit chain and no `dev` profile (`/dev/wallet/credit`), so it writes
+has no deposit chain (with `E2E_CHAIN=anvil` it has one, but no deposits are
+read from its history) and no `dev` profile (`/dev/wallet/credit`), so it writes
 what that endpoint would — the balance row and one `ADJUSTMENT` ledger row
 referenced `E2eSeed`, ids from Hibernate's pooled `<table>_seq` sequences. It
 refuses a database with more than ten users. `scripts/e2e-stack.sh` passes

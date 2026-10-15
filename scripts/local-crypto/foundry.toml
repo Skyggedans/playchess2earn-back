@@ -2,3 +2,9 @@
 src = "src"
 out = "out"
 libs = []
+# Pinned so that `forge build` reproduces the committed MockErc20.bin byte for
+# byte (see README.md). Left floating, forge picks whatever solc and EVM version
+# it defaults to, and the bytecode — the metadata hash at its end at least —
+# drifts from the file the E2E stand deploys.
+solc = "0.8.35"
+evm_version = "osaka"

@@ -115,6 +115,29 @@ the host reaches via Anvil's published port.
 
 ---
 
+## The committed bytecode (MockErc20.bin)
+
+`MockErc20.bin` is `src/MockErc20.sol`'s creation code as one `0x…` hex line:
+solc 0.8.35, optimizer off, EVM osaka, both versions pinned in `foundry.toml`.
+`scripts/e2e-stack.sh` (with `E2E_CHAIN=anvil`, see `docs/e2e.md`) deploys it
+with `cast send --create`, the constructor's ABI-encoded arguments appended, so
+the E2E stand needs no forge, no solc and no compiler download. The dev stack's
+`deploy.sh` still compiles with `forge create`.
+
+Regenerate it after editing the contract (forge on the host, or in the Foundry
+image as below):
+
+```bash
+cd scripts/local-crypto
+docker run --rm -v "$PWD":/work -w /work --entrypoint forge ghcr.io/foundry-rs/foundry:latest build
+jq -r .bytecode.object out/MockErc20.sol/MockErc20.json > MockErc20.bin
+```
+
+With the source and `foundry.toml` unchanged, that reproduces the file byte for
+byte.
+
+---
+
 ## Reset
 
 ```bash
