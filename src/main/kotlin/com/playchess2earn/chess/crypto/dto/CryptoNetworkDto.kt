@@ -27,4 +27,6 @@ data class CryptoNetworkDto(
     val dailyWithdrawalLimitUsd: BigDecimal,
     /** Empty when this deployment has no explorer for the chain. */
     val explorerTxUrl: String,
+    /** Minutes a payout takes on this chain once it is sent: the network's time, not the review queue's. */
+    val withdrawalEtaMinutes: Int,
 )

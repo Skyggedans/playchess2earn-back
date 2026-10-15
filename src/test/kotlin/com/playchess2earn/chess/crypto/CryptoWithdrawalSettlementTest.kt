@@ -7,6 +7,7 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.money.UserBalanceRepository
+import com.playchess2earn.chess.shared.event.AutoWithdrawalPausedEvent
 import com.playchess2earn.chess.shared.event.transactional
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -18,12 +19,14 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.verifyNoMoreInteractions
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Propagation
@@ -59,6 +62,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var withdrawals: CryptoWithdrawalRepository
 
+    @Autowired private lateinit var instructions: CryptoAutoWithdrawalRepository
+
     @Autowired private lateinit var balances: UserBalanceRepository
 
     @Autowired private lateinit var ledger: BalanceTransactionRepository
@@ -92,7 +97,7 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
 
         val jdbc = JdbcTemplate(dataSource)
 
-        listOf("crypto_withdrawals", "balance_transactions", "user_balances").forEach {
+        listOf("crypto_withdrawals", "crypto_auto_withdrawals", "balance_transactions", "user_balances").forEach {
             jdbc.update("delete from $it where user_id = ?", user.id)
         }
 
@@ -209,6 +214,92 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a completion is stamped with its time`() {
+        val id = processing()
+        val before = System.currentTimeMillis()
+
+        assertThat(settlement().complete(id, TX_HASH)).isTrue()
+
+        assertThat((row(id)["completed_at"] as java.sql.Timestamp).time).isBetween(before - 1_000, System.currentTimeMillis() + 1_000)
+        assertThat(row(id)["approved_at"]).`as`("a completion is not an approval").isNull()
+    }
+
+    @Test
+    fun `a dead transaction past max-resends goes back to the queue, starts the review clock and counts the death`() {
+        val id = processing(resendCount = 3)
+        val before = System.currentTimeMillis()
+
+        assertThat(settlement().resend(id, TX_HASH)).isTrue()
+
+        val after = System.currentTimeMillis() + 1_000
+
+        assertThat((row(id)["queued_at"] as java.sql.Timestamp).time).`as`("re-queued now").isBetween(before - 1_000, after)
+        assertThat((row(id)["review_started_at"] as java.sql.Timestamp).time).`as`("review began now").isBetween(before - 1_000, after)
+        // The cancel rule reads this: with max-resends 0 it stayed 0 for ever.
+        assertThat(row(id)).containsEntry("resend_count", 4)
+    }
+
+    @Test
+    fun `a dead transaction that goes straight to an admin counts the death even when max-resends is 0`() {
+        val id = processing()
+
+        assertThat(settlement(maxResends = 0).resend(id, TX_HASH)).isTrue()
+
+        assertThat(row(id)).containsEntry("status", "REQUESTED").containsEntry("resend_count", 1)
+    }
+
+    @Test
+    fun `a dead transaction resent keeps the approval time it had`() {
+        val approved = Date(1_700_000_000_000)
+        val id = processing(approvedAt = approved)
+
+        assertThat(settlement().resend(id, TX_HASH)).isTrue()
+
+        assertThat((row(id)["approved_at"] as java.sql.Timestamp).time).isEqualTo(approved.time)
+    }
+
+    @Test
+    fun `a dead transaction whose own transaction rolls back counts and says nothing`() {
+        // A count taken before the commit counts something that never
+        // happened, and the next poll counts it again.
+        val id = processing()
+
+        TransactionTemplate(transactionManager).execute { status ->
+            assertThat(settlement().resend(id, TX_HASH)).isTrue()
+            status.setRollbackOnly()
+        }
+
+        assertThat(row(id)).containsEntry("status", "PROCESSING")
+        assertThat(registry.counter(DEAD, "outcome", "resent").count()).isZero()
+        assertThat(registry.counter(DEAD, "outcome", "held").count()).isZero()
+    }
+
+    @Test
+    fun `a failed auto-filed payout gives the money back, fails the row and pauses the instruction in one go`() {
+        val auto =
+            instructions.saveAndFlush(
+                CryptoAutoWithdrawal(
+                    user = user,
+                    enabled = true,
+                    thresholdUsd = BigDecimal("50.00"),
+                    network = CryptoNetwork.ETH,
+                    token = CryptoToken.USDT,
+                    toAddress = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+                ),
+            )
+        val id = processing(filedByAutoWithdrawal = true)
+        val published = mock(ApplicationEventPublisher::class.java)
+        val realPause = AutoWithdrawalPauseService(instructions, published)
+
+        assertThat(settlement(pauses = realPause).fail(id, TX_HASH)).isTrue()
+
+        assertBalance(available = FUNDED, pending = BigDecimal.ZERO)
+        assertThat(row(id)).containsEntry("status", "FAILED")
+        assertThat(instructions.findById(auto.id!!).get().enabled).`as`("the instruction").isFalse()
+        verify(published).publishEvent(nn(any(AutoWithdrawalPausedEvent::class.java)))
+    }
+
+    @Test
     fun `a dead transaction sends the withdrawal again on a new nonce, and nothing moves on the ledger`() {
         // EG-514: another transaction took its nonce, so its own can never be
         // mined. Nothing left the hot wallet for it: the hold stays, and the
@@ -241,20 +332,24 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
                 "Its transaction was knocked out by another one on the same nonce 4 times. " +
                     "Check the hot wallet's transactions before approving it again.",
             ).containsEntry("auto_approve_after", null)
-            .containsEntry("resend_count", 3)
+            .containsEntry("resend_count", 4)
         assertThat(row(id).filterKeys { it in TX_COLUMNS }.values).`as`("its transaction").containsOnlyNulls()
         assertThat(registry.counter(DEAD, "outcome", "held").count()).isEqualTo(1.0)
         verifyNoInteractions(pauses)
     }
 
     /** The settlement as Spring wires it, over [withdrawals] and the real money. */
-    private fun settlement(withdrawals: CryptoWithdrawalRepository = this.withdrawals): CryptoWithdrawalSettlement =
+    private fun settlement(
+        withdrawals: CryptoWithdrawalRepository = this.withdrawals,
+        pauses: AutoWithdrawalPauseService = this.pauses,
+        maxResends: Int = CryptoProperties.Withdrawal().maxResends,
+    ): CryptoWithdrawalSettlement =
         transactional(
             CryptoWithdrawalSettlement(
                 cryptoWithdrawalRepository = withdrawals,
                 moneyService = money,
                 autoWithdrawalPauseService = pauses,
-                cryptoProperties = CryptoProperties(),
+                cryptoProperties = CryptoProperties(withdrawal = CryptoProperties.Withdrawal(maxResends = maxResends)),
                 meterRegistry = registry,
             ),
             transactionManager,
@@ -271,6 +366,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
         txHash: String = TX_HASH,
         resendCount: Int = 0,
         autoApproveAfter: Date? = null,
+        approvedAt: Date? = null,
+        filedByAutoWithdrawal: Boolean = false,
     ): Long =
         inTransaction {
             money.reserveForWithdrawal(user, AMOUNT)
@@ -294,6 +391,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
                         submittedAt = Date(),
                         resendCount = resendCount,
                         autoApproveAfter = autoApproveAfter,
+                        approvedAt = approvedAt,
+                        filedByAutoWithdrawal = filedByAutoWithdrawal,
                     ),
                 ).id!!
         }
@@ -301,7 +400,8 @@ class CryptoWithdrawalSettlementTest : PostgresRepositoryTest() {
     private fun row(withdrawal: Long): Map<String, Any?> =
         JdbcTemplate(dataSource).queryForMap(
             """
-            select status, failure_reason, hold_reason, auto_approve_after, resend_count, tx_hash, nonce, raw_tx, submitted_at
+            select status, failure_reason, hold_reason, auto_approve_after, resend_count, tx_hash, nonce, raw_tx, submitted_at,
+                   approved_at, completed_at, queued_at, review_started_at
               from crypto_withdrawals
              where id = ?
             """,

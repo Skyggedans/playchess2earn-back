@@ -119,6 +119,7 @@ class CryptoWalletController(
                     minWithdrawalUsd = cryptoWithdrawalService.minAmountUsd(withdrawal),
                     dailyWithdrawalLimitUsd = withdrawal.dailyLimitUsd,
                     explorerTxUrl = network.explorerTxUrl,
+                    withdrawalEtaMinutes = 0,
                 )
             }
     }
@@ -267,7 +268,7 @@ class CryptoWalletController(
     ): CryptoWithdrawalDto {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoWithdrawalService.create(user, dto).toDto()
+        return cryptoWithdrawalService.view(cryptoWithdrawalService.create(user, dto))
     }
 
     /** The caller's withdrawal history, newest first. */
@@ -275,7 +276,7 @@ class CryptoWalletController(
     fun withdrawals(authentication: Authentication): List<CryptoWithdrawalDto> {
         val user = userService.getAuthenticatedUser(authentication)
 
-        return cryptoWithdrawalService.history(user).map { it.toDto() }
+        return cryptoWithdrawalService.views(cryptoWithdrawalService.history(user))
     }
 
     /** The caller's standing auto-withdrawal instruction, with what the form needs to draw. */

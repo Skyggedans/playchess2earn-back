@@ -64,6 +64,8 @@ data class CryptoProperties(
          * Explorers disagree on URL shape, so this is a template, not a host.
          */
         val explorerTxUrl: String = "",
+        /** Minutes a payout takes on this chain once it is sent: the network's time, not the review queue's. */
+        val withdrawalEtaMinutes: Int = 5,
         val tokens: Tokens = Tokens(),
         /**
          * Connect and read timeout of each TronGrid call (EG-520), and the
@@ -129,6 +131,8 @@ data class CryptoProperties(
          * it goes back to an admin (EG-514).
          */
         val maxResends: Int = 3,
+        /** How many hours a manual review usually takes; the status screen promises no more than this. */
+        val reviewEtaHours: Int = 2,
     )
 
     /**

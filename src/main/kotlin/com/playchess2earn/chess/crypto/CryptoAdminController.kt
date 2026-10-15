@@ -2,7 +2,6 @@ package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRejectDto
-import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.security.core.Authentication
@@ -28,7 +27,7 @@ class CryptoAdminController(
     @GetMapping
     fun list(
         @RequestParam(required = false) status: CryptoWithdrawalStatus?,
-    ): List<CryptoWithdrawalDto> = cryptoWithdrawalService.pending(status ?: CryptoWithdrawalStatus.REQUESTED).map { it.toDto() }
+    ): List<CryptoWithdrawalDto> = cryptoWithdrawalService.views(cryptoWithdrawalService.pending(status ?: CryptoWithdrawalStatus.REQUESTED))
 
     @PostMapping("/{id}/approve")
     fun approve(
@@ -37,7 +36,7 @@ class CryptoAdminController(
     ): CryptoWithdrawalDto {
         val adminId = userService.getAuthenticatedUser(authentication).id!!
 
-        return cryptoWithdrawalService.approve(id, adminId).toDto()
+        return cryptoWithdrawalService.view(cryptoWithdrawalService.approve(id, adminId))
     }
 
     @PostMapping("/{id}/reject")
@@ -48,6 +47,6 @@ class CryptoAdminController(
     ): CryptoWithdrawalDto {
         val adminId = userService.getAuthenticatedUser(authentication).id!!
 
-        return cryptoWithdrawalService.reject(id, adminId, dto.reason).toDto()
+        return cryptoWithdrawalService.view(cryptoWithdrawalService.reject(id, adminId, dto.reason))
     }
 }

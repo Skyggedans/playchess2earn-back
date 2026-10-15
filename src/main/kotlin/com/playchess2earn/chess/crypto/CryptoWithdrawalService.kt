@@ -1,7 +1,9 @@
 package com.playchess2earn.chess.crypto
 
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalQuoteDto
 import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
+import com.playchess2earn.chess.crypto.dto.toDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -234,6 +236,12 @@ class CryptoWithdrawalService(
 
         return rejected
     }
+
+    /** The wire form of [row]. */
+    fun view(row: CryptoWithdrawal): CryptoWithdrawalDto = views(listOf(row)).single()
+
+    /** The wire form of [rows]: what a row cannot know of itself, the configuration, is added here. */
+    fun views(rows: List<CryptoWithdrawal>): List<CryptoWithdrawalDto> = rows.map { it.toDto(reviewEtaHours = 0) }
 
     fun history(user: User): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 

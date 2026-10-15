@@ -73,9 +73,21 @@ data class CryptoWithdrawalDto(
     val underReview: Boolean,
     /** When a timed hold stops applying, for the holds that do have a clock. */
     val heldUntil: Long?,
+    /** When it became APPROVED: the "Processing" step's time. */
+    val approvedAt: Long?,
+    /** When it became COMPLETED: the "Credited" step's time. */
+    val completedAt: Long?,
+    /** When the owner called it back. */
+    val cancelledAt: Long?,
+    /** When the current manual hold began: the "Quick manual check" step's time. */
+    val reviewStartedAt: Long?,
+    /** When an approved identity check released a request that waited for it. */
+    val kycReleasedAt: Long?,
+    /** How many hours a manual review usually takes. */
+    val reviewEtaHours: Int,
 )
 
-fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
+fun CryptoWithdrawal.toDto(reviewEtaHours: Int = 0): CryptoWithdrawalDto =
     CryptoWithdrawalDto(
         id = id!!,
         network = network,
@@ -94,6 +106,12 @@ fun CryptoWithdrawal.toDto(): CryptoWithdrawalDto =
         submittedAt = submittedAt?.time,
         underReview = holdReason != null && autoApproveAfter == null,
         heldUntil = autoApproveAfter?.time,
+        approvedAt = null,
+        completedAt = null,
+        cancelledAt = null,
+        reviewStartedAt = null,
+        kycReleasedAt = null,
+        reviewEtaHours = reviewEtaHours,
     )
 
 /**
@@ -157,6 +175,8 @@ data class CryptoWithdrawalQuoteDto(
     val unverifiedUsedUsd: BigDecimal? = null,
     /** What is still withdrawable without verifying — the "withdraw $80 anyway" figure. */
     val unverifiedRemainingUsd: BigDecimal? = null,
+    /** The next UTC midnight: when the window [dailyRemainingUsd] counts from starts over. */
+    val dailyResetsAt: Long = 0,
 )
 
 /**

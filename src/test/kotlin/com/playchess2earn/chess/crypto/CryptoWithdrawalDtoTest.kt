@@ -1,10 +1,16 @@
 package com.playchess2earn.chess.crypto
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.crypto.dto.toDto
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.kyc.KycProperties
+import com.playchess2earn.chess.shared.kyc.KycStandingPort
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
 import java.math.BigDecimal
 import java.util.Date
 
@@ -24,6 +30,11 @@ class CryptoWithdrawalDtoTest {
         autoApproveAfter: Date? = null,
         submittedAt: Date? = null,
         failureReason: String? = null,
+        approvedAt: Date? = null,
+        completedAt: Date? = null,
+        cancelledAt: Date? = null,
+        reviewStartedAt: Date? = null,
+        kycReleasedAt: Date? = null,
     ) = CryptoWithdrawal(
         id = 42L,
         user = user,
@@ -40,6 +51,11 @@ class CryptoWithdrawalDtoTest {
         autoApproveAfter = autoApproveAfter,
         submittedAt = submittedAt,
         failureReason = failureReason,
+        approvedAt = approvedAt,
+        completedAt = completedAt,
+        cancelledAt = cancelledAt,
+        reviewStartedAt = reviewStartedAt,
+        kycReleasedAt = kycReleasedAt,
     )
 
     @Test
@@ -97,5 +113,55 @@ class CryptoWithdrawalDtoTest {
         assertThat(dto.heldUntil).isNull()
         assertThat(dto.submittedAt).isNull()
         assertThat(dto.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+    }
+
+    @Test
+    fun `every transition time serialises as a bare integer and a missing one as null`() {
+        val dto =
+            withdrawal(
+                approvedAt = Date(1_700_000_001_000),
+                completedAt = Date(1_700_000_002_000),
+                cancelledAt = Date(1_700_000_003_000),
+                reviewStartedAt = Date(1_700_000_004_000),
+                kycReleasedAt = Date(1_700_000_005_000),
+            ).toDto(reviewEtaHours = 2)
+
+        val json = ObjectMapper().valueToTree<JsonNode>(dto)
+
+        listOf(
+            "approvedAt" to 1_700_000_001_000,
+            "completedAt" to 1_700_000_002_000,
+            "cancelledAt" to 1_700_000_003_000,
+            "reviewStartedAt" to 1_700_000_004_000,
+            "kycReleasedAt" to 1_700_000_005_000,
+        ).forEach { (field, millis) ->
+            assertThat(json[field].isIntegralNumber).describedAs("$field is a bare integer").isTrue()
+            assertThat(json[field].asLong()).describedAs(field).isEqualTo(millis)
+        }
+
+        val untouched = ObjectMapper().valueToTree<JsonNode>(withdrawal().toDto(reviewEtaHours = 2))
+
+        listOf("approvedAt", "completedAt", "cancelledAt", "reviewStartedAt", "kycReleasedAt").forEach {
+            assertThat(untouched[it].isNull).describedAs("$it is null").isTrue()
+        }
+    }
+
+    @Test
+    fun `the review ETA is the configured one, on every row the service shows`() {
+        val service =
+            CryptoWithdrawalService(
+                CryptoProperties(withdrawal = CryptoProperties.Withdrawal(reviewEtaHours = 6)),
+                mock(CryptoWithdrawalRepository::class.java),
+                mock(MoneyService::class.java),
+                mock(PayoutHoldPort::class.java),
+                mock(AutoWithdrawalPauseService::class.java),
+                mock(KycStandingPort::class.java),
+                KycProperties(),
+                mock(CryptoWithdrawalConfirmationService::class.java),
+            )
+
+        assertThat(service.views(listOf(withdrawal(), withdrawal())).map { it.reviewEtaHours }).containsExactly(6, 6)
+        assertThat(service.view(withdrawal()).reviewEtaHours).isEqualTo(6)
+        assertThat(CryptoProperties.Withdrawal().reviewEtaHours).isEqualTo(2)
     }
 }

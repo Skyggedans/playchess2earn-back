@@ -14,11 +14,15 @@ import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.security.core.Authentication
 import java.math.BigDecimal
+import java.time.Duration
+import java.util.Date
 
 class CryptoWalletControllerTest {
     // A real withdrawal service: the network list reports the effective minimum,
@@ -121,6 +125,66 @@ class CryptoWalletControllerTest {
                 CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true))),
             ).networks().single().explorerTxUrl,
         ).isEmpty()
+    }
+
+    @Test
+    fun `each network says how long a payout takes once sent`() {
+        val properties =
+            CryptoProperties(
+                networks =
+                    CryptoProperties.Networks(
+                        eth = CryptoProperties.Network(enabled = true, withdrawalEtaMinutes = 5),
+                        trx = CryptoProperties.Network(enabled = true, withdrawalEtaMinutes = 2),
+                    ),
+            )
+
+        assertThat(controller(properties).networks().associate { it.network to it.withdrawalEtaMinutes })
+            .containsEntry(CryptoNetwork.ETH, 5)
+            .containsEntry(CryptoNetwork.TRX, 2)
+    }
+
+    @Test
+    fun `the quote says when today's limit resets, at the same midnight the limit counts from`() {
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+        val properties = CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)))
+        val since = ArgumentCaptor.forClass(Date::class.java)
+
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+        given(repository.sumAmountUsdSince(anyLong(), nn(any()), nn(since.capture()))).willReturn(BigDecimal.ZERO)
+
+        val controller =
+            CryptoWalletController(
+                mock(CryptoAddressService::class.java),
+                CryptoWithdrawalService(
+                    properties,
+                    repository,
+                    mock(MoneyService::class.java),
+                    mock(PayoutHoldPort::class.java),
+                    mock(AutoWithdrawalPauseService::class.java),
+                    notStarted(),
+                    KycProperties(),
+                    mock(CryptoWithdrawalConfirmationService::class.java),
+                ),
+                mock(CryptoWithdrawalConfirmationService::class.java),
+                mock(CryptoDepositIntentService::class.java),
+                mock(CryptoDepositRepository::class.java),
+                properties,
+                mock(MoneyService::class.java),
+                userService,
+                mock(CryptoAutoWithdrawalService::class.java),
+                mock(GeoGuard::class.java),
+                mock(ResponsiblePlayPort::class.java),
+            )
+
+        val quote = controller.withdrawalQuote(mock(Authentication::class.java), CryptoNetwork.ETH, null)
+
+        // The window the limit counted over opened at a UTC midnight; it closes at the next one.
+        assertThat(since.allValues).isNotEmpty()
+        assertThat(quote.dailyResetsAt).isEqualTo(since.allValues.first().time + Duration.ofDays(1).toMillis())
+        assertThat(quote.dailyResetsAt % Duration.ofDays(1).toMillis()).isZero()
+        assertThat(quote.dailyResetsAt).isGreaterThan(System.currentTimeMillis())
     }
 
     @Test

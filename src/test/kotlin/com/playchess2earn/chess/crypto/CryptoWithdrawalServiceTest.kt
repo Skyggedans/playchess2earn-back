@@ -715,4 +715,124 @@ class CryptoWithdrawalServiceTest {
 
         assertThat(service().releaseExpiredHold(9L)).isFalse()
     }
+
+    // ----------------------------------------------------- transition times
+
+    private fun filed(): CryptoWithdrawal {
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        verify(cryptoWithdrawalRepository).save(nn(captor.capture()))
+
+        return captor.value
+    }
+
+    private fun assertNow(
+        stamp: Date?,
+        before: Long,
+    ) {
+        assertThat(stamp).isNotNull()
+        assertThat(stamp!!.time).isBetween(before, System.currentTimeMillis())
+    }
+
+    @Test
+    fun `an auto-approved request is stamped approved when it is filed`() {
+        given(payoutHoldPort.hold(1L)).willReturn(null)
+        val before = System.currentTimeMillis()
+
+        val result = service(autoApprove = "1000").create(user, request("100"))
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
+        assertNow(result.approvedAt, before)
+        assertThat(result.queuedAt).`as`("it never waited in the queue").isNull()
+        assertThat(result.reviewStartedAt).isNull()
+    }
+
+    @Test
+    fun `an admin approval stamps the approval time`() {
+        given(cryptoWithdrawalRepository.findByIdForUpdate(7L)).willReturn(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED))
+        given(payoutHoldPort.hold(1L)).willReturn(null)
+        val before = System.currentTimeMillis()
+
+        assertNow(service().approve(7L, adminId = 9L).approvedAt, before)
+    }
+
+    @Test
+    fun `a clock release stamps the approval time`() {
+        held(deadline = Date(System.currentTimeMillis() - 1_000))
+        given(payoutHoldPort.hold(1L)).willReturn(PayoutHold("held briefly", java.time.Duration.ofHours(48)))
+        val before = System.currentTimeMillis()
+
+        assertThat(service().releaseExpiredHold(9L)).isTrue()
+
+        assertNow(released().approvedAt, before)
+    }
+
+    @Test
+    fun `a filed request is stamped with its queue time`() {
+        given(payoutHoldPort.hold(1L)).willReturn(null)
+        val before = System.currentTimeMillis()
+
+        val result = service(autoApprove = "0").create(user, request("100"))
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+        assertNow(result.queuedAt, before)
+        assertThat(result.approvedAt).isNull()
+        assertThat(result.reviewStartedAt).`as`("no hold, no review").isNull()
+    }
+
+    @Test
+    fun `a hold with no term starts the review clock and a timed hold does not`() {
+        underReview()
+        val before = System.currentTimeMillis()
+
+        assertNow(service().create(user, request("100")).reviewStartedAt, before)
+
+        given(payoutHoldPort.hold(1L)).willReturn(PayoutHold("Reputation band", java.time.Duration.ofHours(48)))
+
+        val timed = service().create(user, request("100"))
+
+        assertThat(timed.reviewStartedAt).`as`("a term is not a review").isNull()
+        assertThat(timed.autoApproveAfter).isNotNull()
+    }
+
+    @Test
+    fun `an approve refused by a live hold starts the review clock once`() {
+        val waiting = withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)
+
+        given(cryptoWithdrawalRepository.findByIdForUpdate(7L)).willReturn(waiting)
+        underReview()
+
+        val before = System.currentTimeMillis()
+
+        assertThatThrownBy { service().approve(7L, adminId = 9L) }.isInstanceOf(ApiException::class.java)
+
+        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        verify(cryptoWithdrawalRepository).save(nn(captor.capture()))
+        assertNow(captor.value.reviewStartedAt, before)
+
+        // A second refusal leaves the moment the review began where it was.
+        val started = Date(1_700_000_000_000)
+
+        given(cryptoWithdrawalRepository.findByIdForUpdate(8L))
+            .willReturn(withdrawal(8L, CryptoWithdrawalStatus.REQUESTED).copy(reviewStartedAt = started))
+
+        assertThatThrownBy { service().approve(8L, adminId = 9L) }.isInstanceOf(ApiException::class.java)
+
+        val again = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
+
+        verify(cryptoWithdrawalRepository, org.mockito.Mockito.times(2)).save(nn(again.capture()))
+        assertThat(again.allValues.last().reviewStartedAt).isEqualTo(started)
+    }
+
+    @Test
+    fun `a review that stops the clock release starts the review clock`() {
+        held(deadline = Date(System.currentTimeMillis() - 1_000))
+        underReview()
+        val before = System.currentTimeMillis()
+
+        assertThat(service().releaseExpiredHold(9L)).isFalse()
+
+        assertNow(released().reviewStartedAt, before)
+    }
 }
