@@ -10,9 +10,7 @@ import com.playchess2earn.chess.user.UserRole
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
@@ -20,28 +18,29 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.verifyNoMoreInteractions
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
 /**
- * `fail` is the one path in the whole withdrawal lifecycle with no human in
- * it: an on-chain revert refunds the reserve on its own, driven by a
- * scheduled poll. Without asking the pause service to stop the instruction
- * that filed it, that reserve — the scheduler's whole idempotency key —
- * simply resets, and the next tick broadcasts the identical request to the
- * identical failing address again. Forever, burning gas on every revert.
+ * The processor polls each broadcast withdrawal out of any transaction — a
+ * node's answer can take seconds, and no row lock may be held across it — and
+ * hands what the chain said to [CryptoWithdrawalSettlement], naming the
+ * transaction the poll looked at (EG-582). The money and the status move
+ * there, together, under the row's lock; CryptoWithdrawalSettlementTest covers
+ * what each outcome does to them. Here: that each outcome reaches it, and that
+ * the processor moves nothing itself.
  */
 class CryptoWithdrawalProcessorTest {
     private val cryptoWithdrawalRepository = mock(CryptoWithdrawalRepository::class.java)
-    private val moneyService = mock(MoneyService::class.java)
-    private val autoWithdrawalPauseService = mock(AutoWithdrawalPauseService::class.java)
+    private val settlement = mock(CryptoWithdrawalSettlement::class.java)
     private val sender = mock(CryptoWithdrawalSender::class.java)
 
     private fun <T> nn(value: T?): T = value as T
 
     private val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
 
-    private fun processing(filedByAutoWithdrawal: Boolean) =
+    private fun processing() =
         CryptoWithdrawal(
             id = 5L,
             user = user,
@@ -55,19 +54,20 @@ class CryptoWithdrawalProcessorTest {
             netAmount = BigDecimal("99"),
             status = CryptoWithdrawalStatus.PROCESSING,
             txHash = "0xhash",
-            filedByAutoWithdrawal = filedByAutoWithdrawal,
+            nonce = 4L,
+            rawTx = "0xsigned",
+            submittedAt = java.util.Date(),
         )
-
-    private val registry = SimpleMeterRegistry()
 
     private fun processor() =
         CryptoWithdrawalProcessor(
             listOf(sender),
             cryptoWithdrawalRepository,
-            moneyService,
-            autoWithdrawalPauseService,
+            settlement,
+            mock(MoneyService::class.java),
+            mock(AutoWithdrawalPauseService::class.java),
             CryptoProperties(),
-            registry,
+            SimpleMeterRegistry(),
         )
 
     private fun stubEmptyApproved() {
@@ -77,115 +77,73 @@ class CryptoWithdrawalProcessorTest {
             .willAnswer { it.getArgument<CryptoWithdrawal>(0) }
     }
 
-    @Test
-    fun `a failed send releases the hold and asks the pause service to stop the instruction that filed it`() {
+    /** One PROCESSING withdrawal whose poll says [outcome]. */
+    private fun polled(outcome: WithdrawalSendResult) {
         stubEmptyApproved()
 
-        val withdrawal = processing(filedByAutoWithdrawal = true)
+        val withdrawal = processing()
         given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.FAILED)
-
-        processor().process(CryptoNetwork.ETH)
-
-        verify(moneyService).releaseWithdrawal(user, BigDecimal("100"))
-
-        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
-        verify(cryptoWithdrawalRepository).save(captor.capture())
-        assertThat(captor.value.status).isEqualTo(CryptoWithdrawalStatus.FAILED)
-
-        verify(autoWithdrawalPauseService).pauseIfAutoFiled(captor.value, failed = true)
+        given(sender.poll(withdrawal)).willReturn(outcome)
     }
 
     @Test
-    fun `a failed send for a manually-submitted withdrawal still calls the pause service, which is where the no-op lives`() {
-        // filedByAutoWithdrawal defaults to false: a human typed this request,
-        // so pausing an instruction does not apply. AutoWithdrawalPauseServiceTest
-        // proves that call is a no-op for it; this only guards fail() itself
-        // from growing a shortcut that skips the call for a manual row.
-        stubEmptyApproved()
-
-        val withdrawal = processing(filedByAutoWithdrawal = false)
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.FAILED)
+    fun `a mined transaction is handed to the settlement as the completion of the transaction the poll looked at`() {
+        polled(WithdrawalSendResult.SUCCESS)
+        given(settlement.complete(5L, "0xhash")).willReturn(true)
 
         processor().process(CryptoNetwork.ETH)
 
-        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
-        verify(cryptoWithdrawalRepository).save(captor.capture())
-
-        verify(autoWithdrawalPauseService).pauseIfAutoFiled(captor.value, failed = true)
+        verify(settlement).complete(5L, "0xhash")
+        verifyNoMoreInteractions(settlement)
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
     }
 
     @Test
-    fun `a completed send never touches the pause service`() {
-        stubEmptyApproved()
-
-        val withdrawal = processing(filedByAutoWithdrawal = true)
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.SUCCESS)
+    fun `a reverted transaction is handed to the settlement as a failure of the transaction the poll looked at`() {
+        polled(WithdrawalSendResult.FAILED)
+        given(settlement.fail(5L, "0xhash")).willReturn(true)
 
         processor().process(CryptoNetwork.ETH)
 
-        verify(moneyService).settleWithdrawal(user, BigDecimal("100"), "5")
-        verify(autoWithdrawalPauseService, never())
-            .pauseIfAutoFiled(nn(any(CryptoWithdrawal::class.java)), anyBoolean())
-    }
-
-    private fun dead(resendCount: Int) =
-        processing(filedByAutoWithdrawal = false).copy(
-            nonce = 4L,
-            rawTx = "0xsigned",
-            resendCount = resendCount,
-            submittedAt = java.util.Date(),
-        )
-
-    @Test
-    fun `a dead transaction sends the withdrawal again on a new nonce, and nothing moves on the ledger`() {
-        // EG-514: another transaction took its nonce, so its own can never be
-        // mined. Nothing left the hot wallet for it: the hold stays, and the
-        // next tick sends it again.
-        stubEmptyApproved()
-
-        val withdrawal = dead(resendCount = 0)
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.DEAD)
-
-        processor().process(CryptoNetwork.ETH)
-
-        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
-        verify(cryptoWithdrawalRepository).save(captor.capture())
-        val again = captor.value
-
-        assertThat(again.status).isEqualTo(CryptoWithdrawalStatus.APPROVED)
-        assertThat(again.resendCount).isEqualTo(1)
-        assertThat(listOf(again.txHash, again.nonce, again.rawTx, again.submittedAt)).containsOnlyNulls()
-        assertThat(registry.counter("pc2e.crypto.withdrawals.dead", "outcome", "resent").count()).isEqualTo(1.0)
-        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+        verify(settlement).fail(5L, "0xhash")
+        verifyNoMoreInteractions(settlement)
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
     }
 
     @Test
-    fun `after max-resends a dead transaction sends the withdrawal back to an admin instead`() {
-        stubEmptyApproved()
-
-        val withdrawal = dead(resendCount = 3).copy(autoApproveAfter = java.util.Date(0))
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.DEAD)
+    fun `a transaction that can never be mined is handed to the settlement to send the withdrawal again`() {
+        // EG-514: another transaction took its nonce.
+        polled(WithdrawalSendResult.DEAD)
+        given(settlement.resend(5L, "0xhash")).willReturn(true)
 
         processor().process(CryptoNetwork.ETH)
 
-        val captor = ArgumentCaptor.forClass(CryptoWithdrawal::class.java)
-        verify(cryptoWithdrawalRepository).save(captor.capture())
-        val held = captor.value
+        verify(settlement).resend(5L, "0xhash")
+        verifyNoMoreInteractions(settlement)
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+    }
 
-        // REQUESTED with a hold reason and no clock: it waits for a human,
-        // and the expired-hold sweep cannot approve it by itself.
-        assertThat(held.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
-        assertThat(held.holdReason).isNotBlank()
-        assertThat(held.autoApproveAfter).isNull()
-        assertThat(held.resendCount).isEqualTo(3)
-        assertThat(listOf(held.txHash, held.nonce, held.rawTx, held.submittedAt)).containsOnlyNulls()
-        assertThat(registry.counter("pc2e.crypto.withdrawals.dead", "outcome", "held").count()).isEqualTo(1.0)
-        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+    @Test
+    fun `an outcome the settlement finds already applied is a skip, not a failed poll`() {
+        // The row no longer names that transaction as PROCESSING: what the
+        // poll found was applied before, and nothing moved this time.
+        polled(WithdrawalSendResult.SUCCESS)
+        given(settlement.complete(5L, "0xhash")).willReturn(false)
+
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(CryptoWithdrawalProcessor::class.java) as Logger
+        logger.addAppender(appender)
+
+        try {
+            processor().process(CryptoNetwork.ETH)
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        assertThat(appender.list.filter { it.level == Level.WARN }).`as`("warnings").isEmpty()
+        assertThat(appender.list.filter { it.level == Level.INFO }.map { it.formattedMessage })
+            .singleElement()
+            .satisfies({ assertThat(it).contains("Withdrawal 5", "skipped", "0xhash") })
     }
 
     @Test
@@ -193,7 +151,7 @@ class CryptoWithdrawalProcessorTest {
         // Ids come from per-replica blocks (EG-513), so the newer request can
         // carry the lower id: the order is the time each was filed.
         given(sender.network).willReturn(CryptoNetwork.ETH)
-        val older = processing(filedByAutoWithdrawal = false).copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
+        val older = processing().copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
         val newer =
             CryptoWithdrawal(
                 id = 4L,
@@ -226,7 +184,7 @@ class CryptoWithdrawalProcessorTest {
         // Rejected after this tick listed it: the sender claimed nothing and
         // sent nothing, and there is nothing to try again.
         stubEmptyApproved()
-        val rejected = processing(filedByAutoWithdrawal = false).copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
+        val rejected = processing().copy(status = CryptoWithdrawalStatus.APPROVED, txHash = null)
         given(cryptoWithdrawalRepository.findAllByStatusOrderByCreatedAtAscIdAsc(CryptoWithdrawalStatus.APPROVED))
             .willReturn(listOf(rejected))
         given(sender.send(rejected)).willThrow(WithdrawalNoLongerApprovedException(5L))
@@ -249,15 +207,11 @@ class CryptoWithdrawalProcessorTest {
 
     @Test
     fun `a pending transaction is left exactly as it is`() {
-        stubEmptyApproved()
-
-        val withdrawal = dead(resendCount = 0)
-        given(cryptoWithdrawalRepository.findAllByStatus(CryptoWithdrawalStatus.PROCESSING)).willReturn(listOf(withdrawal))
-        given(sender.poll(withdrawal)).willReturn(WithdrawalSendResult.PENDING)
+        polled(WithdrawalSendResult.PENDING)
 
         processor().process(CryptoNetwork.ETH)
 
         verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
-        verifyNoInteractions(moneyService, autoWithdrawalPauseService)
+        verifyNoInteractions(settlement)
     }
 }

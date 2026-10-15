@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service
 class CryptoWithdrawalProcessor(
     senders: List<CryptoWithdrawalSender>,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
+    private val settlement: CryptoWithdrawalSettlement,
     private val moneyService: MoneyService,
     private val autoWithdrawalPauseService: AutoWithdrawalPauseService,
     private val cryptoProperties: CryptoProperties,

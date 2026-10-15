@@ -108,12 +108,14 @@ class CryptoEthHotWalletTest : RedisTest() {
     fun `a withdrawal knocked out by a same-nonce transaction is sent again and paid exactly once`() {
         val moneyService = mock(MoneyService::class.java)
         val registry = SimpleMeterRegistry()
+        val pauses = mock(AutoWithdrawalPauseService::class.java)
         val processor =
             CryptoWithdrawalProcessor(
                 listOf(wallet.sender()),
                 wallet.repository,
+                CryptoWithdrawalSettlement(wallet.repository, moneyService, pauses, wallet.properties, registry),
                 moneyService,
-                mock(AutoWithdrawalPauseService::class.java),
+                pauses,
                 wallet.properties,
                 registry,
             )
