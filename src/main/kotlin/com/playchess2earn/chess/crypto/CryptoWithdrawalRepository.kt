@@ -6,7 +6,9 @@ import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
 import java.util.Date
 
-interface CryptoWithdrawalRepository : JpaRepository<CryptoWithdrawal, Long> {
+interface CryptoWithdrawalRepository :
+    JpaRepository<CryptoWithdrawal, Long>,
+    CryptoWithdrawalRowLock {
     fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
     /**

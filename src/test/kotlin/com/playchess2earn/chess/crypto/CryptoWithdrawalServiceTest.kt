@@ -592,6 +592,34 @@ class CryptoWithdrawalServiceTest {
             .isInstanceOf(ApiException::class.java)
     }
 
+    /**
+     * What a decision decides from: the withdrawal as read under its row lock
+     * ([CryptoWithdrawalRowLock.findByIdForUpdate]), never a plain read
+     * (EG-581). The plain read is the waiting row a decision racing another
+     * would have seen; the locked read is what had been committed by the time
+     * the lock was granted. The race itself, on Postgres, is
+     * `CryptoWithdrawalDecisionRaceTest`.
+     */
+    @Test
+    fun `a decision reads the withdrawal under its row lock`() {
+        val waiting = withdrawal(7L, CryptoWithdrawalStatus.REQUESTED).copy(autoApproveAfter = Date(System.currentTimeMillis() - 1_000))
+
+        given(cryptoWithdrawalRepository.findById(7L)).willReturn(Optional.of(waiting))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(7L)).willReturn(waiting.copy(status = CryptoWithdrawalStatus.REJECTED))
+        given(payoutHoldPort.hold(1L)).willReturn(null)
+
+        assertThatThrownBy { service().approve(7L, adminId = 9L) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Withdrawal is not awaiting approval")
+        assertThatThrownBy { service().reject(7L, adminId = 9L, reason = "bad address") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Withdrawal cannot be rejected")
+        assertThat(service().releaseExpiredHold(7L)).isFalse()
+
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+        verify(moneyService, never()).releaseWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
+    }
+
     // -------------------------------------------------- timed holds release
 
     private fun held(

@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.analysis.AnalysisService
+import com.playchess2earn.chess.crypto.CryptoWithdrawalRowLockImpl
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRound
@@ -83,8 +84,9 @@ class GameAggregateWriteBoundaryTest {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
         // classes, inlined lambdas) are part of it and stay allowed. So are the
-        // lobby's and the tribunal case's row locks and the users row re-read,
-        // which only read through it — see the next three tests.
+        // lobby's, the tribunal case's and the withdrawal's row locks and the
+        // users row re-read, which only read through it — see the next four
+        // tests.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
@@ -94,6 +96,8 @@ class GameAggregateWriteBoundaryTest {
             .doNotHaveFullyQualifiedName(UserRowRefreshImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(TribunalCaseRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(CryptoWithdrawalRowLockImpl::class.java.name)
             .should()
             .dependOnClassesThat()
             .haveFullyQualifiedName(EntityManager::class.java.name)
@@ -157,6 +161,37 @@ class GameAggregateWriteBoundaryTest {
         val calls =
             production
                 .get(TribunalCaseRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * Another holder for the same reason: a withdrawal has to be locked before
+     * an approve, a reject or the clock's release checks its status, and read
+     * again even when the persistence context already has it (EG-581). It may
+     * find, lock and refresh, and nothing else.
+     */
+    @Test
+    fun `the withdrawal's row lock only finds, locks and refreshes`() {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(CryptoWithdrawalRowLockImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(CryptoWithdrawalRowLockImpl::class.java)
                 .methodCallsFromSelf
                 .filter { it.targetOwner.name == EntityManager::class.java.name }
                 .map { it.name }
