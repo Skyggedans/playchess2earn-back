@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.crypto
 
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.util.Date
 
@@ -11,22 +13,80 @@ interface CryptoWithdrawalRepository :
     CryptoWithdrawalRowLock {
     fun findAllByStatus(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
+    /** The withdrawals in [status], oldest first: the order the payout sender sends approved ones in. */
     fun findAllByStatusOrderByCreatedAtAsc(status: CryptoWithdrawalStatus): List<CryptoWithdrawal>
 
+    /**
+     * Claims an approved withdrawal for the transaction about to carry it: the
+     * row becomes PROCESSING and names [txHash], and on ETH its [nonce] and
+     * signed [rawTx]. 1 when it was claimed; 0 when it is no longer APPROVED or
+     * already names a transaction, and then nothing may be sent for it.
+     *
+     * The processor lists the approved withdrawals once per tick and the sender
+     * takes each in turn. It used to save the copy it had been handed as
+     * PROCESSING, so an admin's reject that committed in between was written
+     * over: the money handed back by the reject, and then sent too (EG-581).
+     * This update decides on the row as it is. Of a claim and a reject at once,
+     * the second waits on the first's row lock, and Postgres checks the row
+     * again once the first commits: a reject first leaves nothing to claim, a
+     * claim first leaves nothing the reject may touch.
+     *
+     * Called out of any transaction, as the processor calls it, it commits on
+     * return, before the caller sends: the row names the transaction before it
+     * leaves (EG-514). A bulk update skips `@UpdateTimestamp`, hence [now].
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        """
+        update CryptoWithdrawal w
+           set w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.PROCESSING,
+               w.txHash = :txHash,
+               w.nonce = :nonce,
+               w.rawTx = :rawTx,
+               w.submittedAt = :submittedAt,
+               w.updatedAt = :now
+         where w.id = :id
+           and w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.APPROVED
+           and w.txHash is null
+        """,
+    )
     fun claimForBroadcast(
-        id: Long,
-        txHash: String,
-        nonce: Long?,
-        rawTx: String?,
-        submittedAt: Date,
-        now: Date,
-    ): Int = TODO("EG-581: the claim lands with the fix")
+        @Param("id") id: Long,
+        @Param("txHash") txHash: String,
+        @Param("nonce") nonce: Long?,
+        @Param("rawTx") rawTx: String?,
+        @Param("submittedAt") submittedAt: Date,
+        @Param("now") now: Date,
+    ): Int
 
+    /**
+     * Puts back a claim whose transaction never left: the node refused it, or
+     * the broadcast failed. The row is APPROVED again with no transaction, for
+     * the next tick to send. 1 when it was put back; 0 when the row no longer
+     * holds the claim that named [txHash], and then it is left as it is.
+     */
+    @Modifying
+    @Transactional
+    @Query(
+        """
+        update CryptoWithdrawal w
+           set w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.APPROVED,
+               w.txHash = null,
+               w.nonce = null,
+               w.rawTx = null,
+               w.submittedAt = null,
+               w.updatedAt = :now
+         where w.id = :id
+           and w.status = com.playchess2earn.chess.crypto.CryptoWithdrawalStatus.PROCESSING
+           and w.txHash = :txHash
+        """,
+    )
     fun releaseClaim(
-        id: Long,
-        txHash: String,
-        now: Date,
-    ): Int = TODO("EG-581: the release lands with the fix")
+        @Param("id") id: Long,
+        @Param("txHash") txHash: String,
+        @Param("now") now: Date,
+    ): Int
 
     /**
      * Requests whose delayed hold has run out and which may now approve

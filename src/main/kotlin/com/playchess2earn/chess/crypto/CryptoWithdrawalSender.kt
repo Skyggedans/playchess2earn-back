@@ -37,7 +37,14 @@ enum class WithdrawalSendResult { SUCCESS, FAILED, PENDING, DEAD }
 interface CryptoWithdrawalSender {
     val network: CryptoNetwork
 
-    /** Puts [withdrawal] on the chain and returns it as recorded, PROCESSING with its transaction. */
+    /**
+     * Puts [withdrawal] on the chain and returns it as recorded, PROCESSING with
+     * its transaction.
+     *
+     * [withdrawal] is the copy the processor listed, and the row may have moved
+     * on since (EG-581). The sender claims the row before anything leaves, and
+     * throws, having sent nothing, when it is no longer APPROVED.
+     */
     fun send(withdrawal: CryptoWithdrawal): CryptoWithdrawal
 
     fun poll(withdrawal: CryptoWithdrawal): WithdrawalSendResult
@@ -73,20 +80,31 @@ class CryptoEthWithdrawalSender(
                     data,
                 )
             val signed = Numeric.toHexString(TransactionEncoder.signMessage(rawTx, config.chainId, hotCredentials))
+            val txHash = Hash.sha3(signed)
+            val now = Date.from(Instant.now())
 
             // Recorded before it leaves (EG-514): from here on the row names the
             // one transaction it may have put on the chain, whatever becomes of
             // the answer. Saving after the broadcast left a timed-out send
             // APPROVED, and the next tick paid it again on a new nonce.
+            //
+            // Recorded by a claim on the row as it is, not a save of the copy
+            // the processor listed (EG-581): that save wrote over a reject that
+            // had landed since, and the refunded money was sent. A row no longer
+            // APPROVED is not claimed, and the throw hands the nonce back with
+            // nothing sent.
+            val claimed = cryptoWithdrawalRepository.claimForBroadcast(withdrawal.id!!, txHash, nonce.longValueExact(), signed, now, now)
+
+            if (claimed == 0) throw IllegalStateException("Withdrawal ${withdrawal.id} is no longer approved; nothing was sent")
+
             val recorded =
-                cryptoWithdrawalRepository.save(
-                    withdrawal.copy(
-                        status = CryptoWithdrawalStatus.PROCESSING,
-                        txHash = Hash.sha3(signed),
-                        nonce = nonce.longValueExact(),
-                        rawTx = signed,
-                        submittedAt = Date.from(Instant.now()),
-                    ),
+                withdrawal.copy(
+                    status = CryptoWithdrawalStatus.PROCESSING,
+                    txHash = txHash,
+                    nonce = nonce.longValueExact(),
+                    rawTx = signed,
+                    submittedAt = now,
+                    updatedAt = now,
                 )
 
             broadcast(recorded, signed)
@@ -97,10 +115,10 @@ class CryptoEthWithdrawalSender(
      * Sends [recorded]'s [signed] bytes.
      *
      * A refusal is the node's word that the transaction is not in its pool:
-     * the row goes back to APPROVED, and the throw leaves the nonce to the next
-     * send. No answer at all proves nothing either way: the row stays
-     * PROCESSING with its bytes, the nonce stays taken, and [poll] re-sends
-     * those same bytes while the node does not know the hash.
+     * the claim is put back, the row APPROVED again, and the throw leaves the
+     * nonce to the next send. No answer at all proves nothing either way: the
+     * row stays PROCESSING with its bytes, the nonce stays taken, and [poll]
+     * re-sends those same bytes while the node does not know the hash.
      */
     private fun broadcast(
         recorded: CryptoWithdrawal,
@@ -123,15 +141,13 @@ class CryptoEthWithdrawalSender(
             }
 
         if (response.hasError() && !isAlreadyKnown(response.error.message)) {
-            cryptoWithdrawalRepository.save(
-                recorded.copy(
-                    status = CryptoWithdrawalStatus.APPROVED,
-                    txHash = null,
-                    nonce = null,
-                    rawTx = null,
-                    submittedAt = null,
-                ),
-            )
+            if (cryptoWithdrawalRepository.releaseClaim(recorded.id!!, recorded.txHash!!, Date.from(Instant.now())) == 0) {
+                log.warn(
+                    "Withdrawal {}: the node refused tx {}, and the row no longer holds that claim; left as it is",
+                    recorded.id,
+                    recorded.txHash,
+                )
+            }
 
             throw IllegalStateException("eth_sendRawTransaction failed: ${response.error.message}")
         }
@@ -245,6 +261,8 @@ class CryptoTrxWithdrawalSender(
     private val objectMapper: ObjectMapper,
     private val cryptoWithdrawalRepository: CryptoWithdrawalRepository,
 ) : CryptoWithdrawalSender {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     override val network = CryptoNetwork.TRX
 
     override fun send(withdrawal: CryptoWithdrawal): CryptoWithdrawal {
@@ -283,19 +301,43 @@ class CryptoTrxWithdrawalSender(
                 set<JsonNode>("signature", objectMapper.createArrayNode().add(signature))
                 put("visible", false)
             }
-        trxRestClient
-            .post()
-            .uri("/wallet/broadcasttransaction")
-            .body(broadcastBody)
-            .retrieve()
-            .body(JsonNode::class.java)
+        val id = withdrawal.id!!
+        val txId = transaction.get("txID").asText()
+        val now = Date.from(Instant.now())
 
-        return cryptoWithdrawalRepository.save(
-            withdrawal.copy(
-                status = CryptoWithdrawalStatus.PROCESSING,
-                txHash = transaction.get("txID").asText(),
-                submittedAt = Date.from(Instant.now()),
-            ),
+        // Claimed before it leaves (EG-581). It used to be broadcast first and
+        // saved after, from the copy the processor listed: a reject that had
+        // landed since was written over, and the refunded money was sent. A row
+        // no longer APPROVED is not claimed, and nothing is broadcast for it.
+        if (cryptoWithdrawalRepository.claimForBroadcast(id, txId, null, null, now, now) == 0) {
+            throw IllegalStateException("Withdrawal $id is no longer approved; nothing was sent")
+        }
+
+        try {
+            trxRestClient
+                .post()
+                .uri("/wallet/broadcasttransaction")
+                .body(broadcastBody)
+                .retrieve()
+                .body(JsonNode::class.java)
+        } catch (e: Exception) {
+            // Back to APPROVED for the next tick, as a failed broadcast was left
+            // before the claim. A throw with no answer does not prove the
+            // transaction stayed here, but unlike ETH (EG-514) the TRX poll has
+            // no proof of a dead transaction to wait for: kept PROCESSING, a
+            // lost one would hold the money for good.
+            if (cryptoWithdrawalRepository.releaseClaim(id, txId, Date.from(Instant.now())) == 0) {
+                log.warn("Withdrawal {}: the broadcast of tx {} failed, and the row no longer holds that claim; left as it is", id, txId)
+            }
+
+            throw e
+        }
+
+        return withdrawal.copy(
+            status = CryptoWithdrawalStatus.PROCESSING,
+            txHash = txId,
+            submittedAt = now,
+            updatedAt = now,
         )
     }
 

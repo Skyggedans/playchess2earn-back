@@ -37,8 +37,11 @@ class CryptoWithdrawalProcessor(
         network: CryptoNetwork,
         sender: CryptoWithdrawalSender,
     ) {
+        // Oldest first, so a request is never overtaken by one filed after it.
+        // Each copy is as the row was at this read; the sender claims the row
+        // before it sends, so one rejected in the meantime is skipped (EG-581).
         cryptoWithdrawalRepository
-            .findAllByStatus(CryptoWithdrawalStatus.APPROVED)
+            .findAllByStatusOrderByCreatedAtAsc(CryptoWithdrawalStatus.APPROVED)
             .filter { it.network == network }
             .forEach { withdrawal ->
                 try {
