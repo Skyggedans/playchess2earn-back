@@ -107,9 +107,10 @@ class CryptoSelfExclusionPayout(
      * Where the money goes: the standing instruction's destination if there is
      * one, otherwise an address this player has already been paid out to.
      *
-     * Never a free-form address. There is no 2FA and no KYC on this account, so
-     * a destination the player has not already proven would let a stolen
-     * account drain itself — the rule `CryptoAutoWithdrawalService.save`
+     * Never a free-form address. The identity check is a person reading photos
+     * and the withdrawal confirmation is an e-mailed code that is off by
+     * default; neither is a safeguard this path can lean on, so a
+     * destination the player has not already proven would let it drain itself — the rule `CryptoAutoWithdrawalService.save`
      * already enforces, restated because this path does not go through it.
      */
     private fun destinationFor(user: com.playchess2earn.chess.user.User): CryptoPayoutAddress? =

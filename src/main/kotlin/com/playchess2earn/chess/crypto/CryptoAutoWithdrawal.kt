@@ -22,8 +22,10 @@ import java.math.BigDecimal
  *
  * The destination is not free-form. It is only ever written after the service
  * has confirmed the triple already carries a COMPLETED withdrawal for this
- * user, because the product has neither 2FA nor KYC — a stored free-form payout
- * address would let a stolen account drain itself to an address its owner never
+ * user, because nothing at this step re-checks the person (KYC is a human
+ * reading photos, the withdrawal confirmation is an e-mailed code that is off
+ * by default, and there is no TOTP) — a stored free-form payout address would
+ * let a stolen account drain itself to an address its owner never
  * chose, without a withdrawal form ever being seen.
  */
 @Entity

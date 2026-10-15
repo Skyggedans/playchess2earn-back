@@ -8,9 +8,9 @@ data class ReputationStanding(
      * Whether the account has to confirm its e-mail again before staking.
      *
      * This is the honest, buildable reading of the profile's "re-verification
-     * required" for a RESTRICTED account. There is no KYC in this product — no
-     * identity provider, no document store, not even 2FA — so nothing here can
-     * re-verify a *person*. What it can do is require a fresh, deliberate act on
+     * required" for a RESTRICTED account. KYC in this product is a person reading
+     * uploaded photos, with no identity provider behind it and no TOTP, so
+     * nothing here can re-verify a *person* by itself. What it can do is require a fresh, deliberate act on
      * the address of record after the sanction that caused the restriction.
      *
      * The copy therefore says "confirm your e-mail again before staking" and must

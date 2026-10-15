@@ -72,8 +72,8 @@ enum class ApiErrorCode {
      * A restricted account must confirm its e-mail again before it may stake.
      *
      * Named for what it actually is. The profile used to promise "re-verification
-     * required", which nothing in this product can deliver — there is no KYC, no
-     * identity provider and no 2FA — so the mechanism became a fresh confirmation
+     * required", which nothing in this product can deliver — KYC here is a person
+     * reading photos, not an identity provider, and there is no TOTP — so the mechanism became a fresh confirmation
      * on the address of record, and the copy was changed to match rather than the
      * other way round.
      */
