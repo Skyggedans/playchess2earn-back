@@ -243,6 +243,10 @@ class CryptoWalletController(
      * With `awaitVerification`, a request whose one refusal is the
      * no-verification allowance gets its code too: `create` files it to wait
      * for the identity check, and asks for the code as for any other (EG-587).
+     * One already waiting gets `create`'s 409 instead, before a code is sent.
+     *
+     * 404 while the confirmation is switched off: nothing would check the code,
+     * and the client reads a 404 as "this server has no code step" (EG-593).
      *
      * No GeoGuard, like the withdrawal itself: money out is never geo-gated.
      */
@@ -251,6 +255,10 @@ class CryptoWalletController(
         authentication: Authentication,
         @Valid @RequestBody dto: CryptoWithdrawalRequestDto,
     ): CryptoWithdrawalCodeDto {
+        if (!cryptoProperties.withdrawal.confirmation.enabled) {
+            throw ApiException(HttpStatus.NOT_FOUND, "Withdrawal confirmation is not enabled")
+        }
+
         val user = userService.getAuthenticatedUser(authentication)
         val quote = cryptoWithdrawalService.quote(user, dto.network, dto.amount)
 
@@ -265,6 +273,8 @@ class CryptoWalletController(
         if (!quote.valid && !isDeferred) {
             throw ApiException(HttpStatus.BAD_REQUEST, quote.rejectionReason ?: "That withdrawal cannot go through")
         }
+
+        if (isDeferred) cryptoWithdrawalService.requireNoneAwaitingKyc(user)
 
         return cryptoWithdrawalConfirmationService.issue(user, dto)
     }

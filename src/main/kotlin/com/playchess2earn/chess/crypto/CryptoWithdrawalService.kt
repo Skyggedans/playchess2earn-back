@@ -87,7 +87,7 @@ class CryptoWithdrawalService(
         if (refusal != null && !awaitsVerification) throw refusal.toException()
 
         // Before the code, so a second waiting request never costs one.
-        if (awaitsVerification && isAwaitingKyc(user)) throw alreadyAwaitingKyc()
+        if (awaitsVerification) requireNoneAwaitingKyc(user)
 
         // After the cheap refusals, so that being under the minimum or over a
         // limit never costs somebody their code — and only for a request a
@@ -189,8 +189,17 @@ class CryptoWithdrawalService(
         }
     }
 
-    private fun isAwaitingKyc(user: User): Boolean =
-        cryptoWithdrawalRepository.findAllByUserIdAndStatus(user.id!!, CryptoWithdrawalStatus.AWAITING_KYC).isNotEmpty()
+    /**
+     * Refuses with the 409 `WITHDRAWAL_AWAITING_KYC` when [user] already has a
+     * request waiting for the identity check — the check [create] makes, and the
+     * one the code endpoint makes before it e-mails a code for a request that
+     * [create] would refuse (EG-593).
+     */
+    fun requireNoneAwaitingKyc(user: User) {
+        if (cryptoWithdrawalRepository.findAllByUserIdAndStatus(user.id!!, CryptoWithdrawalStatus.AWAITING_KYC).isNotEmpty()) {
+            throw alreadyAwaitingKyc()
+        }
+    }
 
     /**
      * Writes a request that waits for the identity check, flushed, so the
