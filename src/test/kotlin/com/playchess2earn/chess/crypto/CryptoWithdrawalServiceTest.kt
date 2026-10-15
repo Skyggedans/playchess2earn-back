@@ -301,8 +301,8 @@ class CryptoWithdrawalServiceTest {
     fun `approving a queued request re-checks the hold`() {
         // A request can sit for days, and a review may have opened after it was
         // filed; approving on a stale row is how the money leaves during one.
-        given(cryptoWithdrawalRepository.findById(7L))
-            .willReturn(Optional.of(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(7L))
+            .willReturn(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED))
         underReview()
 
         assertThatThrownBy { service().approve(7L, adminId = 9L) }
@@ -312,8 +312,8 @@ class CryptoWithdrawalServiceTest {
 
     @Test
     fun `once the review clears, the same request approves normally`() {
-        given(cryptoWithdrawalRepository.findById(7L))
-            .willReturn(Optional.of(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(7L))
+            .willReturn(withdrawal(7L, CryptoWithdrawalStatus.REQUESTED))
         given(payoutHoldPort.hold(1L)).willReturn(null)
 
         val result = service().approve(7L, adminId = 9L)
@@ -407,8 +407,8 @@ class CryptoWithdrawalServiceTest {
 
     @Test
     fun `reject refunds the hold and records the reason`() {
-        given(cryptoWithdrawalRepository.findById(10L))
-            .willReturn(Optional.of(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(10L))
+            .willReturn(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED))
 
         val result = service().reject(10L, adminId = 99L, reason = "bad address")
 
@@ -434,8 +434,8 @@ class CryptoWithdrawalServiceTest {
         // this only pins that reject() calls it at all, and hands it the
         // *rejected* row (status REJECTED), not the pre-reject one, so a
         // check against stale state can never misfire.
-        given(cryptoWithdrawalRepository.findById(10L))
-            .willReturn(Optional.of(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, filedByAutoWithdrawal = true)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(10L))
+            .willReturn(withdrawal(10L, CryptoWithdrawalStatus.REQUESTED, filedByAutoWithdrawal = true))
 
         val result = service().reject(10L, adminId = 99L, reason = "bad address")
 
@@ -450,8 +450,8 @@ class CryptoWithdrawalServiceTest {
         // where the no-op is enforced); this test only guards against reject()
         // itself growing a shortcut that skips the call for a manual row,
         // which would silently stop covering the manual case at all.
-        given(cryptoWithdrawalRepository.findById(11L))
-            .willReturn(Optional.of(withdrawal(11L, CryptoWithdrawalStatus.REQUESTED)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(11L))
+            .willReturn(withdrawal(11L, CryptoWithdrawalStatus.REQUESTED))
 
         val result = service().reject(11L, adminId = 99L, reason = "bad address")
 
@@ -585,8 +585,8 @@ class CryptoWithdrawalServiceTest {
 
     @Test
     fun `approve only acts on a requested withdrawal`() {
-        given(cryptoWithdrawalRepository.findById(11L))
-            .willReturn(Optional.of(withdrawal(11L, CryptoWithdrawalStatus.APPROVED)))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(11L))
+            .willReturn(withdrawal(11L, CryptoWithdrawalStatus.APPROVED))
 
         assertThatThrownBy { service().approve(11L, adminId = 99L) }
             .isInstanceOf(ApiException::class.java)
@@ -620,6 +620,21 @@ class CryptoWithdrawalServiceTest {
         verify(moneyService, never()).releaseWithdrawal(nn(any(User::class.java)), nn(any(BigDecimal::class.java)))
     }
 
+    @Test
+    fun `a decision on a withdrawal that does not exist is a 404`() {
+        // The locked read answers null for a missing row, where the plain one
+        // answered an empty Optional; the decision still says not found.
+        listOf<() -> Any>(
+            { service().approve(404L, adminId = 9L) },
+            { service().reject(404L, adminId = 9L, reason = "bad address") },
+            { service().releaseExpiredHold(404L) },
+        ).forEach { decision ->
+            assertThatThrownBy { decision() }
+                .isInstanceOf(ApiException::class.java)
+                .hasFieldOrPropertyWithValue("status", HttpStatus.NOT_FOUND)
+        }
+    }
+
     // -------------------------------------------------- timed holds release
 
     private fun held(
@@ -628,7 +643,7 @@ class CryptoWithdrawalServiceTest {
     ): CryptoWithdrawal {
         val row = withdrawal(9L, status).copy(holdReason = "held briefly", autoApproveAfter = deadline)
 
-        given(cryptoWithdrawalRepository.findById(9L)).willReturn(Optional.of(row))
+        given(cryptoWithdrawalRepository.findByIdForUpdate(9L)).willReturn(row)
 
         return row
     }

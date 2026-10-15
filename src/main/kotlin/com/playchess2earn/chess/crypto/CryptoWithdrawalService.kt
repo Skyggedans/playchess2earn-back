@@ -21,8 +21,10 @@ import java.util.Date
  * The withdrawal state machine. `create` reserves the funds (available → pending)
  * and either auto-approves under the threshold or leaves the request for an admin;
  * `reject` refunds the hold. Every transition is status-guarded so a re-run cannot
- * double-move funds. The actual on-chain send and settlement happen later in
- * [CryptoWithdrawalProcessor].
+ * double-move funds, and every decision on a filed request — an approve, a
+ * reject, the clock's release — checks that status on the row as read under its
+ * lock, so two at once cannot both apply (EG-581). The actual on-chain send and
+ * settlement happen later in [CryptoWithdrawalProcessor].
  *
  * Stablecoins are 1:1, so the requested token [CryptoWithdrawalRequestDto.amount]
  * is also its USD value. The amount is what leaves the balance; a flat fee comes
@@ -109,7 +111,7 @@ class CryptoWithdrawalService(
 
     /**
      * Requests whose timed hold has run out. Read-only; the release re-reads each
-     * one inside its own transaction.
+     * one under its row lock, inside its own transaction.
      */
     fun expiredHoldIds(): List<Long> =
         cryptoWithdrawalRepository
@@ -130,7 +132,7 @@ class CryptoWithdrawalService(
      */
     @Transactional
     fun releaseExpiredHold(id: Long): Boolean {
-        val withdrawal = load(id)
+        val withdrawal = loadForUpdate(id)
 
         if (withdrawal.status != CryptoWithdrawalStatus.REQUESTED) return false
 
@@ -164,7 +166,7 @@ class CryptoWithdrawalService(
         id: Long,
         adminId: Long,
     ): CryptoWithdrawal {
-        val withdrawal = load(id)
+        val withdrawal = loadForUpdate(id)
 
         if (withdrawal.status != CryptoWithdrawalStatus.REQUESTED) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Withdrawal is not awaiting approval")
@@ -207,7 +209,7 @@ class CryptoWithdrawalService(
         adminId: Long,
         reason: String,
     ): CryptoWithdrawal {
-        val withdrawal = load(id)
+        val withdrawal = loadForUpdate(id)
 
         if (withdrawal.status != CryptoWithdrawalStatus.REQUESTED && withdrawal.status != CryptoWithdrawalStatus.APPROVED) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Withdrawal cannot be rejected")
@@ -422,10 +424,15 @@ class CryptoWithdrawalService(
         }
     }
 
-    private fun load(id: Long): CryptoWithdrawal =
-        cryptoWithdrawalRepository
-            .findById(id)
-            .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "Withdrawal $id not found") }
+    /**
+     * The withdrawal a decision is about, under its row lock until the
+     * transaction ends (EG-581). The status the decision checks is then the
+     * committed one: of two decisions at once, the second waits here and sees
+     * what the first did, instead of saving its copy of the row over it.
+     */
+    private fun loadForUpdate(id: Long): CryptoWithdrawal =
+        cryptoWithdrawalRepository.findByIdForUpdate(id)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "Withdrawal $id not found")
 
     companion object {
         /** The smallest net a signed transaction may carry. */
