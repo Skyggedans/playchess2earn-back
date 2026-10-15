@@ -151,6 +151,16 @@ enum class ApiErrorCode {
     WITHDRAWAL_NOT_CANCELLABLE,
 
     /**
+     * A withdrawal of this account is already waiting for its identity check,
+     * and one is all that may wait: the money of a second would be reserved
+     * behind the same check.
+     *
+     * Carried on a 409. The client branches on THIS to open the waiting request
+     * rather than file another.
+     */
+    WITHDRAWAL_AWAITING_KYC,
+
+    /**
      * The whole platform is down for scheduled work.
      *
      * Carried on a 503, and the client must branch on THIS rather than on the

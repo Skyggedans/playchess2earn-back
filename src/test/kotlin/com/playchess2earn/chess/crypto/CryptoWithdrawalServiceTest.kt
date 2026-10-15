@@ -435,6 +435,41 @@ class CryptoWithdrawalServiceTest {
     }
 
     @Test
+    fun `an admin may reject a request waiting for KYC and its money comes back`() {
+        // A request can wait for an identity check that never comes. An admin
+        // can still turn it down, and its reserve goes back as a reject's does.
+        given(cryptoWithdrawalRepository.findByIdForUpdate(10L))
+            .willReturn(withdrawal(10L, CryptoWithdrawalStatus.AWAITING_KYC))
+
+        val result = service().reject(10L, adminId = 99L, reason = "bad address")
+
+        assertThat(result.status).isEqualTo(CryptoWithdrawalStatus.REJECTED)
+        assertThat(result.rejectionReason).isEqualTo("bad address")
+        assertThat(filed().status).`as`("the row as saved").isEqualTo(CryptoWithdrawalStatus.REJECTED)
+
+        // The row lock first, then the balance.
+        val order = inOrder(cryptoWithdrawalRepository, moneyService)
+
+        order.verify(cryptoWithdrawalRepository).findByIdForUpdate(10L)
+        order.verify(moneyService).releaseWithdrawal(user, BigDecimal("100"))
+    }
+
+    @Test
+    fun `an admin cannot approve a request still waiting for KYC`() {
+        // Only the identity check releases it; an approve stays a 400 for
+        // anything that is not waiting for a person.
+        given(cryptoWithdrawalRepository.findByIdForUpdate(10L))
+            .willReturn(withdrawal(10L, CryptoWithdrawalStatus.AWAITING_KYC))
+
+        assertThatThrownBy { service().approve(10L, adminId = 99L) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
+            .hasMessageContaining("Withdrawal is not awaiting approval")
+
+        verify(cryptoWithdrawalRepository, never()).save(nn(any(CryptoWithdrawal::class.java)))
+    }
+
+    @Test
     fun `rejecting a withdrawal an instruction filed asks the pause service to stop it`() {
         // Whether the instruction actually gets switched off, and the owner
         // told, is AutoWithdrawalPauseService's own behaviour (see its test) —

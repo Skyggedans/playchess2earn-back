@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.crypto
 
 import com.playchess2earn.chess.crypto.dto.CryptoPayoutAddressDto
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalCodeDto
+import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.kyc.KycStandingPort
@@ -8,6 +10,7 @@ import com.playchess2earn.chess.shared.kyc.KycStanding
 import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
@@ -22,6 +25,8 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.PostMapping
@@ -444,10 +449,141 @@ class CryptoWalletControllerTest {
         ).containsExactly("/withdrawals/{id}/cancel")
     }
 
+    @Test
+    fun `a cancel works on a waiting request`() {
+        // Waiting for the identity check is not a decision either: the owner may
+        // call it back, and the money it reserved comes back at once.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+        val moneyService = mock(MoneyService::class.java)
+
+        given(repository.findByIdForUpdate(7L)).willReturn(withdrawalOf(user, CryptoWithdrawalStatus.AWAITING_KYC))
+        given(repository.save(nn(any(CryptoWithdrawal::class.java)))).willAnswer { it.getArgument<CryptoWithdrawal>(0) }
+
+        val dto = cancelController(user, repository, moneyService).cancel(mock(Authentication::class.java), 7L)
+
+        assertThat(dto.status).isEqualTo(CryptoWithdrawalStatus.CANCELLED)
+        assertThat(dto.cancelledAt).isNotNull()
+        verify(moneyService).releaseWithdrawal(user, BigDecimal("100"))
+    }
+
+    @Test
+    fun `a waiting request's money is withdrawal money, not escrow`() {
+        // $200 reserved by a request waiting for the identity check and $5
+        // staked in a live game, in the one pending column. The wallet names
+        // the $200 as a withdrawal on its way, and so do reconciliation and the
+        // gauge it feeds.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+        val moneyService = mock(MoneyService::class.java)
+        val reserved = mapOf(CryptoWithdrawalStatus.AWAITING_KYC to BigDecimal("200.00"))
+
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+        given(moneyService.findBalance(user)).willReturn(
+            UserBalance(user = user, availableAmount = BigDecimal("10.00"), pendingAmount = BigDecimal("205.00")),
+        )
+        given(repository.sumTotalChargeByUserAndStatusIn(anyLong(), nn(any()))).willAnswer { call ->
+            call.getArgument<Collection<CryptoWithdrawalStatus>>(1).mapNotNull { reserved[it] }.fold(BigDecimal.ZERO, BigDecimal::add)
+        }
+        given(repository.countByUserIdAndStatusIn(anyLong(), nn(any()))).willAnswer { call ->
+            call.getArgument<Collection<CryptoWithdrawalStatus>>(1).count { it in reserved }.toLong()
+        }
+        given(repository.sumTotalChargeByStatusIn(nn(any()))).willAnswer { call ->
+            call.getArgument<Collection<CryptoWithdrawalStatus>>(0).mapNotNull { reserved[it] }.fold(BigDecimal.ZERO, BigDecimal::add)
+        }
+
+        val service =
+            CryptoWithdrawalService(
+                CryptoProperties(),
+                repository,
+                moneyService,
+                mock(PayoutHoldPort::class.java),
+                mock(AutoWithdrawalPauseService::class.java),
+                notStarted(),
+                KycProperties(),
+                mock(CryptoWithdrawalConfirmationService::class.java),
+            )
+        val balance = balanceController(userService, moneyService, service).balance(mock(Authentication::class.java))
+
+        assertThat(balance.pendingWithdrawalUsd).isEqualByComparingTo("200.00")
+        assertThat(balance.pendingWithdrawalCount).isEqualTo(1)
+        assertThat(balance.escrowUsd).isEqualByComparingTo("5.00")
+        assertThat(
+            CryptoReconciliationService(mock(MoneyService::class.java), mock(CryptoDepositRepository::class.java), repository)
+                .pendingWithdrawalsUsd(),
+        ).isEqualByComparingTo("200.00")
+    }
+
+    @Test
+    fun `a deferred withdrawal gets a confirmation code`() {
+        // $420 out without verification and $100 asked: past the $500
+        // allowance and nothing else in the way. A request that waits for the
+        // check is confirmed like any other, so it needs its code first.
+        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
+        val userService = mock(UserService::class.java)
+        val repository = mock(CryptoWithdrawalRepository::class.java)
+        val codes = mock(CryptoWithdrawalConfirmationService::class.java)
+        val properties = CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)))
+        val issued = CryptoWithdrawalCodeDto(sentTo = "u***@example.com", expiresAt = 1L, resendAvailableAt = 1L, codeLength = 6, attemptsAllowed = 5)
+
+        given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
+        given(repository.sumAmountUsd(anyLong(), nn(any()))).willReturn(BigDecimal("420"))
+        given(repository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java)))).willReturn(BigDecimal.ZERO)
+        given(codes.issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))).willReturn(issued)
+
+        val controller =
+            CryptoWalletController(
+                mock(CryptoAddressService::class.java),
+                CryptoWithdrawalService(
+                    properties,
+                    repository,
+                    mock(MoneyService::class.java),
+                    mock(PayoutHoldPort::class.java),
+                    mock(AutoWithdrawalPauseService::class.java),
+                    notStarted(),
+                    KycProperties(allowance = KycProperties.Allowance(enforce = true)),
+                    codes,
+                ),
+                codes,
+                mock(CryptoDepositIntentService::class.java),
+                mock(CryptoDepositRepository::class.java),
+                properties,
+                mock(MoneyService::class.java),
+                userService,
+                mock(CryptoAutoWithdrawalService::class.java),
+                mock(GeoGuard::class.java),
+                mock(ResponsiblePlayPort::class.java),
+            )
+        val deferred =
+            CryptoWithdrawalRequestDto(
+                network = CryptoNetwork.ETH,
+                token = CryptoToken.USDT,
+                toAddress = "0xdest",
+                amount = BigDecimal("100"),
+                awaitVerification = true,
+            )
+
+        assertThat(controller.requestWithdrawalCode(mock(Authentication::class.java), deferred)).isEqualTo(issued)
+
+        // Without the flag the same request is refused, as before.
+        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred.copy(awaitVerification = false)) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
+        // And the flag lifts no other refusal: under the minimum is under the minimum.
+        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred.copy(amount = BigDecimal("2"))) }
+            .isInstanceOf(ApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
+            .hasMessageContaining("Minimum withdrawal")
+
+        verify(codes, times(1)).issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))
+    }
+
     /** A withdrawal service as Spring wires it, over [repository], behind the wallet [user] is signed in to. */
     private fun cancelController(
         user: User,
         repository: CryptoWithdrawalRepository,
+        moneyService: MoneyService = mock(MoneyService::class.java),
     ): CryptoWalletController {
         val userService = mock(UserService::class.java)
 
@@ -458,7 +594,7 @@ class CryptoWalletControllerTest {
             CryptoWithdrawalService(
                 CryptoProperties(),
                 repository,
-                mock(MoneyService::class.java),
+                moneyService,
                 mock(PayoutHoldPort::class.java),
                 mock(AutoWithdrawalPauseService::class.java),
                 notStarted(),
@@ -492,7 +628,8 @@ class CryptoWalletControllerTest {
         totalChargeUsd = BigDecimal("100"),
         netAmount = BigDecimal("99"),
         status = status,
-        approvedAt = if (status == CryptoWithdrawalStatus.REQUESTED) null else Date(1_700_000_000_000),
+        approvedAt =
+            if (status == CryptoWithdrawalStatus.REQUESTED || status == CryptoWithdrawalStatus.AWAITING_KYC) null else Date(1_700_000_000_000),
     )
 
     private fun balanceController(

@@ -28,6 +28,14 @@ data class CryptoWithdrawalRequestDto(
      * `crypto.withdrawal.confirmation.enabled`'s decision, not Jackson's.
      */
     val confirmationCode: String? = null,
+    /**
+     * File it to wait for the identity check rather than be refused for the
+     * lack of one (EG-587). Honoured only when the one thing in the way is the
+     * no-verification allowance: the request is then reserved as AWAITING_KYC
+     * and goes out by itself once the check is approved. Any other refusal
+     * stands, flag or no flag.
+     */
+    val awaitVerification: Boolean = false,
 )
 
 data class CryptoWithdrawalRejectDto(
@@ -41,7 +49,7 @@ data class CryptoWithdrawalRejectDto(
  * One withdrawal as its owner sees it — enough to draw the status timeline
  * without a second call.
  *
- * [underReview] and [heldUntil] say that a request is waiting on something and
+ * [underReview] and [heldUntil] say that a request is waiting on a hold and
  * which kind of wait it is; the hold's *reason* is deliberately absent. A hold
  * can be a fair-play review, and the fair-play engine's output is never public
  * — the honest thing to show the user is that a person is looking, not what
@@ -69,9 +77,9 @@ data class CryptoWithdrawalDto(
     val createdAt: Long?,
     /** When the transaction was broadcast — the timeline's "sent" moment. */
     val submittedAt: Long?,
-    /** Held for a human to look at, with no clock on it. */
+    /** Held for a human to look at, with no clock on it. Only ever while REQUESTED. */
     val underReview: Boolean,
-    /** When a timed hold stops applying, for the holds that do have a clock. */
+    /** When a timed hold stops applying, for the holds that do have a clock. Only ever while REQUESTED. */
     val heldUntil: Long?,
     /** When it became APPROVED: the "Processing" step's time. */
     val approvedAt: Long?,
@@ -120,8 +128,12 @@ fun CryptoWithdrawal.toDto(
         failureReason = failureReason,
         createdAt = createdAt?.time,
         submittedAt = submittedAt?.time,
-        underReview = holdReason != null && autoApproveAfter == null,
-        heldUntil = autoApproveAfter?.time,
+        // Only a request waiting for a person can be waiting on a hold. The
+        // hold stays on the row once the request is decided, and read then it
+        // would describe a wait that is over ("Talk to a human" on a cancelled
+        // request). One waiting for the identity check has had no hold looked at.
+        underReview = status == CryptoWithdrawalStatus.REQUESTED && holdReason != null && autoApproveAfter == null,
+        heldUntil = autoApproveAfter?.takeIf { status == CryptoWithdrawalStatus.REQUESTED }?.time,
         approvedAt = approvedAt?.time,
         completedAt = completedAt?.time,
         cancelledAt = cancelledAt?.time,

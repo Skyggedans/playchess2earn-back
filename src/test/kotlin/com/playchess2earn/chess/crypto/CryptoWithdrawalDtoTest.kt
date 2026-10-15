@@ -95,6 +95,49 @@ class CryptoWithdrawalDtoTest {
     }
 
     @Test
+    fun `a finished request that was once held reports no live wait`() {
+        // A hold that stood when the request was decided stays on the row. Read
+        // as a live wait, it would draw "Talk to a human" or "Held until …" on a
+        // request that is over.
+        listOf(CryptoWithdrawalStatus.CANCELLED, CryptoWithdrawalStatus.REJECTED, CryptoWithdrawalStatus.COMPLETED).forEach { status ->
+            val reviewed = withdrawal(status = status, holdReason = "Fair-play review in progress").toDto(reviewEtaHours = 2)
+            val timed =
+                withdrawal(status = status, holdReason = "Reputation band", autoApproveAfter = Date(1_700_000_000_000)).toDto(reviewEtaHours = 2)
+
+            assertThat(reviewed.underReview).describedAs("$status under review").isFalse()
+            assertThat(timed.underReview).describedAs("$status under review on a clock").isFalse()
+            assertThat(timed.heldUntil).describedAs("$status held until").isNull()
+        }
+    }
+
+    @Test
+    fun `only a request waiting for a person can report a wait on a hold`() {
+        // Approved or sent, it is past every hold; waiting for the identity
+        // check, it has had no hold looked at yet.
+        CryptoWithdrawalStatus.entries.filter { it != CryptoWithdrawalStatus.REQUESTED }.forEach { status ->
+            val dto =
+                withdrawal(status = status, holdReason = "Reputation band", autoApproveAfter = Date(1_700_000_000_000)).toDto(reviewEtaHours = 2)
+            val reviewed = withdrawal(status = status, holdReason = "Fair-play review in progress").toDto(reviewEtaHours = 2)
+
+            assertThat(dto.heldUntil).describedAs("$status held until").isNull()
+            assertThat(reviewed.underReview).describedAs("$status under review").isFalse()
+        }
+    }
+
+    @Test
+    fun `a queued request under review still says so`() {
+        val reviewed =
+            withdrawal(holdReason = "Fair-play review in progress", reviewStartedAt = Date(1_700_000_000_000)).toDto(reviewEtaHours = 2)
+        val timed = withdrawal(holdReason = "Reputation band", autoApproveAfter = Date(1_700_000_000_000)).toDto(reviewEtaHours = 2)
+
+        assertThat(reviewed.status).isEqualTo(CryptoWithdrawalStatus.REQUESTED)
+        assertThat(reviewed.underReview).isTrue()
+        assertThat(reviewed.heldUntil).isNull()
+        assertThat(timed.underReview).isFalse()
+        assertThat(timed.heldUntil).isEqualTo(1_700_000_000_000)
+    }
+
+    @Test
     fun `a payout the chain refused says what the chain said`() {
         // The status screen was saying "no reason was recorded" over a row that
         // recorded one: a failure writes failureReason, never rejectionReason.

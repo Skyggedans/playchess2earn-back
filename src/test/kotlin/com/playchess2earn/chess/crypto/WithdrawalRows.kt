@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
  * the payout senders' tests. A save lands in [rows]. The sender's claim and
  * its release are conditional updates of [rows], decided on the row as it is
  * there, as Postgres decides them (EG-581). A read under the row's lock reads
- * the row as it is there too (EG-582).
+ * the row as it is there too (EG-582), and so does the list of one user's
+ * rows in a status, which the KYC release reads (EG-587).
  */
 class WithdrawalRows {
     val rows = ConcurrentHashMap<Long, CryptoWithdrawal>()
@@ -26,6 +27,9 @@ class WithdrawalRows {
             rows[row.id!!] = row
 
             row
+        }
+        given(repository.findAllByUserIdAndStatus(anyLong(), nn(any(CryptoWithdrawalStatus::class.java)))).willAnswer { call ->
+            rows.values.filter { it.user.id == call.getArgument<Long>(0) && it.status == call.getArgument<CryptoWithdrawalStatus>(1) }.sortedBy { it.id }
         }
         given(repository.findAllByStatus(nn(any(CryptoWithdrawalStatus::class.java)))).willAnswer { call ->
             rows.values.filter { it.status == call.getArgument(0) }.sortedBy { it.id }
