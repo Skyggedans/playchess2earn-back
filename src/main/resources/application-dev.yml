@@ -59,3 +59,9 @@ crypto:
   withdrawal:
     # Auto-approve any dev withdrawal so it sends on-chain without an admin step.
     auto-approve-threshold-usd: 1000000
+
+# Identity-check photos on the local disk, so the dev stack can upload them with
+# no cloud bucket. Never set in production: it is refused together with a bucket name.
+gcp:
+  private-bucket:
+    local-dir: ${PRIVATE_FILES_LOCAL_DIR:/tmp/pc2e-private}

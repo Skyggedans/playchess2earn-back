@@ -122,6 +122,9 @@ gcp:
   # a document upload answers 503.
   private-bucket:
     name: ${GCP_KYC_BUCKET_NAME:}
+    # Dev and E2E only: keep documents on the local disk instead of the bucket.
+    # Setting this together with a name refuses to start.
+    local-dir: ${PRIVATE_FILES_LOCAL_DIR:}
 
 kyc:
   allowance:
