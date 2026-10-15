@@ -92,7 +92,12 @@ data class CryptoWithdrawalDto(
      * nobody back.
      */
     val queuePosition: Int? = null,
-    val cancellable: Boolean = false,
+    /**
+     * Whether the owner may cancel it now. The server's verdict, by the very
+     * rule the cancel enforces ([CryptoWithdrawal.isCancellable]), so the
+     * client never has to work out whether a request was approved or sent.
+     */
+    val cancellable: Boolean,
 )
 
 fun CryptoWithdrawal.toDto(
@@ -124,6 +129,7 @@ fun CryptoWithdrawal.toDto(
         kycReleasedAt = kycReleasedAt?.time,
         reviewEtaHours = reviewEtaHours,
         queuePosition = queuePosition,
+        cancellable = isCancellable,
     )
 
 /**

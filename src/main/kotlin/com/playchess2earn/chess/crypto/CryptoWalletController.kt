@@ -271,11 +271,24 @@ class CryptoWalletController(
         return cryptoWithdrawalService.view(cryptoWithdrawalService.create(user, dto))
     }
 
+    /**
+     * Calls back one of the caller's withdrawals while nobody has approved or
+     * sent it; the money is back in available at once. 404 for a withdrawal
+     * that is not the caller's, 409 `WITHDRAWAL_NOT_CANCELLABLE` once it is too
+     * late.
+     *
+     * No GeoGuard, like the withdrawal itself: money out is never geo-gated, and
+     * a cancel only keeps the money where it already is.
+     */
     @PostMapping("/withdrawals/{id}/cancel")
     fun cancel(
         authentication: Authentication,
         @PathVariable id: Long,
-    ): CryptoWithdrawalDto = TODO("EG-585")
+    ): CryptoWithdrawalDto {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        return cryptoWithdrawalService.view(cryptoWithdrawalService.cancel(user, id))
+    }
 
     /** The caller's withdrawal history, newest first. */
     @GetMapping("/withdrawals")

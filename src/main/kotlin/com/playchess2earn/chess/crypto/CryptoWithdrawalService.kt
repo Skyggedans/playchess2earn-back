@@ -22,11 +22,12 @@ import java.util.Date
 /**
  * The withdrawal state machine. `create` reserves the funds (available → pending)
  * and either auto-approves under the threshold or leaves the request for an admin;
- * `reject` refunds the hold. Every transition is status-guarded so a re-run cannot
- * double-move funds, and every decision on a filed request — an approve, a
- * reject, the clock's release — checks that status on the row as read under its
- * lock, so two at once cannot both apply (EG-581). The actual on-chain send and
- * settlement happen later in [CryptoWithdrawalProcessor].
+ * `reject` refunds the hold, and so does the owner's `cancel`. Every transition is
+ * status-guarded so a re-run cannot double-move funds, and every decision on a
+ * filed request — an approve, a reject, the clock's release, a cancel — checks
+ * that status on the row as read under its lock, so two at once cannot both apply
+ * (EG-581). The actual on-chain send and settlement happen later in
+ * [CryptoWithdrawalProcessor].
  *
  * Stablecoins are 1:1, so the requested token [CryptoWithdrawalRequestDto.amount]
  * is also its USD value. The amount is what leaves the balance; a flat fee comes
@@ -262,11 +263,49 @@ class CryptoWithdrawalService(
         return rejected
     }
 
+    /**
+     * The owner calls back a request nobody has approved or sent: free and at
+     * once, the money straight back to available and the request CANCELLED
+     * (EG-585).
+     *
+     * Read under the row lock, like every other way out of REQUESTED, and before
+     * the balance is touched. Of a cancel and an approve at once, the second
+     * waits for the first and sees what it committed: an approve that came first
+     * leaves nothing to cancel, a cancel that came first leaves nothing to
+     * approve, and a second cancel finds the first one's CANCELLED.
+     *
+     * Somebody else's request is not found rather than forbidden, so an id says
+     * nothing about whose it is. No ledger row, as with a reject: the reserve was
+     * a hold, not a settled move. And no pause of an instruction: a request one
+     * filed is never [cancellable][CryptoWithdrawal.isCancellable], so it never
+     * gets this far.
+     */
     @Transactional
     fun cancel(
         user: User,
         id: Long,
-    ): CryptoWithdrawal = TODO("EG-585")
+    ): CryptoWithdrawal {
+        val withdrawal = loadForUpdate(id)
+
+        if (withdrawal.user.id != user.id) throw ApiException(HttpStatus.NOT_FOUND, "Withdrawal $id not found")
+
+        if (!withdrawal.isCancellable) {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.WITHDRAWAL_NOT_CANCELLABLE,
+                "This withdrawal can no longer be cancelled",
+            )
+        }
+
+        moneyService.releaseWithdrawal(user, withdrawal.totalChargeUsd)
+
+        return cryptoWithdrawalRepository.save(
+            withdrawal.copy(
+                status = CryptoWithdrawalStatus.CANCELLED,
+                cancelledAt = Date(),
+            ),
+        )
+    }
 
     /** The wire form of [row]. */
     fun view(row: CryptoWithdrawal): CryptoWithdrawalDto = views(listOf(row)).single()

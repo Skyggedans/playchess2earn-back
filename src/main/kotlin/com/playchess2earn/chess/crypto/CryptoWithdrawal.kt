@@ -20,7 +20,8 @@ import java.util.Date
 /**
  * A user's request to withdraw to an external address. Funds are held in
  * [UserBalance.pendingAmount] from REQUESTED and only leave the ledger on
- * COMPLETED; REJECTED/FAILED return the hold.
+ * COMPLETED; REJECTED/FAILED return the hold, and so does CANCELLED, the
+ * owner calling it back while [isCancellable].
  *
  * [approvedBy] is the admin id as a scalar (no FK, matching the repo's
  * cross-module id style). [totalChargeUsd] is what is held on the ledger and
@@ -149,7 +150,35 @@ class CryptoWithdrawal(
     /** When an approved identity check released a request that waited for KYC. */
     @Column(name = "kyc_released_at")
     val kycReleasedAt: Date? = null,
-) : AbstractEntity()
+) : AbstractEntity() {
+    /**
+     * Whether the owner may still call this request back and have the money
+     * returned to available. The one rule: the cancel enforces it and the DTO
+     * reports it, so the client never re-derives it. Every clause must hold:
+     *
+     * - waiting for a person or for an identity check (REQUESTED or
+     *   AWAITING_KYC) — nothing has been decided yet;
+     * - [approvedAt] null — only an APPROVED row is ever signed, and every path
+     *   into APPROVED stamps it, so a row that was never approved has never had
+     *   a transaction made for it;
+     * - [resendCount] 0 and [txHash] null — a transaction that died past the
+     *   last resend puts the row back in REQUESTED with its tx fields cleared,
+     *   so the status cannot tell it from a fresh request. The raw transaction
+     *   it signed may still land, and money handed back then would leave twice;
+     * - not [filedByAutoWithdrawal] — owner decision: a request filed by the
+     *   standing instruction or by a self-exclusion payout is never called back
+     *   here. The instruction is switched off in Settings, and a self-exclusion
+     *   keeps draining the balance through its standing instruction, which a
+     *   pause would stop.
+     */
+    val isCancellable: Boolean
+        get() =
+            (status == CryptoWithdrawalStatus.REQUESTED || status == CryptoWithdrawalStatus.AWAITING_KYC) &&
+                approvedAt == null &&
+                resendCount == 0 &&
+                txHash == null &&
+                !filedByAutoWithdrawal
+}
 
 fun CryptoWithdrawal.copy(
     status: CryptoWithdrawalStatus = this.status,
