@@ -10,6 +10,7 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.playchess2earn.chess.sponsor.SponsorRowLockImpl
 import com.playchess2earn.chess.tribunal.TribunalCaseRowLockImpl
 import com.playchess2earn.chess.user.UserRowRefreshImpl
 import com.tngtech.archunit.base.DescribedPredicate
@@ -161,6 +162,37 @@ class GameAggregateWriteBoundaryTest {
         val calls =
             production
                 .get(TribunalCaseRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * Another holder for the same reason as the lobby's: a brand's row has to
+     * be locked before anything that writes one of its campaigns reads the
+     * campaign, and read again even when the persistence context already has
+     * it (EG-605). It may find, lock and refresh, and nothing else.
+     */
+    @Test
+    fun `the sponsor's row lock only finds, locks and refreshes`() {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(SponsorRowLockImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(SponsorRowLockImpl::class.java)
                 .methodCallsFromSelf
                 .filter { it.targetOwner.name == EntityManager::class.java.name }
                 .map { it.name }
