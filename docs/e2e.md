@@ -144,6 +144,8 @@ stack is kept), `down` kills the JVM it started and removes both containers
 | `JAR` | the one `build/libs/playchess2earn-back-*-SNAPSHOT.jar` that is not `-plain` | |
 | `CORS_SUBDOMAINS` | `http://localhost:18090` | where `patrol test --web-port 18090` serves the app |
 | `E2E_CHAIN` | empty | `anvil`: an Ethereum chain of its own and the jar's wallet on it ("A wallet with a live chain" below) |
+| `E2E_MONEY_ENFORCE` | `false` | `true` moves real money (`MONEY_ENFORCE`), for a scenario that stakes it |
+| `E2E_SPONSOR_ENFORCE` | `false` | `true` lets brand money move too (`SPONSOR_ENFORCE`, ANDed with `MONEY_ENFORCE` as in production): a launch holds its fee and missions, a mission pays from that hold — for `e2e-sponsor.sh`'s `missions`, `owner` and `campaign` |
 
 `scripts/e2e-accounts.sh` — two ordinary players through the public API:
 `POST /auth/signup`, the `EMAIL_CONFIRM` token read from the `tokens` table
@@ -221,29 +223,33 @@ scripts/e2e-stack.sh down
 
 ### A brand for the sponsor page (scripts/e2e-sponsor.sh)
 
-`scripts/e2e-sponsor.sh visitor|member` seeds what the client's public brand
-page (`/sponsors/{slug}`) draws, on top of `e2e-accounts.sh`'s players: black
-runs the brand, white won its last event. Through the API, as black: a name on
-the profile (`PUT /user/@me`, the rest of the form sent back as read), messages
+`scripts/e2e-sponsor.sh <role>` seeds what the client's sponsor E2E draws, on
+top of `e2e-accounts.sh`'s players: black runs the brand, white won its last
+event, and the role word says what else white is to the brand and what else the
+brand has going on (EG-612). The roles are `visitor member owner campaign admin
+missions packages`. Any other word, or none, exits 1 with a usage line before
+anything is read or written.
+
+Every role starts from the same base. Through the API, as black: a name on the
+profile (`PUT /user/@me`, the rest of the form sent back as read), messages
 from everyone (`GET`, then `PUT /user/@me/settings` with `messagePolicy:
 EVERYONE`), the brand (`POST /brands`, the derived slug read back), its perk and
 accent (`PUT /brands/{slug}`), three public tournaments with `sponsorId` (`POST
 /tournaments`, two hours out, 60 minutes, 3+2). By SQL what no endpoint does on
 this stack: verifying the brand (before the tournaments — only a VERIFIED brand
 may be named on one), the past event's state, pool and winner, the live event's
-clock and white's avatar. The membership is SQL as well, though `POST
-/brands/{slug}/members` would add it: that also leaves white a "you were added"
-notification. Its id comes from `sponsor_members_seq`, moved past the table
-first and never backwards.
+clock and white's avatar. Team seats are SQL as well, though `POST
+/brands/{slug}/members` would add them: that also leaves white a "you were
+added" notification. Their ids come from `sponsor_members_seq`, moved past the
+table first and never backwards.
 
 | what | state |
 |---|---|
 | brand "Nordwing E2E" | `AVIATION_TRAVEL`, VERIFIED, `sponsor_since` 200 days ago, perk `NW-E2E15` for 30 days, accent `#c9d645`, black OWNER and billing |
 | person | black: `name` "Maja Lindqvist", `acceptsMessages` true |
-| upcoming: "Nordwing Weekly Arena #12" | SCHEDULED, starts in two hours |
+| upcoming: "Nordwing Weekly Arena #12" | SCHEDULED, starts in two hours, in no campaign |
 | past: "Nordwing Weekly Arena #11" | COMPLETED three days ago; `sponsor_amount` 1500.00 — a FREE event's pool *is* its sponsor amount (`TournamentPrizes.poolFor`), and with `SPONSOR_ENFORCE` off the create zeroes it — split 1000/500; white place 1 with `avatar_url`, black place 2 |
 | live: "Nordwing Lunch Blitz" | RUNNING since now, ends in 45 minutes, nobody entered |
-| `member` only | white in `sponsor_members` as FINANCE, not billing, accepted (`GET /brands` as white lists the brand with `myRole: FINANCE`) |
 
 The live event is safe to leave running: the lifecycle tick cancels an
 underfilled tournament only when it would start it (SCHEDULED at its start
@@ -252,12 +258,62 @@ of an empty field, and the start-time check still queued two hours out finds it
 no longer SCHEDULED. After 45 minutes it finishes and drops into the past list
 with no winner.
 
-It ends by reading `GET /sponsors/{slug}` back as a visitor and fails unless the
-brand is verified, the person accepts messages and the three events sit in
-their lists with white as the past one's winner. It runs again on the same
-stack harmlessly: the brand and events are found by name, their SQL state is
-written again (the live clock restarts). Like `e2e-fund.sh` it refuses a
-database with more than ten users. Stdout is `export` lines only, for `eval`:
+On top of the base, each role adds:
+
+| role | what it adds |
+|---|---|
+| `visitor` | nothing: white only visits the page |
+| `member` | white in `sponsor_members` as FINANCE, not billing, accepted (`GET /brands` as white lists the brand with `myRole: FINANCE`) |
+| `packages` | nothing: white has no brand (`GET /brands` as white is `[]`), and the `series` package is checked to be self-serve |
+| `missions` | black funded $2,000; "Nordwing Puzzle Week" opened (no boost, $450 for missions), the past event put in by SQL at no boost (the add endpoint takes only SCHEDULED events, and a FINISH_EVENT mission must name an event of its own campaign, EG-603), three missions bought with no reputation or account-age floor — M1 PUZZLE_STREAK to two days, $5 out of $100; M2 SOLVE_PUZZLE, $2 out of $300; M3 FINISH_EVENT on the past event, $5 out of $50 — and launched. Black holds one PAID claim on M3, by SQL and for display only (no money moves), so the past event's payout line has something to say. White's puzzle day is cleared and two puzzles pinned for it (below); its first place on the past event, settled and now a campaign event, is what offers it the media consents |
+| `owner` | white an OWNER, black still the billing one; black funded $1,000; "Nordwing Autumn Cup" (one SOLVE_PUZZLE, $1 out of $100) launched, holding $110 of black's ($100 for missions and the 10 % fee); the draft "Nordwing Quiz Drive" ($500 of boosts) with a BRAND_QUIZ mission bought with no reward and no budget, as the cabinet sends it (EG-615), its five codes `NW-QUIZ-E2E-01`…`05` pasted and a two-question quiz submitted, so the draft reads `QUIZ_NOT_REVIEWED` |
+| `campaign` | white an OWNER, black still the billing one, funded $5,000; the draft "Nordwing Series E2E" on the `series` package, $1,000 of boosts and $400 for one SOLVE_PUZZLE mission ($2 out of $400) — under the package's $2,500 floor on purpose (`BELOW_PACKAGE_MINIMUM`); "Nordwing Juniors Open", created through `POST /tournaments` with `youth: true` and SCHEDULED three hours out, which that money mission keeps out of the campaign (`YOUTH_MONEY_MISSION`) |
+| `admin` | white an ADMIN (a `user_roles` row; roles are read from the database on every request) and an ANALYST of the brand; black's second brand "Skyline E2E" (TECH) registered and submitted for review; "Nordwing Quiz Drive" as for `owner` |
+
+**Money on the stack.** `missions`, `owner` and `campaign` launch a campaign,
+and a launch holds money only when the stack enforces both kinds: boot it with
+`E2E_MONEY_ENFORCE=true E2E_SPONSOR_ENFORCE=true`. `scripts/e2e-stack.sh` passes
+`E2E_SPONSOR_ENFORCE` (default `false`) through as `SPONSOR_ENFORCE`, which the
+server ANDs with `MONEY_ENFORCE` as in production. With either off a launch
+holds nothing, and the seed reads gate 5 back and fails, naming both flags. The
+other four roles run with both off.
+
+**Who pays.** A launch holds the billing member's balance whoever presses it,
+and the brand page's person is whoever bills. So black stays billing in every
+role, and `campaign` funds black although its test launches as white: a test
+that watches a launch take money reads black's balance, not white's.
+
+**The puzzles (`missions`).** White's `puzzle_stats` row is deleted (no streak,
+nothing solved today), its puzzle rating set to 2390, and the two lowest seed
+mate-in-ones it never attempted moved to 2390 too. `/puzzles/free` draws from
+±200 around the player's rating, capped at 2400, above the whole seed bank, so
+those two are all it can serve; the seed asserts exactly two enabled, never
+attempted puzzles sit in [2190, 2400]. That band is `PuzzleProperties`'
+defaults (`ratingBand` 200, `maxRating` 2400): if they change, the seed must
+follow. Once both have been served, `/puzzles/free` answers white 503 on that
+stack, so a test solves exactly the one it is served. A re-run after a solve
+pins the next two along. Over HTTP, as white: `POST /puzzles/free` →
+`{id, current: {ordinal, fen, ply, …}}`; pick the pair whose FEN equals
+`current.fen`; `POST /puzzles/sessions/{id}/move` with `{"ordinal": 0, "ply":
+0, "uci": "<uci>"}` → `{correct: true, solved: true, …}`. That first solve of
+the day takes M1 to 1/2 and gives M2 a claim to collect, after which the card's
+meter reads `E2E_SPONSOR_FUND_LEFT` / `E2E_SPONSOR_FUND_TOTAL`. (Until EG-614
+no free solve counted for SOLVE_PUZZLE: the day's-first flag was read after the
+stats row's save had already overwritten it.)
+
+Every role reads its seed back over the API — as a visitor, as black or as
+white, whoever the test will be — and fails loudly on anything amiss; the base
+ends by reading `GET /sponsors/{slug}` as a visitor and fails unless the brand
+is verified, the person accepts messages and the three events sit in their
+lists with white as the past one's winner. It runs again on the same stack
+harmlessly, a role at a time, and prints the same exports: brands, events,
+campaigns and missions are found by name and reused, a launched campaign is not
+launched again, balances are topped up to their figure rather than added to,
+and the SQL state is written again (the live clock restarts). Like
+`e2e-fund.sh` it refuses a database with more than ten users. Stdout is
+`export` lines only, for `eval`. The front's `tool/e2e_web.sh` takes the role
+from the test file's `// e2e-needs: sponsor <role>` line and forwards every
+output as a `--dart-define`. Every role prints:
 
 | variable | value |
 |---|---|
@@ -266,12 +322,33 @@ database with more than ten users. Stdout is `export` lines only, for `eval`:
 | `E2E_SPONSOR_PERSON_NAME` | `Maja Lindqvist` |
 | `E2E_SPONSOR_PERK` | `NW-E2E15` |
 | `E2E_SPONSOR_UPCOMING` / `E2E_SPONSOR_PAST` / `E2E_SPONSOR_LIVE` | the three events' names |
+| `E2E_SPONSOR_UPCOMING_ID` / `E2E_SPONSOR_PAST_ID` / `E2E_SPONSOR_LIVE_ID` | their tournament ids |
 | `E2E_SPONSOR_WINNER_AVATAR` | white's avatar URL |
+
+And by role (`visitor`, `member` and `packages` print nothing more):
+
+| role | variable | value |
+|---|---|---|
+| `missions` | `E2E_SPONSOR_CAMPAIGN` / `E2E_SPONSOR_CAMPAIGN_ID` | `Nordwing Puzzle Week` / its id |
+| | `E2E_SPONSOR_PUZZLE_A_FEN` / `E2E_SPONSOR_PUZZLE_A_UCI`, `E2E_SPONSOR_PUZZLE_B_FEN` / `E2E_SPONSOR_PUZZLE_B_UCI` | the two pinned puzzles: what `current.fen` reads, and the mating move |
+| | `E2E_SPONSOR_REWARD` | `2`, M2's reward |
+| | `E2E_SPONSOR_FUND_LEFT` / `E2E_SPONSOR_FUND_TOTAL` | `398` / `400`: what white's mission card meter reads once M2 is collected. It sums each mission on the live event's card once — M1's fund untouched by a streak still short of its bar, M2's less one reward — out of both budgets; M3 sits on the past event's card |
+| | `E2E_SPONSOR_PAST_PAID` | `5`, the past event's paid total |
+| `owner` | `E2E_SPONSOR_LAUNCHED` | `Nordwing Autumn Cup` |
+| | `E2E_SPONSOR_LAUNCH_RESERVE` | `110.00`, what the launch held, as the brand's statement has it (the `CAMPAIGN_RESERVED` row) |
+| | `E2E_SPONSOR_QUIZ_CAMPAIGN` / `E2E_SPONSOR_QUIZ_CAMPAIGN_ID` | `Nordwing Quiz Drive` / its id |
+| `campaign` | `E2E_SPONSOR_CAMPAIGN` / `E2E_SPONSOR_CAMPAIGN_ID` | `Nordwing Series E2E` / its id |
+| | `E2E_SPONSOR_YOUTH_EVENT` | `Nordwing Juniors Open` |
+| | `E2E_SPONSOR_SERIES_MIN` | `2500`, the `series` package's floor as `GET /sponsors/packages` has it |
+| `admin` | `E2E_SPONSOR_PENDING_BRAND` / `E2E_SPONSOR_PENDING_SLUG` | `Skyline E2E` / `skyline-e2e` |
+| | `E2E_SPONSOR_QUIZ_CAMPAIGN_ID` | Quiz Drive's id |
+| | `E2E_SPONSOR_QUIZ_TITLE` | `Know your Nordwing routes` — with no comma on purpose: a comma inside a `--dart-define` value splits it |
 
 | variable | default | |
 |---|---|---|
 | `E2E_BLACK`, `E2E_WHITE_NICKNAME`, `E2E_BLACK_NICKNAME` | — (required) | from `e2e-accounts.sh` |
-| `HTTP_URL` / `PSQL` | as for `e2e-accounts.sh` | |
+| `E2E_WHITE` | — (required by every role but `visitor` and `member`) | from `e2e-accounts.sh` |
+| `HTTP_URL` / `PSQL` | as for `e2e-accounts.sh` | `e2e-fund.sh`, which the funding goes through, gets the same `PSQL` |
 | `E2E_SPONSOR_WINNER_AVATAR` | `https://avatars.e2e.invalid/winner.png` | a host that never resolves: the client's fallback shows, the same on every run, with no network |
 
 The wire mapper leaves nulls out, so a past row nobody won has no
@@ -279,9 +356,9 @@ The wire mapper leaves nulls out, so a past row nobody won has no
 `avatarUrl`.
 
 ```bash
-scripts/e2e-stack.sh up
+E2E_MONEY_ENFORCE=true E2E_SPONSOR_ENFORCE=true scripts/e2e-stack.sh up   # both only for missions, owner and campaign
 eval "$(scripts/e2e-accounts.sh)"
-eval "$(scripts/e2e-sponsor.sh visitor)"    # or member
+eval "$(scripts/e2e-sponsor.sh owner)"    # or any other role
 curl -s "http://localhost:18080/sponsors/$E2E_SPONSOR_SLUG" | jq .
 scripts/e2e-stack.sh down
 ```
