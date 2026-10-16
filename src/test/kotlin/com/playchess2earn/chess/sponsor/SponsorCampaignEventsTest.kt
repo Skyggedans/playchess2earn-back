@@ -507,6 +507,18 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `adding and taking out events answer with the detail read, the five checks included`() {
+        val open = event("open")
+        val draft = campaign()
+
+        val attached = service.attach(SLUG, owner.id!!, draft, listOf(open.id))
+        val detached = service.detach(SLUG, owner.id!!, draft, open.id)
+
+        assertThat(attached.checks.map { it.gate }).containsExactly(1, 2, 3, 4, 5)
+        assertThat(detached.checks.map { it.gate }).containsExactly(1, 2, 3, 4, 5)
+    }
+
+    @Test
     fun `a launched campaign keeps its events`() {
         val open = event("open")
         val live = campaign(status = SponsorCampaignStatus.LIVE)

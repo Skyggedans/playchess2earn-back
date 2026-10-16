@@ -350,6 +350,17 @@ class SponsorCampaignChecksTest {
     }
 
     @Test
+    fun `a draft cancelled before it was ever launched held nothing, so gate 5 reads it by the draft rules`() {
+        // Only a launch funds a campaign; "held since launch" would be untrue
+        // of one that never had one.
+        val id = draft()
+
+        service.cancel("nordwing", owner.id!!, id)
+
+        assertThat(gate(id, 5)).isEqualTo(CampaignCheckDto(gate = 5, status = "PASS", code = "ESCROW_COVERED"))
+    }
+
+    @Test
     fun `the checks travel on the detail read only`() {
         // The list would need a balance per campaign; the writes answer with
         // the row they wrote, and the page reads the detail after them.
