@@ -196,6 +196,8 @@ class SponsorMapper {
         startsAt = row.startsAt.toEpochMilli(),
         endsAt = row.endsAt.toEpochMilli(),
         status = row.status.name,
+        youth = row.youth,
+        eventClass = row.eventClass.name,
         players = row.entrants,
         pool = row.pool,
         sponsorBoost = row.sponsorBoost,

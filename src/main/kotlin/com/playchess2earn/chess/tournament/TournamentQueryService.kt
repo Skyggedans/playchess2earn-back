@@ -559,9 +559,8 @@ class TournamentQueryService(
                 startsAt = tournament.startsAt,
                 endsAt = tournament.endsAt,
                 status = tournament.status,
-                // Compile stubs for the RED tests of EG-602.
-                youth = false,
-                eventClass = EventClass.CASUAL,
+                youth = tournament.youth,
+                eventClass = tournament.eventClass,
                 entrants = count,
                 pool = TournamentPrizes.poolFor(tournament, count),
                 sponsorBoost = tournament.sponsorAmount,

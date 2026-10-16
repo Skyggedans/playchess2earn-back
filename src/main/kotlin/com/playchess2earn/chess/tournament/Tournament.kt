@@ -243,9 +243,20 @@ class Tournament(
     val sponsorAmounts: List<BigDecimal>
         get() = parseAmounts(sponsorSplit)
 
-    /** Compile stub for the RED tests of EG-602; the derivation lands with the feature. */
+    /**
+     * What kind of event this is to a sponsor: [youth] first, then [rated].
+     *
+     * Derived, never stored, so it can never disagree with the two columns it
+     * is read from. Youth wins because its limits are the ones a brand must
+     * not slip past just because the games also count for rating.
+     */
     val eventClass: EventClass
-        get() = TODO("EG-602")
+        get() =
+            when {
+                youth -> EventClass.YOUTH
+                rated -> EventClass.RATED
+                else -> EventClass.CASUAL
+            }
 
     /** Whether a player joining now would still be admitted by the clock. */
     fun acceptsEntriesAt(now: Instant): Boolean {
@@ -329,6 +340,7 @@ fun Tournament.copy(
         allowVoice = this.allowVoice,
         recordingMode = this.recordingMode,
         rated = this.rated,
+        youth = this.youth,
         prizeModel = prizeModel,
         entryFee = entryFee,
         rakeBps = rakeBps,

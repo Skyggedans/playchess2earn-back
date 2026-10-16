@@ -68,6 +68,10 @@ data class SponsorTournamentRowDto(
     /** Epoch millis, like [startsAt]: a live row counts down to it, a past one ended then. */
     @param:JsonProperty("endsAt") val endsAt: Long,
     @param:JsonProperty("status") val status: String,
+    /** An event for junior players (EG-602). */
+    @param:JsonProperty("youth") val youth: Boolean,
+    /** `CASUAL`, `RATED` or `YOUTH`, a name like [status]: youth first, then rated. */
+    @param:JsonProperty("eventClass") val eventClass: String,
     @param:JsonProperty("players") val players: Long,
     @param:JsonProperty("pool") val pool: BigDecimal,
     @param:JsonProperty("sponsorBoost") val sponsorBoost: BigDecimal,

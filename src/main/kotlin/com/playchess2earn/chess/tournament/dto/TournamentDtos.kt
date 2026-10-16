@@ -4,6 +4,7 @@ import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.tournament.EventClass
 import com.playchess2earn.chess.tournament.TournamentPrizeModel
 import com.playchess2earn.chess.tournament.TournamentRecordingMode
 import com.playchess2earn.chess.tournament.TournamentRequirementKey
@@ -52,6 +53,10 @@ data class TournamentCardDto(
     val minReputation: Int,
     val recordingMode: TournamentRecordingMode,
     val rated: Boolean,
+    /** An event for junior players (EG-602). */
+    val youth: Boolean,
+    /** [youth] and [rated] read as one chip: YOUTH, else RATED, else CASUAL. */
+    val eventClass: EventClass,
     val sponsorName: String?,
     val sponsorAccent: String?,
     /** Set only for a registered brand, so the row can link to its page. */
@@ -202,6 +207,10 @@ data class TournamentDetailDto(
     val minPlayers: Int,
     val boardsLive: Long,
     val rated: Boolean,
+    /** An event for junior players (EG-602). */
+    val youth: Boolean,
+    /** [youth] and [rated] read as one chip: YOUTH, else RATED, else CASUAL. */
+    val eventClass: EventClass,
     val allowVoice: Boolean,
     val recordingMode: TournamentRecordingMode,
     val clubOnly: Boolean,

@@ -113,6 +113,7 @@ class TournamentService(
                     ratingMax = dto.ratingMax,
                     allowVoice = dto.allowVoice,
                     recordingMode = dto.recordingMode,
+                    youth = dto.youth,
                     prizeModel = prizeModel,
                     entryFee = if (prizeModel.chargesEntry) dto.entryFee else BigDecimal.ZERO,
                     rakeBps = if (prizeModel.chargesEntry) properties.defaultRakeBps else 0,
