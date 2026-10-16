@@ -110,6 +110,8 @@ class FakeSponsorMemberRepository(
 
         return stored
     }
+
+    override fun <S : SponsorMember> saveAndFlush(entity: S): S = save(entity)
 }
 
 class FakeSponsorAuditEventRepository :

@@ -417,9 +417,12 @@ class SponsorService(
 
         // Clear first, then set: the partial unique index would refuse a second
         // billing row, and clearing after setting would leave a window with two.
+        // The clear is flushed on the spot: Hibernate would otherwise write both
+        // UPDATEs at commit in row order, and when the target's row comes first
+        // the index sees two billing rows for an instant (EG-617).
         sponsorMemberRepository.findBySponsorIdAndIsBillingTrue(sponsorId)
             ?.takeIf { it.id != target.id }
-            ?.let { sponsorMemberRepository.save(it.copy(isBilling = false)) }
+            ?.let { sponsorMemberRepository.saveAndFlush(it.copy(isBilling = false)) }
 
         sponsorMemberRepository.save(target.copy(isBilling = true))
 
