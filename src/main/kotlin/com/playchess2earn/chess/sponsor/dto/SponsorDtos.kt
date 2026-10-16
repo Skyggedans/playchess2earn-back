@@ -201,7 +201,12 @@ data class BrandDto(
     @param:JsonProperty("about") val about: String?,
     @param:JsonProperty("category") val category: String,
     @param:JsonProperty("categoryLabel") val categoryLabel: String,
-    /** ALLOWED / RESTRICTED / BLOCKED — the one compliance gate that ships. */
+    /**
+     * ALLOWED / RESTRICTED / BLOCKED: compliance gate 1, the category. Gates
+     * 2 (event class) and 3 (play integrity) ship too, gate 4 (winners' media
+     * consent) ships with EG-604, and gate 5 is the escrow path itself. Only an
+     * ALLOWED brand may sponsor a youth event.
+     */
     @param:JsonProperty("categoryPolicy") val categoryPolicy: String,
     @param:JsonProperty("status") val status: String,
     @param:JsonProperty("logoUrl") val logoUrl: String?,

@@ -530,8 +530,7 @@ class TournamentService(
     ): SponsorFunding? {
         val sponsorId = dto.sponsorId ?: return null
 
-        // TODO(EG-602): the stub never asks about a youth event.
-        return when (val result = sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!, youth = false)) {
+        return when (val result = sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!, dto.youth)) {
             is SponsorFundingResult.Funded -> result.funding
             is SponsorFundingResult.Refused ->
                 throw when (result.reason) {
@@ -556,9 +555,19 @@ class TournamentService(
                             "That campaign is not running",
                         )
 
-                    SponsorFundingRefusal.YOUTH_CATEGORY,
-                    SponsorFundingRefusal.YOUTH_MONEY_MISSION,
-                    -> TODO("EG-602: the youth refusals have no code yet")
+                    SponsorFundingRefusal.YOUTH_CATEGORY ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_YOUTH_CATEGORY,
+                            "That brand cannot sponsor a youth event: its category is not carried for all ages",
+                        )
+
+                    SponsorFundingRefusal.YOUTH_MONEY_MISSION ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION,
+                            "That campaign pays money missions, so it cannot take a youth event",
+                        )
                 }
         }
     }

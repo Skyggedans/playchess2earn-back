@@ -531,8 +531,21 @@ class TournamentQueryService(
         return toRows(found.sortedByDescending { it.startsAt })
     }
 
-    /** Whether any of [ids] is a youth event. TODO(EG-602): the stub finds none. */
-    fun anyYouth(ids: Collection<String>): Boolean = false
+    /**
+     * Whether any of [ids] is a youth event (EG-602).
+     *
+     * Exposed for `sponsor`, whose gate 2 keeps money missions off a campaign
+     * that holds one. It is the same root-package direct call as [rowsByIds],
+     * and unfiltered by visibility for the same reason: the ids come from a
+     * campaign's own rows.
+     *
+     * Unlike [rowsByIds], it is not capped. A youth event past the cap would
+     * let a money mission onto it, so every id is asked about, a bounded list
+     * at a time, with one `exists` per list and no rows loaded. No ids means
+     * no query.
+     */
+    fun anyYouth(ids: Collection<String>): Boolean =
+        ids.distinct().chunked(SPONSOR_ROW_LIMIT).any { tournamentRepository.existsByIdInAndYouthTrue(it) }
 
     /**
      * Three queries, not N+1: the events are already in hand, and this adds

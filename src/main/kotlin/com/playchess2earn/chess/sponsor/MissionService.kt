@@ -4,7 +4,9 @@ import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
 import com.playchess2earn.chess.sponsor.dto.MissionPayoutSummaryDto
 import com.playchess2earn.chess.sponsor.dto.MissionPushDto
@@ -271,6 +273,16 @@ class MissionService(
 
         if (template.isEventScoped && dto.tournamentId.isNullOrBlank()) {
             throw ApiException(HttpStatus.BAD_REQUEST, "That mission belongs to one event; name it")
+        }
+
+        // Gate 2 (EG-602): a youth event runs no money mission. Refused before
+        // the budget is set aside, so there is nothing to give back.
+        if (template.rewardType == MissionRewardType.CASH && gates.cashMissionRefusal(campaign.id!!) != null) {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION,
+                "This campaign has a youth event, so it cannot pay money missions",
+            )
         }
 
         // A code mission's ceiling is its pool, not the campaign's money: it

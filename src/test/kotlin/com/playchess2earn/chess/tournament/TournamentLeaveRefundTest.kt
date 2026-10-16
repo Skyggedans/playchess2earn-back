@@ -80,7 +80,12 @@ class TournamentLeaveRefundTest {
             mock(TournamentGuard::class.java),
             mock(TournamentSettlementService::class.java),
             object : SponsorPort {
-                override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean) =
+                override fun resolveFunding(
+                    sponsorId: Long,
+                    campaignId: Long?,
+                    actorUserId: Long,
+                    youth: Boolean,
+                ) =
                     SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED)
 
                 override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal) = false

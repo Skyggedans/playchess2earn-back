@@ -456,6 +456,10 @@ class SponsorCampaignService(
 
         if (floor != null && promised < floor) add(SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM)
 
+        // Gate 2 (EG-602). Asked before the billing lookup, which ends the
+        // list early when nobody is billed.
+        if (gates.youthMoneyClash(campaign.id!!)) add(SponsorCampaignBlocker.YOUTH_MONEY_MISSION)
+
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
 
         if (billing == null) {

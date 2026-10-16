@@ -59,7 +59,12 @@ class TournamentServiceTest {
 
     private val sponsorPort =
         object : SponsorPort {
-            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult =
+            override fun resolveFunding(
+                sponsorId: Long,
+                campaignId: Long?,
+                actorUserId: Long,
+                youth: Boolean,
+            ): SponsorFundingResult =
                 funding
                     .also { askedYouth = youth }
                     ?.takeIf { it.sponsorId == sponsorId && it.campaignId == campaignId }

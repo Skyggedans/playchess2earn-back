@@ -35,7 +35,12 @@ class SponsorTournamentAdapter(
     override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean =
         campaignService.attachEvent(campaignId, tournamentId, boost)
 
-    override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult {
+    override fun resolveFunding(
+        sponsorId: Long,
+        campaignId: Long?,
+        actorUserId: Long,
+        youth: Boolean,
+    ): SponsorFundingResult {
         // The first three refusals all read as NOT_ALLOWED on purpose. A brand
         // that does not exist, one that is not verified and one the caller has
         // the wrong role on must be indistinguishable from outside — see
@@ -67,6 +72,14 @@ class SponsorTournamentAdapter(
             campaignService.remainingBudget(sponsorId, it) ?: return Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE)
         }
 
+        // Gate 2 (EG-602), asked last on purpose. Only somebody who may spend
+        // for the brand hears about its category, so a stranger asking for a
+        // youth event still gets NOT_ALLOWED. A campaign's missions are read
+        // only once the campaign is known to be this brand's and running.
+        if (youth) {
+            gates.youthRefusal(sponsor, campaignId)?.let { return Refused(it.asFundingRefusal()) }
+        }
+
         return Funded(
             SponsorFunding(
                 sponsorId = sponsorId,
@@ -86,3 +99,10 @@ class SponsorTournamentAdapter(
         )
     }
 }
+
+/** The tournament create path's name for a gate 2 refusal; the two enums share their names. */
+private fun SponsorGateRefusal.asFundingRefusal(): SponsorFundingRefusal =
+    when (this) {
+        SponsorGateRefusal.YOUTH_CATEGORY -> SponsorFundingRefusal.YOUTH_CATEGORY
+        SponsorGateRefusal.YOUTH_MONEY_MISSION -> SponsorFundingRefusal.YOUTH_MONEY_MISSION
+    }

@@ -30,7 +30,12 @@ interface SponsorPort {
      * takes only a brand carried for all ages, and no campaign that pays money
      * missions.
      */
-    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult
+    fun resolveFunding(
+        sponsorId: Long,
+        campaignId: Long?,
+        actorUserId: Long,
+        youth: Boolean,
+    ): SponsorFundingResult
 
     /**
      * Books [tournamentId] against a campaign and raises what it has committed.
