@@ -276,6 +276,15 @@ class MissionService(
             throw ApiException(HttpStatus.BAD_REQUEST, "That mission belongs to one event; name it")
         }
 
+        // The event has to be one this campaign holds (EG-603). Any id used to
+        // pass, so a brand could pin a mission to another organiser's event,
+        // or to one of its own that no campaign reports on.
+        val tournamentId = dto.tournamentId?.takeIf { template.isEventScoped }
+
+        if (tournamentId != null && campaignEventRepository.findByTournamentId(tournamentId)?.campaign?.id != campaign.id) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "That event is not in this campaign")
+        }
+
         // Gate 2 (EG-602): a youth event runs no money mission. Refused before
         // the budget is set aside, so there is nothing to give back.
         if (template.rewardType == MissionRewardType.CASH && gates.cashMissionRefusal(campaign.id!!) != null) {
@@ -317,7 +326,7 @@ class MissionService(
         val saved = missionRepository.save(
             SponsorMission(
                 campaign = campaign,
-                tournamentId = dto.tournamentId?.takeIf { template.isEventScoped },
+                tournamentId = tournamentId,
                 template = template,
                 status = SponsorMissionStatus.DRAFT,
                 rewardType = template.rewardType,
