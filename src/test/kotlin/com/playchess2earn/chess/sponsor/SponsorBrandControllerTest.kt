@@ -258,6 +258,7 @@ class SponsorBrandControllerTest {
                     post("/brands/$SLUG/campaigns/12/events")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""{"tournamentIds":["a1","b2"]}""")
+                        .accept(MediaType.APPLICATION_JSON)
                         .signedInAs("USER"),
                 ).andExpect(status().isOk)
                 .andReturn()
@@ -304,7 +305,7 @@ class SponsorBrandControllerTest {
 
         val body =
             mvc
-                .perform(delete("/brands/$SLUG/campaigns/12/events/a1").signedInAs("USER"))
+                .perform(delete("/brands/$SLUG/campaigns/12/events/a1").accept(MediaType.APPLICATION_JSON).signedInAs("USER"))
                 .andExpect(status().isOk)
                 .andReturn()
                 .response.contentAsString

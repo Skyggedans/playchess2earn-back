@@ -3,8 +3,10 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.BrandDto
 import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
+import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventsAttachDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
@@ -57,6 +59,7 @@ class SponsorBrandController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
     private val sponsorCampaignService: SponsorCampaignService,
+    private val campaignEventService: SponsorCampaignEventService,
     private val missionService: MissionService,
     private val missionCatalog: MissionCatalog,
     private val quizService: SponsorQuizService,
@@ -194,6 +197,30 @@ class SponsorBrandController(
         @PathVariable slug: String,
         @PathVariable campaignId: Long,
     ): SponsorCampaignDto = sponsorCampaignService.cancel(slug, authentication.userId(), campaignId)
+
+    /** The brand's upcoming events in no campaign yet, and why [campaignId] cannot take one (EG-605). */
+    @GetMapping("/{slug}/events/available")
+    fun availableEvents(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @RequestParam campaignId: Long,
+    ): List<SponsorAvailableEventDto> = campaignEventService.available(slug, authentication.userId(), campaignId)
+
+    @PostMapping("/{slug}/campaigns/{campaignId}/events")
+    fun attachEvents(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+        @Valid @RequestBody dto: SponsorCampaignEventsAttachDto,
+    ): SponsorCampaignDto = campaignEventService.attach(slug, authentication.userId(), campaignId, dto.tournamentIds)
+
+    @DeleteMapping("/{slug}/campaigns/{campaignId}/events/{tournamentId}")
+    fun detachEvent(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @PathVariable campaignId: Long,
+        @PathVariable tournamentId: String,
+    ): SponsorCampaignDto = campaignEventService.detach(slug, authentication.userId(), campaignId, tournamentId)
 
     @GetMapping("/mission-templates")
     fun missionTemplates(): List<SponsorMissionTemplateDto> = missionCatalog.templates()

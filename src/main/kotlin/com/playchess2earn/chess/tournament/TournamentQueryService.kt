@@ -531,8 +531,25 @@ class TournamentQueryService(
         return toRows(found.sortedByDescending { it.startsAt })
     }
 
-    /** Stub for the RED tests of EG-605; implemented in the feat commit. */
-    fun scheduledRowsForSponsor(sponsorId: Long): List<SponsorTournamentRow> = TODO("EG-605")
+    /**
+     * A brand's events that have not started yet, the soonest first: what its
+     * campaign builder offers to add to a campaign (EG-605).
+     *
+     * Exposed for `sponsor` as the same root-package direct call as
+     * [rowsByIds], and unfiltered by visibility for the same reason: these are
+     * the brand's own events, read for the brand. `sponsor` takes out the ones
+     * a campaign already holds; this module does not know campaigns.
+     *
+     * Bounded like its siblings, at the soonest [SPONSOR_ROW_LIMIT].
+     */
+    fun scheduledRowsForSponsor(sponsorId: Long): List<SponsorTournamentRow> =
+        toRows(
+            tournamentRepository.findAllBySponsorIdAndStatusOrderByStartsAtAscIdAsc(
+                sponsorId,
+                TournamentStatus.SCHEDULED,
+                PageRequest.of(0, SPONSOR_ROW_LIMIT),
+            ),
+        )
 
     /**
      * Whether any of [ids] is a youth event (EG-602).

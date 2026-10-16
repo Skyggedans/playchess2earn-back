@@ -65,18 +65,26 @@ class SponsorSettlementListener(
         )
 
         campaignEvent?.let { attached ->
-            campaignEventRepository.save(
-                attached.copy(paidAmount = event.boostPaid, refundedAmount = event.boostRefunded),
-            )
-
             val campaign = attached.campaign
 
-            campaignRepository.save(
-                campaign.copy(
-                    spentBoost = campaign.spentBoost.add(event.boostPaid),
-                    refundedBoost = campaign.refundedBoost.add(event.boostRefunded),
-                ),
-            )
+            // Only what the campaign put in is the campaign's to book. An event
+            // the brand added from the campaign builder is in it at no boost
+            // (EG-605), and its own money settles as it always did: booked here,
+            // paid + refunded would pass the zero the campaign promised,
+            // `ck_sponsor_campaign_events_settled` would refuse the row, the
+            // receipt would roll back with it, and the event would dead-letter.
+            if (attached.boost.signum() > 0) {
+                campaignEventRepository.save(
+                    attached.copy(paidAmount = event.boostPaid, refundedAmount = event.boostRefunded),
+                )
+
+                campaignRepository.save(
+                    campaign.copy(
+                        spentBoost = campaign.spentBoost.add(event.boostPaid),
+                        refundedBoost = campaign.refundedBoost.add(event.boostRefunded),
+                    ),
+                )
+            }
 
             // Nobody decides a campaign is over; the last receipt does. Called
             // after the receipt is saved, because "settled" is read from the

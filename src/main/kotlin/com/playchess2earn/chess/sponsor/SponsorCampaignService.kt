@@ -9,6 +9,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
+import com.playchess2earn.chess.tournament.SponsorTournamentRow
 import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -32,7 +33,8 @@ import java.util.Date
  * ### The states, and what escrow does at each
  *
  * - **DRAFT** — a name and a budget. Nothing is held; both are editable, and
- *   the campaign can be deleted by cancelling it.
+ *   the campaign can be deleted by cancelling it. It may hold the brand's own
+ *   upcoming events, added at no boost ([SponsorCampaignEventService]).
  * - **LIVE** — the platform's fee on the budget is escrowed against the billing
  *   member under [MoneyService.REF_SPONSORSHIP]. Events may be attached while
  *   budget remains: each one escrows its own boost at create, under the
@@ -101,15 +103,14 @@ class SponsorCampaignService(
         val access = guard.require(slug, userId, SponsorCapability.VIEW)
         val campaign = require(access.sponsor.id!!, campaignId)
         val events = campaignEventRepository.findAllByCampaignId(campaignId)
-        val settled = settledIds(events)
-        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
 
         // Asked once for the whole list rather than per event, and unfiltered by
         // visibility: see `TournamentQueryService.rowsByIds`. The guard above is
-        // what makes that safe.
-        val rows = tournamentQueryService
-            .rowsByIds(events.map { it.tournamentId })
-            .associate { it.id to mapper.toRowDto(it) }
+        // what makes that safe. The same rows tell which events have settled.
+        val found = tournamentQueryService.rowsByIds(events.map { it.tournamentId })
+        val settled = settledIds(events, found)
+        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
+        val rows = found.associate { it.id to mapper.toRowDto(it) }
 
         return toDto(
             campaign = campaign,
@@ -419,18 +420,38 @@ class SponsorCampaignService(
     private fun floorOf(campaign: SponsorCampaign): BigDecimal? = properties.packageOf(campaign.packageId)?.minBudget
 
     /**
-     * Which of these events have settled — one query, not one per event.
+     * Which of these events have settled — one query for the receipts, and at
+     * most one read of the tournaments, not one per event.
      *
      * An event is settled when its receipt exists, not when its amounts look
      * finished. A boost that nobody won settles with paid and refunded both
      * zero, which is indistinguishable from an event that has not run yet, and
      * `SponsorSettlement` is the row that already answers this question for the
      * listener's idempotency guard.
+     *
+     * Or when it ended, completed or cancelled, with no sponsor money on it
+     * (EG-605). Such an event never gets a receipt: the tournament publishes
+     * none below a positive amount, and with brand money off every brand event
+     * is one. Read off the receipts alone, a campaign holding one could never
+     * close. Only the events without a receipt are asked about, through
+     * [rows] when the caller has already read them, else in one `rowsByIds`.
      */
-    private fun settledIds(events: List<SponsorCampaignEvent>): Set<String> {
+    private fun settledIds(
+        events: List<SponsorCampaignEvent>,
+        rows: List<SponsorTournamentRow>? = null,
+    ): Set<String> {
         if (events.isEmpty()) return emptySet()
 
-        return settlementRepository.settledTournamentIds(events.map { it.tournamentId }).toSet()
+        val receipts = settlementRepository.settledTournamentIds(events.map { it.tournamentId }).toSet()
+        val waiting = events.map { it.tournamentId }.filterNot { receipts.contains(it) }.toSet()
+
+        if (waiting.isEmpty()) return receipts
+
+        val endedWithNoMoney = (rows ?: tournamentQueryService.rowsByIds(waiting))
+            .filter { waiting.contains(it.id) && it.status.isTerminal && it.sponsorBoost.signum() == 0 }
+            .map { it.id }
+
+        return receipts + endedWithNoMoney
     }
 
     /**

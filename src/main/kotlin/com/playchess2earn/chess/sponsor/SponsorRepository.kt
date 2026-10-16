@@ -4,7 +4,9 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 
-interface SponsorRepository : JpaRepository<Sponsor, Long> {
+interface SponsorRepository :
+    JpaRepository<Sponsor, Long>,
+    SponsorRowLock {
     fun findBySlug(slug: String): Sponsor?
 
     fun existsBySlug(slug: String): Boolean
