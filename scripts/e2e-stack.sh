@@ -27,6 +27,11 @@
 #   PG_IMAGE, REDIS_IMAGE  default the mirror.gcr.io copies of postgres:18-alpine, redis:8-alpine
 #   E2E_MONEY_ENFORCE  true moves real money (MONEY_ENFORCE) — for a scenario that
 #                   stakes it, like scripts/e2e-staked-series.sh; default false
+#   E2E_SPONSOR_ENFORCE  true lets brand money move too (SPONSOR_ENFORCE), ANDed
+#                   with E2E_MONEY_ENFORCE as in production: a campaign launch
+#                   holds its fee and missions, a mission pays from that hold —
+#                   for scripts/e2e-sponsor.sh's missions, owner and campaign
+#                   roles; default false
 #   E2E_FIRST_MOVE_TIMEOUT  each side's time for its first move
 #                   (GAME_FIRST_MOVE_TIMEOUT), default PT30S as in production; the
 #                   CI job boots with PT5S for e2e/rematch.js's third round
@@ -354,6 +359,7 @@ boot_jar() {
             CORS_SUBDOMAINS="$CORS" \
             MANAGEMENT_ENDPOINTS=health,info \
             MONEY_ENFORCE="${E2E_MONEY_ENFORCE:-false}" \
+            SPONSOR_ENFORCE="${E2E_SPONSOR_ENFORCE:-false}" \
             GAME_FIRST_MOVE_TIMEOUT="${E2E_FIRST_MOVE_TIMEOUT:-PT30S}" \
             "${chain_env[@]}" \
             "$java" -jar "$jar" > "$LOG_FILE" 2>&1 < /dev/null
