@@ -85,9 +85,9 @@ class GameAggregateWriteBoundaryTest {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
         // classes, inlined lambdas) are part of it and stay allowed. So are the
-        // lobby's, the tribunal case's and the withdrawal's row locks and the
-        // users row re-read, which only read through it — see the next four
-        // tests.
+        // lobby's, the tribunal case's, the brand's and the withdrawal's row
+        // locks and the users row re-read, which only read through it — see
+        // the next five tests.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
@@ -97,6 +97,8 @@ class GameAggregateWriteBoundaryTest {
             .doNotHaveFullyQualifiedName(UserRowRefreshImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(TribunalCaseRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(SponsorRowLockImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(CryptoWithdrawalRowLockImpl::class.java.name)
             .should()
