@@ -1,0 +1,101 @@
+package com.playchess2earn.chess.shared.security
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
+import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request
+import org.springframework.web.context.WebApplicationContext
+
+/**
+ * The HTTP rules as a decision table: what a signed-out visitor may reach.
+ *
+ * The STOMP side has had its table for a while (WebSocketMessageAuthorizationTest);
+ * this is the REST side's. Rules match in order, so a literal registered after
+ * a pattern that also matches it is dead code that reads as protection — the
+ * trap `/referral/leaderboard` and `/tournaments/calendar` already document.
+ * A row here is what holds a route open, or shut, whatever order the file
+ * ends up in.
+ *
+ * No controller is mounted. A request the chain lets through ends in a 404;
+ * a refused one is the 401 the client reacts to by asking the visitor to sign
+ * in.
+ */
+@SpringJUnitWebConfig(WebSecurityTestContext::class)
+class WebSecurityConfigTest {
+    @Autowired
+    private lateinit var context: WebApplicationContext
+
+    private lateinit var mvc: MockMvc
+
+    @BeforeEach
+    fun setUp() {
+        mvc = securedMvc(context)
+    }
+
+    private fun anonymousStatus(
+        method: String,
+        path: String,
+    ): Int =
+        mvc
+            .perform(request(HttpMethod.valueOf(method), path))
+            .andReturn()
+            .response.status
+
+    @ParameterizedTest(name = "a guest may {0} {1}")
+    @MethodSource("publicRoutes")
+    fun `the public routes are open to a signed-out visitor`(
+        method: String,
+        path: String,
+    ) {
+        // Through the chain to a dispatcher with nothing mounted.
+        assertThat(anonymousStatus(method, path)).isEqualTo(404)
+    }
+
+    @ParameterizedTest(name = "a guest may not {0} {1}")
+    @MethodSource("signedInRoutes")
+    fun `the private routes ask a signed-out visitor to sign in`(
+        method: String,
+        path: String,
+    ) {
+        assertThat(anonymousStatus(method, path)).isEqualTo(401)
+    }
+
+    companion object {
+        /**
+         * The sponsor read side: a brand page is a marketing surface that has
+         * to render signed out, and the tier, placement and mission catalogs
+         * are what a prospective sponsor reads before they have an account
+         * (EG-599). A real brand's slug has to stay reachable next to the
+         * literals.
+         */
+        @JvmStatic
+        fun publicRoutes(): List<Arguments> =
+            listOf(
+                Arguments.of("GET", "/sponsors"),
+                Arguments.of("GET", "/sponsors/packages"),
+                Arguments.of("GET", "/sponsors/placements"),
+                Arguments.of("GET", "/sponsors/mission-templates"),
+                Arguments.of("GET", "/sponsors/nordwing-aviation"),
+                Arguments.of("POST", "/sponsors/nordwing-aviation/visit"),
+                Arguments.of("POST", "/sponsors/nordwing-aviation/perk/copy"),
+            )
+
+        /**
+         * The brand's own side. The same catalog is served here to a signed-in
+         * brand, and the public copy must not have opened this one too.
+         */
+        @JvmStatic
+        fun signedInRoutes(): List<Arguments> =
+            listOf(
+                Arguments.of("GET", "/brands/mission-templates"),
+                Arguments.of("GET", "/brands/nordwing-aviation"),
+                Arguments.of("POST", "/sponsors/nordwing-aviation"),
+            )
+    }
+}

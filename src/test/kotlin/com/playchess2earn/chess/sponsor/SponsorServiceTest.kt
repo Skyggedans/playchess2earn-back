@@ -104,6 +104,17 @@ class SponsorServiceTest {
     }
 
     @Test
+    fun `a name that would collide with the mission catalog route gets a suffix too`() {
+        // `/sponsors/mission-templates` is the public catalog (EG-599). A brand
+        // living at that address could never be opened, and would read as the
+        // platform's own page while it lasted.
+        val brand = service.register(founder.id!!, SponsorCreateDto(name = "Mission Templates", category = "TECH"))
+
+        assertThat(brand.slug).isNotEqualTo("mission-templates")
+        assertThat(brand.slug).startsWith("mission-templates-")
+    }
+
+    @Test
     fun `every mutation writes an audit row naming the actor`() {
         val brand = register()
 
