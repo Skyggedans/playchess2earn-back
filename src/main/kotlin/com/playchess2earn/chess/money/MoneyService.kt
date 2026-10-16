@@ -207,11 +207,9 @@ class MoneyService(
      * Refunds only [userId]'s escrow under one reference, leaving everyone
      * else's held.
      *
-     * A game reserve spans exactly two players who always settle together, so
-     * the whole-reference form above is right there. A tournament escrow spans
-     * the entire field: one player withdrawing before the start must get their
-     * own entry fee back and nobody else's, which the whole-reference form would
-     * refund by the hundred.
+     * Right when the user holds nothing else under the reference (a moderator
+     * bond). Where the reference is shared with other kinds of hold, as a
+     * tournament is, this refunds all of them: use [releasePartOfReserve].
      */
     fun cancelReserve(
         userId: Long,
@@ -234,8 +232,15 @@ class MoneyService(
      * organizer's prize fund and the brand's prize boost. The whole-hold form
      * above would hand all of it back to someone who only withdrew their seat,
      * while the event still advertises the prize and settlement later charges
-     * it from their available balance. The release is capped at what is
-     * actually held, so a re-run cannot pay out twice.
+     * it from their available balance.
+     *
+     * Not idempotent: the ledger cannot tell the parts of one hold apart, so a
+     * second call releases another [amount] out of the other money. The caller
+     * must make the release happen once (in a tournament leave, the deleted
+     * player row does: a concurrent second delete fails at flush). The cap only
+     * bounds the release by the TOTAL hold. If the caller's [amount] exceeds
+     * what was reserved for it (enforcement toggled between join and leave),
+     * the shortfall comes out of the other hold.
      */
     fun releasePartOfReserve(
         userId: Long,
