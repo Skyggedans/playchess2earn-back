@@ -2,6 +2,7 @@ package com.playchess2earn.chess.money
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
+import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Slice
@@ -36,6 +37,8 @@ class MoneyService(
     private val balanceTransactionRepository: BalanceTransactionRepository,
     private val moneyProperties: MoneyProperties,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /** Total USD held across all balances (available + pending) — the ledger side of reconciliation. */
     fun totalCustodyUsd(): BigDecimal = userBalanceRepository.totalCustodyUsd()
 
@@ -631,6 +634,21 @@ class MoneyService(
         record(balance.user, BalanceTxType.GAME_RESERVE_RELEASE, amount, updated.availableAmount, referenceType, referenceId)
     }
 
+    /**
+     * Adds the signed [delta] to [userId]'s available balance and writes its
+     * ledger line.
+     *
+     * A credit to somebody with no balance row opens one first (EG-616). A
+     * player who has never deposited or staked has none, and every credit out
+     * of somebody else's money — a mission reward, a tournament prize — used
+     * to stop here after the payer's side was already written: the money left
+     * one balance and reached none.
+     *
+     * A debit from somebody with no row still takes nothing, because there is
+     * nothing to take; failing instead would turn a settlement that has always
+     * gone through into one that rolls back. It is logged, so the shortfall it
+     * leaves in the pot can be reconciled.
+     */
     private fun applyToAvailable(
         userId: Long,
         delta: BigDecimal,
@@ -638,7 +656,23 @@ class MoneyService(
         referenceType: String,
         referenceId: String,
     ) {
-        val balance = userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: return
+        val balance =
+            userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD)
+                ?: if (delta.signum() > 0) {
+                    openForCredit(userId)
+                } else {
+                    log.warn(
+                        "No {} balance for user {}: {} {} under {} {} took nothing",
+                        CURRENCY_USD,
+                        userId,
+                        type,
+                        delta.toPlainString(),
+                        referenceType,
+                        referenceId,
+                    )
+
+                    return
+                }
 
         val updated =
             userBalanceRepository.saveAndFlush(
@@ -646,6 +680,25 @@ class MoneyService(
             )
 
         record(balance.user, type, delta, updated.availableAmount, referenceType, referenceId)
+    }
+
+    /**
+     * Opens [userId]'s balance at zero for a credit that found none, and
+     * returns it.
+     *
+     * Not [getOrCreate], which needs a [User] where this has only an id, and
+     * whose save-then-catch cannot survive a concurrent first insert: the
+     * violation aborts the transaction, and the second of two first credits
+     * rolls back whole, payer's side and all. [UserBalanceRepository.insertIfAbsent]
+     * waits for the other insert instead and then finds its row, so both
+     * credits land.
+     */
+    private fun openForCredit(userId: Long): UserBalance {
+        userBalanceRepository.insertIfAbsent(userId, CURRENCY_USD)
+
+        return checkNotNull(userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD)) {
+            "No $CURRENCY_USD balance for user $userId right after opening one"
+        }
     }
 
     private fun getOrCreate(user: User): UserBalance {
