@@ -631,19 +631,24 @@ class SponsorCampaignService(
 
     /**
      * Gate 5. With brand money off nothing is held whatever else is true, so
-     * that is said first. A launched campaign's money is in escrow until it
-     * closes. A draft weighs the billing member's balance, read once, against
-     * what the launch will hold — the fee and the missions, the sum the
-     * `FEE_NOT_COVERED` blocker weighs — and then against the prize boosts
-     * too. Those are held per event as each one is created, not at the
-     * launch, so falling short of them only warns.
+     * that is said first.
+     *
+     * A campaign that was launched had its money held then
+     * ([SponsorCampaign.fundedAt] is set by the launch and by nothing else);
+     * once it closes, that hold has been settled. One that never was — a
+     * draft, or a draft cancelled before any launch — held nothing, and is
+     * read by the draft rules: the billing member's balance, read once,
+     * against what the launch will hold (the fee and the missions, the sum
+     * the `FEE_NOT_COVERED` blocker weighs), and then against the prize
+     * boosts too. Those are held per event as each one is created, not at
+     * the launch, so falling short of them only warns.
      */
     private fun moneyCheck(
         sponsor: Sponsor,
         campaign: SponsorCampaign,
     ): SponsorCampaignCheck {
         if (!isMoneyOn) return SponsorCampaignCheck.MONEY_OFF
-        if (campaign.status != SponsorCampaignStatus.DRAFT) return SponsorCampaignCheck.ESCROW_HELD
+        if (campaign.fundedAt != null) return SponsorCampaignCheck.ESCROW_HELD
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
             ?: return SponsorCampaignCheck.NO_BILLING_MEMBER

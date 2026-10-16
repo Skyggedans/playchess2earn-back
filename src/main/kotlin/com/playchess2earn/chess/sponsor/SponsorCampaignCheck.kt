@@ -40,7 +40,11 @@ enum class SponsorCampaignCheck(
     /** A draft: the billing member's balance covers the fee, the missions and the prize boosts. */
     ESCROW_COVERED(5, SponsorCheckStatus.PASS),
 
-    /** Launched: what the launch held stays held until the campaign closes. */
+    /**
+     * Funded at launch: the fee and missions were held then. For a campaign
+     * that has closed since, that hold has been settled. A campaign never
+     * launched is read as a draft, whatever its status.
+     */
     ESCROW_HELD(5, SponsorCheckStatus.PASS),
 
     /**
