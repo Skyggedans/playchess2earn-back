@@ -628,9 +628,25 @@ class TournamentQueryService(
     fun hasEntered(tournamentId: String, userId: Long): Boolean =
         tournamentPlayerRepository.existsByTournamentIdAndUserId(tournamentId, userId)
 
-    /** Where [userId] finished in [tournamentId], when that place paid (EG-604). Not yet answered. */
-    @Suppress("UNUSED_PARAMETER")
-    fun prizePlaceOf(tournamentId: String, userId: Long): TournamentPlayerPrize? = null
+    /**
+     * Where [userId] finished in [tournamentId], when that place paid
+     * (EG-604): a place and a prize above zero on an event that has settled.
+     * Null for anything else — an event not settled yet, a place with no
+     * prize, a player who did not enter, an event that does not exist.
+     *
+     * Exposed for `sponsor`, which asks a prize winner of a brand's event
+     * before the brand may name them — the same root-package direct call
+     * [hasEntered] is. Settled, because settlement is what writes `place` and
+     * `prize`; before it they are not final.
+     */
+    fun prizePlaceOf(tournamentId: String, userId: Long): TournamentPlayerPrize? {
+        val player = tournamentPlayerRepository.findByTournamentIdAndUserId(tournamentId, userId) ?: return null
+        val place = player.place ?: return null
+
+        if (player.prize.signum() <= 0 || player.tournament.settledAt == null) return null
+
+        return TournamentPlayerPrize(place = place, prize = player.prize)
+    }
 
     /**
      * [sponsorId]'s events that a balance actually funded, for the brand's

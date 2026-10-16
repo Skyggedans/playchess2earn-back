@@ -17,8 +17,10 @@ import java.util.Date
  * A record that one person agreed to one brand receiving one thing about them.
  *
  * This is the only place on the platform where a player's personal data is
- * handed to a third party, and the only one where they are paid for agreeing.
- * Everything unusual about this class follows from that.
+ * handed to a third party, and, for the newsletter, the only one where they
+ * are paid for agreeing. Everything unusual about this class follows from
+ * that. A prize winner letting the brand name them (EG-604) is recorded the
+ * same way and paid for by nobody.
  *
  * ### The wording is snapshotted, not referenced
  *
@@ -139,16 +141,30 @@ fun SponsorConsent.copy(withdrawnAt: Date? = this.withdrawnAt): SponsorConsent =
  * A closed enum for the same reason [MissionTemplate] is one: a free-text
  * purpose is a purpose nobody can consent to, because nobody can tell from it
  * what they agreed to. Adding a value REQUIRES a Flyway migration widening the
- * `sponsor_consents.purpose` CHECK constraint — and a look at whether the new
- * one needs different copy.
+ * `sponsor_consents.purpose` CHECK constraint (V143 is the latest) — and a
+ * look at whether the new one needs different copy.
  */
 enum class SponsorConsentPurpose {
-    /** The brand may e-mail the player about its own products. */
+    /** The brand may e-mail the player about its own products. A paid mission. */
     NEWSLETTER,
+
+    /**
+     * A prize winner of the brand's event lets it show them on a winner badge
+     * (EG-604). Not paid for, and not a mission.
+     */
+    WINNER_BADGE,
+
+    /**
+     * A prize winner of the brand's event lets it name them in its own posts
+     * and press (EG-604). Not paid for, and not a mission.
+     */
+    NAME_IN_MEDIA,
     ;
 
     /** The fields that leave, named so the player can read them. */
     val shares: String get() = when (this) {
         NEWSLETTER -> "email,nickname"
+        WINNER_BADGE -> "nickname,avatar,placing"
+        NAME_IN_MEDIA -> "nickname,placing"
     }
 }

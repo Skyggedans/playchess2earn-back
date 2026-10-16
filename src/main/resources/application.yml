@@ -239,6 +239,10 @@ sponsor:
   # SponsorConsent for what the machinery does and does not settle.
   consent-missions-enabled: ${SPONSOR_CONSENT_MISSIONS:false}
   consent-text-version: ${SPONSOR_CONSENT_TEXT_VERSION:2026-08-24}
+  # The version stamped on a prize winner's consent to be named by a brand
+  # (EG-604): a winner badge, a name in media. Unpaid, so not behind the switch
+  # above; its own number because its sentences change on their own schedule.
+  media-consent-text-version: ${SPONSOR_MEDIA_CONSENT_TEXT_VERSION:2026-10-16}
   # Service fee on a campaign budget, in basis points. Charged on what the brand
   # commits, never on the prize boost itself — that is the brand's money on its
   # way to a player, and TournamentPrizes is explicit it is not house revenue.

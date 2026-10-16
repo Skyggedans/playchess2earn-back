@@ -2,6 +2,8 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.ConsentOfferDto
+import com.playchess2earn.chess.sponsor.dto.MediaConsentGrantDto
+import com.playchess2earn.chess.sponsor.dto.MediaConsentOfferDto
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
 import com.playchess2earn.chess.sponsor.dto.MissionPayoutSummaryDto
 import com.playchess2earn.chess.sponsor.dto.QuizAnswersDto
@@ -12,6 +14,7 @@ import com.playchess2earn.chess.user.UserService
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -94,6 +97,32 @@ class MissionController(
         missionId,
         // What surface it came from and which client sent it. Not an IP: this
         // proves a consent happened, it does not track anybody.
+        evidence = "web:${request.getHeader("User-Agent").orEmpty().take(180)}",
+    )
+
+    /**
+     * What a prize winner of this event may let its brand do with their name
+     * (EG-604). An empty list, not an error, for everybody else: the event
+     * page asks on every visit and shows the card only when there is
+     * something to ask.
+     */
+    @GetMapping("/media-consents")
+    fun mediaConsentOffers(
+        authentication: Authentication,
+        @RequestParam tournamentId: String,
+    ): List<MediaConsentOfferDto> = consentService.mediaOffers(authentication.userId(), tournamentId)
+
+    /** A prize winner agreeing to be named by the brand behind a campaign. Withdrawn like any consent. */
+    @PostMapping("/media-consents")
+    fun grantMediaConsent(
+        authentication: Authentication,
+        @Valid @RequestBody dto: MediaConsentGrantDto,
+        request: HttpServletRequest,
+    ): SponsorConsentDto = consentService.grantMedia(
+        authentication.userId(),
+        dto.campaignId,
+        dto.purpose,
+        // As for the newsletter: the surface and the client, never an IP.
         evidence = "web:${request.getHeader("User-Agent").orEmpty().take(180)}",
     )
 
