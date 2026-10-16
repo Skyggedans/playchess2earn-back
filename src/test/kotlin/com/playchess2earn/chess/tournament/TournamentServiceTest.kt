@@ -377,7 +377,7 @@ class TournamentServiceTest {
         service().leave(player(), tournament.id)
 
         verify(playerRepository).delete(existing)
-        verify(moneyService).cancelReserve(PLAYER_ID, MoneyService.REF_TOURNAMENT, tournament.id)
+        verify(moneyService).releasePartOfReserve(PLAYER_ID, MoneyService.REF_TOURNAMENT, tournament.id, BigDecimal("10"))
         verify(moneyService, never()).cancelReserve(MoneyService.REF_TOURNAMENT, tournament.id)
     }
 

@@ -226,6 +226,32 @@ class MoneyService(
     }
 
     /**
+     * Gives [userId] back [amount] of what they hold under one reference, no
+     * more, and leaves the rest held.
+     *
+     * The ledger keeps one escrow per person per reference, so a tournament can
+     * hold three kinds of money for the same person: their entry fee, the
+     * organizer's prize fund and the brand's prize boost. The whole-hold form
+     * above would hand all of it back to someone who only withdrew their seat,
+     * while the event still advertises the prize and settlement later charges
+     * it from their available balance. The release is capped at what is
+     * actually held, so a re-run cannot pay out twice.
+     */
+    fun releasePartOfReserve(
+        userId: Long,
+        referenceType: String,
+        referenceId: String,
+        amount: BigDecimal,
+    ) {
+        if (!moneyProperties.enforce) return
+
+        val held = heldByUser(referenceType, referenceId)[userId] ?: return
+        val releasable = amount.min(held)
+
+        if (releasable > BigDecimal.ZERO) releaseReserve(userId, referenceType, referenceId, releasable)
+    }
+
+    /**
      * Whether anything is still escrowed under [lobbyGameId].
      *
      * A staked rematch escrows both stakes again under the board's one key

@@ -329,7 +329,9 @@ class TournamentService(
             tournamentPlayerRepository.delete(player)
 
             if (player.entryPaid > BigDecimal.ZERO) {
-                moneyService.cancelReserve(user.id!!, MoneyService.REF_TOURNAMENT, tournament.id)
+                // Only the entry fee: the same person may also hold the prize fund
+                // or a brand's boost under this reference (EG-613).
+                moneyService.releasePartOfReserve(user.id!!, MoneyService.REF_TOURNAMENT, tournament.id, player.entryPaid)
             }
 
             return tournament
