@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.util.Date
 
 /**
@@ -36,9 +37,9 @@ import java.util.Date
  *   member under [MoneyService.REF_SPONSORSHIP]. Events may be attached while
  *   budget remains: each one escrows its own boost at create, under the
  *   tournament's reference, and raises [SponsorCampaign.committedBoost].
- * - **COMPLETED** — every attached event has settled. The fee is charged on
- *   what was actually **committed**, not on the budget, and the rest of the
- *   hold is released.
+ * - **COMPLETED** — every attached event has settled, and the term is over
+ *   for a campaign with one. The fee is charged on what was actually
+ *   **committed**, not on the budget, and the rest of the hold is released.
  * - **CANCELLED** — withdrawn while nothing is still running. Same settlement
  *   as COMPLETED, so a campaign that committed nothing pays nothing.
  *
@@ -48,6 +49,18 @@ import java.util.Date
  * yet. The invariant that actually keeps the promise honest is
  * `committed <= budget`, and the database holds it
  * (`ck_sponsor_campaigns_committed`) rather than trusting this service to.
+ *
+ * ### Packages and terms
+ *
+ * A campaign may be opened on a self-serve package (EG-606), fixed at create.
+ * The package's `minBudget` is a launch floor on prize boosts plus missions,
+ * and its `periodDays`, when it has one, a term counted from the launch
+ * (`ends_at`). Inside the term the campaign takes events and stays open
+ * however they went: the brand bought the days. Once the term is over it
+ * takes none, and closes as soon as nothing attached is still running —
+ * [SponsorCampaignTermSchedule] sees to the ones no receipt will close. A
+ * campaign without a term keeps the rule it always had: its last receipt
+ * closes it.
  *
  * ### Why the fee is charged on committed, not budgeted
  *
@@ -115,6 +128,15 @@ class SponsorCampaignService(
     @Transactional
     fun create(slug: String, userId: Long, dto: SponsorCampaignCreateDto): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // Only a tier sold self-serve is bought here. An id the catalog does not
+        // know and a tier that is a conversation (Title Partner) get the same
+        // answer: neither is on sale through this endpoint.
+        val packageId = dto.packageId?.let { id ->
+            properties.packageOf(id)?.takeIf { it.selfServe }?.id
+                ?: throw ApiException(HttpStatus.BAD_REQUEST, "That package is not sold self-serve")
+        }
+
         val budget = normalize(dto.prizeBoostBudget)
         val missions = normalize(dto.missionBudget)
 
@@ -126,6 +148,7 @@ class SponsorCampaignService(
                 prizeBoostBudget = budget,
                 missionBudget = missions,
                 feeAmount = properties.feeOn(budget.add(missions)),
+                packageId = packageId,
             ),
         )
 
@@ -134,7 +157,11 @@ class SponsorCampaignService(
         return toDto(saved)
     }
 
-    /** Editing is a DRAFT-only act — see [SponsorCampaignStatus.isEditable]. */
+    /**
+     * Editing is a DRAFT-only act — see [SponsorCampaignStatus.isEditable].
+     * The package is not edited: it is fixed at create, and [SponsorCampaign.copy]
+     * carries it.
+     */
     @Transactional
     fun update(slug: String, userId: Long, campaignId: Long, dto: SponsorCampaignUpdateDto): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
@@ -175,9 +202,16 @@ class SponsorCampaignService(
 
         // The same predicates the detail endpoint reports, so a disabled button
         // and this refusal cannot disagree about whether a launch is possible.
-        launchBlockers(access.sponsor, campaign).firstOrNull()?.let { throw refuse(it, access.sponsor) }
+        launchBlockers(access.sponsor, campaign).firstOrNull()?.let { throw refuse(it, access.sponsor, campaign) }
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(access.sponsor.id!!)!!
+        val now = now()
+
+        // A package with a term runs from this moment: after it the campaign
+        // takes no more events, and closes once the ones it has settle.
+        val endsAt = properties.packageOf(campaign.packageId)?.periodDays?.let { days ->
+            Date.from(now.toInstant().plus(Duration.ofDays(days.toLong())))
+        }
 
         // One hold covers both: the platform's fee, and the money missions will
         // pay out of. Missions drain it a claim at a time through
@@ -193,7 +227,8 @@ class SponsorCampaignService(
             campaign.copy(
                 status = SponsorCampaignStatus.LIVE,
                 fundedByUserId = billing.user.id,
-                fundedAt = Date(),
+                fundedAt = now,
+                endsAt = endsAt,
             ),
         )
 
@@ -223,7 +258,7 @@ class SponsorCampaignService(
         val settled = settledIds(events)
         val unsettled = events.filterNot { settled.contains(it.tournamentId) }
 
-        closeBlockers(campaign, unsettled).firstOrNull()?.let { throw refuse(it, access.sponsor) }
+        closeBlockers(campaign, unsettled).firstOrNull()?.let { throw refuse(it, access.sponsor, campaign) }
 
         val saved = settle(campaign, SponsorCampaignStatus.CANCELLED)
 
@@ -249,7 +284,9 @@ class SponsorCampaignService(
     fun attachEvent(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean {
         val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return false
 
-        if (campaign.status != SponsorCampaignStatus.LIVE) return false
+        // Live, and inside its term when it has one: a Series campaign takes no
+        // event on a day the brand did not buy.
+        if (!campaign.takesEvents(now())) return false
 
         // The database decides whether the boost still fits, under the row's
         // lock: two tournaments attached at once both read the same total, and
@@ -268,23 +305,37 @@ class SponsorCampaignService(
         return true
     }
 
-    /** What is left of a live campaign's budget, or null when there is no campaign. */
+    /**
+     * What is left of the budget of a campaign that takes events, or null when
+     * there is no such campaign of this brand, or it takes none — not live, or
+     * past its term. The tournament create path reads null as "not live"
+     * (`SPONSOR_CAMPAIGN_NOT_LIVE`).
+     */
     @Transactional(readOnly = true)
     fun remainingBudget(sponsorId: Long, campaignId: Long): BigDecimal? {
         val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return null
 
         if (campaign.sponsor.id != sponsorId) return null
-        if (campaign.status != SponsorCampaignStatus.LIVE) return null
+        if (!campaign.takesEvents(now())) return null
 
         return campaign.prizeBoostBudget.subtract(campaign.committedBoost).max(BigDecimal.ZERO)
     }
 
     /**
-     * Closes a campaign whose last event has settled.
+     * Closes a campaign whose events have settled.
      *
-     * Called from [SponsorSettlementListener] rather than by a person: nobody
-     * decides a campaign is over, the last receipt does. A campaign with no
-     * events at all is left alone — it is still open for its first one.
+     * Called from [SponsorSettlementListener] on each receipt, and by
+     * [SponsorCampaignTermSchedule] for a campaign past its term, rather than
+     * by a person: nobody decides a campaign is over.
+     *
+     * Without a term the last receipt does. A campaign with no events at all
+     * is left alone — it is still open for its first one.
+     *
+     * With a term the term does. Before it ends the campaign stays open however
+     * its events went: the brand bought the days, and another event may still
+     * join. Once it has ended the campaign closes as soon as nothing attached
+     * is still running — including when nothing was ever attached, or a Series
+     * campaign nobody used would hold its fee and mission money for ever.
      */
     @Transactional
     fun completeIfSettled(campaignId: Long) {
@@ -292,20 +343,32 @@ class SponsorCampaignService(
 
         if (campaign.status != SponsorCampaignStatus.LIVE) return
 
+        val endsAt = campaign.endsAt
+
+        if (endsAt != null && now().before(endsAt)) return
+
         val events = campaignEventRepository.findAllByCampaignId(campaignId)
 
         val settled = settledIds(events)
 
-        if (events.isEmpty() || events.any { !settled.contains(it.tournamentId) }) return
+        if (events.any { !settled.contains(it.tournamentId) }) return
+        if (events.isEmpty() && endsAt == null) return
 
         val saved = settle(campaign, SponsorCampaignStatus.COMPLETED)
 
         audit(campaign.sponsor.id!!, null, SponsorAuditEvent.CAMPAIGN_COMPLETED, "${saved.name} (${saved.id})")
     }
 
-    /** The live campaigns whose term is over. TODO(EG-606): the stub lists none. */
+    /**
+     * The live campaigns whose term is over, for [SponsorCampaignTermSchedule]
+     * to hand to [completeIfSettled] one at a time. A campaign without a term
+     * is never among them.
+     */
     @Transactional(readOnly = true)
-    fun liveIdsPastTerm(): List<Long> = emptyList()
+    fun liveIdsPastTerm(): List<Long> =
+        campaignRepository
+            .findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(SponsorCampaignStatus.LIVE, now())
+            .map { it.id!! }
 
     /**
      * Releases the fee hold and charges the fee actually due.
@@ -349,6 +412,11 @@ class SponsorCampaignService(
 
     private val isMoneyOn: Boolean get() = properties.enforce && moneyProperties.enforce
 
+    private fun now(): Date = Date.from(clock.instant())
+
+    /** The least [campaign]'s package lets it launch with, prize boosts plus missions; null for no floor. */
+    private fun floorOf(campaign: SponsorCampaign): BigDecimal? = properties.packageOf(campaign.packageId)?.minBudget
+
     /**
      * Which of these events have settled — one query, not one per event.
      *
@@ -380,6 +448,12 @@ class SponsorCampaignService(
 
         if (promised <= BigDecimal.ZERO) add(SponsorCampaignBlocker.NO_BUDGET)
         if (promised > properties.maxCampaignBudget) add(SponsorCampaignBlocker.BUDGET_ABOVE_MAX)
+
+        // The package's floor counts boosts and missions together, the same
+        // sum the two checks above read.
+        val floor = floorOf(campaign)
+
+        if (floor != null && promised < floor) add(SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM)
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
 
@@ -417,7 +491,11 @@ class SponsorCampaignService(
      * is the server's own and stays here rather than travelling on the wire,
      * because the client renders its blocker sentences from its translations.
      */
-    private fun refuse(blocker: SponsorCampaignBlocker, sponsor: Sponsor): ApiException = when (blocker) {
+    private fun refuse(
+        blocker: SponsorCampaignBlocker,
+        sponsor: Sponsor,
+        campaign: SponsorCampaign,
+    ): ApiException = when (blocker) {
         SponsorCampaignBlocker.NOT_DRAFT ->
             ApiException(HttpStatus.CONFLICT, "This campaign has already been launched")
 
@@ -431,7 +509,10 @@ class SponsorCampaignService(
             ApiException(HttpStatus.BAD_REQUEST, "A campaign budget cannot exceed ${properties.maxCampaignBudget}")
 
         SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM ->
-            ApiException(HttpStatus.BAD_REQUEST, "This campaign's budget is below what its package starts at")
+            ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Prize boosts plus missions must come to at least ${floorOf(campaign)?.toPlainString()} on this package",
+            )
 
         SponsorCampaignBlocker.NO_BILLING_MEMBER ->
             ApiException(HttpStatus.CONFLICT, "Nobody is set to be billed for ${sponsor.name}")
@@ -509,6 +590,9 @@ class SponsorCampaignService(
         launchBlockers = launchBlockers.map { it.name },
         closeBlockers = closeBlockers.map { it.name },
         blockingTournamentIds = blockingTournamentIds,
+        packageId = campaign.packageId,
+        endsAt = campaign.endsAt?.time,
+        takesEvents = campaign.takesEvents(now()),
     )
 
     private fun audit(sponsorId: Long, actorUserId: Long?, action: String, detail: String? = null) {

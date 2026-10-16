@@ -227,6 +227,11 @@ sponsor:
   watch-tick-ms: ${SPONSOR_WATCH_TICK_MS:60000}
   watch-tick-minutes: ${SPONSOR_WATCH_TICK_MINUTES:1}
   watch-daily-cap-minutes: ${SPONSOR_WATCH_DAILY_CAP:120}
+  # How often campaigns past their term are closed (EG-606). A Series Partner
+  # campaign runs 30 days from its launch; one that never got an event gets no
+  # receipt to close it, so this sweep ends it once nothing it holds is still
+  # running. An hour late costs nothing: past its term it takes no events.
+  term-sweep-rate: ${SPONSOR_TERM_SWEEP_RATE:PT1H}
   # Whether a brand may buy a mission that pays for consent to be marketed to.
   # OFF, and not because the code is unfinished: whether consent bought with a
   # reward is freely given under the GDPR is a question for a lawyer, and

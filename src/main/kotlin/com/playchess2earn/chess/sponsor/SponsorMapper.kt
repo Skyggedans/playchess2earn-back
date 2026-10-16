@@ -157,6 +157,8 @@ class SponsorMapper {
         featured = pkg.featured,
         selfServe = pkg.selfServe,
         features = pkg.features,
+        minBudget = pkg.minBudget,
+        periodDays = pkg.periodDays,
     )
 
     fun toPlacementDto(placement: SponsorPlacement): SponsorPlacementDto = SponsorPlacementDto(

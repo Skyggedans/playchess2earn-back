@@ -116,7 +116,16 @@ class SponsorCampaign(
      */
     @Column(name = "ends_at")
     val endsAt: Date? = null,
-) : AbstractEntity()
+) : AbstractEntity() {
+    /**
+     * Whether an event may join the campaign at [now]: it is live, and its
+     * term, if it has one, has not ended. The attach path, the budget the
+     * tournament create path reads and the client's flag all ask this one
+     * question, so none of them can still offer a campaign the others refuse.
+     */
+    fun takesEvents(now: Date): Boolean =
+        status == SponsorCampaignStatus.LIVE && endsAt.let { it == null || now.before(it) }
+}
 
 fun SponsorCampaign.copy(
     name: String = this.name,

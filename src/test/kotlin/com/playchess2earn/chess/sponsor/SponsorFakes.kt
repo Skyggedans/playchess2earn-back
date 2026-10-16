@@ -155,10 +155,13 @@ class FakeSponsorCampaignRepository :
             .filter { it.sponsor.id == sponsorId }
             .sortedWith(compareByDescending<SponsorCampaign> { it.createdAt }.thenByDescending { it.id })
 
-    override fun findAllByStatusAndEndsAtLessThanEqualOrderByIdAsc(
+    override fun findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(
         status: SponsorCampaignStatus,
         endsAt: Date,
-    ): List<SponsorCampaign> = all().filter { it.status == status && it.endsAt?.let { end -> !end.after(endsAt) } == true }
+    ): List<SponsorCampaign> =
+        all()
+            .filter { it.status == status && it.endsAt?.let { end -> !end.after(endsAt) } == true }
+            .sortedWith(compareBy<SponsorCampaign> { it.endsAt }.thenBy { it.id })
 
     // The conditional updates, as the database runs them (EG-532).
     override fun commitToMissions(

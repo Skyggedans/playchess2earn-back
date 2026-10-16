@@ -125,12 +125,20 @@ data class SponsorProperties(
             .divide(BigDecimal(10_000))
             .setScale(2, java.math.RoundingMode.HALF_UP)
 
+    /** The tier called [id], or null when the catalog has no such tier (any more). */
+    fun packageOf(id: String?): SponsorPackage? = id?.let { packages.firstOrNull { tier -> tier.id == it } }
+
     private companion object {
         /**
          * The three tiers from the design. Only [SponsorPackage.selfServe] ones
          * carry a working "Start now"; the rest are a conversation, because
          * what they promise is not built yet and a button that sells it would
          * be a lie told for money.
+         *
+         * Series Partner went self-serve with EG-606, once its list stopped
+         * selling the branded Puzzle of the Day, a placement that is planned,
+         * not built. Its "month" is the campaign's 30-day term, not a
+         * subscription: nothing renews.
          */
         fun defaultPackages(): List<SponsorPackage> = listOf(
             SponsorPackage(
@@ -139,6 +147,7 @@ data class SponsorProperties(
                 fromUsd = BigDecimal("500"),
                 per = "event",
                 selfServe = true,
+                minBudget = BigDecimal("500"),
                 features = listOf(
                     "Branded tournament header & lobby badge",
                     "Pinned row in the sponsored table",
@@ -153,11 +162,15 @@ data class SponsorProperties(
                 fromUsd = BigDecimal("2500"),
                 per = "month",
                 featured = true,
+                selfServe = true,
+                minBudget = BigDecimal("2500"),
+                periodDays = 30,
                 features = listOf(
                     "Everything in Event Sponsor",
                     "Named weekly arena",
                     "Promo-code rewards for participants",
-                    "Branded Puzzle of the Day",
+                    "Puzzle missions for your players",
+                    "30-day campaign term",
                     "Analytics dashboard & code tracking",
                 ),
             ),
@@ -219,9 +232,17 @@ data class SponsorPackage(
     val featured: Boolean = false,
     val selfServe: Boolean = false,
     val features: List<String> = emptyList(),
-    /** The least prize boosts plus missions a campaign on this tier may launch with; null for no floor. */
+    /**
+     * The least a campaign on this tier may launch with, prize boosts plus
+     * missions together; null for no floor. Checked at launch
+     * ([SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM]), not at create, so a
+     * draft can be saved while the brand is still adding it up.
+     */
     val minBudget: BigDecimal? = null,
-    /** How many days a campaign on this tier runs from launch; null for no term. */
+    /**
+     * How many days a campaign on this tier runs from its launch; null for no
+     * term. Written onto the campaign as `ends_at` when it launches.
+     */
     val periodDays: Int? = null,
 )
 

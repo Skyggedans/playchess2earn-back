@@ -13,9 +13,10 @@ interface SponsorCampaignRepository : JpaRepository<SponsorCampaign, Long> {
 
     /**
      * The campaigns in [status] whose term ended at or before [endsAt] —
-     * what the term sweep closes. A campaign without a term never matches.
+     * what the term sweep closes — the longest overdue first. A campaign
+     * without a term never matches.
      */
-    fun findAllByStatusAndEndsAtLessThanEqualOrderByIdAsc(
+    fun findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(
         status: SponsorCampaignStatus,
         endsAt: Date,
     ): List<SponsorCampaign>
