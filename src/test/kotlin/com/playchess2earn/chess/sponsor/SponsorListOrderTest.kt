@@ -167,6 +167,9 @@ class SponsorListOrderTest : PostgresRepositoryTest() {
             resolver = mock(MissionCandidateResolver::class.java),
             guard = guard,
             properties = SponsorProperties(),
+            campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
+            tournamentQueryService = mock(TournamentQueryService::class.java),
+            userRepository = users,
         )
 
     private fun settle() {

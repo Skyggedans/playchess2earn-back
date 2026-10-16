@@ -2,7 +2,10 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.ConsentOfferDto
+import com.playchess2earn.chess.sponsor.dto.MediaConsentOfferDto
 import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
+import com.playchess2earn.chess.tournament.TournamentQueryService
+import com.playchess2earn.chess.user.UserRepository
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -44,6 +47,9 @@ class SponsorConsentService(
     private val resolver: MissionCandidateResolver,
     private val guard: SponsorGuard,
     private val properties: SponsorProperties,
+    private val campaignEventRepository: SponsorCampaignEventRepository,
+    private val tournamentQueryService: TournamentQueryService,
+    private val userRepository: UserRepository,
 ) {
     /**
      * What a player is being asked to agree to, before they agree to it.
@@ -137,6 +143,16 @@ class SponsorConsentService(
 
         return toDto(saved, sponsorRepository.findById(saved.sponsorId).orElse(null))
     }
+
+    /** What a prize winner of [tournamentId] may let its brand do with their name (EG-604). Not yet offered. */
+    @Suppress("UNUSED_PARAMETER")
+    fun mediaOffers(userId: Long, tournamentId: String): List<MediaConsentOfferDto> = emptyList()
+
+    /** A prize winner agreeing to be named by a campaign's brand (EG-604). Not yet taken. */
+    @Suppress("UNUSED_PARAMETER")
+    @Transactional
+    fun grantMedia(userId: Long, campaignId: Long, purpose: String, evidence: String?): SponsorConsentDto =
+        throw ApiException(HttpStatus.NOT_FOUND, "No prize place in this campaign")
 
     /** Everything this player has ever agreed to, withdrawn or not. */
     fun mine(userId: Long): List<SponsorConsentDto> = consentRepository

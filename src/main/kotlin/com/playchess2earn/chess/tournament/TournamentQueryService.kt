@@ -628,6 +628,10 @@ class TournamentQueryService(
     fun hasEntered(tournamentId: String, userId: Long): Boolean =
         tournamentPlayerRepository.existsByTournamentIdAndUserId(tournamentId, userId)
 
+    /** Where [userId] finished in [tournamentId], when that place paid (EG-604). Not yet answered. */
+    @Suppress("UNUSED_PARAMETER")
+    fun prizePlaceOf(tournamentId: String, userId: Long): TournamentPlayerPrize? = null
+
     /**
      * [sponsorId]'s events that a balance actually funded, for the brand's
      * money statement (EG-610): every one of them when [ids] is null, else

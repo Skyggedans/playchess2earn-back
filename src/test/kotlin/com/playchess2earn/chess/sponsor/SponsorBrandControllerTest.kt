@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.security.securedMvc
 import com.playchess2earn.chess.shared.security.signedInAs
 import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
+import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
@@ -92,6 +93,9 @@ class SponsorBrandControllerTest {
     private lateinit var campaignEventService: SponsorCampaignEventService
 
     @Autowired
+    private lateinit var consentService: SponsorConsentService
+
+    @Autowired
     private lateinit var userService: UserService
 
     private lateinit var mvc: MockMvc
@@ -103,7 +107,7 @@ class SponsorBrandControllerTest {
 
     @BeforeEach
     fun setUp() {
-        reset(statementService, campaignEventService, userService)
+        reset(statementService, campaignEventService, consentService, userService)
         given(userService.getAuthenticatedUser(nn(any()))).willReturn(CALLER)
         mvc = securedMvc(context)
     }
@@ -325,6 +329,40 @@ class SponsorBrandControllerTest {
         mvc.perform(delete("/brands/$SLUG/campaigns/12/events/a1")).andExpect(status().isUnauthorized)
 
         verifyNoInteractions(campaignEventService)
+    }
+
+    @Test
+    fun `the brand's consent list names each person and the campaign they agreed through`() {
+        // EG-604: a brand that may name a winner has to know whom.
+        given(consentService.forBrand(SLUG, CALLER_ID)).willReturn(
+            listOf(
+                SponsorConsentDto(
+                    id = 41L,
+                    sponsorSlug = SLUG,
+                    sponsorName = "Nordwing Aviation",
+                    purpose = "WINNER_BADGE",
+                    shares = "nickname,avatar,placing",
+                    text = "You agree that Nordwing Aviation may show …",
+                    textVersion = "2026-10-16",
+                    grantedAt = AT,
+                    nickname = "a.holm",
+                    campaignId = 12L,
+                ),
+            ),
+        )
+
+        val body =
+            mvc
+                .perform(get("/brands/$SLUG/consents").accept(MediaType.APPLICATION_JSON).signedInAs("USER"))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        val row = wire.readTree(body).single()
+
+        assertThat(row["nickname"].asText()).isEqualTo("a.holm")
+        assertThat(row["campaignId"].asLong()).isEqualTo(12L)
+        assertThat(row["grantedAt"].isIntegralNumber).isTrue()
     }
 
     private fun event(id: String) =

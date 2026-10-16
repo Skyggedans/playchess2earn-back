@@ -122,7 +122,9 @@ class WebSecurityConfigTest {
          * The brand's own side. The same catalog is served here to a signed-in
          * brand, and the public copy must not have opened this one too. The
          * campaign builder's events (EG-605) are a brand's private list and
-         * its spending, never a guest's.
+         * its spending, never a guest's. A prize winner's media consents
+         * (EG-604) are asked of, given and withdrawn by that signed-in player,
+         * and the brand's list of who agreed is its members' alone.
          */
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
@@ -133,6 +135,11 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/brands/nordwing-aviation/events/available"),
                 Arguments.of("POST", "/brands/nordwing-aviation/campaigns/12/events"),
                 Arguments.of("DELETE", "/brands/nordwing-aviation/campaigns/12/events/abc123"),
+                Arguments.of("GET", "/missions/media-consents"),
+                Arguments.of("POST", "/missions/media-consents"),
+                Arguments.of("GET", "/missions/consents"),
+                Arguments.of("DELETE", "/missions/consents/41"),
+                Arguments.of("GET", "/brands/nordwing-aviation/consents"),
             )
     }
 }

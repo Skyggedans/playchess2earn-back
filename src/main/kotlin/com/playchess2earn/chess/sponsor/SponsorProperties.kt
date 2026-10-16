@@ -87,6 +87,14 @@ data class SponsorProperties(
     val consentTextVersion: String = "2026-08-24",
 
     /**
+     * The version stamped on a prize winner's consent to be named by a brand
+     * (EG-604): the winner badge and the name in media. Its own number, apart
+     * from [consentTextVersion], because those two sentences and the paid
+     * newsletter one change on their own schedules.
+     */
+    val mediaConsentTextVersion: String = "2026-10-16",
+
+    /**
      * Salts the visitor hash so a stored key cannot be reversed to an IP by
      * anybody who does not also have the configuration. Mirrors
      * `referral.visitor-key-salt`.

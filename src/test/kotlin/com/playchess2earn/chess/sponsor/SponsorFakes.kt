@@ -637,6 +637,8 @@ class FakeUserRepository : UserRepository by mock(UserRepository::class.java) {
 
     override fun findById(id: Long): Optional<User> = Optional.ofNullable(rows[id])
 
+    override fun findAllById(ids: Iterable<Long>): List<User> = ids.mapNotNull { rows[it] }
+
     override fun findByNickname(nickname: String): User? = rows.values.firstOrNull { it.nickname == nickname }
 }
 

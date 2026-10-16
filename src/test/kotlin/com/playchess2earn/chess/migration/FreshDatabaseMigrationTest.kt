@@ -71,7 +71,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..142).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..143).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -198,6 +198,22 @@ class FreshDatabaseMigrationTest {
         assertThat(column("ends_at")["data_type"]).isEqualTo("timestamp without time zone")
         assertThat(column("ends_at")["data_type"]).isEqualTo(column("funded_at")["data_type"])
         assertThat(column("ends_at")["is_nullable"]).isEqualTo("YES")
+    }
+
+    @Test
+    fun `a consent may be to a newsletter, a winner badge or a name in media, under one check`() {
+        // V143 (EG-604). V99 wrote the CHECK inline with NEWSLETTER alone, so
+        // Postgres named it sponsor_consents_purpose_check; V143 replaces it
+        // under that name. One CHECK on the column, not the old one left
+        // beside a wider one, or a winner's consent would still fail to save.
+        val checks =
+            jdbc.queryForList(
+                "SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint " +
+                    "WHERE conrelid = 'public.sponsor_consents'::regclass AND contype = 'c'",
+            ).filter { (it["definition"] as String).contains("purpose") }
+
+        assertThat(checks.map { it["conname"] }).containsExactly("sponsor_consents_purpose_check")
+        assertThat(checks.single()["definition"] as String).contains("NEWSLETTER", "WINNER_BADGE", "NAME_IN_MEDIA")
     }
 
     @Test

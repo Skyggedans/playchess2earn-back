@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
@@ -787,6 +788,12 @@ data class QuizResultDto(
  * A consent a player has given, as they see it in their own list.
  *
  * [text] is the wording they actually agreed to, not the brand's current one.
+ *
+ * [nickname] is filled only on the brand's own list, where it is the point:
+ * a brand that may name a winner has to know whom it may name (EG-604). The
+ * player's list leaves it out, since it would only be their own. [campaignId]
+ * is the campaign the latest grant came through; one row per brand and
+ * purpose, so a re-grant through another campaign moves it.
  */
 data class SponsorConsentDto(
     @param:JsonProperty("id") val id: Long,
@@ -798,6 +805,44 @@ data class SponsorConsentDto(
     @param:JsonProperty("textVersion") val textVersion: String,
     @param:JsonProperty("grantedAt") val grantedAt: Long,
     @param:JsonProperty("withdrawnAt") val withdrawnAt: Long? = null,
+    @param:JsonProperty("nickname") val nickname: String? = null,
+    @param:JsonProperty("campaignId") val campaignId: Long? = null,
+)
+
+/**
+ * One thing a prize winner of a sponsored event may let its brand do with
+ * their name (EG-604), offered on the event's page once it has settled.
+ *
+ * [consentId] and [grantedAt] are set while the player's consent for this
+ * purpose stands. It is per brand, so one given after another of the brand's
+ * events already shows here as given.
+ */
+data class MediaConsentOfferDto(
+    @param:JsonProperty("campaignId") val campaignId: Long,
+    @param:JsonProperty("sponsorSlug") val sponsorSlug: String,
+    @param:JsonProperty("sponsorName") val sponsorName: String,
+    @param:JsonProperty("tournamentId") val tournamentId: String,
+    @param:JsonProperty("place") val place: Int,
+    @param:JsonProperty("purpose") val purpose: String,
+    @param:JsonProperty("shares") val shares: String,
+    @param:JsonProperty("text") val text: String,
+    @param:JsonProperty("textVersion") val textVersion: String,
+    @param:JsonProperty("granted") val granted: Boolean,
+    @param:JsonProperty("consentId") val consentId: Long? = null,
+    @param:JsonProperty("grantedAt") val grantedAt: Long? = null,
+)
+
+/**
+ * A prize winner agreeing to be named by the brand behind [campaignId]. The
+ * purpose is checked by the service, so that anything but the two media ones
+ * is a 400 with a sentence rather than a parse failure.
+ */
+data class MediaConsentGrantDto(
+    @field:Positive
+    val campaignId: Long,
+
+    @field:NotBlank
+    val purpose: String,
 )
 
 /** The wording a player is being asked to agree to, before they do. */
