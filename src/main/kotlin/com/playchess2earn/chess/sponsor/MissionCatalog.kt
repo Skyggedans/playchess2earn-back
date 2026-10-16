@@ -1,10 +1,12 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import org.springframework.stereotype.Component
 
 /**
- * What a brand may buy, on the wire.
+ * What a brand may buy, on the wire — to a signed-in brand at
+ * `/brands/mission-templates` and to anybody at `/sponsors/mission-templates`.
  *
  * A component rather than a service method: it reads a Kotlin enum and a
  * config flag, and touches no database at all — a pure read sitting on a
@@ -27,6 +29,9 @@ class MissionCatalog(private val properties: SponsorProperties) {
             available = isAvailable(it),
             paysCode = it.paysCode,
             needsReview = it.needsReview,
+            trigger = it.source.name,
+            reward = it.rewardType.name,
+            capPerPlayer = SponsorMissionCreateDto.DEFAULT_CAP_PER_PLAYER,
         )
     }
 

@@ -508,6 +508,19 @@ data class SponsorMissionTemplateDto(
     @param:JsonProperty("paysCode") val paysCode: Boolean = false,
     /** Whether what the brand writes for it waits for a human before it runs. */
     @param:JsonProperty("needsReview") val needsReview: Boolean = false,
+    /**
+     * The server-side counter the template listens to (`MissionSignalKind`):
+     * what is measured, which the brand cannot change. The showcase prints it
+     * as code so a prospective sponsor reads the mechanism, not a promise.
+     */
+    @param:JsonProperty("trigger") val trigger: String,
+    /** `CASH` from the mission budget, or `PROMO_CODE` from the brand's own pool. */
+    @param:JsonProperty("reward") val reward: String,
+    /**
+     * How many times one player collects when the brand does not choose. The
+     * cap is the brand's call on each mission it buys; this is where it starts.
+     */
+    @param:JsonProperty("capPerPlayer") val capPerPlayer: Int,
 )
 
 /** Buying a mission. The template fixes what is measured; this prices it. */
@@ -528,7 +541,7 @@ data class SponsorMissionCreateDto(
     val threshold: Int = 1,
 
     @field:Min(1)
-    val capPerPlayer: Int = 1,
+    val capPerPlayer: Int = DEFAULT_CAP_PER_PLAYER,
 
     val capPerDay: Int? = null,
 
@@ -548,7 +561,12 @@ data class SponsorMissionCreateDto(
      * mission is finite without a money budget behind it.
      */
     val promoCodes: List<String> = emptyList(),
-)
+) {
+    companion object {
+        /** Once per player. The public catalog shows the same figure, so the two cannot drift. */
+        const val DEFAULT_CAP_PER_PLAYER = 1
+    }
+}
 
 /** One player's standing on one mission, for their own card. */
 data class MissionClaimDto(

@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
+import org.springframework.http.MediaType
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -67,7 +68,9 @@ class SponsorControllerTest {
     fun `a signed-out visitor reads the whole mission catalog with its trigger, reward and cap`() {
         val body =
             mvc
-                .perform(get("/sponsors/mission-templates"))
+                // As the client asks. Without Boot's converter ordering this bare
+                // context would otherwise answer in XML, which is on the classpath.
+                .perform(get("/sponsors/mission-templates").accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk)
                 .andReturn()
                 .response.contentAsString

@@ -216,6 +216,13 @@ enum class MissionTemplate(
 
     /** Whether the reward comes out of a code pool rather than a money budget. */
     val paysCode: Boolean get() = this == BRAND_QUIZ
+
+    /**
+     * What a player collects: the brand's own code, or money from the mission
+     * budget. Fixed by the template, so a mission carries it from the day it
+     * is bought and the catalog can say so before anyone buys one.
+     */
+    val rewardType: MissionRewardType get() = if (paysCode) MissionRewardType.PROMO_CODE else MissionRewardType.CASH
 }
 
 /** The five groups the design's catalog is drawn in. */

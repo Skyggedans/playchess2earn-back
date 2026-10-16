@@ -112,7 +112,7 @@ data class SponsorProperties(
     /** Slugs that would collide with a route or read as official. */
     val slugReserved: List<String> = listOf(
         "admin", "api", "brand", "brands", "new", "packages", "placements", "playchess2earn",
-        "pc2e", "official", "sponsor", "sponsors", "support", "system",
+        "pc2e", "official", "sponsor", "sponsors", "support", "system", "mission-templates",
     ),
 
     val packages: List<SponsorPackage> = defaultPackages(),

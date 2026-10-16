@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
@@ -22,10 +23,11 @@ import org.springframework.web.bind.annotation.RestController
  * to render for a signed-out visitor and be crawlable, and the packages catalog
  * is what a prospective sponsor reads before they have an account at all.
  *
- * `/sponsors/packages` and `/sponsors/placements` are literals and are
- * registered in `WebSecurityConfig` **before** `/sponsors/{slug}` — the same
- * ordering trap `/tournaments/calendar` and `/referral/leaderboard` already
- * document.
+ * `/sponsors/packages`, `/sponsors/placements` and `/sponsors/mission-templates`
+ * are literals and are registered in `WebSecurityConfig` **before**
+ * `/sponsors/{slug}` — the same ordering trap `/tournaments/calendar` and
+ * `/referral/leaderboard` already document — and reserved as brand slugs, so
+ * no brand can be given an address its page could never be opened at.
  */
 @RestController
 @RequestMapping("/sponsors")
@@ -33,6 +35,7 @@ class SponsorController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
     private val analyticsService: SponsorAnalyticsService,
+    private val missionCatalog: MissionCatalog,
 ) {
     @GetMapping
     fun directory(
@@ -46,6 +49,13 @@ class SponsorController(
 
     @GetMapping("/placements")
     fun placements(): List<SponsorPlacementDto> = sponsorService.placements()
+
+    /**
+     * What a brand may buy, for a visitor who has no brand yet (EG-599): the
+     * same list a signed-in brand reads at `/brands/mission-templates`.
+     */
+    @GetMapping("/mission-templates")
+    fun missionTemplates(): List<SponsorMissionTemplateDto> = missionCatalog.templates()
 
     @GetMapping("/{slug}")
     fun page(@PathVariable slug: String): SponsorPublicDto = sponsorQueryService.publicPage(slug)

@@ -302,7 +302,7 @@ class MissionService(
                 tournamentId = dto.tournamentId?.takeIf { template.isEventScoped },
                 template = template,
                 status = SponsorMissionStatus.DRAFT,
-                rewardType = if (template.paysCode) MissionRewardType.PROMO_CODE else MissionRewardType.CASH,
+                rewardType = template.rewardType,
                 rewardAmount = reward,
                 threshold = if (template.isThresholdSettable) dto.threshold else template.defaultThreshold,
                 capPerPlayer = dto.capPerPlayer,
