@@ -3,9 +3,12 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.shared.event.StompSendToUserEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.MissionClaimDto
 import com.playchess2earn.chess.sponsor.dto.MissionPayoutSummaryDto
+import com.playchess2earn.chess.sponsor.dto.MissionPushDto
+import com.playchess2earn.chess.sponsor.dto.MissionPushKind
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
@@ -176,7 +179,15 @@ class MissionService(
             }
         }
 
-        return toClaimDto(claimRepository.findById(claimId).orElseThrow())
+        val paid = toClaimDto(claimRepository.findById(claimId).orElseThrow())
+
+        // Last, once the money has moved: a refusal above rolls the claim
+        // back, and the player must not have been told first. Nobody else is
+        // told: paying turns a promise into a payment and leaves what the
+        // fund has left as it was (EG-597).
+        tellPlayer(userId, MissionPushKind.PAID, paid)
+
+        return paid
     }
 
     /**
@@ -345,6 +356,10 @@ class MissionService(
             .findAllByCampaignIdOrderByIdAsc(campaignId)
             .filterNot { it.status.isTerminal }
             .forEach { mission ->
+                // Read before the claims lapse: afterwards nobody holds an
+                // open one, and the players who did are the ones to tell.
+                val holders = claimRepository.openHolderIds(mission.id!!)
+
                 missionRepository.end(mission.id!!)
 
                 // Anything reached but never collected lapses with the mission.
@@ -358,6 +373,10 @@ class MissionService(
                             it.copy(state = MissionClaimState.EXPIRED, expiredAt = Date()),
                         )
                     }
+
+                // `ended`: their rows are gone, and a Claim button left on
+                // one would only be refused.
+                tellHolders(mission.id!!, holders)
             }
     }
 
@@ -486,9 +505,16 @@ class MissionService(
         // the signal — decides what the number means: finishing is worth one,
         // playing N games is the count itself.
         val progress = maxOf(existing?.progress ?: 0, mission.template.progressFrom(signal))
+        val hasMoved = progress > (existing?.progress ?: 0)
 
+        // Each frame below is told after the writes it announces (EG-597):
+        // [record] keeps going past a mission that fails, and commits the
+        // rest, so a frame sent before a failing write would announce one
+        // that never happened. The frames themselves leave after the commit.
         if (progress < mission.threshold) {
-            save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
+            val saved = save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
+
+            if (hasMoved && saved != null) tellPlayer(candidate.userId, MissionPushKind.PROGRESS, toClaimDto(saved))
 
             return
         }
@@ -499,15 +525,29 @@ class MissionService(
         // button that cannot work is worse than a mission that says it is out.
         // A code mission has no money to reserve — what runs out is the pool.
         if (!promise(mission)) {
-            missionRepository.markExhausted(mission.id!!)
-            save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
+            // Zero rows: somebody else ran it out, or closed it, and told
+            // the holders then.
+            val hasRunOut = missionRepository.markExhausted(mission.id!!) == 1
+            val saved = save(mission, candidate.userId, period, existing, progress, MissionClaimState.ACTIVE, now)
+
+            if (hasMoved && saved != null) tellPlayer(candidate.userId, MissionPushKind.PROGRESS, toClaimDto(saved))
+            if (hasRunOut) tellHolders(mission.id!!, otherHolders(mission.id!!, candidate.userId))
 
             return
         }
 
-        save(mission, candidate.userId, period, existing, progress, MissionClaimState.CLAIMABLE, now)
+        val saved = save(mission, candidate.userId, period, existing, progress, MissionClaimState.CLAIMABLE, now)
+
+        if (saved != null) tellPlayer(candidate.userId, MissionPushKind.CLAIMABLE, toClaimDto(saved))
+
+        tellHolders(mission.id!!, otherHolders(mission.id!!, candidate.userId))
     }
 
+    /**
+     * Writes this player's claim and returns it as saved, or null when
+     * another node created it first: then there is nothing of ours to tell
+     * anybody about.
+     */
     private fun save(
         mission: SponsorMission,
         userId: Long,
@@ -516,11 +556,11 @@ class MissionService(
         progress: Int,
         state: MissionClaimState,
         now: Instant,
-    ) {
+    ): SponsorMissionClaim? {
         val becameClaimableAt = if (state == MissionClaimState.CLAIMABLE) Date.from(now) else null
 
         if (existing != null) {
-            claimRepository.save(
+            return claimRepository.save(
                 existing.copy(
                     state = state,
                     progress = progress,
@@ -528,14 +568,12 @@ class MissionService(
                     becameClaimableAt = becameClaimableAt ?: existing.becameClaimableAt,
                 ),
             )
-
-            return
         }
 
         // Two nodes can reach here for the same player on the same replayed
         // event. The unique constraint decides; a lost race is a claim that
         // already exists, which is the outcome we wanted anyway.
-        runCatching {
+        return runCatching {
             claimRepository.save(
                 SponsorMissionClaim(
                     mission = mission,
@@ -549,7 +587,75 @@ class MissionService(
             )
         }.onFailure { failure ->
             if (failure !is DataIntegrityViolationException) throw failure
-        }
+        }.getOrNull()
+    }
+
+    /**
+     * Tells [userId] where their own claim stands, once this transaction
+     * commits (EG-597).
+     *
+     * The fund on the frame, and on the claim inside it, is read off the
+     * mission's row and not off the claim's mission: that is the instance
+     * the transaction loaded, and the conditional updates that move a
+     * mission's money and status leave it as it was read.
+     */
+    private fun tellPlayer(
+        userId: Long,
+        kind: MissionPushKind,
+        claim: MissionClaimDto,
+    ) {
+        val fund = missionRepository.findFundById(claim.missionId) ?: return
+
+        eventPublisher.publishEvent(
+            StompSendToUserEvent(userId.toString(), USER_MISSIONS, pushOf(kind, claim.missionId, fund, claim)),
+        )
+    }
+
+    /**
+     * Tells [holders] what [missionId]'s fund has left, once this transaction
+     * commits (EG-597).
+     *
+     * Only holders of an open claim on it ever hear this. No public topic: a
+     * player who cannot earn from a mission must not learn it exists (the
+     * anti-farm rule), and a paid or lapsed claim has nothing left to collect.
+     */
+    private fun tellHolders(
+        missionId: Long,
+        holders: Collection<Long>,
+    ) {
+        if (holders.isEmpty()) return
+
+        val fund = missionRepository.findFundById(missionId) ?: return
+        val push = pushOf(MissionPushKind.FUND, missionId, fund, claim = null)
+
+        holders.forEach { eventPublisher.publishEvent(StompSendToUserEvent(it.toString(), USER_MISSIONS, push)) }
+    }
+
+    /** Who else holds an open claim on [missionId]: [actorId] hears about their own claim instead. */
+    private fun otherHolders(
+        missionId: Long,
+        actorId: Long,
+    ): List<Long> = claimRepository.openHolderIds(missionId).filterNot { it == actorId }
+
+    private fun pushOf(
+        kind: MissionPushKind,
+        missionId: Long,
+        fund: SponsorMissionFund,
+        claim: MissionClaimDto?,
+    ): MissionPushDto {
+        val total = fund.getTotalBudget()
+        val left = total.subtract(fund.getPaid()).subtract(fund.getCommitted()).max(BigDecimal.ZERO)
+        val isExhausted = fund.getStatus() == SponsorMissionStatus.EXHAUSTED
+
+        return MissionPushDto(
+            kind = kind,
+            missionId = missionId,
+            claim = claim?.copy(fundLeft = left, fundTotal = total, exhausted = isExhausted),
+            fundLeft = left,
+            fundTotal = total,
+            exhausted = isExhausted,
+            ended = fund.getStatus().isTerminal,
+        )
     }
 
     /**
@@ -605,5 +711,8 @@ class MissionService(
     companion object {
         /** The refusal of a claim the mission's budget can no longer cover (EG-532, owner decision 2). */
         const val BUDGET_USED_UP = "This campaign's reward budget is used up"
+
+        /** A player's own mission frames, under `/topic/user/{id}` (EG-597). */
+        private const val USER_MISSIONS = "/missions"
     }
 }

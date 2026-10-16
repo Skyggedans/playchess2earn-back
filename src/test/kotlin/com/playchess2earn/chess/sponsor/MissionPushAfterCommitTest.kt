@@ -10,7 +10,6 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.event.AfterCommitListener
 import com.playchess2earn.chess.shared.event.InMemoryOutbox
 import com.playchess2earn.chess.shared.event.NoTransactions
-import com.playchess2earn.chess.shared.event.transactional
 import com.playchess2earn.chess.shared.web.StompPushes
 import com.playchess2earn.chess.sponsor.dto.MissionPushDto
 import com.playchess2earn.chess.sponsor.dto.MissionPushKind
@@ -48,8 +47,14 @@ import java.util.Date
  * Checked with Spring's and Modulith's own machinery, as
  * StompPushPublicationTest does: the multicaster, the outbox in memory and a
  * transaction manager with nothing behind it, around the real listener and the
- * service under its own `@Transactional` over the in-memory repositories.
- * [StompPushes] is a mock that records what reached it.
+ * service over the in-memory repositories. [StompPushes] is a mock that
+ * records what reached it.
+ *
+ * The service runs inside its caller's transaction, as `record` joins the
+ * module listener's that calls it. Not behind its own transaction proxy:
+ * NoTransactions never reports a transaction as already running, so the proxy
+ * would open and commit a second one inside the first, where
+ * JpaTransactionManager joins the two.
  */
 class MissionPushAfterCommitTest {
     private val pushes = mock(StompPushes::class.java)
@@ -69,7 +74,13 @@ class MissionPushAfterCommitTest {
     @Test
     fun `a mission frame reaches the player's own topic once its transaction commits`() {
         runner.run { context ->
-            missions(context).record(finished())
+            val service = missions(context)
+
+            TransactionTemplate(context.getBean(PlatformTransactionManager::class.java)).executeWithoutResult {
+                service.record(finished())
+
+                assertThat(delivered()).`as`("frames that reached StompPushes before the commit").isEmpty()
+            }
 
             val (destination, payload) = delivered().single()
 
@@ -111,9 +122,9 @@ class MissionPushAfterCommitTest {
             .map { it.arguments[0] as String to it.arguments[1] }
 
     /**
-     * The service over the in-memory repositories, behind the transaction
-     * proxy Spring would put around it, publishing into [context]: one live
-     * FINISH_EVENT mission with room for the player's reward.
+     * The service over the in-memory repositories, publishing into
+     * [context]: one live FINISH_EVENT mission with room for the player's
+     * reward.
      */
     private fun missions(context: ApplicationContext): MissionService {
         val sponsors = FakeSponsorRepository()
@@ -156,23 +167,20 @@ class MissionPushAfterCommitTest {
             ),
         )
 
-        return transactional(
-            MissionService(
-                missionRepository = missions,
-                claimRepository = FakeSponsorMissionClaimRepository(),
-                promoCodeRepository = FakeSponsorPromoCodeRepository(),
-                campaignRepository = campaigns,
-                userRepository = FakeUserRepository(),
-                guard = SponsorGuard(sponsors, members),
-                catalog = MissionCatalog(SponsorProperties(enforce = true)),
-                resolver = resolver,
-                moneyService = mock(MoneyService::class.java),
-                properties = SponsorProperties(enforce = false),
-                moneyProperties = MoneyProperties(enforce = false),
-                clock = Clock.fixed(NOW, ZoneOffset.UTC),
-                eventPublisher = context,
-            ),
-            context.getBean(PlatformTransactionManager::class.java),
+        return MissionService(
+            missionRepository = missions,
+            claimRepository = FakeSponsorMissionClaimRepository(),
+            promoCodeRepository = FakeSponsorPromoCodeRepository(),
+            campaignRepository = campaigns,
+            userRepository = FakeUserRepository(),
+            guard = SponsorGuard(sponsors, members),
+            catalog = MissionCatalog(SponsorProperties(enforce = true)),
+            resolver = resolver,
+            moneyService = mock(MoneyService::class.java),
+            properties = SponsorProperties(enforce = false),
+            moneyProperties = MoneyProperties(enforce = false),
+            clock = Clock.fixed(NOW, ZoneOffset.UTC),
+            eventPublisher = context,
         )
     }
 

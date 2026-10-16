@@ -73,8 +73,26 @@ interface SponsorMissionClaimRepository : JpaRepository<SponsorMissionClaim, Lon
     )
     fun markPaid(@Param("id") id: Long, @Param("paidAt") paidAt: Date): Int
 
-    /** Stub for the RED commit (EG-597): the query lands with the implementation. */
-    fun openHolderIds(missionId: Long): List<Long> = emptyList()
+    /**
+     * Who holds an open claim on this mission, ACTIVE or CLAIMABLE, each
+     * once: a per-day mission gives a player a claim a day (EG-597).
+     *
+     * The players a FUND frame goes to, and nobody else. A player with no
+     * claim must not learn about a mission at all, and a paid or lapsed claim
+     * has nothing left to collect.
+     */
+    @Query(
+        """
+        select distinct c.userId
+          from SponsorMissionClaim c
+         where c.mission.id = :missionId
+           and c.state in (
+               com.playchess2earn.chess.sponsor.MissionClaimState.ACTIVE,
+               com.playchess2earn.chess.sponsor.MissionClaimState.CLAIMABLE
+           )
+        """,
+    )
+    fun openHolderIds(@Param("missionId") missionId: Long): List<Long>
 }
 
 /** One row of [SponsorMissionClaimRepository.payoutSummary]. */

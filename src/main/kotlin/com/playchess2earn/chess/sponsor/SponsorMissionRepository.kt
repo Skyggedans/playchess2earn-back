@@ -128,8 +128,27 @@ interface SponsorMissionRepository : JpaRepository<SponsorMission, Long> {
         @Param("id") id: Long,
     ): Int
 
-    /** Stub for the RED commit (EG-597): the query lands with the implementation. */
-    fun findFundById(id: Long): SponsorMissionFund? = null
+    /**
+     * The mission's money and status as its row stands now (EG-597).
+     *
+     * Scalars, not the entity: the conditional updates above leave the
+     * instance a transaction loaded as it was read, and `findById` answers
+     * that same instance. What a frame tells players the fund has left is
+     * read here.
+     */
+    @Query(
+        """
+        select m.totalBudget as totalBudget,
+               m.paid as paid,
+               m.committed as committed,
+               m.status as status
+          from SponsorMission m
+         where m.id = :id
+        """,
+    )
+    fun findFundById(
+        @Param("id") id: Long,
+    ): SponsorMissionFund?
 }
 
 /** One row of [SponsorMissionRepository.findFundById]. */
