@@ -565,10 +565,9 @@ launch() {
 seed_quiz_drive() {
     local quiz status payload
     quiz_campaign_id="$(ensure_campaign "$QUIZ_CAMPAIGN" "$QUIZ_CAMPAIGN_BOOST" 0)"
-    # A code mission takes no reward or budget: its ceiling is the pool, and
-    # the service stores zero for both whatever is sent. The request's
-    # validation still wants at least 0.01 in each, so that goes.
-    quiz_mission_id="$(ensure_mission "$quiz_campaign_id" BRAND_QUIZ "" 0.01 0.01 1 "${QUIZ_CODES[@]}")"
+    # A code mission takes no reward or budget: its ceiling is the pool, so it
+    # sends 0 for both, as the cabinet's dialog does (EG-615).
+    quiz_mission_id="$(ensure_mission "$quiz_campaign_id" BRAND_QUIZ "" 0 0 1 "${QUIZ_CODES[@]}")"
 
     read_ok "/brands/$slug/missions/$quiz_mission_id/quiz" "$token"
     quiz="$(jq -r '.status' "$BODY_FILE")"

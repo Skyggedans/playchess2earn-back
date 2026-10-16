@@ -314,6 +314,14 @@ class MissionService(
         val budget = if (template.paysCode) BigDecimal.ZERO else normalize(dto.totalBudget)
         val reward = if (template.paysCode) BigDecimal.ZERO else normalize(dto.rewardAmount)
 
+        // The floor lives here rather than on the request (EG-615): a code
+        // mission sends 0 for both by design, and only the template tells the
+        // two apart. A money mission paying nothing, or out of nothing, would
+        // advertise a reward nobody can collect.
+        if (!template.paysCode && (reward < MIN_MONEY || budget < MIN_MONEY)) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A money mission's reward and budget must each be at least 0.01")
+        }
+
         if (reward > budget) {
             throw ApiException(HttpStatus.BAD_REQUEST, "One reward cannot exceed the mission's whole budget")
         }
@@ -766,5 +774,8 @@ class MissionService(
 
         /** A player's own mission frames, under `/topic/user/{id}` (EG-597). */
         private const val USER_MISSIONS = "/missions"
+
+        /** The least a money mission's reward, and its budget, can each be: one hundredth. */
+        private val MIN_MONEY = BigDecimal("0.01")
     }
 }

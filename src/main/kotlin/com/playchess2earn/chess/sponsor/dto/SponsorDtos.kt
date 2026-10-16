@@ -601,10 +601,16 @@ data class SponsorMissionCreateDto(
     /** Null for a campaign-wide mission. */
     val tournamentId: String? = null,
 
-    @field:DecimalMin("0.01")
+    /**
+     * Never negative; zero, or left out, for a code mission, whose pool is its
+     * ceiling (EG-615). A money mission's floor of 0.01 depends on the
+     * template, which a field constraint cannot see, so the service checks it.
+     */
+    @field:DecimalMin("0.0")
     val rewardAmount: BigDecimal = BigDecimal.ZERO,
 
-    @field:DecimalMin("0.01")
+    /** As [rewardAmount]: the service holds a money mission to 0.01 at least. */
+    @field:DecimalMin("0.0")
     val totalBudget: BigDecimal = BigDecimal.ZERO,
 
     @field:Min(1)
