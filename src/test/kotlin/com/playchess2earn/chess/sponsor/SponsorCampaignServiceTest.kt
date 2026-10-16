@@ -110,6 +110,7 @@ class SponsorCampaignServiceTest {
         auditRepository = audit,
         moneyService = money,
         guard = SponsorGuard(sponsors, members),
+        gates = SponsorGates(missions, campaignEvents, tournaments),
         mapper = SponsorMapper(),
         // Unstubbed by default: Mockito answers an empty list, which is exactly
         // "this campaign's events have no tournaments to show" — the shape every
@@ -554,6 +555,55 @@ class SponsorCampaignServiceTest {
             SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM.name,
             SponsorCampaignBlocker.NO_BILLING_MEMBER.name,
         )
+    }
+
+    @Test
+    fun `a youth event and a money mission in one draft block the launch, and the launch refuses with 409`() {
+        // Each half is refused as it is added; this is the backstop for a
+        // draft that holds both anyway (EG-602).
+        val id = open(packageId = null, budget = "1000", missions = "100").id
+
+        holdYouthEventAndMoneyMission(id)
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers)
+            .containsExactly(SponsorCampaignBlocker.YOUTH_MONEY_MISSION.name)
+
+        assertThatThrownBy { service.launch("nordwing", owner.id!!, id) }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.CONFLICT) }
+
+        assertThat(campaigns.findById(id).get().status).isEqualTo(SponsorCampaignStatus.DRAFT)
+        assertThat(callsTo("reserve")).isEmpty()
+    }
+
+    @Test
+    fun `the youth clash is named after the package floor and before who pays`() {
+        members.all().filter { it.isBilling }.forEach { members.save(it.copy(isBilling = false)) }
+
+        val id = open("series", budget = "1000", missions = "100").id
+
+        holdYouthEventAndMoneyMission(id)
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).containsExactly(
+            SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM.name,
+            SponsorCampaignBlocker.YOUTH_MONEY_MISSION.name,
+            SponsorCampaignBlocker.NO_BILLING_MEMBER.name,
+        )
+    }
+
+    /** Puts a youth event and a CASH mission into the draft [id], however they got there. */
+    private fun holdYouthEventAndMoneyMission(id: Long) {
+        val campaign = campaigns.findById(id).get()
+
+        campaignEvents.save(SponsorCampaignEvent(campaign = campaign, tournamentId = "youth01"))
+        missions.save(
+            SponsorMission(
+                campaign = campaign,
+                template = MissionTemplate.SOLVE_PUZZLE,
+                rewardAmount = BigDecimal("2"),
+                totalBudget = BigDecimal("100"),
+            ),
+        )
+        given(tournaments.anyYouth(nn(anyCollection()))).willReturn(true)
     }
 
     @Test

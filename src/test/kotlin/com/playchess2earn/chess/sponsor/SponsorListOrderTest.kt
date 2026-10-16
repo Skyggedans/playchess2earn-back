@@ -151,6 +151,7 @@ class SponsorListOrderTest : PostgresRepositoryTest() {
             auditRepository = mock(SponsorAuditEventRepository::class.java),
             moneyService = mock(MoneyService::class.java),
             guard = guard,
+            gates = mock(SponsorGates::class.java),
             mapper = mock(SponsorMapper::class.java),
             tournamentQueryService = mock(TournamentQueryService::class.java),
             properties = SponsorProperties(),

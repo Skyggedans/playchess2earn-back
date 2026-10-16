@@ -80,6 +80,7 @@ class SponsorCampaignService(
     private val auditRepository: SponsorAuditEventRepository,
     private val moneyService: MoneyService,
     private val guard: SponsorGuard,
+    private val gates: SponsorGates,
     private val mapper: SponsorMapper,
     private val tournamentQueryService: TournamentQueryService,
     private val properties: SponsorProperties,
@@ -512,6 +513,12 @@ class SponsorCampaignService(
             ApiException(
                 HttpStatus.BAD_REQUEST,
                 "Prize boosts plus missions must come to at least ${floorOf(campaign)?.toPlainString()} on this package",
+            )
+
+        SponsorCampaignBlocker.YOUTH_MONEY_MISSION ->
+            ApiException(
+                HttpStatus.CONFLICT,
+                "This campaign has a youth event and a money mission; remove one of them before launching",
             )
 
         SponsorCampaignBlocker.NO_BILLING_MEMBER ->

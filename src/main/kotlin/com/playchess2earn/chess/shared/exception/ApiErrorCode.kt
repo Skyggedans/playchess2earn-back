@@ -251,4 +251,25 @@ enum class ApiErrorCode {
      * campaign before it does.
      */
     SPONSOR_CAMPAIGN_CHANGED,
+
+    /**
+     * A youth event, and the brand's category is not carried for all ages
+     * (EG-602).
+     *
+     * Told only to somebody who may spend for the brand, after every check
+     * [SPONSOR_NOT_ALLOWED] covers, so it says nothing to a stranger. Carried
+     * on a 403: the request is not theirs to make as it stands, and the remedy
+     * is a different brand or an event that is not for juniors.
+     */
+    SPONSOR_YOUTH_CATEGORY,
+
+    /**
+     * A youth event and a money mission in one campaign (EG-602).
+     *
+     * Either side refuses with it: a youth event booked against a campaign
+     * that pays a CASH mission (403, like its siblings on the tournament
+     * create path), and a CASH mission bought for a campaign that holds a
+     * youth event (409). A code mission never clashes.
+     */
+    SPONSOR_YOUTH_MONEY_MISSION,
 }

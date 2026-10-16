@@ -102,6 +102,7 @@ class CampaignBoostRaceTest : PostgresRepositoryTest() {
                     auditRepository = mock(SponsorAuditEventRepository::class.java),
                     moneyService = mock(MoneyService::class.java),
                     guard = mock(SponsorGuard::class.java),
+                    gates = mock(SponsorGates::class.java),
                     mapper = SponsorMapper(),
                     tournamentQueryService = mock(TournamentQueryService::class.java),
                     properties = SponsorProperties(enforce = false),

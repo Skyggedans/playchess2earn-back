@@ -30,6 +30,14 @@ enum class SponsorCampaignBlocker {
      */
     BELOW_PACKAGE_MINIMUM,
 
+    /**
+     * An attached youth event and a mission that pays money (EG-602).
+     *
+     * Each half is refused as it is added, so this is the backstop for a
+     * draft that came by both some other way. See [SponsorGates].
+     */
+    YOUTH_MONEY_MISSION,
+
     /** Nobody's balance to hold the fee on. */
     NO_BILLING_MEMBER,
 

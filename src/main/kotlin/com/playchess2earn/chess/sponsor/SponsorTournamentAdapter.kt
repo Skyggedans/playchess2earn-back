@@ -28,13 +28,14 @@ class SponsorTournamentAdapter(
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
     private val campaignService: SponsorCampaignService,
+    private val gates: SponsorGates,
 ) : SponsorPort {
     private val log = LoggerFactory.getLogger(javaClass)
 
     override fun attachToCampaign(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean =
         campaignService.attachEvent(campaignId, tournamentId, boost)
 
-    override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult {
+    override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult {
         // The first three refusals all read as NOT_ALLOWED on purpose. A brand
         // that does not exist, one that is not verified and one the caller has
         // the wrong role on must be indistinguishable from outside — see

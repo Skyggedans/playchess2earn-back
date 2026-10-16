@@ -13,9 +13,13 @@ import com.playchess2earn.chess.shared.event.ReferralActivatedEvent
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
 import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
 import com.playchess2earn.chess.shared.event.modulithEventSerializer
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.sponsor.dto.MissionPushDto
 import com.playchess2earn.chess.sponsor.dto.MissionPushKind
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
+import com.playchess2earn.chess.tournament.TournamentQueryService
 import com.playchess2earn.chess.user.User
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -24,10 +28,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.RETURNS_DEFAULTS
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -45,6 +51,7 @@ class MissionServiceTest {
     private lateinit var sponsors: FakeSponsorRepository
     private lateinit var members: FakeSponsorMemberRepository
     private lateinit var campaigns: FakeSponsorCampaignRepository
+    private lateinit var campaignEvents: FakeSponsorCampaignEventRepository
     private lateinit var missions: FakeSponsorMissionRepository
     private lateinit var claims: FakeSponsorMissionClaimRepository
     private lateinit var codes: FakeSponsorPromoCodeRepository
@@ -59,6 +66,9 @@ class MissionServiceTest {
     /** Everything the service published, in order. */
     private val published = mutableListOf<Any>()
 
+    /** The tournaments `tournament` would answer are for juniors. */
+    private val youthEvents = mutableSetOf<String>()
+
     private val funder = testUser(1, "m.lindqvist")
     private val player = testUser(2, "a.holm")
 
@@ -69,6 +79,7 @@ class MissionServiceTest {
         sponsors = FakeSponsorRepository()
         members = FakeSponsorMemberRepository(sponsors)
         campaigns = FakeSponsorCampaignRepository()
+        campaignEvents = FakeSponsorCampaignEventRepository()
         missions = FakeSponsorMissionRepository()
         claims = FakeSponsorMissionClaimRepository()
         codes = FakeSponsorPromoCodeRepository()
@@ -97,6 +108,15 @@ class MissionServiceTest {
             ),
         )
 
+        val tournaments =
+            mock(TournamentQueryService::class.java) { invocation ->
+                if (invocation.method.name == "anyYouth") {
+                    (invocation.arguments[0] as Collection<*>).any { it in youthEvents }
+                } else {
+                    RETURNS_DEFAULTS.answer(invocation)
+                }
+            }
+
         service = MissionService(
             missionRepository = missions,
             claimRepository = claims,
@@ -105,6 +125,7 @@ class MissionServiceTest {
             campaignRepository = campaigns,
             userRepository = users,
             guard = SponsorGuard(sponsors, members),
+            gates = SponsorGates(missions, campaignEvents, tournaments),
             catalog = MissionCatalog(SponsorProperties(enforce = true)),
             resolver = resolver,
             moneyService = money,
@@ -609,6 +630,50 @@ class MissionServiceTest {
         assertThat(warnings).hasSize(1)
     }
 
+    // ---- gate 2: no money mission beside a youth event (EG-602) -----------
+
+    @Test
+    fun `a money mission cannot be bought for a campaign that holds a youth event`() {
+        val draft = draftHolding("youth01", youth = true)
+
+        assertThatThrownBy { service.create("nordwing", funder.id!!, draft.id!!, cashMission()) }
+            .isInstanceOfSatisfying(CodedApiException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.CONFLICT)
+                assertThat(it.code).isEqualTo(ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION)
+            }
+
+        // Refused before the budget is set aside: nothing to give back.
+        assertThat(missions.all()).isEmpty()
+        assertThat(campaigns.findById(draft.id!!).get().committedMissions).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a code mission can still be bought for a campaign that holds a youth event`() {
+        val draft = draftHolding("youth01", youth = true)
+
+        val created =
+            service.create(
+                "nordwing",
+                funder.id!!,
+                draft.id!!,
+                SponsorMissionCreateDto(template = MissionTemplate.BRAND_QUIZ.name, promoCodes = listOf("NW-1", "NW-2")),
+            )
+
+        assertThat(created.rewardType).isEqualTo(MissionRewardType.PROMO_CODE.name)
+        assertThat(missions.all()).hasSize(1)
+    }
+
+    @Test
+    fun `a money mission is bought as before when no event of the campaign is for juniors`() {
+        val draft = draftHolding("casual01")
+
+        service.create("nordwing", funder.id!!, draft.id!!, cashMission())
+
+        assertThat(missions.all()).singleElement().satisfies({
+            assertThat(it.rewardType).isEqualTo(MissionRewardType.CASH)
+        })
+    }
+
     // ---- harness ----------------------------------------------------------
 
     /**
@@ -684,6 +749,34 @@ class MissionServiceTest {
 
         return appender.list.filter { it.level == Level.WARN }
     }
+
+    /**
+     * A draft of the same brand, holding [tournamentId], bought by [funder] as
+     * its owner: missions are only ever bought for a draft.
+     */
+    private fun draftHolding(
+        tournamentId: String,
+        youth: Boolean = false,
+    ): SponsorCampaign {
+        val brand = campaign.sponsor
+
+        members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+
+        val draft = campaigns.save(SponsorCampaign(sponsor = brand, name = "Juniors cup", missionBudget = BigDecimal("400")))
+
+        campaignEvents.save(SponsorCampaignEvent(campaign = draft, tournamentId = tournamentId))
+
+        if (youth) youthEvents.add(tournamentId)
+
+        return draft
+    }
+
+    private fun cashMission() =
+        SponsorMissionCreateDto(
+            template = MissionTemplate.SOLVE_PUZZLE.name,
+            rewardAmount = BigDecimal("2"),
+            totalBudget = BigDecimal("100"),
+        )
 
     private fun quizMission(): SponsorMission = missions.save(
         SponsorMission(

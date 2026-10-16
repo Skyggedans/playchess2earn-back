@@ -223,6 +223,9 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
         pageable: Pageable,
     ): List<Tournament>
 
+    /** Whether any of [ids] is a youth event: one `exists`, no rows loaded (EG-602). */
+    fun existsByIdInAndYouthTrue(ids: Collection<String>): Boolean
+
     /**
      * How many distinct people have played in a brand's events.
      *

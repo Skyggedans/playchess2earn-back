@@ -62,6 +62,7 @@ class MissionService(
     private val campaignRepository: SponsorCampaignRepository,
     private val userRepository: UserRepository,
     private val guard: SponsorGuard,
+    private val gates: SponsorGates,
     private val catalog: MissionCatalog,
     private val resolver: MissionCandidateResolver,
     private val moneyService: MoneyService,

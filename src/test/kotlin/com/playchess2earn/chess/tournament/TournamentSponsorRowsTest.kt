@@ -180,6 +180,31 @@ class TournamentSponsorRowsTest {
         assertThat(mockingDetails(tournamentRepository).invocations).isEmpty()
     }
 
+    @Test
+    fun `whether a campaign holds a youth event is asked of the database, and never for no events`() {
+        given(tournamentRepository.existsByIdInAndYouthTrue(nn(anyCollection())))
+            .willAnswer { "junior" in (it.arguments[0] as Collection<*>) }
+
+        assertThat(service.anyYouth(emptyList())).isFalse()
+        assertThat(mockingDetails(tournamentRepository).invocations).isEmpty()
+
+        assertThat(service.anyYouth(listOf("open", "junior"))).isTrue()
+        assertThat(service.anyYouth(listOf("open"))).isFalse()
+    }
+
+    @Test
+    fun `a youth event past the row cap still counts, asked a bounded list at a time`() {
+        // Unlike rowsByIds, this is not a page of rows: an event past the cap
+        // that went unasked would let a money mission onto a youth event.
+        given(tournamentRepository.existsByIdInAndYouthTrue(nn(anyCollection())))
+            .willAnswer { "t450" in (it.arguments[0] as Collection<*>) }
+
+        assertThat(service.anyYouth((1..450).map { "t$it" })).isTrue()
+        assertThat(callsTo(tournamentRepository, "existsByIdInAndYouthTrue"))
+            .hasSize(3)
+            .allSatisfy({ assertThat(it.arguments[0] as Collection<*>).hasSizeLessThanOrEqualTo(200) })
+    }
+
     private fun callsTo(target: Any, name: String) =
         mockingDetails(target).invocations.filter { it.method.name == name }
 

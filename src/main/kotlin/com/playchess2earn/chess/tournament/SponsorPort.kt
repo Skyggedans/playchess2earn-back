@@ -23,11 +23,14 @@ interface SponsorPort {
      * A [SponsorFundingResult.Refused] means refuse the sponsorship outright,
      * not carry on without it: a request naming a brand it cannot use is a
      * mistake, not a hint to proceed without one. The reason rides along so
-     * the organizer is told which of three different things to fix — see
-     * [SponsorFundingRefusal] for what each covers and what it deliberately
-     * does not say.
+     * the organizer is told which thing to fix — see [SponsorFundingRefusal]
+     * for what each covers and what it deliberately does not say.
+     *
+     * [youth] is the request's own "Youth event" flag (EG-602): a youth event
+     * takes only a brand carried for all ages, and no campaign that pays money
+     * missions.
      */
-    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult
+    fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult
 
     /**
      * Books [tournamentId] against a campaign and raises what it has committed.
@@ -75,11 +78,12 @@ sealed interface SponsorFundingResult {
 /**
  * Why a brand could not be resolved for a request.
  *
- * Three values for five checks, on purpose. Everything about the brand's own
+ * Fewer values than checks, on purpose. Everything about the brand's own
  * state and the caller's standing with it is one reason: telling a caller
  * "that brand exists but is unverified" or "you are a member, just the wrong
- * kind" is an oracle over data the brand has not published. The other two are
- * kept apart because their remedies live on different screens.
+ * kind" is an oracle over data the brand has not published. The others are
+ * kept apart because their remedies live on different screens, and are only
+ * ever told to somebody [NOT_ALLOWED] has already let through.
  */
 enum class SponsorFundingRefusal {
     /**
@@ -93,6 +97,12 @@ enum class SponsorFundingRefusal {
 
     /** The campaign named is not this brand's, or is not running. */
     CAMPAIGN_NOT_LIVE,
+
+    /** A youth event, and the brand's category is not carried for all ages (EG-602). */
+    YOUTH_CATEGORY,
+
+    /** A youth event booked against a campaign that pays a money mission (EG-602). */
+    YOUTH_MONEY_MISSION,
 }
 
 /**

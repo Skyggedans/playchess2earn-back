@@ -274,6 +274,16 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         assertThat(winners.getValue(bare.id).getAvatarUrl()).isNull()
     }
 
+    @Test
+    fun `whether any of a set of events is for juniors is one question the database answers`() {
+        val juniors = save(tournament(slug = "juniors", youth = true))
+        val open = save(tournament(slug = "open"))
+
+        assertThat(tournaments.existsByIdInAndYouthTrue(listOf(open.id))).isFalse()
+        assertThat(tournaments.existsByIdInAndYouthTrue(listOf(open.id, juniors.id))).isTrue()
+        assertThat(tournaments.existsByIdInAndYouthTrue(listOf("nosuchevent1"))).isFalse()
+    }
+
     private fun save(tournament: Tournament): Tournament = tournaments.saveAndFlush(tournament).also { entityManager.clear() }
 
     private fun schedule(
@@ -316,6 +326,7 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         durationMins: Int = 60,
         sponsorName: String? = null,
         sponsorLogoUrl: String? = null,
+        youth: Boolean = false,
     ) = Tournament(
         name = name,
         slug = slug,
@@ -331,6 +342,7 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         prizeModel = prizeModel,
         sponsorName = sponsorName,
         sponsorLogoUrl = sponsorLogoUrl,
+        youth = youth,
     )
 
     private fun user(

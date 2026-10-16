@@ -119,6 +119,7 @@ class SponsorCampaignTermScheduleTest {
                         }
                     },
                 guard = SponsorGuard(sponsors, members),
+                gates = mock(SponsorGates::class.java),
                 mapper = SponsorMapper(),
                 tournamentQueryService = mock(TournamentQueryService::class.java),
                 properties = SponsorProperties(enforce = true),

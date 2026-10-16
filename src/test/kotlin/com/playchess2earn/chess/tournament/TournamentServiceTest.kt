@@ -54,10 +54,14 @@ class TournamentServiceTest {
     /** Set false to make the campaign refuse the event at attach time. */
     private var campaignTakesEvent = true
 
+    /** Whether the last request the brand was asked about was a youth event. */
+    private var askedYouth: Boolean? = null
+
     private val sponsorPort =
         object : SponsorPort {
-            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long): SponsorFundingResult =
+            override fun resolveFunding(sponsorId: Long, campaignId: Long?, actorUserId: Long, youth: Boolean): SponsorFundingResult =
                 funding
+                    .also { askedYouth = youth }
                     ?.takeIf { it.sponsorId == sponsorId && it.campaignId == campaignId }
                     ?.let { SponsorFundingResult.Funded(it) }
                     ?: SponsorFundingResult.Refused(refusal)
@@ -539,7 +543,7 @@ class TournamentServiceTest {
     @Test
     fun everyPortRefusalIsForbiddenWhateverTheReason() {
         // The code is what the client branches on; the status just says "not
-        // yours to do", and it says so for all three.
+        // yours to do", and it says so for every one of them.
         for (reason in SponsorFundingRefusal.entries) {
             funding = null
             refusal = reason
@@ -553,6 +557,59 @@ class TournamentServiceTest {
                 .extracting { (it as CodedApiException).statusCode }
                 .isEqualTo(HttpStatus.FORBIDDEN)
         }
+    }
+
+    @Test
+    fun theBrandIsAskedWhetherTheEventIsForJuniors() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        funding = brandFunding()
+
+        service().create(organizer(), createDto(sponsorId = BRAND_ID, youth = true))
+
+        assertThat(askedYouth).isTrue()
+
+        service().create(organizer(), createDto(sponsorId = BRAND_ID))
+
+        assertThat(askedYouth).isFalse()
+    }
+
+    @Test
+    fun aYouthEventForABrandNotCarriedForAllAgesIsForbiddenAndNothingIsHeld() {
+        funding = null
+        refusal = SponsorFundingRefusal.YOUTH_CATEGORY
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, sponsorAmount = BigDecimal("300"), youth = true),
+            )
+        }.isInstanceOfSatisfying(CodedApiException::class.java) {
+            assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+            assertThat(it.code).isEqualTo(ApiErrorCode.SPONSOR_YOUTH_CATEGORY)
+        }
+
+        assertThat(reserveCalls()).isEmpty()
+        verify(tournamentRepository, never()).save(nn(any(Tournament::class.java)))
+    }
+
+    @Test
+    fun aYouthEventOnACampaignThatPaysMoneyMissionsIsForbiddenAndNothingIsHeld() {
+        funding = null
+        refusal = SponsorFundingRefusal.YOUTH_MONEY_MISSION
+
+        assertThatThrownBy {
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300"), youth = true),
+            )
+        }.isInstanceOfSatisfying(CodedApiException::class.java) {
+            assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+            assertThat(it.code).isEqualTo(ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION)
+        }
+
+        assertThat(reserveCalls()).isEmpty()
+        assertThat(attached).isEmpty()
+        verify(tournamentRepository, never()).save(nn(any(Tournament::class.java)))
     }
 
     @Test

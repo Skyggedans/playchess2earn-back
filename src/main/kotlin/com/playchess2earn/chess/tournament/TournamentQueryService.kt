@@ -531,6 +531,9 @@ class TournamentQueryService(
         return toRows(found.sortedByDescending { it.startsAt })
     }
 
+    /** Whether any of [ids] is a youth event. TODO(EG-602): the stub finds none. */
+    fun anyYouth(ids: Collection<String>): Boolean = false
+
     /**
      * Three queries, not N+1: the events are already in hand, and this adds
      * their entrant counts and their winners.

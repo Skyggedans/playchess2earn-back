@@ -175,6 +175,7 @@ class MissionPushAfterCommitTest {
             campaignRepository = campaigns,
             userRepository = FakeUserRepository(),
             guard = SponsorGuard(sponsors, members),
+            gates = mock(SponsorGates::class.java),
             catalog = MissionCatalog(SponsorProperties(enforce = true)),
             resolver = resolver,
             moneyService = mock(MoneyService::class.java),
