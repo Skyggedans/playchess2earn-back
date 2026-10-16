@@ -1,0 +1,67 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/**
+ * A brand's statement as a CSV file (EG-610): RFC 4180, CRLF line ends, a
+ * header row, then one line per statement row in the order given.
+ *
+ * Text a person typed — the campaign's name, the event's, the payer's
+ * nickname — is always quoted, with any quote inside doubled, so a comma or a
+ * line break in a name stays inside its field. Everything else is a plain
+ * value a spreadsheet reads as itself: the time in ISO-8601 UTC, the signed
+ * amount as a plain decimal, `true`/`false`.
+ */
+object SponsorStatementCsv {
+    const val HEADER = "at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed"
+
+    /** Every amount on the statement is a ledger amount, and the ledger is in dollars. */
+    private const val CURRENCY = "USD"
+
+    private const val LINE_END = "\r\n"
+
+    fun render(rows: List<SponsorStatementRowDto>): String =
+        buildString {
+            append(HEADER).append(LINE_END)
+
+            rows.forEach { row ->
+                append(
+                    listOf(
+                        DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(row.at).truncatedTo(ChronoUnit.SECONDS)),
+                        row.kind,
+                        row.amount.toPlainString(),
+                        CURRENCY,
+                        row.campaignId?.toString().orEmpty(),
+                        quoted(row.campaignName),
+                        row.tournamentId.orEmpty(),
+                        quoted(row.tournamentName),
+                        quoted(row.payer),
+                        row.mixed.toString(),
+                    ).joinToString(","),
+                ).append(LINE_END)
+            }
+        }
+
+    /**
+     * The download's name: `<slug>-statement.csv`, or `<slug>-statement-<campaign>.csv`
+     * for one campaign.
+     *
+     * The slug has already matched a brand, so it is the brand's own; the
+     * filter is for the header it lands in, where a quote would close the
+     * parameter and a line break would start a header of its own.
+     */
+    fun filename(
+        slug: String,
+        campaignId: Long?,
+    ): String {
+        val safe = slug.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
+        return if (campaignId == null) "$safe-statement.csv" else "$safe-statement-$campaignId.csv"
+    }
+
+    /** Empty when there is nothing to say; otherwise quoted, quotes doubled. */
+    private fun quoted(text: String?): String = if (text == null) "" else "\"" + text.replace("\"", "\"\"") + "\""
+}

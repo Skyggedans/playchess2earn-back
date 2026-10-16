@@ -590,11 +590,38 @@ class TournamentQueryService(
     fun hasEntered(tournamentId: String, userId: Long): Boolean =
         tournamentPlayerRepository.existsByTournamentIdAndUserId(tournamentId, userId)
 
-    /** Not yet written (EG-610): finds nothing. */
+    /**
+     * [sponsorId]'s events that a balance actually funded, for the brand's
+     * money statement (EG-610): every one of them when [ids] is null, else
+     * those of [ids] that are this brand's. An empty [ids] — a campaign with
+     * no events yet — is none of them, never all.
+     *
+     * Exposed for `sponsor` as the same root-package direct call [rowsByIds]
+     * is, and unfiltered by visibility for the same reason: the brand's guard
+     * has already run, and a private event is still the brand's money.
+     *
+     * See [SponsorLedgerLeg] for why `mixed` is worth a query of its own.
+     */
     fun sponsorLedgerLegs(
         sponsorId: Long,
         ids: Collection<String>?,
-    ): List<SponsorLedgerLeg> = emptyList()
+    ): List<SponsorLedgerLeg> {
+        val rows =
+            when {
+                ids == null -> tournamentRepository.findSponsorLedgerLegs(sponsorId)
+                ids.isEmpty() -> return emptyList()
+                else -> tournamentRepository.findSponsorLedgerLegsIn(sponsorId, ids.distinct())
+            }
+
+        return rows.map {
+            SponsorLedgerLeg(
+                tournamentId = it.getTournamentId(),
+                name = it.getName(),
+                funderUserId = it.getFunderUserId(),
+                mixed = it.getMixed(),
+            )
+        }
+    }
 
     /** What [sponsorId] still has held against events that have not settled. */
     fun sponsorOutstandingBoost(sponsorId: Long): java.math.BigDecimal =

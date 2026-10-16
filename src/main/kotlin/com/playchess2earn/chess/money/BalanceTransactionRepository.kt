@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.Date
 
 
@@ -144,4 +145,65 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         @Param("types") types: Collection<BalanceTxType>,
         @Param("since") since: Date,
     ): Long
+
+    /**
+     * The rows of [types] that match one of the legs exactly — reference type,
+     * reference id and user — newest first, [limit] of them after [offset].
+     *
+     * The legs travel as three parallel comma-separated lists, zipped back
+     * into rows by a multi-argument `unnest`: one query and three parameters
+     * whatever the number of legs, where an OR per leg would grow the SQL and
+     * the parameter list with every campaign a brand ever ran. Each leg is
+     * then joined on `idx_balance_transactions_reference` (reference type,
+     * reference id), with the user and the type checked on the few rows that
+     * index finds. The order is `created_at`, the id breaking ties only
+     * (EG-513).
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select t.id as id, t.created_at as at, t.user_id as userId, u.nickname as nickname, t.type as type,
+                   t.amount as amount, t.reference_type as referenceType, t.reference_id as referenceId
+            from unnest(
+                     string_to_array(:referenceTypes, ','),
+                     string_to_array(:referenceIds, ','),
+                     cast(string_to_array(:userIds, ',') as bigint[])
+                 ) as leg(reference_type, reference_id, user_id)
+            join balance_transactions t
+              on t.reference_type = leg.reference_type
+             and t.reference_id = leg.reference_id
+             and t.user_id = leg.user_id
+            join users u on u.id = t.user_id
+            where t.type in (:types)
+            order by t.created_at desc, t.id desc
+            limit :limit offset :offset
+        """,
+    )
+    fun findByLegs(
+        @Param("referenceTypes") referenceTypes: String,
+        @Param("referenceIds") referenceIds: String,
+        @Param("userIds") userIds: String,
+        @Param("types") types: Collection<String>,
+        @Param("limit") limit: Int,
+        @Param("offset") offset: Long,
+    ): List<LedgerEntryRow>
+}
+
+/** One row of [BalanceTransactionRepository.findByLegs], before it becomes a [LedgerEntry]. */
+interface LedgerEntryRow {
+    fun getId(): Long
+
+    fun getAt(): Instant
+
+    fun getUserId(): Long
+
+    fun getNickname(): String
+
+    fun getType(): String
+
+    fun getAmount(): BigDecimal
+
+    fun getReferenceType(): String
+
+    fun getReferenceId(): String
 }

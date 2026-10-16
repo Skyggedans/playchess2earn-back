@@ -3,6 +3,7 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Slice
 import org.springframework.data.domain.SliceImpl
 import org.springframework.http.HttpStatus
@@ -45,13 +46,68 @@ class MoneyService(
     fun recentTransactions(user: User): List<BalanceTransaction> =
         balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 
-    /** Not yet written (EG-610): reads nothing. */
+    /**
+     * The rows of [types] under any of [legs], newest first, one page of
+     * [size] at a time — what a brand's statement is built from (EG-610).
+     *
+     * A row is on the page only when it matches a leg in all three parts —
+     * reference type, reference id and user: reserves and releases are shared
+     * by every holder of a reference, so anything less would put somebody
+     * else's money on the asker's statement. One query whatever the number of
+     * legs; see [BalanceTransactionRepository.findByLegs].
+     *
+     * The page says whether another follows by asking for one row more than it
+     * returns, rather than counting the whole history to page through it once.
+     */
+    @Transactional(readOnly = true)
     fun ledgerFor(
         legs: Collection<LedgerLeg>,
         types: Set<BalanceTxType>,
         page: Int,
         size: Int,
-    ): Slice<LedgerEntry> = SliceImpl(emptyList())
+    ): Slice<LedgerEntry> {
+        require(page >= 0) { "page must not be negative" }
+        require(size > 0) { "size must be positive" }
+
+        val pageable = PageRequest.of(page, size)
+        val asked = legs.distinct()
+
+        if (asked.isEmpty() || types.isEmpty()) return SliceImpl(emptyList(), pageable, false)
+
+        asked.forEach { leg ->
+            // The legs travel comma-joined; a comma inside one would split it
+            // into a different leg rather than fail.
+            require(LEG_SEPARATOR !in leg.referenceType && LEG_SEPARATOR !in leg.referenceId) {
+                "A ledger reference cannot contain '$LEG_SEPARATOR': $leg"
+            }
+        }
+
+        val rows =
+            balanceTransactionRepository.findByLegs(
+                referenceTypes = asked.joinToString(LEG_SEPARATOR) { it.referenceType },
+                referenceIds = asked.joinToString(LEG_SEPARATOR) { it.referenceId },
+                userIds = asked.joinToString(LEG_SEPARATOR) { it.userId.toString() },
+                types = types.map { it.name },
+                limit = size + 1,
+                offset = pageable.offset,
+            )
+
+        val entries =
+            rows.take(size).map {
+                LedgerEntry(
+                    id = it.getId(),
+                    at = it.getAt(),
+                    userId = it.getUserId(),
+                    nickname = it.getNickname(),
+                    type = BalanceTxType.valueOf(it.getType()),
+                    amount = it.getAmount(),
+                    referenceType = it.getReferenceType(),
+                    referenceId = it.getReferenceId(),
+                )
+            }
+
+        return SliceImpl(entries, pageable, rows.size > size)
+    }
 
     /**
      * How many stakes this user's escrow is spread across — a live game, a
@@ -652,5 +708,8 @@ class MoneyService(
          * [openEscrowCount] cannot be handed a settlement type by accident.
          */
         private val ESCROW_TYPES = listOf(BalanceTxType.GAME_RESERVE, BalanceTxType.GAME_RESERVE_RELEASE)
+
+        /** What [ledgerFor]'s legs are joined with on their way to the query. */
+        private const val LEG_SEPARATOR = ","
     }
 }

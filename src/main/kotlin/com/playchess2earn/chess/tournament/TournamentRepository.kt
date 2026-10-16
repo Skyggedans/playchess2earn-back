@@ -269,6 +269,44 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
     )
     fun countEntriesBySponsor(sponsorId: Long): Long
 
+    /**
+     * A brand's events that somebody's balance funded, with whether that
+     * funder also put their own money on the event — see
+     * [TournamentQueryService.sponsorLedgerLegs] (EG-610).
+     *
+     * "Their own money" is the organizer's guaranteed fund or an entry, the
+     * two other legs settlement can charge the same person under the event.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select t.id as tournamentId, t.name as name, t.sponsor_funder_user_id as funderUserId,
+                   ((t.organizer_id = t.sponsor_funder_user_id and t.prize_fund > 0)
+                    or exists (select 1 from tournament_players p
+                               where p.tournament_id = t.id and p.user_id = t.sponsor_funder_user_id)) as mixed
+            from tournaments t
+            where t.sponsor_id = :sponsorId and t.sponsor_funder_user_id is not null
+        """,
+    )
+    fun findSponsorLedgerLegs(sponsorId: Long): List<SponsorLedgerLegRow>
+
+    /** [findSponsorLedgerLegs], narrowed to [ids]; an id of another brand's event finds nothing. */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select t.id as tournamentId, t.name as name, t.sponsor_funder_user_id as funderUserId,
+                   ((t.organizer_id = t.sponsor_funder_user_id and t.prize_fund > 0)
+                    or exists (select 1 from tournament_players p
+                               where p.tournament_id = t.id and p.user_id = t.sponsor_funder_user_id)) as mixed
+            from tournaments t
+            where t.sponsor_id = :sponsorId and t.sponsor_funder_user_id is not null and t.id in (:ids)
+        """,
+    )
+    fun findSponsorLedgerLegsIn(
+        sponsorId: Long,
+        ids: Collection<String>,
+    ): List<SponsorLedgerLegRow>
+
     /** Winner nicknames and avatars for [tournamentIds], for the "won by" line on a brand page. */
     @Query(
         nativeQuery = true,
@@ -287,6 +325,17 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
         organizerId: Long,
         since: java.util.Date,
     ): Long
+}
+
+/** One row of [TournamentRepository.findSponsorLedgerLegs]. */
+interface SponsorLedgerLegRow {
+    fun getTournamentId(): String
+
+    fun getName(): String
+
+    fun getFunderUserId(): Long
+
+    fun getMixed(): Boolean
 }
 
 /** Who won one tournament. */

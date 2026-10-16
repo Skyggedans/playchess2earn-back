@@ -17,12 +17,16 @@ import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberRoleDto
+import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserService
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.bind.annotation.RequestParam
 import jakarta.validation.Valid
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -32,6 +36,7 @@ import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.nio.charset.StandardCharsets
 
 /**
  * The private side of a brand: registering one, editing it, staffing it.
@@ -57,6 +62,7 @@ class SponsorBrandController(
     private val quizService: SponsorQuizService,
     private val consentService: SponsorConsentService,
     private val sponsorLogoService: SponsorLogoService,
+    private val statementService: SponsorStatementService,
     private val userService: UserService,
 ) {
     @GetMapping
@@ -105,6 +111,41 @@ class SponsorBrandController(
     @GetMapping("/{slug}/budget")
     fun budget(authentication: Authentication, @PathVariable slug: String): SponsorBudgetDto =
         sponsorQueryService.budget(slug, authentication.userId())
+
+    /** The brand's money from the ledger, newest first: the whole brand, or one campaign and its events (EG-610). */
+    @GetMapping("/{slug}/statement")
+    fun statement(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @RequestParam(required = false) campaignId: Long?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): SponsorStatementPageDto = statementService.statement(slug, authentication.userId(), campaignId, page, size)
+
+    /**
+     * The same statement as a CSV download.
+     *
+     * The content type is set on the response rather than declared with
+     * `produces`: the client fetches this with its shared headers, which ask
+     * for JSON, and a `produces = text/csv` mapping would refuse that request
+     * with a 406 before it ever reached here.
+     */
+    @GetMapping("/{slug}/statement.csv")
+    fun statementCsv(
+        authentication: Authentication,
+        @PathVariable slug: String,
+        @RequestParam(required = false) campaignId: Long?,
+    ): ResponseEntity<String> {
+        val rows = statementService.export(slug, authentication.userId(), campaignId)
+
+        return ResponseEntity
+            .ok()
+            .contentType(MediaType("text", "csv", StandardCharsets.UTF_8))
+            .header(
+                HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"${SponsorStatementCsv.filename(slug, campaignId)}\"",
+            ).body(SponsorStatementCsv.render(rows))
+    }
 
     @PostMapping("/{slug}/submit")
     fun submit(authentication: Authentication, @PathVariable slug: String): BrandDto =
