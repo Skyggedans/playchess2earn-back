@@ -783,3 +783,36 @@ data class MissionPayoutSummaryDto(
     /** Every mission on this event has ended, so nothing more can be claimed. */
     val closed: Boolean,
 )
+
+/**
+ * One movement of a brand's money, as its statement lists it (EG-610).
+ *
+ * [amount] is the signed change to the payer's available balance (− out,
+ * + back), so the rows sum to what that balance moved. [kind] names the
+ * ledger row in the brand's words; a client that meets one it does not know
+ * renders it as "Other". [campaignId]/[campaignName] name the campaign the
+ * money belongs to — on an event's row, the campaign the event is attached
+ * to, if any. A mission payout names its campaign, not the mission: the
+ * ledger references the campaign only. [mixed] marks an event where the payer
+ * also put their own money (the organizer's fund or an entry), whose release
+ * and charge the ledger cannot split from the boost.
+ */
+data class SponsorStatementRowDto(
+    @param:JsonProperty("at") val at: Long,
+    @param:JsonProperty("kind") val kind: String,
+    @param:JsonProperty("amount") val amount: BigDecimal,
+    @param:JsonProperty("campaignId") val campaignId: Long?,
+    @param:JsonProperty("campaignName") val campaignName: String?,
+    @param:JsonProperty("tournamentId") val tournamentId: String?,
+    @param:JsonProperty("tournamentName") val tournamentName: String?,
+    @param:JsonProperty("payer") val payer: String,
+    @param:JsonProperty("mixed") val mixed: Boolean,
+)
+
+/** One page of the statement, newest first; [hasMore] says whether `Load more` has anything to load. */
+data class SponsorStatementPageDto(
+    @param:JsonProperty("items") val items: List<SponsorStatementRowDto>,
+    @param:JsonProperty("page") val page: Int,
+    @param:JsonProperty("size") val size: Int,
+    @param:JsonProperty("hasMore") val hasMore: Boolean,
+)

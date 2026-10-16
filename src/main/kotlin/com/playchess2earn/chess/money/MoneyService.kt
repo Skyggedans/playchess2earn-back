@@ -3,6 +3,8 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.Slice
+import org.springframework.data.domain.SliceImpl
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,6 +44,14 @@ class MoneyService(
     /** The user's ledger movements, newest first (for the Balance tab). */
     fun recentTransactions(user: User): List<BalanceTransaction> =
         balanceTransactionRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
+
+    /** Not yet written (EG-610): reads nothing. */
+    fun ledgerFor(
+        legs: Collection<LedgerLeg>,
+        types: Set<BalanceTxType>,
+        page: Int,
+        size: Int,
+    ): Slice<LedgerEntry> = SliceImpl(emptyList())
 
     /**
      * How many stakes this user's escrow is spread across — a live game, a

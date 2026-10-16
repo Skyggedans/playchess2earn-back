@@ -1,0 +1,250 @@
+package com.playchess2earn.chess.sponsor
+
+import com.playchess2earn.chess.shared.config.JacksonMapper
+import com.playchess2earn.chess.shared.security.WebSecurityTestContext
+import com.playchess2earn.chess.shared.security.securedMvc
+import com.playchess2earn.chess.shared.security.signedInAs
+import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
+import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
+import com.playchess2earn.chess.user.UserService
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.BDDMockito.given
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.reset
+import org.mockito.Mockito.verifyNoInteractions
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.web.context.WebApplicationContext
+import java.math.BigDecimal
+
+/**
+ * A brand's money statement on the wire (EG-610): the JSON page the cabinet
+ * lists, and the CSV it downloads, through the app's real security chain.
+ *
+ * The CSV is asked for the way the client asks for everything — with
+ * `Accept: application/json` from its shared Dio — so a mapping that insisted
+ * on `text/csv` in the request would answer the cabinet's button with a 406.
+ */
+@SpringJUnitWebConfig(WebSecurityTestContext::class, SponsorBrandControllerTest.Beans::class)
+class SponsorBrandControllerTest {
+    @Configuration
+    @Import(SponsorBrandController::class)
+    class Beans {
+        @Bean
+        fun sponsorService(): SponsorService = mock(SponsorService::class.java)
+
+        @Bean
+        fun sponsorQueryService(): SponsorQueryService = mock(SponsorQueryService::class.java)
+
+        @Bean
+        fun sponsorCampaignService(): SponsorCampaignService = mock(SponsorCampaignService::class.java)
+
+        @Bean
+        fun missionService(): MissionService = mock(MissionService::class.java)
+
+        @Bean
+        fun missionCatalog() = MissionCatalog(SponsorProperties())
+
+        @Bean
+        fun sponsorQuizService(): SponsorQuizService = mock(SponsorQuizService::class.java)
+
+        @Bean
+        fun sponsorConsentService(): SponsorConsentService = mock(SponsorConsentService::class.java)
+
+        @Bean
+        fun sponsorLogoService(): SponsorLogoService = mock(SponsorLogoService::class.java)
+
+        @Bean
+        fun sponsorStatementService(): SponsorStatementService = mock(SponsorStatementService::class.java)
+
+        @Bean
+        fun userService(): UserService = mock(UserService::class.java)
+    }
+
+    @Autowired
+    private lateinit var context: WebApplicationContext
+
+    @Autowired
+    private lateinit var statementService: SponsorStatementService
+
+    @Autowired
+    private lateinit var userService: UserService
+
+    private lateinit var mvc: MockMvc
+
+    private val wire = JacksonMapper().mapper()
+
+    /** Mockito's matchers are declared platform-nullable; Kotlin needs telling. */
+    private fun <T> nn(value: T?): T = value as T
+
+    @BeforeEach
+    fun setUp() {
+        reset(statementService, userService)
+        given(userService.getAuthenticatedUser(nn(any()))).willReturn(CALLER)
+        mvc = securedMvc(context)
+    }
+
+    @Test
+    fun `the statement page carries its rows and paging under the contract's names, the time as a bare integer`() {
+        given(statementService.statement(SLUG, CALLER_ID, 12L, 1, 20))
+            .willReturn(SponsorStatementPageDto(items = listOf(boostRow), page = 1, size = 20, hasMore = true))
+
+        val body =
+            mvc
+                .perform(
+                    get("/brands/$SLUG/statement")
+                        .param("campaignId", "12")
+                        .param("page", "1")
+                        .param("size", "20")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .signedInAs("USER"),
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        val page = wire.readTree(body)
+        val row = page["items"].single()
+
+        assertThat(page.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("items", "page", "size", "hasMore")
+        assertThat(page["page"].asInt()).isEqualTo(1)
+        assertThat(page["size"].asInt()).isEqualTo(20)
+        assertThat(page["hasMore"].asBoolean()).isTrue()
+        assertThat(row.fieldNames().asSequence().toSet())
+            .containsExactlyInAnyOrder(
+                "at",
+                "kind",
+                "amount",
+                "campaignId",
+                "campaignName",
+                "tournamentId",
+                "tournamentName",
+                "payer",
+                "mixed",
+            )
+        assertThat(row["at"].isIntegralNumber).isTrue()
+        assertThat(row["at"].asLong()).isEqualTo(AT)
+        assertThat(row["kind"].asText()).isEqualTo("BOOST_PAID")
+        assertThat(row["amount"].decimalValue()).isEqualByComparingTo("-70.00")
+        assertThat(row["campaignId"].asLong()).isEqualTo(12L)
+        assertThat(row["tournamentId"].asText()).isEqualTo("t1")
+        assertThat(row["payer"].asText()).isEqualTo("nordwingpay")
+        assertThat(row["mixed"].asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `with nothing asked, the statement is the whole brand's first page of fifty`() {
+        given(statementService.statement(SLUG, CALLER_ID, null, 0, 50))
+            .willReturn(SponsorStatementPageDto(items = emptyList(), page = 0, size = 50, hasMore = false))
+
+        val body =
+            mvc
+                .perform(get("/brands/$SLUG/statement").accept(MediaType.APPLICATION_JSON).signedInAs("USER"))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(wire.readTree(body)["size"].asInt()).isEqualTo(50)
+    }
+
+    @Test
+    fun `the CSV is a UTF-8 text-csv attachment named for the brand and campaign, with the contract's header and quoted text`() {
+        given(statementService.export(SLUG, CALLER_ID, 12L)).willReturn(listOf(campaignRow, boostRow))
+
+        val response =
+            mvc
+                .perform(
+                    get("/brands/$SLUG/statement.csv")
+                        .param("campaignId", "12")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .signedInAs("USER"),
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response
+
+        assertThat(MediaType.parseMediaType(response.contentType!!))
+            .isEqualTo(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+        assertThat(response.getHeader(HttpHeaders.CONTENT_DISPOSITION))
+            .isEqualTo("attachment; filename=\"$SLUG-statement-12.csv\"")
+        assertThat(response.getContentAsString(Charsets.UTF_8).split("\r\n"))
+            .containsExactly(
+                "at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed",
+                "2026-10-16T12:00:00Z,CAMPAIGN_RESERVED,-60.00,USD,12,\"Spring, Summer cup\",,,\"nordwingpay\",false",
+                "2026-10-16T12:00:00Z,BOOST_PAID,-70.00,USD,12,\"Spring, Summer cup\",t1,\"The \"\"Big\"\" Open\",\"nordwingpay\",true",
+                "",
+            )
+    }
+
+    @Test
+    fun `the whole brand's CSV is named for the brand alone`() {
+        given(statementService.export(SLUG, CALLER_ID, null)).willReturn(emptyList())
+
+        val response =
+            mvc
+                .perform(get("/brands/$SLUG/statement.csv").signedInAs("USER"))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response
+
+        assertThat(response.getHeader(HttpHeaders.CONTENT_DISPOSITION))
+            .isEqualTo("attachment; filename=\"$SLUG-statement.csv\"")
+        assertThat(response.getContentAsString(Charsets.UTF_8))
+            .isEqualTo("at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed\r\n")
+    }
+
+    @Test
+    fun `a signed-out visitor is asked to sign in and the statement is never read`() {
+        mvc.perform(get("/brands/$SLUG/statement")).andExpect(status().isUnauthorized)
+        mvc.perform(get("/brands/$SLUG/statement.csv")).andExpect(status().isUnauthorized)
+
+        verifyNoInteractions(statementService)
+    }
+
+    private companion object {
+        const val SLUG = "nordwing-aviation"
+        const val CALLER_ID = 7L
+
+        /** 2026-10-16T12:00:00Z. */
+        const val AT = 1_792_152_000_000L
+
+        val CALLER = User(id = CALLER_ID, email = "pay@example.com", nickname = "nordwingpay", roles = listOf(UserRole.USER))
+
+        val campaignRow =
+            SponsorStatementRowDto(
+                at = AT,
+                kind = "CAMPAIGN_RESERVED",
+                amount = BigDecimal("-60.00"),
+                campaignId = 12L,
+                campaignName = "Spring, Summer cup",
+                tournamentId = null,
+                tournamentName = null,
+                payer = "nordwingpay",
+                mixed = false,
+            )
+
+        val boostRow =
+            SponsorStatementRowDto(
+                at = AT,
+                kind = "BOOST_PAID",
+                amount = BigDecimal("-70.00"),
+                campaignId = 12L,
+                campaignName = "Spring, Summer cup",
+                tournamentId = "t1",
+                tournamentName = "The \"Big\" Open",
+                payer = "nordwingpay",
+                mixed = true,
+            )
+    }
+}

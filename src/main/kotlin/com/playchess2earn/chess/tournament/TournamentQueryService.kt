@@ -590,6 +590,12 @@ class TournamentQueryService(
     fun hasEntered(tournamentId: String, userId: Long): Boolean =
         tournamentPlayerRepository.existsByTournamentIdAndUserId(tournamentId, userId)
 
+    /** Not yet written (EG-610): finds nothing. */
+    fun sponsorLedgerLegs(
+        sponsorId: Long,
+        ids: Collection<String>?,
+    ): List<SponsorLedgerLeg> = emptyList()
+
     /** What [sponsorId] still has held against events that have not settled. */
     fun sponsorOutstandingBoost(sponsorId: Long): java.math.BigDecimal =
         tournamentRepository.sumOutstandingSponsorBoost(sponsorId)

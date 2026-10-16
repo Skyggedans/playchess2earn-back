@@ -30,6 +30,7 @@ class SponsorTransactionalReadTest {
         SponsorQueryService::class.java,
         SponsorCampaignService::class.java,
         MissionService::class.java,
+        SponsorStatementService::class.java,
     )
 
     @Test
@@ -58,7 +59,7 @@ class SponsorTransactionalReadTest {
         // Class-level readOnly is the cheap half of the guard: a write method
         // that forgot its own @Transactional fails loudly instead of silently
         // not persisting.
-        listOf(SponsorService::class.java, SponsorQueryService::class.java).forEach { service ->
+        listOf(SponsorService::class.java, SponsorQueryService::class.java, SponsorStatementService::class.java).forEach { service ->
             val annotation = service.getAnnotation(Transactional::class.java)
 
             assertThat(annotation).isNotNull()
