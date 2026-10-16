@@ -66,7 +66,39 @@ class WebSecurityConfigTest {
         assertThat(anonymousStatus(method, path)).isEqualTo(401)
     }
 
+    private fun statusAs(
+        path: String,
+        vararg roles: String,
+    ): Int =
+        mvc
+            .perform(request(HttpMethod.GET, path).signedInAs(*roles))
+            .andReturn()
+            .response.status
+
+    /**
+     * `/admin` has no blanket rule, so every admin route is listed one by one
+     * and an unlisted one is open to any signed-in player. The brands waiting
+     * for review are the admin page's whole queue (EG-608).
+     */
+    @ParameterizedTest(name = "{0} may read /admin/sponsors/pending: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin reads the queue of brands waiting for review`(
+        role: String,
+        open: Boolean,
+    ) {
+        // Through to a dispatcher with nothing mounted, or turned back.
+        assertThat(statusAs("/admin/sponsors/pending", "USER", role)).isEqualTo(if (open) 404 else 403)
+    }
+
     companion object {
+        @JvmStatic
+        fun pendingQueueCallers(): List<Arguments> =
+            listOf(
+                Arguments.of("USER", false),
+                Arguments.of("MODERATOR", false),
+                Arguments.of("ADMIN", true),
+            )
+
         /**
          * The sponsor read side: a brand page is a marketing surface that has
          * to render signed out, and the tier, placement and mission catalogs

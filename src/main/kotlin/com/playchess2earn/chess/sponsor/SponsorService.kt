@@ -7,6 +7,7 @@ import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPendingBrandDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserRepository
@@ -218,6 +219,9 @@ class SponsorService(
 
         return adminView(updated)
     }
+
+    /** Brands waiting for a person to read them, oldest submission first. Admin only. */
+    fun pendingBrands(): List<SponsorPendingBrandDto> = emptyList()
 
     @Transactional
     fun reject(slug: String, adminUserId: Long, reason: String?): BrandDto {

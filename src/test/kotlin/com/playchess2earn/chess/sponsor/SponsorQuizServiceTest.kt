@@ -237,6 +237,25 @@ class SponsorQuizServiceTest {
         assertThat(quiz.reviewedAt).isNotNull()
     }
 
+    @Test
+    fun `the admin queue names the brand behind each quiz and the brand's own view does not`() {
+        write()
+
+        val submitted = service.submitForReview("nordwing", owner.id!!, missionId)
+        val queued = service.pending().single()
+
+        assertThat(queued.missionId).isEqualTo(missionId)
+        assertThat(queued.brandSlug).isEqualTo("nordwing")
+        assertThat(queued.brandName).isEqualTo("NORDWING")
+
+        // The author knows whose quiz it is; only the queue is about many brands.
+        val own = service.forBrand("nordwing", owner.id!!, missionId)
+
+        assertThat(own.brandSlug).isNull()
+        assertThat(own.brandName).isNull()
+        assertThat(submitted.brandSlug).isNull()
+    }
+
     private fun write() = service.save("nordwing", owner.id!!, missionId, saveDto())
 
     private fun approve() {

@@ -11,16 +11,20 @@ import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationSucce
 import com.playchess2earn.chess.shared.security.oauth2.RedisOAuth2AuthorizationRequestRepository
 import com.playchess2earn.chess.shared.web.CorsProperties
 import jakarta.servlet.Filter
+import jakarta.servlet.http.HttpServletRequest
 import org.mockito.Mockito.mock
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.config.oauth2.client.CommonOAuth2Provider
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.core.userdetails.UsernameNotFoundException
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.setup.DefaultMockMvcBuilder
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
@@ -67,9 +71,14 @@ class WebSecurityTestContext {
     fun redisOAuth2AuthorizationRequestRepository(): RedisOAuth2AuthorizationRequestRepository =
         mock(RedisOAuth2AuthorizationRequestRepository::class.java)
 
-    /** No token on the request means the provider is never asked anything. */
+    /**
+     * A request with no [ROLES_HEADER] carries no token, so the provider is
+     * never asked anything and the caller stays anonymous. One that has it is
+     * signed in with exactly the roles it names, which is how a rule meant for
+     * an admin gets its admin without a token to mint or a user table to seed.
+     */
     @Bean
-    fun jwtAuthenticationFilter() = JwtAuthenticationFilter(mock(JwtProvider::class.java), mock(TokenDenylistService::class.java))
+    fun jwtAuthenticationFilter() = JwtAuthenticationFilter(testJwtProvider(), mock(TokenDenylistService::class.java))
 
     @Bean
     fun jwtAuthenticationEntryPoint() = JwtAuthenticationEntryPoint()
@@ -92,6 +101,29 @@ class WebSecurityTestContext {
     @Bean
     fun userDetailsService() = UserDetailsService { throw UsernameNotFoundException(it) }
 }
+
+/** The header a test sets to be signed in; its value is the caller's roles, comma-separated. */
+const val ROLES_HEADER = "X-Test-Roles"
+
+/** Adds the header that signs a request in with [roles], as the real filter would from a token. */
+fun MockHttpServletRequestBuilder.signedInAs(vararg roles: String): MockHttpServletRequestBuilder =
+    header(ROLES_HEADER, roles.joinToString(","))
+
+private fun testJwtProvider(): JwtProvider =
+    mock(JwtProvider::class.java) { call ->
+        when (call.method.name) {
+            // The "token" is the roles themselves.
+            "resolveToken" -> (call.arguments[0] as HttpServletRequest).getHeader(ROLES_HEADER)
+            "validateToken" -> true
+            "getAuthentication" ->
+                UsernamePasswordAuthenticationToken(
+                    "test-caller",
+                    "",
+                    (call.arguments[0] as String).split(",").map(::SimpleGrantedAuthority),
+                )
+            else -> null
+        }
+    }
 
 /** MockMvc with the security chain in front of the dispatcher, where the container puts it in the app. */
 fun securedMvc(context: WebApplicationContext): MockMvc =

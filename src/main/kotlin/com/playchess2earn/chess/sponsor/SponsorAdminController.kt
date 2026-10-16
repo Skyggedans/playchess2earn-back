@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.sponsor.dto.BrandDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPendingBrandDto
 import com.playchess2earn.chess.sponsor.dto.SponsorQuizDto
 import com.playchess2earn.chess.sponsor.dto.SponsorQuizRejectDto
 import com.playchess2earn.chess.sponsor.dto.SponsorRejectDto
@@ -36,6 +37,10 @@ class SponsorAdminController(
     private val quizService: SponsorQuizService,
     private val userService: UserService,
 ) {
+    /** Every brand waiting for review, the one that has waited longest first. */
+    @GetMapping("/pending")
+    fun pendingBrands(): List<SponsorPendingBrandDto> = sponsorService.pendingBrands()
+
     @PostMapping("/{slug}/verify")
     fun verify(authentication: Authentication, @PathVariable slug: String): BrandDto =
         sponsorService.verify(slug, authentication.userId())

@@ -641,6 +641,32 @@ data class SponsorQuizDto(
     /** How many codes are left in the pool, and how many were pasted in. */
     @param:JsonProperty("codesLeft") val codesLeft: Long = 0,
     @param:JsonProperty("codesTotal") val codesTotal: Long = 0,
+    /**
+     * Whose quiz this is. Filled on the admin queue only, where a reader meets
+     * quizzes of many brands; the author's own view leaves both null.
+     */
+    @param:JsonProperty("brandSlug") val brandSlug: String? = null,
+    @param:JsonProperty("brandName") val brandName: String? = null,
+)
+
+/**
+ * One brand waiting for a person to read its application (EG-608).
+ *
+ * Same words as [BrandDto] for the category, so the admin page prints what the
+ * brand's own page prints. [submittedAt] is the latest time the brand put its
+ * application in -- there is no column for it; it is read off the audit trail.
+ */
+data class SponsorPendingBrandDto(
+    @param:JsonProperty("slug") val slug: String,
+    @param:JsonProperty("name") val name: String,
+    @param:JsonProperty("logoUrl") val logoUrl: String?,
+    @param:JsonProperty("accent") val accent: String?,
+    @param:JsonProperty("website") val website: String?,
+    @param:JsonProperty("category") val category: String,
+    @param:JsonProperty("categoryLabel") val categoryLabel: String,
+    @param:JsonProperty("categoryPolicy") val categoryPolicy: String,
+    @param:JsonProperty("submittedAt") val submittedAt: Long?,
+    @param:JsonProperty("members") val members: Int,
 )
 
 data class SponsorQuizQuestionDto(
