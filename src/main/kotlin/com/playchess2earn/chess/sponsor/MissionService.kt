@@ -62,6 +62,7 @@ class MissionService(
     private val promoCodeRepository: SponsorPromoCodeRepository,
     private val quizRepository: SponsorQuizRepository,
     private val campaignRepository: SponsorCampaignRepository,
+    private val campaignEventRepository: SponsorCampaignEventRepository,
     private val userRepository: UserRepository,
     private val guard: SponsorGuard,
     private val gates: SponsorGates,

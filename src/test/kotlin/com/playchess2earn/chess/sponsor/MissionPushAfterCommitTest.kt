@@ -173,6 +173,7 @@ class MissionPushAfterCommitTest {
             promoCodeRepository = FakeSponsorPromoCodeRepository(),
             quizRepository = FakeSponsorQuizRepository(),
             campaignRepository = campaigns,
+            campaignEventRepository = FakeSponsorCampaignEventRepository(),
             userRepository = FakeUserRepository(),
             guard = SponsorGuard(sponsors, members),
             gates = mock(SponsorGates::class.java),

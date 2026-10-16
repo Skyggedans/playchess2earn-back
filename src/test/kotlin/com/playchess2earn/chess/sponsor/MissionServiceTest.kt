@@ -123,6 +123,7 @@ class MissionServiceTest {
             promoCodeRepository = codes,
             quizRepository = quizzes,
             campaignRepository = campaigns,
+            campaignEventRepository = campaignEvents,
             userRepository = users,
             guard = SponsorGuard(sponsors, members),
             gates = SponsorGates(missions, campaignEvents, tournaments),
@@ -674,6 +675,47 @@ class MissionServiceTest {
         })
     }
 
+    // ---- an event-scoped mission names an event of its campaign (EG-603) --
+
+    @Test
+    fun `an event-scoped mission naming an event in no campaign is refused with 400`() {
+        val draft = draftHolding("casual01")
+
+        assertThatThrownBy { service.create("nordwing", funder.id!!, draft.id!!, eventMission("elsewhere01")) }
+            .isInstanceOfSatisfying(ApiException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST)
+                assertThat(it).isNotInstanceOf(CodedApiException::class.java)
+            }
+            .hasMessageContaining("That event is not in this campaign")
+
+        // Refused before the budget is set aside: nothing to give back.
+        assertThat(missions.all()).isEmpty()
+        assertThat(campaigns.findById(draft.id!!).get().committedMissions).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `an event of another campaign of the same brand is not this campaign's`() {
+        val draft = draftHolding("casual01")
+        val other = draftHolding("other01")
+
+        assertThatThrownBy { service.create("nordwing", funder.id!!, draft.id!!, eventMission("other01")) }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST) }
+            .hasMessageContaining("That event is not in this campaign")
+
+        assertThat(service.create("nordwing", funder.id!!, other.id!!, eventMission("other01")).tournamentId)
+            .isEqualTo("other01")
+    }
+
+    @Test
+    fun `an event-scoped mission naming an event of this campaign is bought`() {
+        val draft = draftHolding("casual01")
+
+        val created = service.create("nordwing", funder.id!!, draft.id!!, eventMission("casual01"))
+
+        assertThat(created.tournamentId).isEqualTo("casual01")
+        assertThat(missions.all().single().tournamentId).isEqualTo("casual01")
+    }
+
     // ---- harness ----------------------------------------------------------
 
     /**
@@ -760,7 +802,9 @@ class MissionServiceTest {
     ): SponsorCampaign {
         val brand = campaign.sponsor
 
-        members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+        if (members.findBySponsorIdAndUserId(brand.id!!, funder.id!!) == null) {
+            members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+        }
 
         val draft = campaigns.save(SponsorCampaign(sponsor = brand, name = "Juniors cup", missionBudget = BigDecimal("400")))
 
@@ -774,6 +818,14 @@ class MissionServiceTest {
     private fun cashMission() =
         SponsorMissionCreateDto(
             template = MissionTemplate.SOLVE_PUZZLE.name,
+            rewardAmount = BigDecimal("2"),
+            totalBudget = BigDecimal("100"),
+        )
+
+    private fun eventMission(tournamentId: String) =
+        SponsorMissionCreateDto(
+            template = MissionTemplate.FINISH_EVENT.name,
+            tournamentId = tournamentId,
             rewardAmount = BigDecimal("2"),
             totalBudget = BigDecimal("100"),
         )

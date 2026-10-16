@@ -122,6 +122,7 @@ class MissionBudgetRaceTest : PostgresRepositoryTest() {
                     promoCodeRepository = codes,
                     quizRepository = FakeSponsorQuizRepository(),
                     campaignRepository = campaigns,
+                    campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
                     userRepository = users,
                     guard = guard,
                     gates = mock(SponsorGates::class.java),
