@@ -4,6 +4,7 @@ import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.sponsor.dto.CampaignCheckDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventDto
@@ -135,6 +136,7 @@ class SponsorCampaignService(
             launchBlockers = launchBlockers(access.sponsor, campaign),
             closeBlockers = closeBlockers(campaign, holdingUp),
             blockingTournamentIds = holdingUp.map { it.tournamentId },
+            checks = checks(access.sponsor, campaign),
         )
     }
 
@@ -590,6 +592,72 @@ class SponsorCampaignService(
     }
 
     /**
+     * The five compliance gates as the campaign's page reads them out
+     * (EG-605), one per gate in gate order. Detail read only, like
+     * [launchBlockers], and for its reason: gate 5 reads a balance.
+     */
+    private fun checks(
+        sponsor: Sponsor,
+        campaign: SponsorCampaign,
+    ): List<SponsorCampaignCheck> = listOf(
+        when (sponsor.category.policy) {
+            SponsorCategoryPolicy.ALLOWED -> SponsorCampaignCheck.CATEGORY_ALLOWED
+            SponsorCategoryPolicy.RESTRICTED -> SponsorCampaignCheck.CATEGORY_RESTRICTED
+            SponsorCategoryPolicy.BLOCKED -> SponsorCampaignCheck.CATEGORY_BLOCKED
+        },
+        eventClassCheck(sponsor, campaign),
+        SponsorCampaignCheck.INTEGRITY_OK,
+        SponsorCampaignCheck.WINNERS_OPT_IN,
+        moneyCheck(sponsor, campaign),
+    )
+
+    /**
+     * Gate 2, asked of [SponsorGates], where its rule lives: nothing to say
+     * unless the campaign holds a youth event, and then the category before
+     * the money mission, the order the gate tells them in everywhere.
+     */
+    private fun eventClassCheck(
+        sponsor: Sponsor,
+        campaign: SponsorCampaign,
+    ): SponsorCampaignCheck {
+        val refusal = if (gates.holdsYouthEvent(campaign.id!!)) gates.youthRefusal(sponsor, campaign.id) else null
+
+        return when (refusal) {
+            null -> SponsorCampaignCheck.EVENT_CLASS_OK
+            SponsorGateRefusal.YOUTH_CATEGORY -> SponsorCampaignCheck.YOUTH_CATEGORY
+            SponsorGateRefusal.YOUTH_MONEY_MISSION -> SponsorCampaignCheck.YOUTH_MONEY_MISSION
+        }
+    }
+
+    /**
+     * Gate 5. With brand money off nothing is held whatever else is true, so
+     * that is said first. A launched campaign's money is in escrow until it
+     * closes. A draft weighs the billing member's balance, read once, against
+     * what the launch will hold — the fee and the missions, the sum the
+     * `FEE_NOT_COVERED` blocker weighs — and then against the prize boosts
+     * too. Those are held per event as each one is created, not at the
+     * launch, so falling short of them only warns.
+     */
+    private fun moneyCheck(
+        sponsor: Sponsor,
+        campaign: SponsorCampaign,
+    ): SponsorCampaignCheck {
+        if (!isMoneyOn) return SponsorCampaignCheck.MONEY_OFF
+        if (campaign.status != SponsorCampaignStatus.DRAFT) return SponsorCampaignCheck.ESCROW_HELD
+
+        val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
+            ?: return SponsorCampaignCheck.NO_BILLING_MEMBER
+        val balance = moneyService.findBalance(billing.user)?.availableAmount ?: BigDecimal.ZERO
+        val held = campaign.feeAmount.add(campaign.missionBudget)
+
+        return when {
+            balance < held -> SponsorCampaignCheck.FEE_NOT_COVERED
+            balance < held.add(campaign.prizeBoostBudget) -> SponsorCampaignCheck.BOOSTS_NOT_COVERED
+            else -> SponsorCampaignCheck.ESCROW_COVERED
+        }
+    }
+
+    /**
      * The refusal a blocker becomes when somebody asked anyway.
      *
      * The status codes are the ones these paths already returned; the wording
@@ -673,6 +741,7 @@ class SponsorCampaignService(
         launchBlockers: List<SponsorCampaignBlocker> = emptyList(),
         closeBlockers: List<SponsorCampaignBlocker> = emptyList(),
         blockingTournamentIds: List<String> = emptyList(),
+        checks: List<SponsorCampaignCheck> = emptyList(),
     ): SponsorCampaignDto = SponsorCampaignDto(
         id = campaign.id!!,
         name = campaign.name,
@@ -704,6 +773,7 @@ class SponsorCampaignService(
         packageId = campaign.packageId,
         endsAt = campaign.endsAt?.time,
         takesEvents = campaign.takesEvents(now()),
+        checks = checks.map { CampaignCheckDto(gate = it.gate, status = it.status.name, code = it.name) },
     )
 
     private fun audit(sponsorId: Long, actorUserId: Long?, action: String, detail: String? = null) {
