@@ -481,6 +481,12 @@ data class SponsorMissionDto(
     /** How many players have reached the bar, and how many have collected. */
     @param:JsonProperty("claimsReached") val claimsReached: Long,
     @param:JsonProperty("claimsPaid") val claimsPaid: Long,
+    /**
+     * Where a BRAND_QUIZ mission's quiz is in review (DRAFT, PENDING_REVIEW,
+     * APPROVED, REJECTED); null for every other template, so the cabinet row
+     * needs no call of its own.
+     */
+    @param:JsonProperty("quizStatus") val quizStatus: String? = null,
 )
 
 /**

@@ -171,6 +171,7 @@ class MissionPushAfterCommitTest {
             missionRepository = missions,
             claimRepository = FakeSponsorMissionClaimRepository(),
             promoCodeRepository = FakeSponsorPromoCodeRepository(),
+            quizRepository = FakeSponsorQuizRepository(),
             campaignRepository = campaigns,
             userRepository = FakeUserRepository(),
             guard = SponsorGuard(sponsors, members),

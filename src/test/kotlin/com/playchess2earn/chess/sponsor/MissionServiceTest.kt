@@ -48,6 +48,7 @@ class MissionServiceTest {
     private lateinit var missions: FakeSponsorMissionRepository
     private lateinit var claims: FakeSponsorMissionClaimRepository
     private lateinit var codes: FakeSponsorPromoCodeRepository
+    private lateinit var quizzes: FakeSponsorQuizRepository
     private lateinit var users: FakeUserRepository
     private lateinit var money: MoneyService
     private lateinit var resolver: MissionCandidateResolver
@@ -71,6 +72,7 @@ class MissionServiceTest {
         missions = FakeSponsorMissionRepository()
         claims = FakeSponsorMissionClaimRepository()
         codes = FakeSponsorPromoCodeRepository()
+        quizzes = FakeSponsorQuizRepository()
         users = FakeUserRepository()
         money = mock(MoneyService::class.java)
         resolver = mock(MissionCandidateResolver::class.java)
@@ -99,6 +101,7 @@ class MissionServiceTest {
             missionRepository = missions,
             claimRepository = claims,
             promoCodeRepository = codes,
+            quizRepository = quizzes,
             campaignRepository = campaigns,
             userRepository = users,
             guard = SponsorGuard(sponsors, members),
@@ -110,6 +113,59 @@ class MissionServiceTest {
             clock = clock,
             eventPublisher = ApplicationEventPublisher { published.add(it) },
         )
+    }
+
+    @Test
+    fun `a quiz mission in the cabinet list says where its quiz is in review, whatever the state`() {
+        val brand = campaign.sponsor
+
+        members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+
+        // One mission per state, and one that has no quiz written yet: the
+        // author's blank draft, which the quiz endpoint answers with too.
+        val withQuiz =
+            SponsorQuizStatus.entries.associateWith { status ->
+                val mission = quizMission()
+
+                quizzes.save(SponsorQuiz(mission = mission, title = "About", status = status))
+
+                mission.id!!
+            }
+        val unwritten = quizMission().id!!
+
+        val listed = service.list("nordwing", funder.id!!, campaign.id!!).associate { it.id to it.quizStatus }
+
+        withQuiz.forEach { (status, id) -> assertThat(listed[id]).isEqualTo(status.name) }
+        assertThat(listed[unwritten]).isEqualTo(SponsorQuizStatus.DRAFT.name)
+    }
+
+    @Test
+    fun `a mission that is not a quiz has no quiz status, even beside one that has`() {
+        val brand = campaign.sponsor
+
+        members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+
+        val cash = activeMission(MissionTemplate.SOLVE_PUZZLE)
+
+        quizzes.save(SponsorQuiz(mission = quizMission(), title = "About", status = SponsorQuizStatus.APPROVED))
+
+        val listed = service.list("nordwing", funder.id!!, campaign.id!!).associate { it.id to it.quizStatus }
+
+        assertThat(listed[cash.id]).isNull()
+        assertThat(listed.values.filterNotNull()).containsExactly(SponsorQuizStatus.APPROVED.name)
+    }
+
+    @Test
+    fun `listing a campaign's missions reads their quizzes in one go, not one per mission`() {
+        val brand = campaign.sponsor
+
+        members.save(SponsorMember(sponsor = brand, user = funder, role = SponsorRole.OWNER, isBilling = true))
+        repeat(3) { quizMission() }
+
+        service.list("nordwing", funder.id!!, campaign.id!!)
+
+        assertThat(quizzes.batchReads).isEqualTo(1)
+        assertThat(quizzes.singleReads).isZero()
     }
 
     @Test
@@ -628,6 +684,17 @@ class MissionServiceTest {
 
         return appender.list.filter { it.level == Level.WARN }
     }
+
+    private fun quizMission(): SponsorMission = missions.save(
+        SponsorMission(
+            campaign = campaign,
+            template = MissionTemplate.BRAND_QUIZ,
+            status = SponsorMissionStatus.ACTIVE,
+            rewardType = MissionRewardType.PROMO_CODE,
+            rewardAmount = BigDecimal.ZERO,
+            totalBudget = BigDecimal.ZERO,
+        ),
+    )
 
     private fun activeMission(
         template: MissionTemplate,

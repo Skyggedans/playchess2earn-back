@@ -120,6 +120,7 @@ class MissionBudgetRaceTest : PostgresRepositoryTest() {
                     missionRepository = missions,
                     claimRepository = claims,
                     promoCodeRepository = codes,
+                    quizRepository = FakeSponsorQuizRepository(),
                     campaignRepository = campaigns,
                     userRepository = users,
                     guard = guard,

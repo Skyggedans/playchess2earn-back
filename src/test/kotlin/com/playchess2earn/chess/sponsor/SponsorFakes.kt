@@ -458,11 +458,26 @@ class FakeSponsorQuizRepository :
 
     override fun findById(id: Long): Optional<SponsorQuiz> = Optional.ofNullable(rows[id])
 
-    override fun findByMissionId(missionId: Long): SponsorQuiz? =
-        rows.values.firstOrNull { it.mission.id == missionId }
+    /** How the quizzes were read: one mission at a time, or many in one query. */
+    var singleReads = 0
+        private set
+    var batchReads = 0
+        private set
+
+    override fun findByMissionId(missionId: Long): SponsorQuiz? {
+        singleReads++
+
+        return rows.values.firstOrNull { it.mission.id == missionId }
+    }
 
     override fun findAllByStatus(status: SponsorQuizStatus): List<SponsorQuiz> =
         rows.values.filter { it.status == status }.sortedBy { it.id }
+
+    override fun findAllByMissionIdIn(missionIds: Collection<Long>): List<SponsorQuiz> {
+        batchReads++
+
+        return rows.values.filter { it.mission.id in missionIds }.sortedBy { it.id }
+    }
 
     override fun <S : SponsorQuiz> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
