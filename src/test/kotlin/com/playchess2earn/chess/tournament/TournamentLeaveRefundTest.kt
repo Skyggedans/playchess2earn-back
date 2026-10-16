@@ -42,7 +42,12 @@ class TournamentLeaveRefundTest {
 
     private val someone = user(7L)
 
-    private val tournament =
+    private var tournament = event()
+
+    private fun event(
+        funder: Long? = null,
+        boost: BigDecimal = BigDecimal.ZERO,
+    ) =
         Tournament(
             id = "tourney000001",
             name = "Friday Night Blitz",
@@ -58,6 +63,8 @@ class TournamentLeaveRefundTest {
             minReputation = 0,
             prizeModel = TournamentPrizeModel.PAID_ENTRY,
             entryFee = BigDecimal("10"),
+            sponsorFunderUserId = funder,
+            sponsorAmount = boost,
         )
 
     private fun service() =
@@ -82,13 +89,14 @@ class TournamentLeaveRefundTest {
 
     @Test
     fun `a brand's billing member who also entered gets the entry fee back and the boost stays held`() {
+        tournament = event(funder = 7L, boost = BigDecimal("250"))
         leaveHolding(entry = "10", other = "250")
 
         assertThat(releasedTotal()).isEqualByComparingTo("10")
     }
 
     @Test
-    fun `an organizer who also entered gets the entry fee back and the prize fund stays held`() {
+    fun `a player who also holds other money under the event gets only the entry fee back`() {
         leaveHolding(entry = "10", other = "100")
 
         assertThat(releasedTotal()).isEqualByComparingTo("10")
