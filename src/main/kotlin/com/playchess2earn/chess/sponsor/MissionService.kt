@@ -238,7 +238,10 @@ class MissionService(
         // Membership gate only; a listing has no use for the access itself.
         val _ = guard.require(slug, userId, SponsorCapability.VIEW)
 
-        return missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId).map(::toDto)
+        val rows = missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId)
+        val quizStatuses = quizStatusesOf(rows)
+
+        return rows.map { toDto(it, quizStatuses) }
     }
 
     /**
@@ -317,7 +320,7 @@ class MissionService(
 
         codes.forEach { promoCodeRepository.save(SponsorPromoCode(mission = saved, code = it)) }
 
-        return toDto(saved)
+        return toDto(saved, quizStatusesOf(listOf(saved)))
     }
 
     /** Removes a mission from a draft campaign, and its budget with it. */
@@ -436,7 +439,25 @@ class MissionService(
     private fun normalize(amount: BigDecimal): BigDecimal =
         amount.max(BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_UP)
 
-    private fun toDto(mission: SponsorMission): SponsorMissionDto = SponsorMissionDto(
+    /**
+     * Where each quiz mission's quiz is in review, for all of [missions] in one
+     * query. A quiz mission nobody has written a quiz for is a draft, as the
+     * quiz endpoint itself answers; other templates are not in the map.
+     */
+    private fun quizStatusesOf(missions: List<SponsorMission>): Map<Long, SponsorQuizStatus> {
+        val quizMissionIds = missions.filter { it.template == MissionTemplate.BRAND_QUIZ }.map { it.id!! }
+
+        if (quizMissionIds.isEmpty()) return emptyMap()
+
+        val written = quizRepository.findAllByMissionIdIn(quizMissionIds).associate { it.mission.id!! to it.status }
+
+        return quizMissionIds.associateWith { written[it] ?: SponsorQuizStatus.DRAFT }
+    }
+
+    private fun toDto(
+        mission: SponsorMission,
+        quizStatuses: Map<Long, SponsorQuizStatus>,
+    ): SponsorMissionDto = SponsorMissionDto(
         id = mission.id!!,
         template = mission.template.name,
         category = mission.template.category.name,
@@ -458,6 +479,7 @@ class MissionService(
         claimsReached = claimRepository.countByMissionIdAndState(mission.id!!, MissionClaimState.CLAIMABLE) +
             claimRepository.countByMissionIdAndState(mission.id!!, MissionClaimState.PAID),
         claimsPaid = claimRepository.countByMissionIdAndState(mission.id!!, MissionClaimState.PAID),
+        quizStatus = quizStatuses[mission.id!!]?.name,
     )
 
     private fun toClaimDto(claim: SponsorMissionClaim): MissionClaimDto {
