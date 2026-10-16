@@ -146,11 +146,51 @@ class SponsorConsentServiceTest {
         val consent = service().grant(player.id!!, missionId, "web:test-agent")
 
         assertThat(consent.text).contains("NORDWING")
-        assertThat(consent.textVersion).isEqualTo("2026-08-24")
+        assertThat(consent.textVersion).isEqualTo(NEWSLETTER_TEXT_VERSION)
         assertThat(consent.withdrawnAt).isNull()
 
         assertThat(signals().single().kind).isEqualTo(MissionSignalKind.CONSENT_GRANTED)
         assertThat(consents.all().single().evidence).isEqualTo("web:test-agent")
+    }
+
+    @Test
+    fun `the newsletter sentence says the reward is kept and that withdrawing takes you off the brand's list at once`() {
+        // Nothing tells a brand of a withdrawal: its list simply stops naming
+        // the person (EG-604). The sentence says what happens, not more.
+        val offer = service().offer(player.id!!, missionId)
+
+        assertThat(offer.text).isEqualTo(
+            "You agree that PlayChess2Earn may give NORDWING your email and nickname so it can e-mail you about " +
+                "its own products. This is a paid mission: the reward is yours to keep, and withdrawing later does " +
+                "not take it back. You can withdraw at any time from your consents, and you drop off NORDWING's " +
+                "list of who agreed at once.",
+        )
+        assertThat(offer.textVersion).isEqualTo(NEWSLETTER_TEXT_VERSION)
+    }
+
+    @Test
+    fun `a consent given on the earlier wording keeps it after the rewording`() {
+        // The snapshot is the point: what somebody agreed to stays what they
+        // agreed to, whatever the sentence says today.
+        consents.save(
+            SponsorConsent(
+                userId = player.id!!,
+                sponsorId = sponsors.all().single().id!!,
+                campaignId = campaign.id,
+                missionId = missionId,
+                purpose = SponsorConsentPurpose.NEWSLETTER,
+                shares = SponsorConsentPurpose.NEWSLETTER.shares,
+                text = EARLIER_NEWSLETTER_TEXT,
+                textVersion = "2026-08-24",
+                grantedAt = LONG_AGO,
+            ),
+        )
+
+        val service = service()
+
+        assertThat(service.mine(player.id!!).single().text).isEqualTo(EARLIER_NEWSLETTER_TEXT)
+        assertThat(service.forBrand("nordwing", owner.id!!).single().textVersion).isEqualTo("2026-08-24")
+        assertThat(service.offer(player.id!!, missionId).text).doesNotContain("is told when you do")
     }
 
     @Test
@@ -263,12 +303,12 @@ class SponsorConsentServiceTest {
         assertThat(offers[0].text).isEqualTo(
             "You agree that NORDWING may show your nickname, avatar and placing on a winner badge for events it " +
                 "sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your " +
-                "consents, and NORDWING is told when you do.",
+                "consents, and you drop off NORDWING's list of who agreed at once.",
         )
         assertThat(offers[1].text).isEqualTo(
             "You agree that NORDWING may name you, with your nickname and placing, in its own posts and press about " +
                 "events it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from " +
-                "your consents, and NORDWING is told when you do.",
+                "your consents, and you drop off NORDWING's list of who agreed at once.",
         )
     }
 
@@ -498,11 +538,9 @@ class SponsorConsentServiceTest {
         missionService = missionService,
         resolver = resolver,
         guard = SponsorGuard(sponsors, members),
-        properties = SponsorProperties(
-            consentMissionsEnabled = isEnabled,
-            consentTextVersion = "2026-08-24",
-            mediaConsentTextVersion = MEDIA_TEXT_VERSION,
-        ),
+        // The text versions are the defaults, so the assertions on them pin
+        // what ships.
+        properties = SponsorProperties(consentMissionsEnabled = isEnabled),
         campaignEventRepository = campaignEvents,
         tournamentQueryService = tournamentQueries,
         userRepository = users,
@@ -557,7 +595,14 @@ class SponsorConsentServiceTest {
         .map { it.arguments[0] as MissionSignal }
 
     private companion object {
-        const val MEDIA_TEXT_VERSION = "2026-10-16"
+        const val NEWSLETTER_TEXT_VERSION = "2026-10-17"
+        const val MEDIA_TEXT_VERSION = "2026-10-17"
+
+        /** The newsletter sentence before EG-604 reworded it, as a stored row still carries it. */
+        const val EARLIER_NEWSLETTER_TEXT =
+            "You agree that PlayChess2Earn may give NORDWING your email and nickname so it can e-mail you about " +
+                "its own products. This is a paid mission: the reward is yours to keep, and withdrawing later does " +
+                "not take it back. You can withdraw at any time from your consents, and NORDWING is told when you do."
 
         val LONG_AGO: Date = Date.from(Instant.parse("2026-01-01T00:00:00Z"))
     }
