@@ -306,6 +306,11 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/sponsors/{slug}/reject"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // The admin page's queue of brands waiting for a person (EG-608).
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/sponsors/pending"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 // Reading a brand's quiz copy before players see it. Same
                 // reasoning as the two above, and the same trap: without these
                 // three lines any signed-in player could approve it.

@@ -6,6 +6,7 @@ import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCompanyDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
+import com.playchess2earn.chess.sponsor.dto.SponsorPendingBrandDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPerkDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
@@ -96,6 +97,20 @@ class SponsorMapper {
         myRole = myRole.name,
         canSpend = sponsor.canSpend,
     )
+
+    fun toPendingDto(sponsor: Sponsor, submittedAt: Long?, members: Int): SponsorPendingBrandDto =
+        SponsorPendingBrandDto(
+            slug = sponsor.slug,
+            name = sponsor.name,
+            logoUrl = sponsor.logoUrl,
+            accent = sponsor.accent,
+            website = sponsor.website,
+            category = sponsor.category.name,
+            categoryLabel = label(sponsor.category),
+            categoryPolicy = sponsor.category.policy.name,
+            submittedAt = submittedAt,
+            members = members,
+        )
 
     fun toBrandDto(
         sponsor: Sponsor,

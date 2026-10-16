@@ -172,7 +172,11 @@ class SponsorQuizService(
     /** Everything waiting to be read. Admin only — see the controller. */
     fun pending(): List<SponsorQuizDto> = quizRepository
         .findAllByStatus(SponsorQuizStatus.PENDING_REVIEW)
-        .map { toBrandDto(it, it.mission) }
+        .map {
+            val brand = it.mission.campaign.sponsor
+
+            toBrandDto(it, it.mission).copy(brandSlug = brand.slug, brandName = brand.name)
+        }
 
     @Transactional
     fun approve(missionId: Long, adminUserId: Long): SponsorQuizDto {

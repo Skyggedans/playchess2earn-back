@@ -221,7 +221,27 @@ class SponsorService(
     }
 
     /** Brands waiting for a person to read them, oldest submission first. Admin only. */
-    fun pendingBrands(): List<SponsorPendingBrandDto> = emptyList()
+    fun pendingBrands(): List<SponsorPendingBrandDto> {
+        val brands = sponsorRepository.findAllByStatus(SponsorStatus.PENDING_REVIEW)
+
+        if (brands.isEmpty()) return emptyList()
+
+        val ids = brands.map { it.id!! }
+        // Two grouped reads for the whole queue, never one pair per brand.
+        val submitted = auditRepository.latestByAction(ids, SponsorAuditEvent.SUBMITTED)
+            .associate { it.sponsorId to it.at?.time }
+        val counts = sponsorMemberRepository.countBySponsorIds(ids).associate { it.sponsorId to it.members.toInt() }
+
+        // Nulls last: a brand in review with no submission on record has no
+        // wait to rank by, so it never jumps ahead of one that does.
+        return brands
+            .sortedWith(
+                compareBy<Sponsor> { submitted[it.id] == null }
+                    .thenBy { submitted[it.id] }
+                    .thenBy { it.id },
+            )
+            .map { mapper.toPendingDto(it, submitted[it.id], counts[it.id] ?: 0) }
+    }
 
     @Transactional
     fun reject(slug: String, adminUserId: Long, reason: String?): BrandDto {
