@@ -18,6 +18,7 @@ import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import java.time.Instant
 
@@ -203,6 +204,31 @@ class TournamentSponsorRowsTest {
         assertThat(callsTo(tournamentRepository, "existsByIdInAndYouthTrue"))
             .hasSize(3)
             .allSatisfy({ assertThat(it.arguments[0] as Collection<*>).hasSizeLessThanOrEqualTo(200) })
+    }
+
+    @Test
+    fun `a brand's scheduled events are asked for as one page of the cap, soonest first, private ones included`() {
+        // The campaign builder's list (EG-605): the brand's own events, so
+        // unfiltered by visibility like rowsByIds, and in the order the
+        // repository returns them, which is the soonest first.
+        given(
+            tournamentRepository.findAllBySponsorIdAndStatusOrderByStartsAtAscIdAsc(
+                anyLong(),
+                nn(any(TournamentStatus::class.java)),
+                nn(any(Pageable::class.java)),
+            ),
+        ).willReturn(listOf(tournament("soon", TournamentVisibility.PRIVATE), tournament("later", TournamentVisibility.PUBLIC)))
+
+        val rows = service.scheduledRowsForSponsor(42L)
+
+        assertThat(rows.map { it.id }).containsExactly("soon", "later")
+
+        val asked = callsTo(tournamentRepository, "findAllBySponsorIdAndStatusOrderByStartsAtAscIdAsc").single().arguments
+
+        assertThat(asked[0]).isEqualTo(42L)
+        assertThat(asked[1]).isEqualTo(TournamentStatus.SCHEDULED)
+        assertThat(asked[2]).isEqualTo(PageRequest.of(0, 200))
+        assertThat(callsTo(tournamentRepository, "findAllBySponsorIdAndVisibilityOrderByStartsAtDesc")).isEmpty()
     }
 
     private fun callsTo(target: Any, name: String) =

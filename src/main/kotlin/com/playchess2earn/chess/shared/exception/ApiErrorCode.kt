@@ -272,4 +272,21 @@ enum class ApiErrorCode {
      * youth event (409). A code mission never clashes.
      */
     SPONSOR_YOUTH_MONEY_MISSION,
+
+    /**
+     * An event the brand asked to add to a campaign is not on offer any more
+     * (EG-605): not the brand's own, not scheduled, or already in a campaign,
+     * most often because somebody else on the team added it first.
+     *
+     * Carried on a 409 and nothing was added: the request is all or nothing.
+     * The client reloads the list of events it offers rather than retrying.
+     */
+    SPONSOR_EVENT_NOT_AVAILABLE,
+
+    /**
+     * An event cannot leave a draft campaign while one of the campaign's
+     * missions names it (EG-605). Carried on a 409; the remedy is removing
+     * those missions first, so the client says that.
+     */
+    SPONSOR_EVENT_HAS_MISSIONS,
 }

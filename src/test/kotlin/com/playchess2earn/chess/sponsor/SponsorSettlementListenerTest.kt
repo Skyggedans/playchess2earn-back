@@ -5,6 +5,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import java.math.BigDecimal
 import java.util.Date
 
@@ -14,24 +15,31 @@ import java.util.Date
  * The listener is bookkeeping downstream of money that has already moved, so
  * the properties worth pinning are all about not corrupting the record: not
  * writing twice, not inventing a "sponsor since" date, and surviving a brand
- * that has since been deleted.
+ * that has since been deleted, and booking a campaign's money only where the
+ * campaign put some in.
  */
 class SponsorSettlementListenerTest {
     private lateinit var sponsors: FakeSponsorRepository
     private lateinit var settlements: FakeSponsorSettlementRepository
+    private lateinit var campaigns: FakeSponsorCampaignRepository
+    private lateinit var campaignEvents: FakeSponsorCampaignEventRepository
+    private lateinit var campaignService: SponsorCampaignService
     private lateinit var listener: SponsorSettlementListener
 
     @BeforeEach
     fun setUp() {
         sponsors = FakeSponsorRepository()
         settlements = FakeSponsorSettlementRepository()
+        campaigns = FakeSponsorCampaignRepository()
+        campaignEvents = FakeSponsorCampaignEventRepository()
+        campaignService = mock(SponsorCampaignService::class.java)
 
         listener = SponsorSettlementListener(
             sponsorRepository = sponsors,
             settlementRepository = settlements,
-            campaignRepository = mock(SponsorCampaignRepository::class.java),
-            campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
-            campaignService = mock(SponsorCampaignService::class.java),
+            campaignRepository = campaigns,
+            campaignEventRepository = campaignEvents,
+            campaignService = campaignService,
         )
     }
 
@@ -137,4 +145,64 @@ class SponsorSettlementListenerTest {
 
         assertThat(settlements.all()).isEmpty()
     }
+
+    @Test
+    fun `an event a campaign boosted books what it paid and what came back on the event and the campaign`() {
+        val sponsor = brand()
+        val campaign = liveCampaign(sponsor)
+
+        campaignEvents.save(SponsorCampaignEvent(campaign = campaign, tournamentId = "t1", boost = BigDecimal("500.00")))
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        val attached = campaignEvents.findByTournamentId("t1")!!
+        val after = campaigns.findById(campaign.id!!).get()
+
+        assertThat(settlements.all().single().campaignId).isEqualTo(campaign.id)
+        assertThat(attached.paidAmount).isEqualByComparingTo("400.00")
+        assertThat(attached.refundedAmount).isEqualByComparingTo("100.00")
+        assertThat(after.spentBoost).isEqualByComparingTo("400.00")
+        assertThat(after.refundedBoost).isEqualByComparingTo("100.00")
+        verify(campaignService).completeIfSettled(campaign.id!!)
+    }
+
+    @Test
+    fun `an event attached at no boost gets its receipt and books nothing, and the campaign is still asked whether it is over`() {
+        // Attached from the campaign builder (EG-605): in the campaign at no
+        // boost, while its own money settles as it always did. Booked onto the
+        // row, paid plus refunded would pass the zero the campaign promised,
+        // ck_sponsor_campaign_events_settled would refuse it, the receipt would
+        // roll back with it, and the event would dead-letter.
+        val sponsor = brand()
+        val campaign = liveCampaign(sponsor)
+
+        campaignEvents.save(SponsorCampaignEvent(campaign = campaign, tournamentId = "t1"))
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        val receipt = settlements.all().single()
+        val attached = campaignEvents.findByTournamentId("t1")!!
+        val after = campaigns.findById(campaign.id!!).get()
+
+        assertThat(receipt.campaignId).isEqualTo(campaign.id)
+        assertThat(receipt.boostPaid).isEqualByComparingTo("400.00")
+        assertThat(receipt.boostRefunded).isEqualByComparingTo("100.00")
+        assertThat(attached.paidAmount).isEqualByComparingTo("0")
+        assertThat(attached.refundedAmount).isEqualByComparingTo("0")
+        assertThat(after.spentBoost).isEqualByComparingTo("0")
+        assertThat(after.refundedBoost).isEqualByComparingTo("0")
+        verify(campaignService).completeIfSettled(campaign.id!!)
+    }
+
+    private fun liveCampaign(sponsor: Sponsor): SponsorCampaign =
+        campaigns.save(
+            SponsorCampaign(
+                sponsor = sponsor,
+                name = "Spring arenas",
+                status = SponsorCampaignStatus.LIVE,
+                prizeBoostBudget = BigDecimal("1000.00"),
+                fundedByUserId = 77L,
+                fundedAt = Date(),
+            ),
+        )
 }

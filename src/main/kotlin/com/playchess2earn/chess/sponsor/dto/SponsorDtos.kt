@@ -481,6 +481,27 @@ data class SponsorCampaignUpdateDto(
 )
 
 /**
+ * One of the brand's upcoming events that no campaign holds yet, as the
+ * campaign builder offers it (EG-605).
+ */
+data class SponsorAvailableEventDto(
+    @param:JsonProperty("tournament") val tournament: SponsorTournamentRowDto,
+    /**
+     * Why this event cannot join the campaign the list was asked for, or null
+     * when it can: `CAMPAIGN_CLOSED` on every row of a campaign that takes no
+     * events, else `YOUTH_CATEGORY` before `YOUTH_MONEY_MISSION`, the order
+     * gate 2 tells them in.
+     */
+    @param:JsonProperty("blockedReason") val blockedReason: String?,
+)
+
+/** The brand's own upcoming events to add to a campaign, all or none of them (EG-605). */
+data class SponsorCampaignEventsAttachDto(
+    @field:Size(min = 1, max = 50)
+    val tournamentIds: List<String> = emptyList(),
+)
+
+/**
  * One mission a brand bought, as its own dashboard shows it.
  *
  * The claim counts are what board 5's "178/200 claims" bar is drawn from.

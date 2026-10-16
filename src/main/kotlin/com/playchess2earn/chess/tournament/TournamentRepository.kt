@@ -223,6 +223,16 @@ interface TournamentRepository : JpaRepository<Tournament, String> {
         pageable: Pageable,
     ): List<Tournament>
 
+    /**
+     * A brand's events in [status], any visibility, the soonest first and the
+     * id breaking a tie: what its campaign builder offers to add (EG-605).
+     */
+    fun findAllBySponsorIdAndStatusOrderByStartsAtAscIdAsc(
+        sponsorId: Long,
+        status: TournamentStatus,
+        pageable: Pageable,
+    ): List<Tournament>
+
     /** Whether any of [ids] is a youth event: one `exists`, no rows loaded (EG-602). */
     fun existsByIdInAndYouthTrue(ids: Collection<String>): Boolean
 

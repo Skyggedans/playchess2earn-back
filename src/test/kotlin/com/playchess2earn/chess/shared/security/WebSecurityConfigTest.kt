@@ -120,7 +120,9 @@ class WebSecurityConfigTest {
 
         /**
          * The brand's own side. The same catalog is served here to a signed-in
-         * brand, and the public copy must not have opened this one too.
+         * brand, and the public copy must not have opened this one too. The
+         * campaign builder's events (EG-605) are a brand's private list and
+         * its spending, never a guest's.
          */
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
@@ -128,6 +130,9 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),
+                Arguments.of("GET", "/brands/nordwing-aviation/events/available"),
+                Arguments.of("POST", "/brands/nordwing-aviation/campaigns/12/events"),
+                Arguments.of("DELETE", "/brands/nordwing-aviation/campaigns/12/events/abc123"),
             )
     }
 }

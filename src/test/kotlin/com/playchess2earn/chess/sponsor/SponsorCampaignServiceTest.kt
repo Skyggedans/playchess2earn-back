@@ -22,6 +22,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mockingDetails
 import org.mockito.invocation.Invocation
 import org.springframework.http.HttpStatus
@@ -749,6 +750,102 @@ class SponsorCampaignServiceTest {
         assertThat(json).contains("\"takesEvents\":true")
     }
 
+    @Test
+    fun `an attached event that ended with no sponsor money counts as settled, since no receipt will ever come for it`() {
+        // A zero-amount event gets no receipt (the tournament publishes none
+        // below a positive amount), and with brand money off every brand event
+        // is one. Read off the receipts alone, a campaign holding one never
+        // closed, and could not be cancelled either (EG-605).
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        attachAtNoBoost(id, "done")
+        attachAtNoBoost(id, "off")
+        givenRows(
+            row("done", status = TournamentStatus.COMPLETED, sponsorBoost = "0"),
+            row("off", status = TournamentStatus.CANCELED, sponsorBoost = "0.00"),
+        )
+
+        val campaign = service.get("nordwing", owner.id!!, id)
+
+        assertThat(campaign.events.map { it.settled }).containsExactly(true, true)
+        assertThat(campaign.closeBlockers).isEmpty()
+        assertThat(campaign.blockingTournamentIds).isEmpty()
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+    }
+
+    @Test
+    fun `an event still to run, or one that ended with sponsor money and no receipt yet, is not settled`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        attachAtNoBoost(id, "soon")
+        attachAtNoBoost(id, "live")
+        attachAtNoBoost(id, "paid")
+        givenRows(
+            row("soon", sponsorBoost = "0"),
+            row("live", status = TournamentStatus.RUNNING, sponsorBoost = "0"),
+            row("paid", status = TournamentStatus.COMPLETED, sponsorBoost = "500"),
+        )
+
+        assertThat(service.get("nordwing", owner.id!!, id).blockingTournamentIds).containsExactly("soon", "live", "paid")
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.LIVE)
+    }
+
+    @Test
+    fun `the tournaments are asked once, about the events without a receipt, and not at all when every one has one`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        attachAtNoBoost(id, "t1")
+        attachAtNoBoost(id, "t2")
+        settle("t1")
+
+        service.completeIfSettled(id)
+
+        assertThat(rowsAskedFor()).containsExactly(listOf("t2"))
+
+        settle("t2")
+        clearInvocations(tournaments)
+        service.completeIfSettled(id)
+
+        assertThat(rowsAskedFor()).isEmpty()
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+    }
+
+    @Test
+    fun `the detail asks the tournaments once for both its rows and what has settled`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        attachAtNoBoost(id, "t1")
+        attachAtNoBoost(id, "t2")
+        givenRows(row("t1"), row("t2", status = TournamentStatus.CANCELED, sponsorBoost = "0"))
+
+        val campaign = service.get("nordwing", owner.id!!, id)
+
+        assertThat(rowsAskedFor()).hasSize(1)
+        assertThat(campaign.events.associate { it.tournamentId to it.settled }).isEqualTo(mapOf("t1" to false, "t2" to true))
+        assertThat(campaign.events.map { it.tournament?.id }).containsExactly("t1", "t2")
+    }
+
+    /** [tournamentId] in [campaignId] at no boost, as the campaign builder attaches it (EG-605). */
+    private fun attachAtNoBoost(
+        campaignId: Long,
+        tournamentId: String,
+    ) {
+        campaignEvents.save(SponsorCampaignEvent(campaign = campaigns.findById(campaignId).get(), tournamentId = tournamentId))
+    }
+
+    /** The id lists `rowsByIds` was asked about, in order. */
+    private fun rowsAskedFor(): List<List<Any?>> =
+        mockingDetails(tournaments)
+            .invocations
+            .filter { it.method.name == "rowsByIds" }
+            .map { (it.arguments[0] as Collection<*>).toList() }
+
     /** Rows the tournament module would answer with for this campaign. */
     private fun givenRows(vararg rows: SponsorTournamentRow) {
         given(tournaments.rowsByIds(nn(anyCollection()))).willReturn(rows.toList())
@@ -762,6 +859,7 @@ class SponsorCampaignServiceTest {
         id: String,
         name: String = "Friday Night Blitz",
         status: TournamentStatus = TournamentStatus.SCHEDULED,
+        sponsorBoost: String = "500",
     ) = SponsorTournamentRow(
         id = id,
         name = name,
@@ -776,7 +874,7 @@ class SponsorCampaignServiceTest {
         eventClass = EventClass.RATED,
         entrants = 12,
         pool = BigDecimal("1500"),
-        sponsorBoost = BigDecimal("500"),
+        sponsorBoost = BigDecimal(sponsorBoost),
         winnerNickname = null,
         winnerAvatarUrl = null,
     )

@@ -4,8 +4,11 @@ import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.security.WebSecurityTestContext
 import com.playchess2earn.chess.shared.security.securedMvc
 import com.playchess2earn.chess.shared.security.signedInAs
+import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
+import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
@@ -25,7 +28,9 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.context.WebApplicationContext
 import java.math.BigDecimal
@@ -71,6 +76,9 @@ class SponsorBrandControllerTest {
         fun sponsorStatementService(): SponsorStatementService = mock(SponsorStatementService::class.java)
 
         @Bean
+        fun sponsorCampaignEventService(): SponsorCampaignEventService = mock(SponsorCampaignEventService::class.java)
+
+        @Bean
         fun userService(): UserService = mock(UserService::class.java)
     }
 
@@ -79,6 +87,9 @@ class SponsorBrandControllerTest {
 
     @Autowired
     private lateinit var statementService: SponsorStatementService
+
+    @Autowired
+    private lateinit var campaignEventService: SponsorCampaignEventService
 
     @Autowired
     private lateinit var userService: UserService
@@ -92,7 +103,7 @@ class SponsorBrandControllerTest {
 
     @BeforeEach
     fun setUp() {
-        reset(statementService, userService)
+        reset(statementService, campaignEventService, userService)
         given(userService.getAuthenticatedUser(nn(any()))).willReturn(CALLER)
         mvc = securedMvc(context)
     }
@@ -212,12 +223,149 @@ class SponsorBrandControllerTest {
         verifyNoInteractions(statementService)
     }
 
+    @Test
+    fun `the events on offer reach the wire as a row and the reason it is blocked, the start as a bare integer`() {
+        given(campaignEventService.available(SLUG, CALLER_ID, 12L))
+            .willReturn(listOf(SponsorAvailableEventDto(event("y0uth"), "YOUTH_CATEGORY"), SponsorAvailableEventDto(event("0pen"), null)))
+
+        val body =
+            mvc
+                .perform(
+                    get("/brands/$SLUG/events/available")
+                        .param("campaignId", "12")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .signedInAs("USER"),
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        val rows = wire.readTree(body).toList()
+
+        assertThat(rows.map { it["tournament"]["id"].asText() }).containsExactly("y0uth", "0pen")
+        assertThat(rows[0]["blockedReason"].asText()).isEqualTo("YOUTH_CATEGORY")
+        assertThat(rows[1]["blockedReason"]?.isNull ?: true).isTrue()
+        assertThat(rows[0]["tournament"]["startsAt"].isIntegralNumber).isTrue()
+        assertThat(rows[0]["tournament"]["startsAt"].asLong()).isEqualTo(AT)
+    }
+
+    @Test
+    fun `the events picked are posted as ids and the campaign comes back with them`() {
+        given(campaignEventService.attach(SLUG, CALLER_ID, 12L, listOf("a1", "b2"))).willReturn(campaign)
+
+        val body =
+            mvc
+                .perform(
+                    post("/brands/$SLUG/campaigns/12/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""{"tournamentIds":["a1","b2"]}""")
+                        .signedInAs("USER"),
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(wire.readTree(body)["id"].asLong()).isEqualTo(12L)
+    }
+
+    @Test
+    fun `no events, or more than fifty, are refused before anything is asked`() {
+        val tooMany = (1..51).joinToString(",") { "\"t$it\"" }
+
+        listOf("[]", "[$tooMany]").forEach { ids ->
+            mvc
+                .perform(
+                    post("/brands/$SLUG/campaigns/12/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""{"tournamentIds":$ids}""")
+                        .signedInAs("USER"),
+                ).andExpect(status().isBadRequest)
+        }
+
+        verifyNoInteractions(campaignEventService)
+    }
+
+    @Test
+    fun `fifty events are not too many`() {
+        val fifty = (1..50).map { "t$it" }
+
+        given(campaignEventService.attach(SLUG, CALLER_ID, 12L, fifty)).willReturn(campaign)
+
+        mvc
+            .perform(
+                post("/brands/$SLUG/campaigns/12/events")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"tournamentIds":[${fifty.joinToString(",") { "\"$it\"" }}]}""")
+                    .signedInAs("USER"),
+            ).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `an event is taken out by its id and the campaign comes back without it`() {
+        given(campaignEventService.detach(SLUG, CALLER_ID, 12L, "a1")).willReturn(campaign)
+
+        val body =
+            mvc
+                .perform(delete("/brands/$SLUG/campaigns/12/events/a1").signedInAs("USER"))
+                .andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(wire.readTree(body)["id"].asLong()).isEqualTo(12L)
+    }
+
+    @Test
+    fun `a signed-out visitor is asked to sign in and the events are never touched`() {
+        mvc.perform(get("/brands/$SLUG/events/available").param("campaignId", "12")).andExpect(status().isUnauthorized)
+        mvc
+            .perform(
+                post("/brands/$SLUG/campaigns/12/events")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"tournamentIds":["a1"]}"""),
+            ).andExpect(status().isUnauthorized)
+        mvc.perform(delete("/brands/$SLUG/campaigns/12/events/a1")).andExpect(status().isUnauthorized)
+
+        verifyNoInteractions(campaignEventService)
+    }
+
+    private fun event(id: String) =
+        SponsorTournamentRowDto(
+            id = id,
+            name = "Friday Night Blitz",
+            slug = "fnb$id",
+            speed = "BLITZ",
+            timeBaseMs = 180_000,
+            timeIncrementMs = 0,
+            startsAt = AT,
+            endsAt = AT + 3_600_000,
+            status = "SCHEDULED",
+            youth = id == "y0uth",
+            eventClass = if (id == "y0uth") "YOUTH" else "RATED",
+            players = 0,
+            pool = BigDecimal.ZERO,
+            sponsorBoost = BigDecimal.ZERO,
+            winnerNickname = null,
+            winnerAvatarUrl = null,
+        )
+
     private companion object {
         const val SLUG = "nordwing-aviation"
         const val CALLER_ID = 7L
 
         /** 2026-10-16T12:00:00Z. */
         const val AT = 1_792_152_000_000L
+
+        val campaign =
+            SponsorCampaignDto(
+                id = 12L,
+                name = "Spring arenas",
+                status = "DRAFT",
+                prizeBoostBudget = BigDecimal("1000.00"),
+                committedBoost = BigDecimal.ZERO,
+                spentBoost = BigDecimal.ZERO,
+                refundedBoost = BigDecimal.ZERO,
+                remainingBudget = BigDecimal("1000.00"),
+                feeAmount = BigDecimal("100.00"),
+                editable = true,
+            )
 
         val CALLER = User(id = CALLER_ID, email = "pay@example.com", nickname = "nordwingpay", roles = listOf(UserRole.USER))
 

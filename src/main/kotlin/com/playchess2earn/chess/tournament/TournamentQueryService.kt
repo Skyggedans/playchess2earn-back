@@ -531,6 +531,9 @@ class TournamentQueryService(
         return toRows(found.sortedByDescending { it.startsAt })
     }
 
+    /** Stub for the RED tests of EG-605; implemented in the feat commit. */
+    fun scheduledRowsForSponsor(sponsorId: Long): List<SponsorTournamentRow> = TODO("EG-605")
+
     /**
      * Whether any of [ids] is a youth event (EG-602).
      *
