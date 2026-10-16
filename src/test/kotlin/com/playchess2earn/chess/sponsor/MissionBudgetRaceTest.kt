@@ -19,6 +19,7 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
@@ -128,6 +129,7 @@ class MissionBudgetRaceTest : PostgresRepositoryTest() {
                     properties = SponsorProperties(enforce = false),
                     moneyProperties = MoneyProperties(enforce = false),
                     clock = Clock.systemUTC(),
+                    eventPublisher = ApplicationEventPublisher {},
                 ),
                 transactionManager,
             )

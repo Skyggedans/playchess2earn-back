@@ -575,6 +575,42 @@ data class MissionClaimDto(
     @param:JsonProperty("needsConsent") val needsConsent: Boolean = false,
 )
 
+/** What a [MissionPushDto] says happened. */
+enum class MissionPushKind {
+    /** The player's claim moved towards the bar. */
+    PROGRESS,
+
+    /** The player reached the bar and the reward is promised to them. */
+    CLAIMABLE,
+
+    /** The player collected the reward. */
+    PAID,
+
+    /** The mission's fund moved under somebody else's claim, ran out, or ended. */
+    FUND,
+}
+
+/**
+ * One frame on a player's own `/topic/user/{id}/missions` (EG-597).
+ *
+ * Sent after the commit that made it true, best effort: a client that missed
+ * one reads its claims again over REST. [claim] is the recipient's own claim
+ * after the change for PROGRESS, CLAIMABLE and PAID, and null for FUND, which
+ * goes to the other holders of an open claim on the mission and carries only
+ * the fund. The fund is the mission's row as the change left it.
+ */
+data class MissionPushDto(
+    @param:JsonProperty("kind") val kind: MissionPushKind,
+    @param:JsonProperty("missionId") val missionId: Long,
+    @param:JsonProperty("claim") val claim: MissionClaimDto? = null,
+    /** The budget less what is paid and what is promised. */
+    @param:JsonProperty("fundLeft") val fundLeft: BigDecimal,
+    @param:JsonProperty("fundTotal") val fundTotal: BigDecimal,
+    @param:JsonProperty("exhausted") val exhausted: Boolean,
+    /** The mission ended with its campaign: the client drops its rows that were not paid. */
+    @param:JsonProperty("ended") val ended: Boolean = false,
+)
+
 /** A brand's quiz as its own team sees it — answer key included. */
 data class SponsorQuizDto(
     @param:JsonProperty("missionId") val missionId: Long,

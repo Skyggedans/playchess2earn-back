@@ -127,4 +127,18 @@ interface SponsorMissionRepository : JpaRepository<SponsorMission, Long> {
     fun end(
         @Param("id") id: Long,
     ): Int
+
+    /** Stub for the RED commit (EG-597): the query lands with the implementation. */
+    fun findFundById(id: Long): SponsorMissionFund? = null
+}
+
+/** One row of [SponsorMissionRepository.findFundById]. */
+interface SponsorMissionFund {
+    fun getTotalBudget(): BigDecimal
+
+    fun getPaid(): BigDecimal
+
+    fun getCommitted(): BigDecimal
+
+    fun getStatus(): SponsorMissionStatus
 }

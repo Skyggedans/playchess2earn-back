@@ -10,9 +10,12 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.event.PuzzleSolvedEvent
 import com.playchess2earn.chess.shared.event.ReferralActivatedEvent
+import com.playchess2earn.chess.shared.event.StompSendToUserEvent
 import com.playchess2earn.chess.shared.event.TournamentCompletedEvent
 import com.playchess2earn.chess.shared.event.modulithEventSerializer
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.sponsor.dto.MissionPushDto
+import com.playchess2earn.chess.sponsor.dto.MissionPushKind
 import com.playchess2earn.chess.user.User
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -24,6 +27,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -50,6 +54,9 @@ class MissionServiceTest {
     private lateinit var service: MissionService
 
     private val clock = MutableClock(Instant.parse("2026-10-08T12:00:00Z"))
+
+    /** Everything the service published, in order. */
+    private val published = mutableListOf<Any>()
 
     private val funder = testUser(1, "m.lindqvist")
     private val player = testUser(2, "a.holm")
@@ -101,6 +108,7 @@ class MissionServiceTest {
             properties = SponsorProperties(enforce = true),
             moneyProperties = MoneyProperties(enforce = true),
             clock = clock,
+            eventPublisher = ApplicationEventPublisher { published.add(it) },
         )
     }
 
@@ -270,6 +278,212 @@ class MissionServiceTest {
         assertThat(mission.committed).isEqualByComparingTo("0")
     }
 
+    // ---- what players are told (EG-597) -----------------------------------
+
+    @Test
+    fun `progress short of the bar tells the player where their claim now stands`() {
+        val mission = activeMission(MissionTemplate.PLAY_GAMES, threshold = 5)
+
+        service.record(finished(gamesPlayed = 3))
+
+        val (to, push) = pushes().single()
+
+        assertThat(to).isEqualTo(player.id)
+        assertThat(push.kind).isEqualTo(MissionPushKind.PROGRESS)
+        assertThat(push.missionId).isEqualTo(mission.id)
+        assertThat(push.claim?.claimId).isEqualTo(claims.all().single().id)
+        assertThat(push.claim?.state).isEqualTo(MissionClaimState.ACTIVE.name)
+        assertThat(push.claim?.progress).isEqualTo(3)
+        assertThat(push.fundLeft).isEqualByComparingTo("400")
+        assertThat(push.fundTotal).isEqualByComparingTo("400")
+        assertThat(push.exhausted).isFalse()
+        assertThat(push.ended).isFalse()
+    }
+
+    @Test
+    fun `reaching the bar tells the player the reward waits for them, with the fund as their own promise left it`() {
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        service.record(finished(gamesPlayed = 4))
+
+        val (to, push) = pushes().single()
+
+        assertThat(to).isEqualTo(player.id)
+        assertThat(push.kind).isEqualTo(MissionPushKind.CLAIMABLE)
+        assertThat(push.missionId).isEqualTo(mission.id)
+        assertThat(push.claim?.state).isEqualTo(MissionClaimState.CLAIMABLE.name)
+        // Off the row after the promise, not off the copy the signal started
+        // with: the player's own reward is no longer in the fund.
+        assertThat(push.fundLeft).isEqualByComparingTo("398")
+        assertThat(push.claim?.fundLeft).isEqualByComparingTo("398")
+    }
+
+    @Test
+    fun `a promise tells every other holder of an open claim what is left, and nobody else`() {
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(
+            mission,
+            OTHER to MissionClaimState.ACTIVE,
+            WAITING to MissionClaimState.CLAIMABLE,
+            COLLECTED to MissionClaimState.PAID,
+            LAPSED to MissionClaimState.EXPIRED,
+        )
+
+        service.record(finished(gamesPlayed = 4))
+
+        val fund = pushes().filter { it.second.kind == MissionPushKind.FUND }
+
+        assertThat(fund.map { it.first }).containsExactlyInAnyOrder(OTHER, WAITING)
+
+        fund.forEach { (_, push) ->
+            assertThat(push.missionId).isEqualTo(mission.id)
+            assertThat(push.claim).isNull()
+            assertThat(push.fundLeft).isEqualByComparingTo("398")
+            assertThat(push.fundTotal).isEqualByComparingTo("400")
+            assertThat(push.exhausted).isFalse()
+            assertThat(push.ended).isFalse()
+        }
+
+        // The player who reached the bar hears about their own claim only.
+        assertThat(pushes().filter { it.first == player.id }.map { it.second.kind })
+            .containsExactly(MissionPushKind.CLAIMABLE)
+    }
+
+    @Test
+    fun `a mission that runs out tells the other holders it is exhausted`() {
+        // Budget for one reward: the player takes it, and the latecomer
+        // reaching the bar next finds it gone.
+        val mission = activeMission(MissionTemplate.FINISH_EVENT, budget = "2")
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4, userId = player.id!!))
+        published.clear()
+
+        service.record(finished(gamesPlayed = 4, userId = LATECOMER))
+
+        val fund = pushes().filter { it.second.kind == MissionPushKind.FUND }
+
+        assertThat(fund.map { it.first }).containsExactlyInAnyOrder(OTHER, player.id!!)
+
+        fund.forEach { (_, push) ->
+            assertThat(push.missionId).isEqualTo(mission.id)
+            assertThat(push.claim).isNull()
+            assertThat(push.exhausted).isTrue()
+            assertThat(push.fundLeft).isEqualByComparingTo("0")
+            assertThat(push.ended).isFalse()
+        }
+
+        // The latecomer hears it on their own claim, short of the reward.
+        val own = pushes().single { it.first == LATECOMER }.second
+
+        assertThat(own.kind).isEqualTo(MissionPushKind.PROGRESS)
+        assertThat(own.claim?.state).isEqualTo(MissionClaimState.ACTIVE.name)
+        assertThat(own.claim?.exhausted).isTrue()
+        assertThat(own.exhausted).isTrue()
+    }
+
+    @Test
+    fun `closing a campaign tells every holder of an open claim that the mission has ended`() {
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE, COLLECTED to MissionClaimState.PAID)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        service.close(campaign.id!!)
+
+        assertThat(pushes().map { it.first }).containsExactlyInAnyOrder(OTHER, player.id!!)
+
+        pushes().forEach { (_, push) ->
+            assertThat(push.kind).isEqualTo(MissionPushKind.FUND)
+            assertThat(push.missionId).isEqualTo(mission.id)
+            assertThat(push.claim).isNull()
+            assertThat(push.fundTotal).isEqualByComparingTo("400")
+            assertThat(push.ended).isTrue()
+        }
+    }
+
+    @Test
+    fun `collecting tells the player it is paid, and the other holders nothing`() {
+        // Paying moves the reward from promised to paid. What is left is what
+        // it was, so the others would hear the same numbers again.
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        service.claim(player.id!!, claims.all().single { it.userId == player.id }.id!!)
+
+        val (to, push) = pushes().single()
+
+        assertThat(to).isEqualTo(player.id)
+        assertThat(push.kind).isEqualTo(MissionPushKind.PAID)
+        assertThat(push.missionId).isEqualTo(mission.id)
+        assertThat(push.claim?.state).isEqualTo(MissionClaimState.PAID.name)
+        assertThat(push.fundLeft).isEqualByComparingTo("398")
+        assertThat(push.claim?.fundLeft).isEqualByComparingTo("398")
+    }
+
+    @Test
+    fun `a claim refused once marked paid tells nobody anything`() {
+        // The refusal rolls the claim back to CLAIMABLE; a PAID frame sent
+        // before it would announce a payment that never happened.
+        activeMission(MissionTemplate.FINISH_EVENT)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        given(money.payFromReserve(anyLong(), anyString(), anyString(), nn(any(User::class.java)), nn(any(BigDecimal::class.java)), nn(any(BalanceTxType::class.java)), nn(any(BalanceTxType::class.java))))
+            .willReturn(false)
+
+        assertThatThrownBy { service.claim(player.id!!, claims.all().single().id!!) }
+            .isInstanceOf(ApiException::class.java)
+
+        assertThat(published).isEmpty()
+    }
+
+    @Test
+    fun `a signal that moves nothing tells nobody anything`() {
+        val mission = activeMission(MissionTemplate.PLAY_GAMES, threshold = 5)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 3))
+        published.clear()
+
+        // The same count again, then a lower one arriving late.
+        service.record(finished(gamesPlayed = 3))
+        service.record(finished(gamesPlayed = 2))
+
+        assertThat(published).isEmpty()
+    }
+
+    @Test
+    fun `a reward already waiting is told nothing more when its event comes again`() {
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        service.record(finished(gamesPlayed = 4))
+
+        assertThat(published).isEmpty()
+    }
+
+    @Test
+    fun `an ineligible player's signal tells nobody anything`() {
+        givenEligible(isEligible = false)
+
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+
+        service.record(finished(gamesPlayed = 4))
+
+        assertThat(published).isEmpty()
+    }
+
     // ---- late and repeated deliveries (EG-545) ----------------------------
 
     @ParameterizedTest
@@ -434,6 +648,36 @@ class MissionServiceTest {
         ),
     )
 
+    /** Other players' claims on [mission], one per player, in the states given. */
+    private fun holding(
+        mission: SponsorMission,
+        vararg holders: Pair<Long, MissionClaimState>,
+    ) {
+        holders.forEach { (userId, state) ->
+            claims.save(
+                SponsorMissionClaim(
+                    mission = mission,
+                    userId = userId,
+                    period = SponsorMissionClaim.ONCE,
+                    state = state,
+                    progress = 1,
+                ),
+            )
+        }
+    }
+
+    /** Every frame published so far, as (recipient, frame); nothing else may have been published. */
+    private fun pushes(): List<Pair<Long, MissionPushDto>> =
+        published.map { event ->
+            assertThat(event).isInstanceOf(StompSendToUserEvent::class.java)
+
+            val frame = event as StompSendToUserEvent
+
+            assertThat(frame.destination).isEqualTo("/missions")
+
+            frame.user.toLong() to frame.payload as MissionPushDto
+        }
+
     private fun finished(gamesPlayed: Int, userId: Long = player.id!!) = MissionSignal(
         kind = MissionSignalKind.TOURNAMENT_FINISHED,
         userId = userId,
@@ -471,6 +715,15 @@ class MissionServiceTest {
 
     private companion object {
         const val TOURNAMENT = "tourney000001"
+
+        /** Other players holding claims on the same mission, by the state of their claim. */
+        const val OTHER = 11L
+        const val WAITING = 12L
+        const val COLLECTED = 13L
+        const val LAPSED = 14L
+
+        /** A player who reaches the bar after the budget is gone. */
+        const val LATECOMER = 3L
 
         /** A puzzle solved, a friend activated, an arena completed: 30 s before midnight. */
         val HAPPENED: Instant = Instant.parse("2026-10-08T23:59:30Z")

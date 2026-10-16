@@ -12,6 +12,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.user.UserRepository
 import java.time.ZoneOffset
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -63,6 +64,7 @@ class MissionService(
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
     private val clock: Clock,
+    private val eventPublisher: ApplicationEventPublisher,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 

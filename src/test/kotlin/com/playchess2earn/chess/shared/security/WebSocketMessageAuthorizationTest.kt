@@ -363,6 +363,7 @@ class WebSocketMessageAuthorizationTest {
                     "/topic/user/7/conversation/3",
                     "/topic/user/7/game",
                     "/topic/user/7/chat",
+                    "/topic/user/7/missions",
                 ),
             )
 

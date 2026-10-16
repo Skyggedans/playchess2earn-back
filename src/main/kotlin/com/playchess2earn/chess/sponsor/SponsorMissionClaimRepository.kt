@@ -72,6 +72,9 @@ interface SponsorMissionClaimRepository : JpaRepository<SponsorMissionClaim, Lon
         """,
     )
     fun markPaid(@Param("id") id: Long, @Param("paidAt") paidAt: Date): Int
+
+    /** Stub for the RED commit (EG-597): the query lands with the implementation. */
+    fun openHolderIds(missionId: Long): List<Long> = emptyList()
 }
 
 /** One row of [SponsorMissionClaimRepository.payoutSummary]. */

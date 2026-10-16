@@ -284,6 +284,20 @@ class FakeSponsorMissionRepository :
                 }
             }
 
+    /** The row as it stands, which is what the query reads: never the instance a caller holds. */
+    override fun findFundById(id: Long): SponsorMissionFund? =
+        rows[id]?.let { row ->
+            object : SponsorMissionFund {
+                override fun getTotalBudget() = row.totalBudget
+
+                override fun getPaid() = row.paid
+
+                override fun getCommitted() = row.committed
+
+                override fun getStatus() = row.status
+            }
+        }
+
     override fun end(id: Long): Int =
         update(id, { !it.status.isTerminal }) {
             it.copy(
@@ -354,6 +368,14 @@ class FakeSponsorMissionClaimRepository :
 
         return 1
     }
+
+    override fun openHolderIds(missionId: Long): List<Long> =
+        rows.values
+            .filter { it.mission.id == missionId }
+            .filter { it.state == MissionClaimState.ACTIVE || it.state == MissionClaimState.CLAIMABLE }
+            .map { it.userId }
+            .distinct()
+            .sorted()
 
     override fun <S : SponsorMissionClaim> save(entity: S): S {
         // The unique constraint, modelled: the service relies on the database
