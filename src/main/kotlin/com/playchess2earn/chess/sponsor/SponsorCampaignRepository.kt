@@ -12,16 +12,6 @@ interface SponsorCampaignRepository : JpaRepository<SponsorCampaign, Long> {
     fun findAllBySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorCampaign>
 
     /**
-     * The campaigns in [status] whose term ended at or before [endsAt] —
-     * what the term sweep closes — the longest overdue first. A campaign
-     * without a term never matches.
-     */
-    fun findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(
-        status: SponsorCampaignStatus,
-        endsAt: Date,
-    ): List<SponsorCampaign>
-
-    /**
      * What the term sweep looks at (EG-606, EG-605): the live campaigns whose
      * term ended at or before [now], and the live campaigns without a term that
      * hold events. A campaign without a term usually closes on its last

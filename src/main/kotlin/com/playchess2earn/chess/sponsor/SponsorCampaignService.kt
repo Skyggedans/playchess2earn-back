@@ -11,6 +11,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
 import com.playchess2earn.chess.tournament.SponsorTournamentRow
 import com.playchess2earn.chess.tournament.TournamentQueryService
+import com.playchess2earn.chess.tournament.TournamentStatus
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,8 +43,21 @@ import java.util.Date
  * - **COMPLETED** — every attached event has settled, and the term is over
  *   for a campaign with one. The fee is charged on what was actually
  *   **committed**, not on the budget, and the rest of the hold is released.
- * - **CANCELLED** — withdrawn while nothing is still running. Same settlement
- *   as COMPLETED, so a campaign that committed nothing pays nothing.
+ * - **CANCELLED** — withdrawn while nothing it funded is still running. Same
+ *   settlement as COMPLETED, so a campaign that committed nothing pays nothing.
+ *   The events the brand added at no boost that have not started are taken
+ *   out on the way, and are free for another campaign (EG-605).
+ *
+ * ### One lock for every writer
+ *
+ * Whatever changes a campaign or what it holds — adding or taking out events,
+ * buying a mission, a receipt, the sweep, a cancel, an event booked on the
+ * create path — first locks the brand's `sponsors` row
+ * ([SponsorRepository.findByIdForUpdate]) and reads the campaign after. Two
+ * of them at once then run one after the other, each seeing what the other
+ * did; and as the brand's row comes before any balance or campaign row they
+ * take, none of them can be holding one of those while it waits for another
+ * that waits on it (EG-605).
  *
  * The entity's own note used to say the event set freezes at LIVE. It does not,
  * and cannot: tournaments are created one at a time and escrow their boost as
@@ -108,9 +122,9 @@ class SponsorCampaignService(
         // Asked once for the whole list rather than per event, and unfiltered by
         // visibility: see `TournamentQueryService.rowsByIds`. The guard above is
         // what makes that safe. The same rows tell which events have settled.
-        val found = tournamentQueryService.rowsByIds(events.map { it.tournamentId })
+        val found = rowsOf(events.map { it.tournamentId })
         val settled = settledIds(events, found)
-        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
+        val holdingUp = holdingUp(events, settled, found)
         val rows = found.associate { it.id to mapper.toRowDto(it) }
 
         return toDto(
@@ -119,8 +133,8 @@ class SponsorCampaignService(
             settled = settled,
             rows = rows,
             launchBlockers = launchBlockers(access.sponsor, campaign),
-            closeBlockers = closeBlockers(campaign, unsettled),
-            blockingTournamentIds = unsettled.map { it.tournamentId },
+            closeBlockers = closeBlockers(campaign, holdingUp),
+            blockingTournamentIds = holdingUp.map { it.tournamentId },
         )
     }
 
@@ -247,27 +261,48 @@ class SponsorCampaignService(
     /**
      * Withdraws a campaign.
      *
-     * Refused while any attached event is still running: cancelling would have
-     * to mean either abandoning escrow the events still hold or cancelling
-     * tournaments players have already entered, and neither is this endpoint's
-     * decision to make.
+     * Refused while an event the campaign funded is still running: cancelling
+     * would have to mean either abandoning escrow the event still holds or
+     * cancelling a tournament players have already entered, and neither is
+     * this endpoint's decision to make.
+     *
+     * An event the brand added at no boost that has not started does not hold
+     * it up (EG-605): the campaign holds none of its money, so it is taken out
+     * and is free for another campaign, and its missions end with the rest of
+     * the campaign's. One that has started still waits for its end.
      */
     @Transactional
     fun cancel(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // Before the campaign is read: see "One lock for every writer".
+        lockBrand(access.sponsor.id!!)
+
         val campaign = require(access.sponsor.id!!, campaignId)
-
         val events = campaignEventRepository.findAllByCampaignId(campaignId)
-        val settled = settledIds(events)
-        val unsettled = events.filterNot { settled.contains(it.tournamentId) }
+        val found = rowsOf(events.map { it.tournamentId })
+        val settled = settledIds(events, found)
+        val holdingUp = holdingUp(events, settled, found)
 
-        closeBlockers(campaign, unsettled).firstOrNull()?.let { throw refuse(it, access.sponsor, campaign) }
+        closeBlockers(campaign, holdingUp).firstOrNull()?.let { throw refuse(it, access.sponsor, campaign) }
+
+        val takenOut = events.filter { !settled.contains(it.tournamentId) && !holdingUp.contains(it) }
+
+        takenOut.forEach { event ->
+            campaignEventRepository.delete(event)
+            audit(
+                access.sponsor.id!!,
+                userId,
+                SponsorAuditEvent.CAMPAIGN_EVENT_REMOVED,
+                "${event.tournamentId} from ${campaign.name} (${campaign.id}), cancelled",
+            )
+        }
 
         val saved = settle(campaign, SponsorCampaignStatus.CANCELLED)
 
         audit(access.sponsor.id!!, userId, SponsorAuditEvent.CAMPAIGN_CANCELLED, "${saved.name} (${saved.id})")
 
-        return toDto(saved, events, settled)
+        return toDto(saved, events - takenOut.toSet(), settled)
     }
 
     /**
@@ -331,17 +366,25 @@ class SponsorCampaignService(
      * [SponsorCampaignTermSchedule] for a campaign past its term, rather than
      * by a person: nobody decides a campaign is over.
      *
-     * Without a term the last receipt does. A campaign with no events at all
-     * is left alone — it is still open for its first one.
+     * Without a term the last receipt does — or the sweep, once every event
+     * it holds has ended, since an event that ended with no sponsor money
+     * never sends a receipt (EG-605). A campaign with no events at all is left
+     * alone: it is still open for its first one.
      *
      * With a term the term does. Before it ends the campaign stays open however
      * its events went: the brand bought the days, and another event may still
      * join. Once it has ended the campaign closes as soon as nothing attached
      * is still running — including when nothing was ever attached, or a Series
      * campaign nobody used would hold its fee and mission money for ever.
+     *
+     * Under the brand's row lock, with the campaign read after it: a receipt
+     * and the sweep, or the last two receipts, close it once, on totals that
+     * count both, and an event being added waits for the close or is seen by it.
      */
     @Transactional
     fun completeIfSettled(campaignId: Long) {
+        lockBrand(campaignRepository.findSponsorIdById(campaignId) ?: return)
+
         val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return
 
         if (campaign.status != SponsorCampaignStatus.LIVE) return
@@ -363,19 +406,18 @@ class SponsorCampaignService(
     }
 
     /**
-     * The live campaigns whose term is over, for [SponsorCampaignTermSchedule]
-     * to hand to [completeIfSettled] one at a time. A campaign without a term
-     * is never among them.
+     * The live campaigns [SponsorCampaignTermSchedule] hands to
+     * [completeIfSettled] one at a time: those whose term is over, and those
+     * without a term that hold events (EG-605). The second kind usually closes
+     * on its last receipt, but an event that ended with no sponsor money never
+     * sends one, and nothing else would close it. A live campaign without a
+     * term or events is still waiting for its first and is not among them.
      */
     @Transactional(readOnly = true)
-    fun liveIdsPastTerm(): List<Long> =
+    fun liveIdsToSweep(): List<Long> =
         campaignRepository
-            .findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(SponsorCampaignStatus.LIVE, now())
+            .findAllToSweep(SponsorCampaignStatus.LIVE, now())
             .map { it.id!! }
-
-    /** Stub for the RED tests of EG-605 round 1; implemented in the fix commit. */
-    @Transactional(readOnly = true)
-    fun liveIdsToSweep(): List<Long> = TODO("EG-605")
 
     /**
      * Releases the fee hold and charges the fee actually due.
@@ -425,8 +467,8 @@ class SponsorCampaignService(
     private fun floorOf(campaign: SponsorCampaign): BigDecimal? = properties.packageOf(campaign.packageId)?.minBudget
 
     /**
-     * Which of these events have settled — one query for the receipts, and at
-     * most one read of the tournaments, not one per event.
+     * Which of these events have settled — one query for the receipts, and
+     * one read of the tournaments per [ROWS_PER_READ] events, not one per event.
      *
      * An event is settled when its receipt exists, not when its amounts look
      * finished. A boost that nobody won settles with paid and refunded both
@@ -439,7 +481,7 @@ class SponsorCampaignService(
      * none below a positive amount, and with brand money off every brand event
      * is one. Read off the receipts alone, a campaign holding one could never
      * close. Only the events without a receipt are asked about, through
-     * [rows] when the caller has already read them, else in one `rowsByIds`.
+     * [rows] when the caller has already read them, else through [rowsOf].
      */
     private fun settledIds(
         events: List<SponsorCampaignEvent>,
@@ -452,11 +494,43 @@ class SponsorCampaignService(
 
         if (waiting.isEmpty()) return receipts
 
-        val endedWithNoMoney = (rows ?: tournamentQueryService.rowsByIds(waiting))
+        val endedWithNoMoney = (rows ?: rowsOf(waiting))
             .filter { waiting.contains(it.id) && it.status.isTerminal && it.sponsorBoost.signum() == 0 }
             .map { it.id }
 
         return receipts + endedWithNoMoney
+    }
+
+    /**
+     * [TournamentQueryService.rowsByIds] for any number of [ids]. It answers
+     * at most [ROWS_PER_READ] ids at a time, and an event past that, left
+     * unasked, would count as running for good: a campaign holding it could
+     * neither complete nor be cancelled.
+     */
+    private fun rowsOf(ids: Collection<String>): List<SponsorTournamentRow> =
+        ids.chunked(ROWS_PER_READ).flatMap { tournamentQueryService.rowsByIds(it) }
+
+    /**
+     * The events that keep a campaign from closing: the ones still running,
+     * except those the brand added at no boost that have not started. A
+     * cancel takes those out rather than waiting for them (EG-605); a
+     * completion still waits, since they are going to run.
+     */
+    private fun holdingUp(
+        events: List<SponsorCampaignEvent>,
+        settled: Set<String>,
+        rows: List<SponsorTournamentRow>,
+    ): List<SponsorCampaignEvent> {
+        val notStarted = rows.filter { it.status == TournamentStatus.SCHEDULED }.map { it.id }.toSet()
+
+        return events.filter {
+            !settled.contains(it.tournamentId) && !(it.boost.signum() == 0 && notStarted.contains(it.tournamentId))
+        }
+    }
+
+    /** Locks [sponsorId]'s row until the transaction ends: see "One lock for every writer". */
+    private fun lockBrand(sponsorId: Long) {
+        val _ = sponsorRepository.findByIdForUpdate(sponsorId)
     }
 
     /**
@@ -641,5 +715,10 @@ class SponsorCampaignService(
                 detail = detail,
             ),
         )
+    }
+
+    private companion object {
+        /** The most ids `TournamentQueryService.rowsByIds` answers in one call. */
+        const val ROWS_PER_READ = 200
     }
 }

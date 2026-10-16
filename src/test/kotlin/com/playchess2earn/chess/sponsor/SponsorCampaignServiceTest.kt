@@ -792,7 +792,13 @@ class SponsorCampaignServiceTest {
             row("paid", status = TournamentStatus.COMPLETED, sponsorBoost = "500"),
         )
 
-        assertThat(service.get("nordwing", owner.id!!, id).blockingTournamentIds).containsExactly("soon", "live", "paid")
+        val campaign = service.get("nordwing", owner.id!!, id)
+
+        assertThat(campaign.events.associate { it.tournamentId to it.settled })
+            .isEqualTo(mapOf("soon" to false, "live" to false, "paid" to false))
+        // "soon" was added at no boost and has not started: a cancel would
+        // take it out rather than wait for it, so it holds nothing up.
+        assertThat(campaign.blockingTournamentIds).containsExactly("live", "paid")
 
         service.completeIfSettled(id)
 

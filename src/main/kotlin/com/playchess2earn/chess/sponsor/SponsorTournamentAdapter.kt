@@ -45,9 +45,20 @@ class SponsorTournamentAdapter(
         // that does not exist, one that is not verified and one the caller has
         // the wrong role on must be indistinguishable from outside — see
         // SponsorFundingRefusal.
+        //
+        // Booking against a campaign locks the brand's row first, before this
+        // transaction holds anybody's balance (EG-605). A receipt and the sweep
+        // close a campaign under the same lock and then settle its fee, so an
+        // event booked as the campaign closes is either counted by the close
+        // or refused by it, and the two take their locks in one order.
         val sponsor =
-            sponsorRepository.findById(sponsorId).orElse(null)
-                ?: return Refused(SponsorFundingRefusal.NOT_ALLOWED)
+            (
+                if (campaignId != null) {
+                    sponsorRepository.findByIdForUpdate(sponsorId)
+                } else {
+                    sponsorRepository.findById(sponsorId).orElse(null)
+                }
+            ) ?: return Refused(SponsorFundingRefusal.NOT_ALLOWED)
 
         if (!sponsor.canSpend) {
             log.debug("Brand {} cannot spend: status {}, category {}", sponsorId, sponsor.status, sponsor.category)

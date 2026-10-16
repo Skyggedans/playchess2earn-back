@@ -40,7 +40,11 @@ class SponsorSettlementListener(
             return
         }
 
-        val sponsor = sponsorRepository.findById(event.sponsorId).orElse(null)
+        // Locked first, as every writer of a brand's campaigns locks it
+        // (EG-605): two of a campaign's events settling at once each added
+        // their money to the total they had read, and one was lost; and the
+        // sweep closing the campaign now waits for this receipt, or this for it.
+        val sponsor = sponsorRepository.findByIdForUpdate(event.sponsorId)
 
         if (sponsor == null) {
             log.warn("Settled tournament {} names brand {}, which is gone", event.tournamentId, event.sponsorId)

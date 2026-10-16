@@ -260,6 +260,11 @@ class MissionService(
     @Transactional
     fun create(slug: String, userId: Long, campaignId: Long, dto: SponsorMissionCreateDto): SponsorMissionDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // The brand's row first, as every writer of a campaign takes it
+        // (EG-605): an event being taken out of the draft, or a youth event
+        // being added, finishes before the checks below read either.
+        val _ = sponsorRepository.findByIdForUpdate(access.sponsor.id!!)
         val campaign = requireCampaign(access.sponsor.id!!, campaignId)
 
         if (!campaign.status.isEditable) {

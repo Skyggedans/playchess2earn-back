@@ -9,6 +9,12 @@ import java.math.BigDecimal
 interface SponsorMissionRepository : JpaRepository<SponsorMission, Long> {
     fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission>
 
+    /** Whether a mission of [campaignId] names [tournamentId]: what keeps an event in its draft (EG-605). */
+    fun existsByCampaignIdAndTournamentId(
+        campaignId: Long,
+        tournamentId: String,
+    ): Boolean
+
     /**
      * Every mission an event-scoped signal could advance.
      *

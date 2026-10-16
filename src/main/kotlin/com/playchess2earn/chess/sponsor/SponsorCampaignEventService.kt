@@ -165,6 +165,10 @@ class SponsorCampaignEventService(
         tournamentId: String,
     ): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // As adding does, and as buying a mission does: a mission bought for
+        // this event at the same moment is either seen below or refused.
+        val _ = sponsorRepository.findByIdForUpdate(access.sponsor.id!!)
         val campaign = requireCampaign(access.sponsor.id!!, campaignId)
         val attached =
             campaignEventRepository.findByTournamentId(tournamentId)?.takeIf { it.campaign.id == campaignId }
@@ -174,7 +178,7 @@ class SponsorCampaignEventService(
             throw ApiException(HttpStatus.CONFLICT, "A launched campaign keeps its events")
         }
 
-        if (missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId).any { it.tournamentId == tournamentId }) {
+        if (missionRepository.existsByCampaignIdAndTournamentId(campaignId, tournamentId)) {
             throw CodedApiException(
                 HttpStatus.CONFLICT,
                 ApiErrorCode.SPONSOR_EVENT_HAS_MISSIONS,

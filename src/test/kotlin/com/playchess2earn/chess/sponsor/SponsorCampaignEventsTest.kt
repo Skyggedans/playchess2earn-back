@@ -736,6 +736,29 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
         assertThat(after.status).isEqualTo(SponsorCampaignStatus.COMPLETED)
     }
 
+    @Test
+    fun `an event added while the sweep closes the campaign keeps it open`() {
+        // Its only event ended with no sponsor money, so the sweep would close
+        // it; an event joining at that moment must be seen by the close, not
+        // left in a completed campaign (EG-605).
+        val done = event("done", status = TournamentStatus.COMPLETED)
+        val open = event("open")
+        val live = campaign(status = SponsorCampaignStatus.LIVE)
+
+        attachDirectly(live, done)
+
+        val race =
+            race(
+                first = { service.attach(SLUG, owner.id!!, live, listOf(open.id)) },
+                rival = { campaignService.completeIfSettled(live) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the add").isNull()
+        assertThat(race.rival.exceptionOrNull()).describedAs("the close").isNull()
+        assertThat(statusOf(live)).isEqualTo("LIVE")
+        assertThat(rows(live).map { it[0] }).containsExactlyInAnyOrder(done.id, open.id)
+    }
+
     // ---- Closing --------------------------------------------------------
 
     @Test

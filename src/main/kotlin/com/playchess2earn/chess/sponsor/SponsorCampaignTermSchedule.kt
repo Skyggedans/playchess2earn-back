@@ -6,15 +6,19 @@ import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 /**
- * Ends the campaigns whose term is over (EG-606).
+ * Ends the campaigns no receipt will end (EG-606, EG-605).
  *
  * A campaign is closed by the receipt of its last event. A Series Partner
  * campaign that never got an event never gets a receipt either, and would hold
  * the brand's fee and mission money for ever; one whose events all settled
- * inside its term got its last receipt too early. Once an hour this hands every
- * live campaign past its term to [SponsorCampaignService.completeIfSettled],
- * which still waits for an event that is running. A campaign without a term is
- * never handed over and keeps closing on its last receipt.
+ * inside its term got its last receipt too early. And an event that ended with
+ * no sponsor money on it sends no receipt at all — with brand money off, that
+ * is every brand event — so a campaign without a term holding only such events
+ * would never close. Once an hour this hands every live campaign past its term,
+ * and every live campaign without a term that holds events, to
+ * [SponsorCampaignService.completeIfSettled], which still waits for an event
+ * that is running. A campaign without a term or events is not handed over: it
+ * is still open for its first.
  *
  * Each campaign closes in its own transaction, so one that fails is logged and
  * retried on the next pass while the rest close. Locked cluster-wide on the
@@ -34,11 +38,11 @@ class SponsorCampaignTermSchedule(
         lockAtMostFor = "#{@lockWindows.atMost('\${sponsor.term-sweep-rate:PT1H}', 'PT10M')}",
     )
     fun sweep() {
-        campaignService.liveIdsPastTerm().forEach { campaignId ->
+        campaignService.liveIdsToSweep().forEach { campaignId ->
             try {
                 campaignService.completeIfSettled(campaignId)
             } catch (e: Exception) {
-                log.warn("Campaign {} is past its term but did not close: {}", campaignId, e.message, e)
+                log.warn("Campaign {} was due to close but did not: {}", campaignId, e.message, e)
             }
         }
     }
