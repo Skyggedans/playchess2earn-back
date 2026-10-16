@@ -1,12 +1,15 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.config.JacksonMapper
+import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.WebSecurityTestContext
 import com.playchess2earn.chess.shared.security.securedMvc
 import com.playchess2earn.chess.shared.security.signedInAs
 import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
@@ -16,16 +19,20 @@ import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.reset
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
 import org.springframework.test.web.servlet.MockMvc
@@ -98,6 +105,9 @@ class SponsorBrandControllerTest {
     @Autowired
     private lateinit var userService: UserService
 
+    @Autowired
+    private lateinit var missionService: MissionService
+
     private lateinit var mvc: MockMvc
 
     private val wire = JacksonMapper().mapper()
@@ -107,7 +117,7 @@ class SponsorBrandControllerTest {
 
     @BeforeEach
     fun setUp() {
-        reset(statementService, campaignEventService, consentService, userService)
+        reset(statementService, campaignEventService, consentService, userService, missionService)
         given(userService.getAuthenticatedUser(nn(any()))).willReturn(CALLER)
         mvc = securedMvc(context)
     }
@@ -365,6 +375,96 @@ class SponsorBrandControllerTest {
         assertThat(row["grantedAt"].isIntegralNumber).isTrue()
     }
 
+    @Test
+    fun `a code mission is bought with a zero reward and budget, as the cabinet sends them`() {
+        // EG-615: the pool of codes is a code mission's ceiling, so the dialog
+        // sends 0 for both, and the wire refused that before the service, the
+        // one that knows the template, was ever asked.
+        given(missionService.create(nn(eq(SLUG)), eq(CALLER_ID), eq(12L), nn(any()))).willReturn(quizMission)
+
+        val body =
+            mvc
+                .perform(
+                    post("/brands/$SLUG/campaigns/12/missions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""{"template":"BRAND_QUIZ","rewardAmount":0.0,"totalBudget":0.0,"promoCodes":["NW-1","NW-2"]}""")
+                        .accept(MediaType.APPLICATION_JSON)
+                        .signedInAs("USER"),
+                ).andExpect(status().isOk)
+                .andReturn()
+                .response.contentAsString
+
+        assertThat(wire.readTree(body)["id"].asLong()).isEqualTo(31L)
+
+        val sent = missionAsked()
+
+        assertThat(sent.template).isEqualTo("BRAND_QUIZ")
+        assertThat(sent.rewardAmount).isEqualByComparingTo("0")
+        assertThat(sent.totalBudget).isEqualByComparingTo("0")
+        assertThat(sent.promoCodes).containsExactly("NW-1", "NW-2")
+    }
+
+    @Test
+    fun `a code mission may leave the reward and budget out altogether`() {
+        given(missionService.create(nn(eq(SLUG)), eq(CALLER_ID), eq(12L), nn(any()))).willReturn(quizMission)
+
+        mvc
+            .perform(
+                post("/brands/$SLUG/campaigns/12/missions")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"template":"BRAND_QUIZ","promoCodes":["NW-1"]}""")
+                    .signedInAs("USER"),
+            ).andExpect(status().isOk)
+
+        assertThat(missionAsked().totalBudget).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a money mission's zero is no longer refused on the wire but by the service, which reads the template`() {
+        // The floor of 0.01 now depends on the template; MissionServiceTest
+        // proves the service's refusal itself.
+        given(missionService.create(nn(eq(SLUG)), eq(CALLER_ID), eq(12L), nn(any())))
+            .willThrow(ApiException(HttpStatus.BAD_REQUEST, "A money mission's reward and budget must each be at least 0.01"))
+
+        mvc
+            .perform(
+                post("/brands/$SLUG/campaigns/12/missions")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"template":"SOLVE_PUZZLE","rewardAmount":0,"totalBudget":0}""")
+                    .signedInAs("USER"),
+            ).andExpect(status().isBadRequest)
+            .andExpect(status().reason("A money mission's reward and budget must each be at least 0.01"))
+
+        assertThat(missionAsked().template).isEqualTo("SOLVE_PUZZLE")
+    }
+
+    @Test
+    fun `a negative reward or budget is still refused before the service is asked`() {
+        listOf(
+            """{"template":"BRAND_QUIZ","rewardAmount":-1,"totalBudget":0,"promoCodes":["NW-1"]}""",
+            """{"template":"SOLVE_PUZZLE","rewardAmount":2,"totalBudget":-5}""",
+        ).forEach { json ->
+            mvc
+                .perform(
+                    post("/brands/$SLUG/campaigns/12/missions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json)
+                        .signedInAs("USER"),
+                ).andExpect(status().isBadRequest)
+        }
+
+        verifyNoInteractions(missionService)
+    }
+
+    /** The one mission purchase the controller handed the service. */
+    private fun missionAsked(): SponsorMissionCreateDto {
+        val sent = ArgumentCaptor.forClass(SponsorMissionCreateDto::class.java)
+
+        verify(missionService).create(nn(eq(SLUG)), eq(CALLER_ID), eq(12L), nn(sent.capture()))
+
+        return sent.value
+    }
+
     private fun event(id: String) =
         SponsorTournamentRowDto(
             id = id,
@@ -404,6 +504,29 @@ class SponsorBrandControllerTest {
                 remainingBudget = BigDecimal("1000.00"),
                 feeAmount = BigDecimal("100.00"),
                 editable = true,
+            )
+
+        val quizMission =
+            SponsorMissionDto(
+                id = 31L,
+                template = "BRAND_QUIZ",
+                category = "BRAND",
+                integrity = "OFF_BOARD",
+                status = "DRAFT",
+                rewardType = "PROMO_CODE",
+                rewardAmount = BigDecimal.ZERO,
+                threshold = 1,
+                capPerPlayer = 1,
+                totalBudget = BigDecimal.ZERO,
+                paid = BigDecimal.ZERO,
+                committed = BigDecimal.ZERO,
+                refunded = BigDecimal.ZERO,
+                minReputation = 60,
+                minAccountAgeDays = 7,
+                requiresJoinedEvent = false,
+                claimsReached = 0,
+                claimsPaid = 0,
+                quizStatus = "DRAFT",
             )
 
         val CALLER = User(id = CALLER_ID, email = "pay@example.com", nickname = "nordwingpay", roles = listOf(UserRole.USER))

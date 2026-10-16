@@ -730,6 +730,90 @@ class MissionServiceTest {
         assertThat(sponsors.locked).containsExactly(draft.sponsor.id)
     }
 
+    // ---- a code mission takes no money, a money mission at least 0.01 (EG-615)
+
+    @Test
+    fun `a code mission is bought with no reward and no budget, and holds none`() {
+        // What the cabinet sends: the pool is the ceiling, so there is no amount to ask for.
+        val draft = draftHolding("casual01")
+
+        val created =
+            service.create(
+                "nordwing",
+                funder.id!!,
+                draft.id!!,
+                SponsorMissionCreateDto(
+                    template = MissionTemplate.BRAND_QUIZ.name,
+                    rewardAmount = BigDecimal.ZERO,
+                    totalBudget = BigDecimal.ZERO,
+                    promoCodes = listOf("NW-1", "NW-2"),
+                ),
+            )
+
+        assertThat(created.rewardAmount).isEqualByComparingTo("0")
+        assertThat(created.totalBudget).isEqualByComparingTo("0")
+        assertThat(campaigns.findById(draft.id!!).get().committedMissions).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a money mission paying nothing, or out of nothing, is refused with 400 and sets nothing aside`() {
+        val draft = draftHolding("casual01")
+
+        listOf("0" to "100", "0" to "0", "0.001" to "100").forEach { (reward, budget) ->
+            val dto =
+                SponsorMissionCreateDto(
+                    template = MissionTemplate.SOLVE_PUZZLE.name,
+                    rewardAmount = BigDecimal(reward),
+                    totalBudget = BigDecimal(budget),
+                )
+
+            assertThatThrownBy { service.create("nordwing", funder.id!!, draft.id!!, dto) }
+                .isInstanceOfSatisfying(ApiException::class.java) {
+                    assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST)
+                    assertThat(it.reason).isEqualTo("A money mission's reward and budget must each be at least 0.01")
+                }
+        }
+
+        assertThat(missions.all()).isEmpty()
+        assertThat(campaigns.findById(draft.id!!).get().committedMissions).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a money mission with no budget behind its reward is refused for the floor, not the ratio`() {
+        val draft = draftHolding("casual01")
+        val dto =
+            SponsorMissionCreateDto(
+                template = MissionTemplate.SOLVE_PUZZLE.name,
+                rewardAmount = BigDecimal("2"),
+                totalBudget = BigDecimal.ZERO,
+            )
+
+        assertThatThrownBy { service.create("nordwing", funder.id!!, draft.id!!, dto) }
+            .isInstanceOfSatisfying(ApiException::class.java) {
+                assertThat(it.reason).isEqualTo("A money mission's reward and budget must each be at least 0.01")
+            }
+    }
+
+    @Test
+    fun `the smallest money mission that can be bought pays a hundredth out of a hundredth`() {
+        val draft = draftHolding("casual01")
+
+        val created =
+            service.create(
+                "nordwing",
+                funder.id!!,
+                draft.id!!,
+                SponsorMissionCreateDto(
+                    template = MissionTemplate.SOLVE_PUZZLE.name,
+                    rewardAmount = BigDecimal("0.01"),
+                    totalBudget = BigDecimal("0.01"),
+                ),
+            )
+
+        assertThat(created.totalBudget).isEqualByComparingTo("0.01")
+        assertThat(campaigns.findById(draft.id!!).get().committedMissions).isEqualByComparingTo("0.01")
+    }
+
     // ---- harness ----------------------------------------------------------
 
     /**
