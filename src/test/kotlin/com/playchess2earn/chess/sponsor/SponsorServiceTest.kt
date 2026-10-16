@@ -344,15 +344,45 @@ class SponsorServiceTest {
     }
 
     @Test
-    fun `the tier catalog comes from config and only the built tier is self-serve`() {
-        // Series and Title Partner promise features that are not built. A
-        // working "Start now" on either would be selling them.
+    fun `the tier catalog comes from config and Event and Series are sold self-serve`() {
+        // Title Partner promises features that are not built; a working "Start
+        // now" on it would be selling them. Series went self-serve (EG-606)
+        // once its own list sold nothing planned.
         val tiers = service.packages()
 
-        assertThat(tiers.filter { it.selfServe }).singleElement().satisfies({
-            assertThat(it.id).isEqualTo("event")
-        })
+        assertThat(tiers.filter { it.selfServe }.map { it.id }).containsExactly("event", "series")
         assertThat(tiers.first { it.id == "title" }.fromUsd).isNull()
+    }
+
+    @Test
+    fun `each tier carries the floor a campaign on it launches with and its term`() {
+        val tiers = service.packages().associateBy { it.id }
+
+        assertThat(tiers.getValue("event").minBudget).isEqualByComparingTo("500")
+        assertThat(tiers.getValue("event").periodDays).isNull()
+        assertThat(tiers.getValue("series").minBudget).isEqualByComparingTo("2500")
+        assertThat(tiers.getValue("series").periodDays).isEqualTo(30)
+        assertThat(tiers.getValue("title").minBudget).isNull()
+        assertThat(tiers.getValue("title").periodDays).isNull()
+    }
+
+    @Test
+    fun `no self-serve tier sells a placement that is not built`() {
+        // "Branded Puzzle of the Day" is a planned placement; Series sells
+        // puzzle missions and its term in its place.
+        val tiers = service.packages()
+        val sold = tiers.filter { it.selfServe }.flatMap { it.features }
+
+        assertThat(tiers.first { it.id == "series" }.features)
+            .contains("Puzzle missions for your players", "30-day campaign term")
+        assertThat(sold).noneMatch { feature -> PLANNED.any { feature.contains(it, ignoreCase = true) } }
+    }
+
+    @Test
+    fun `the floor and the term travel next to the self-serve flag`() {
+        val json = JacksonMapper().mapper().writeValueAsString(service.packages().first { it.id == "series" })
+
+        assertThat(json).contains("\"selfServe\":true", "\"minBudget\":2500", "\"periodDays\":30")
     }
 
     @Test
@@ -384,5 +414,10 @@ class SponsorServiceTest {
                 """{"id":"puzzle","live":false},{"id":"broadcast","live":false},""" +
                 """{"id":"dashboard","live":true}]""",
         )
+    }
+
+    private companion object {
+        /** Words naming the placements that are planned, not built: board watermark, "Presented by", winner badge, brand puzzle. */
+        val PLANNED = listOf("watermark", "Presented by", "Winner profile badge", "Branded Puzzle")
     }
 }

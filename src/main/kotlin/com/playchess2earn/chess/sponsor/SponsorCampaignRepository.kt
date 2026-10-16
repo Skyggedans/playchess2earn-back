@@ -5,10 +5,20 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
+import java.util.Date
 
 interface SponsorCampaignRepository : JpaRepository<SponsorCampaign, Long> {
     /** A brand's campaigns, the one created last first — by time, never by id (EG-513). */
     fun findAllBySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorCampaign>
+
+    /**
+     * The campaigns in [status] whose term ended at or before [endsAt] —
+     * what the term sweep closes. A campaign without a term never matches.
+     */
+    fun findAllByStatusAndEndsAtLessThanEqualOrderByIdAsc(
+        status: SponsorCampaignStatus,
+        endsAt: Date,
+    ): List<SponsorCampaign>
 
     /**
      * Sets [amount] of the mission budget aside for a new mission, if it still

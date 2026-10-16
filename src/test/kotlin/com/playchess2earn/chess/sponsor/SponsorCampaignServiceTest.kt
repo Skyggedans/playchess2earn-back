@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.sponsor
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
@@ -22,7 +24,9 @@ import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mockingDetails
 import org.mockito.invocation.Invocation
+import org.springframework.http.HttpStatus
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
@@ -45,6 +49,9 @@ class SponsorCampaignServiceTest {
     private lateinit var money: MoneyService
     private lateinit var tournaments: TournamentQueryService
     private lateinit var service: SponsorCampaignService
+
+    /** Moved by hand, so a term can run out inside a test. */
+    private val clock = MutableClock(Instant.parse("2026-10-16T12:00:00Z"))
 
     private val owner = testUser(1, "m.lindqvist")
     private val analyst = testUser(2, "j.berg")
@@ -110,6 +117,7 @@ class SponsorCampaignServiceTest {
         tournamentQueryService = tournaments,
         properties = SponsorProperties(enforce = isMoneyOn, platformFeeBps = 1000),
         moneyProperties = MoneyProperties(enforce = isMoneyOn),
+        clock = clock,
     )
 
     private fun draft(budget: String = "20000") = service.create(
@@ -416,6 +424,279 @@ class SponsorCampaignServiceTest {
         assertThatThrownBy { service.cancel("nordwing", owner.id!!, id) }
             .isInstanceOf(ApiException::class.java)
             .hasMessageContaining("still has events running")
+    }
+
+    /** A draft on [packageId], with prize boosts and missions apart, the way the dialog sends them. */
+    private fun open(
+        packageId: String?,
+        budget: String = "2000",
+        missions: String = "500",
+    ) = service.create(
+        "nordwing",
+        owner.id!!,
+        SponsorCampaignCreateDto(
+            name = "Spring arenas",
+            prizeBoostBudget = BigDecimal(budget),
+            missionBudget = BigDecimal(missions),
+            packageId = packageId,
+        ),
+    )
+
+    /** A Series Partner campaign launched now, clear of its floor. */
+    private fun launchedSeries(): Long = service.launch("nordwing", owner.id!!, open("series", budget = "3000").id).id
+
+    @Test
+    fun `a campaign records the self-serve package it was opened on`() {
+        assertThat(open("series").packageId).isEqualTo("series")
+        assertThat(open("event").packageId).isEqualTo("event")
+
+        assertThat(campaigns.all().map { it.packageId }).containsExactly("series", "event")
+    }
+
+    @Test
+    fun `a campaign opened without a package still opens, with none recorded`() {
+        // A client from before packages sends none; its drafts must keep working.
+        assertThat(open(packageId = null).packageId).isNull()
+        assertThat(campaigns.all().single().packageId).isNull()
+    }
+
+    @Test
+    fun `a package that is not sold self-serve is refused at create`() {
+        // Title Partner is a conversation, not a purchase.
+        assertThatThrownBy { open("title") }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST) }
+            .hasMessageContaining("That package is not sold self-serve")
+
+        assertThat(campaigns.all()).isEmpty()
+    }
+
+    @Test
+    fun `an unknown package is refused the same way`() {
+        assertThatThrownBy { open("platinum") }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST) }
+            .hasMessageContaining("That package is not sold self-serve")
+
+        assertThat(campaigns.all()).isEmpty()
+    }
+
+    @Test
+    fun `editing a draft keeps the package it was opened on`() {
+        // An edit replaces every field it carries, and it carries no package:
+        // it must neither read nor clear the one the draft has.
+        val id = open("series").id
+
+        val edited =
+            service.update(
+                "nordwing",
+                owner.id!!,
+                id,
+                SponsorCampaignUpdateDto(name = "Renamed", prizeBoostBudget = BigDecimal("4000"), missionBudget = BigDecimal("100")),
+            )
+
+        assertThat(edited.packageId).isEqualTo("series")
+        assertThat(campaigns.all().single().packageId).isEqualTo("series")
+    }
+
+    @Test
+    fun `prize boosts plus missions under the package minimum block the launch, and the launch refuses with 400`() {
+        // Series Partner starts at 2,500: 2,000 of boosts and 400 of missions is 2,400.
+        val id = open("series", budget = "2000", missions = "400").id
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers)
+            .containsExactly(SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM.name)
+
+        assertThatThrownBy { service.launch("nordwing", owner.id!!, id) }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST) }
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.DRAFT)
+        assertThat(callsTo("reserve")).isEmpty()
+    }
+
+    @Test
+    fun `an Event Sponsor campaign has a floor of its own`() {
+        val id = open("event", budget = "499.99", missions = "0").id
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers)
+            .containsExactly(SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM.name)
+    }
+
+    @Test
+    fun `a budget at the package minimum or above is not held back by it`() {
+        // Boosts and missions count together: 2,000 + 500 is the floor exactly.
+        val atFloor = open("series", budget = "2000", missions = "500").id
+        val boostsAlone = open("series", budget = "3000", missions = "0").id
+        val eventAtFloor = open("event", budget = "500", missions = "0").id
+
+        listOf(atFloor, boostsAlone, eventAtFloor).forEach { id ->
+            assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).isEmpty()
+        }
+
+        assertThat(service.launch("nordwing", owner.id!!, atFloor).status).isEqualTo("LIVE")
+    }
+
+    @Test
+    fun `a campaign without a package has no floor`() {
+        val id = open(packageId = null, budget = "1", missions = "0").id
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).isEmpty()
+    }
+
+    @Test
+    fun `the package floor is named after the budget and before who pays`() {
+        // The cheapest and most fundamental first: no budget at all, then the
+        // package's floor, then the billing member.
+        members.all().filter { it.isBilling }.forEach { members.save(it.copy(isBilling = false)) }
+
+        val id = open("series", budget = "0", missions = "0").id
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).containsExactly(
+            SponsorCampaignBlocker.NO_BUDGET.name,
+            SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM.name,
+            SponsorCampaignBlocker.NO_BILLING_MEMBER.name,
+        )
+    }
+
+    @Test
+    fun `a Series Partner campaign's term runs thirty days from its launch`() {
+        val launchedAt = clock.now
+
+        val campaign = service.launch("nordwing", owner.id!!, open("series", budget = "3000").id)
+
+        assertThat(campaign.fundedAt).isEqualTo(launchedAt.toEpochMilli())
+        assertThat(campaign.endsAt).isEqualTo(launchedAt.plus(Duration.ofDays(30)).toEpochMilli())
+        assertThat(campaign.takesEvents).isTrue()
+        assertThat(campaigns.all().single().endsAt).isEqualTo(Date.from(launchedAt.plus(Duration.ofDays(30))))
+    }
+
+    @Test
+    fun `an Event Sponsor campaign and one without a package have no term`() {
+        val event = service.launch("nordwing", owner.id!!, open("event", budget = "600").id)
+        val none = service.launch("nordwing", owner.id!!, open(packageId = null).id)
+
+        assertThat(event.endsAt).isNull()
+        assertThat(none.endsAt).isNull()
+        assertThat(event.takesEvents).isTrue()
+        assertThat(none.takesEvents).isTrue()
+        assertThat(campaigns.all().map { it.endsAt }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `a draft takes no events, and says so`() {
+        assertThat(open("series", budget = "3000").takesEvents).isFalse()
+    }
+
+    @Test
+    fun `a campaign takes events up to the end of its term and none after it`() {
+        val id = launchedSeries()
+
+        clock.advance(Duration.ofDays(30).minusSeconds(1))
+
+        assertThat(service.attachEvent(id, "t1", BigDecimal("100"))).isTrue()
+        assertThat(service.remainingBudget(brand.id!!, id)).isEqualByComparingTo("2900.00")
+        assertThat(service.get("nordwing", owner.id!!, id).takesEvents).isTrue()
+
+        clock.advance(Duration.ofSeconds(1))
+
+        assertThat(service.attachEvent(id, "t2", BigDecimal("100"))).isFalse()
+        // Null is what the tournament create path reads as "this campaign is
+        // not live" (SPONSOR_CAMPAIGN_NOT_LIVE).
+        assertThat(service.remainingBudget(brand.id!!, id)).isNull()
+        assertThat(service.get("nordwing", owner.id!!, id).takesEvents).isFalse()
+        assertThat(campaignEvents.all().map { it.tournamentId }).containsExactly("t1")
+    }
+
+    @Test
+    fun `a campaign with a term stays open until the term ends, however its events went`() {
+        // Every event settled on day three is not the end: the brand bought
+        // thirty days, and a later event may still join.
+        val id = launchedSeries()
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+        settle("t1")
+        clock.advance(Duration.ofDays(3))
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.LIVE)
+        assertThat(callsTo("settlePot")).isEmpty()
+    }
+
+    @Test
+    fun `a campaign past its term with no events completes and gives its hold back`() {
+        // Left open, a Series campaign nobody used would hold its fee and its
+        // mission money for ever.
+        val id = launchedSeries()
+
+        clock.advance(Duration.ofDays(30))
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+        // Nothing committed, nothing charged: the whole hold comes back.
+        assertThat(callsTo("settlePot").single().arguments[2] as Map<*, *>).isEmpty()
+        assertThat(audit.actions()).contains(SponsorAuditEvent.CAMPAIGN_COMPLETED)
+    }
+
+    @Test
+    fun `a campaign past its term waits for the events still running, then completes`() {
+        val id = launchedSeries()
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+        clock.advance(Duration.ofDays(31))
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.LIVE)
+
+        settle("t1")
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+    }
+
+    @Test
+    fun `a campaign without a term keeps closing on its last receipt, however long it runs`() {
+        val id = service.launch("nordwing", owner.id!!, open("event", budget = "600").id).id
+
+        clock.advance(Duration.ofDays(400))
+        service.completeIfSettled(id)
+
+        // Still open for its first event, a year on.
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.LIVE)
+        assertThat(service.attachEvent(id, "t1", BigDecimal("100"))).isTrue()
+
+        settle("t1")
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+    }
+
+    @Test
+    fun `the live campaigns past their term are the ones the sweep is handed, and only those`() {
+        // Thirty days on: the first Series campaign's term is over (to the
+        // second), a campaign with no term never ends, a draft never started
+        // one, and the Series campaign launched ten days later has ten left.
+        val ended = launchedSeries()
+
+        service.launch("nordwing", owner.id!!, open("event", budget = "600").id)
+        open("series", budget = "3000")
+        clock.advance(Duration.ofDays(10))
+        launchedSeries()
+        clock.advance(Duration.ofDays(20))
+
+        assertThat(campaigns.all()).hasSize(4)
+        assertThat(service.liveIdsPastTerm()).containsExactly(ended)
+    }
+
+    @Test
+    fun `the package and the term reach the wire as an id, epoch millis and a flag`() {
+        val campaign = service.launch("nordwing", owner.id!!, open("series", budget = "3000").id)
+
+        val json = ObjectMapper().writeValueAsString(campaign)
+
+        assertThat(json).contains("\"packageId\":\"series\"")
+        assertThat(json).contains("\"endsAt\":${clock.now.plus(Duration.ofDays(30)).toEpochMilli()}")
+        assertThat(json).contains("\"takesEvents\":true")
     }
 
     /** Rows the tournament module would answer with for this campaign. */

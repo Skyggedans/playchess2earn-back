@@ -99,6 +99,23 @@ class SponsorCampaign(
 
     @Column(name = "settled_at")
     val settledAt: Date? = null,
+
+    /**
+     * The package the brand opened the campaign on (`event`, `series`, …), or
+     * null for one opened without a package. Fixed at create, which is why
+     * [copy] carries it and takes no new value: an edit replaces every field it
+     * sends, and a client that never sent this one would otherwise wipe it.
+     */
+    @Column(name = "package_id", length = 32)
+    val packageId: String? = null,
+
+    /**
+     * When the campaign's term ends: set at launch, from the package's
+     * `periodDays`, and null for a package without a term. After it the
+     * campaign takes no more events and closes once the ones it has settle.
+     */
+    @Column(name = "ends_at")
+    val endsAt: Date? = null,
 ) : AbstractEntity()
 
 fun SponsorCampaign.copy(
@@ -114,6 +131,7 @@ fun SponsorCampaign.copy(
     fundedByUserId: Long? = this.fundedByUserId,
     fundedAt: Date? = this.fundedAt,
     settledAt: Date? = this.settledAt,
+    endsAt: Date? = this.endsAt,
 ): SponsorCampaign = SponsorCampaign(
     id = this.id,
     sponsor = this.sponsor,
@@ -129,6 +147,8 @@ fun SponsorCampaign.copy(
     fundedByUserId = fundedByUserId,
     fundedAt = fundedAt,
     settledAt = settledAt,
+    packageId = this.packageId,
+    endsAt = endsAt,
 ).apply {
     this.createdAt = this@copy.createdAt
     this.updatedAt = this@copy.updatedAt

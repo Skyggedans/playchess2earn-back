@@ -71,7 +71,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..141).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..142).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -177,6 +177,27 @@ class FreshDatabaseMigrationTest {
         assertThat(column["data_type"]).isEqualTo("boolean")
         assertThat(column["is_nullable"]).isEqualTo("NO")
         assertThat(column["column_default"]).isEqualTo("false")
+    }
+
+    @Test
+    fun `a campaign may record its package and when its term ends`() {
+        // V142 (EG-606). Both nullable: no campaign before it has a package,
+        // and a package without a term leaves ends_at empty. ends_at is a
+        // TIMESTAMP like funded_at and settled_at, the type the entity's Date
+        // maps to, so schema validation reads all three alike.
+        fun column(name: String): Map<String, Any?> =
+            jdbc.queryForMap(
+                "SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns " +
+                    "WHERE table_schema = 'public' AND table_name = 'sponsor_campaigns' AND column_name = ?",
+                name,
+            )
+
+        assertThat(column("package_id")["data_type"]).isEqualTo("character varying")
+        assertThat((column("package_id")["character_maximum_length"] as Number).toInt()).isEqualTo(32)
+        assertThat(column("package_id")["is_nullable"]).isEqualTo("YES")
+        assertThat(column("ends_at")["data_type"]).isEqualTo("timestamp without time zone")
+        assertThat(column("ends_at")["data_type"]).isEqualTo(column("funded_at")["data_type"])
+        assertThat(column("ends_at")["is_nullable"]).isEqualTo("YES")
     }
 
     @Test

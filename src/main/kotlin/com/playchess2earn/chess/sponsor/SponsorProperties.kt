@@ -219,6 +219,10 @@ data class SponsorPackage(
     val featured: Boolean = false,
     val selfServe: Boolean = false,
     val features: List<String> = emptyList(),
+    /** The least prize boosts plus missions a campaign on this tier may launch with; null for no floor. */
+    val minBudget: BigDecimal? = null,
+    /** How many days a campaign on this tier runs from launch; null for no term. */
+    val periodDays: Int? = null,
 )
 
 /**

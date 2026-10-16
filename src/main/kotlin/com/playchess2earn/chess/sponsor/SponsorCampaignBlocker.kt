@@ -24,6 +24,12 @@ enum class SponsorCampaignBlocker {
     NO_BUDGET,
     BUDGET_ABOVE_MAX,
 
+    /**
+     * Prize boosts plus missions come to less than the campaign's package
+     * starts at (`SponsorPackage.minBudget`).
+     */
+    BELOW_PACKAGE_MINIMUM,
+
     /** Nobody's balance to hold the fee on. */
     NO_BILLING_MEMBER,
 

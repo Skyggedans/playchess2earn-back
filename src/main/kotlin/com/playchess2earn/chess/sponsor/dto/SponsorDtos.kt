@@ -157,6 +157,10 @@ data class SponsorPackageDto(
     @param:JsonProperty("featured") val featured: Boolean,
     @param:JsonProperty("selfServe") val selfServe: Boolean,
     @param:JsonProperty("features") val features: List<String>,
+    /** The least prize boosts plus missions a campaign on this tier launches with; null for no floor. */
+    @param:JsonProperty("minBudget") val minBudget: BigDecimal? = null,
+    /** How many days a campaign on this tier runs from its launch; null for no term. */
+    @param:JsonProperty("periodDays") val periodDays: Int? = null,
 )
 
 /**
@@ -410,6 +414,12 @@ data class SponsorCampaignDto(
      * saying "some event".
      */
     @param:JsonProperty("blockingTournamentIds") val blockingTournamentIds: List<String> = emptyList(),
+    /** The package the campaign was opened on (`event`, `series`, …), or null. */
+    @param:JsonProperty("packageId") val packageId: String? = null,
+    /** When the term ends, set at launch for a package with one. */
+    @param:JsonProperty("endsAt") val endsAt: Long? = null,
+    /** Live and inside its term: whether an event may still join the campaign. */
+    @param:JsonProperty("takesEvents") val takesEvents: Boolean = false,
 )
 
 /** One tournament inside a campaign, and what the boost did there. */
@@ -443,6 +453,13 @@ data class SponsorCampaignCreateDto(
     /** Set aside for missions, on top of the prize boosts. */
     @field:DecimalMin("0.0")
     val missionBudget: BigDecimal = BigDecimal.ZERO,
+
+    /**
+     * The self-serve package the campaign is bought on (`event`, `series`), or
+     * null for none. Fixed here: [SponsorCampaignUpdateDto] does not carry it.
+     */
+    @field:Size(max = 32)
+    val packageId: String? = null,
 )
 
 /** Editing a draft. Every field is replaced, never merged. */

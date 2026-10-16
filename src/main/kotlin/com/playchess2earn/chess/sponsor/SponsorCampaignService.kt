@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
+import java.time.Clock
 import java.util.Date
 
 /**
@@ -70,6 +71,7 @@ class SponsorCampaignService(
     private val tournamentQueryService: TournamentQueryService,
     private val properties: SponsorProperties,
     private val moneyProperties: MoneyProperties,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     @Transactional(readOnly = true)
     fun list(slug: String, userId: Long): List<SponsorCampaignDto> {
@@ -301,6 +303,10 @@ class SponsorCampaignService(
         audit(campaign.sponsor.id!!, null, SponsorAuditEvent.CAMPAIGN_COMPLETED, "${saved.name} (${saved.id})")
     }
 
+    /** The live campaigns whose term is over. TODO(EG-606): the stub lists none. */
+    @Transactional(readOnly = true)
+    fun liveIdsPastTerm(): List<Long> = emptyList()
+
     /**
      * Releases the fee hold and charges the fee actually due.
      *
@@ -423,6 +429,9 @@ class SponsorCampaignService(
 
         SponsorCampaignBlocker.BUDGET_ABOVE_MAX ->
             ApiException(HttpStatus.BAD_REQUEST, "A campaign budget cannot exceed ${properties.maxCampaignBudget}")
+
+        SponsorCampaignBlocker.BELOW_PACKAGE_MINIMUM ->
+            ApiException(HttpStatus.BAD_REQUEST, "This campaign's budget is below what its package starts at")
 
         SponsorCampaignBlocker.NO_BILLING_MEMBER ->
             ApiException(HttpStatus.CONFLICT, "Nobody is set to be billed for ${sponsor.name}")

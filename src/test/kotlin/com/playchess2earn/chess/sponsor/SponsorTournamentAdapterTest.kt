@@ -1,14 +1,20 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.tournament.SponsorFundingRefusal
 import com.playchess2earn.chess.tournament.SponsorFundingResult
+import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
 
 /**
  * The one question `tournament` asks about a brand, and the three answers a
@@ -154,4 +160,54 @@ class SponsorTournamentAdapterTest {
         assertThat(funding.campaignId).isEqualTo(7L)
         assertThat(funding.remainingCampaignBudget).isEqualByComparingTo("1200")
     }
+
+    @Test
+    fun aCampaignPastItsTermIsRefusedAsNotLive() {
+        // Through the real campaign service: the tournament create path asks
+        // `remainingBudget`, and on the thirty-first day of a Series campaign
+        // the answer must be "not live", not a day the brand never bought.
+        val clock = MutableClock(Instant.parse("2026-10-16T12:00:00Z"))
+        val service = campaignService(clock)
+        val draft =
+            service.create(
+                "nordwing",
+                owner.id!!,
+                SponsorCampaignCreateDto(name = "Autumn series", prizeBoostBudget = BigDecimal("3000"), packageId = "series"),
+            )
+        val id = service.launch("nordwing", owner.id!!, draft.id).id
+        val adapter =
+            SponsorTournamentAdapter(sponsors, members, SponsorProperties(enforce = true), MoneyProperties(enforce = true), service)
+
+        clock.advance(Duration.ofDays(30).minusSeconds(1))
+
+        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!))
+            .isInstanceOf(SponsorFundingResult.Funded::class.java)
+
+        clock.advance(Duration.ofSeconds(1))
+
+        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE))
+        assertThat(adapter.attachToCampaign(id, "t1", BigDecimal("100"))).isFalse()
+    }
+
+    /** The campaign service itself over in-memory rows, its time on [clock]. */
+    private fun campaignService(clock: MutableClock) =
+        SponsorCampaignService(
+            campaignRepository = FakeSponsorCampaignRepository(),
+            campaignEventRepository = FakeSponsorCampaignEventRepository(),
+            missionRepository = FakeSponsorMissionRepository(),
+            missionService = mock(MissionService::class.java),
+            quizService = mock(SponsorQuizService::class.java),
+            memberRepository = members,
+            settlementRepository = FakeSponsorSettlementRepository(),
+            auditRepository = FakeSponsorAuditEventRepository(),
+            // Every boolean true, so the fee is covered; see SponsorCampaignServiceTest.
+            moneyService = mock(MoneyService::class.java) { if (it.method.returnType == Boolean::class.javaPrimitiveType) true else null },
+            guard = SponsorGuard(sponsors, members),
+            mapper = SponsorMapper(),
+            tournamentQueryService = mock(TournamentQueryService::class.java),
+            properties = SponsorProperties(enforce = true),
+            moneyProperties = MoneyProperties(enforce = true),
+            clock = clock,
+        )
 }

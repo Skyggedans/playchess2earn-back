@@ -155,6 +155,11 @@ class FakeSponsorCampaignRepository :
             .filter { it.sponsor.id == sponsorId }
             .sortedWith(compareByDescending<SponsorCampaign> { it.createdAt }.thenByDescending { it.id })
 
+    override fun findAllByStatusAndEndsAtLessThanEqualOrderByIdAsc(
+        status: SponsorCampaignStatus,
+        endsAt: Date,
+    ): List<SponsorCampaign> = all().filter { it.status == status && it.endsAt?.let { end -> !end.after(endsAt) } == true }
+
     // The conditional updates, as the database runs them (EG-532).
     override fun commitToMissions(
         id: Long,
@@ -683,12 +688,16 @@ private fun SponsorCampaign.withId(id: Long): SponsorCampaign = SponsorCampaign(
     status = status,
     prizeBoostBudget = prizeBoostBudget,
     feeAmount = feeAmount,
+    missionBudget = missionBudget,
+    committedMissions = committedMissions,
     committedBoost = committedBoost,
     spentBoost = spentBoost,
     refundedBoost = refundedBoost,
     fundedByUserId = fundedByUserId,
     fundedAt = fundedAt,
     settledAt = settledAt,
+    packageId = packageId,
+    endsAt = endsAt,
 )
 
 private fun SponsorCampaignEvent.withId(id: Long): SponsorCampaignEvent = SponsorCampaignEvent(
