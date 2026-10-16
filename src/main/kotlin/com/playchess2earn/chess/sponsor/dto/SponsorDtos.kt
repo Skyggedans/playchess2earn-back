@@ -426,6 +426,22 @@ data class SponsorCampaignDto(
     @param:JsonProperty("endsAt") val endsAt: Long? = null,
     /** Live and inside its term: whether an event may still join the campaign. */
     @param:JsonProperty("takesEvents") val takesEvents: Boolean = false,
+    /**
+     * The five compliance gates, one row each in gate order (EG-605). Detail
+     * endpoint only, like [launchBlockers], and for its reason: gate 5 reads
+     * the billing member's balance.
+     */
+    @param:JsonProperty("checks") val checks: List<CampaignCheckDto> = emptyList(),
+)
+
+/**
+ * How a campaign stands at one compliance gate: [gate] 1 to 5, [status]
+ * `PASS`, `WARN` or `BLOCK`, and the [code] the client words it from.
+ */
+data class CampaignCheckDto(
+    @param:JsonProperty("gate") val gate: Int,
+    @param:JsonProperty("status") val status: String,
+    @param:JsonProperty("code") val code: String,
 )
 
 /** One tournament inside a campaign, and what the boost did there. */
