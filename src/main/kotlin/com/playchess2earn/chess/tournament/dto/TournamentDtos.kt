@@ -475,6 +475,11 @@ data class TournamentCreateDto(
     val clubOnly: Boolean = false,
     val allowVoice: Boolean = true,
     val recordingMode: TournamentRecordingMode = TournamentRecordingMode.OFF,
+    /**
+     * An event for junior players (EG-602). Fixed once created; a body that
+     * leaves it out makes an ordinary event.
+     */
+    val youth: Boolean = false,
     val prizeModel: TournamentPrizeModel = TournamentPrizeModel.FREE,
     @field:DecimalMin("0.0") val entryFee: BigDecimal = BigDecimal.ZERO,
     /** Guaranteed prize fund, best place first. Only for [TournamentPrizeModel.FUNDED]. */

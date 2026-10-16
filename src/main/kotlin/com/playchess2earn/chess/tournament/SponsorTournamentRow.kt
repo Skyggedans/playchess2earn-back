@@ -31,6 +31,10 @@ data class SponsorTournamentRow(
     /** When the arena closes: a live row counts down to it, a past one ended then. */
     val endsAt: Instant,
     val status: TournamentStatus,
+    /** An event for junior players; see [Tournament.youth]. */
+    val youth: Boolean,
+    /** What kind of event it is, read off [Tournament.eventClass]. */
+    val eventClass: EventClass,
     val entrants: Long,
     val pool: BigDecimal,
     val sponsorBoost: BigDecimal,

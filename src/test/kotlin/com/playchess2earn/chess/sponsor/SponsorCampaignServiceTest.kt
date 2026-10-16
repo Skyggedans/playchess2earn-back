@@ -5,6 +5,7 @@ import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.chess.Speed
+import com.playchess2earn.chess.tournament.EventClass
 import com.playchess2earn.chess.tournament.SponsorTournamentRow
 import com.playchess2earn.chess.tournament.TournamentQueryService
 import com.playchess2earn.chess.tournament.TournamentStatus
@@ -440,6 +441,8 @@ class SponsorCampaignServiceTest {
         startsAt = Instant.parse("2026-08-24T18:00:00Z"),
         endsAt = Instant.parse("2026-08-24T19:00:00Z"),
         status = status,
+        youth = false,
+        eventClass = EventClass.RATED,
         entrants = 12,
         pool = BigDecimal("1500"),
         sponsorBoost = BigDecimal("500"),

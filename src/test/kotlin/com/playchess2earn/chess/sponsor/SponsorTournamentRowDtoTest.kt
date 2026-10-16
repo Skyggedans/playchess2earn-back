@@ -1,7 +1,10 @@
 package com.playchess2earn.chess.sponsor
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.shared.chess.Speed
 import com.playchess2earn.chess.shared.config.JacksonMapper
+import com.playchess2earn.chess.tournament.EventClass
 import com.playchess2earn.chess.tournament.SponsorTournamentRow
 import com.playchess2earn.chess.tournament.TournamentStatus
 import org.assertj.core.api.Assertions.assertThat
@@ -60,9 +63,25 @@ class SponsorTournamentRowDtoTest {
         assertThat(json["winnerAvatarUrl"].asText()).isEqualTo("https://cdn.example.com/a/1.png")
     }
 
+    @Test
+    fun `on the wire the event says whether it is for juniors, and its class by name`() {
+        // A bare ObjectMapper, as the other wire tests: a JSON boolean and the
+        // enum's name, which is all the client's class chip reads (EG-602).
+        val youth = ObjectMapper().valueToTree<JsonNode>(mapper.toRowDto(row(youth = true, eventClass = EventClass.YOUTH)))
+        val rated = ObjectMapper().valueToTree<JsonNode>(mapper.toRowDto(row()))
+
+        assertThat(youth["youth"]?.isBoolean).describedAs("youth is a JSON boolean").isTrue()
+        assertThat(youth["youth"]?.asBoolean()).isTrue()
+        assertThat(youth["eventClass"]?.asText()).isEqualTo("YOUTH")
+        assertThat(rated["youth"]?.asBoolean()).isFalse()
+        assertThat(rated["eventClass"]?.asText()).isEqualTo("RATED")
+    }
+
     private fun row(
         winnerNickname: String? = null,
         winnerAvatarUrl: String? = null,
+        youth: Boolean = false,
+        eventClass: EventClass = EventClass.RATED,
     ) = SponsorTournamentRow(
         id = "t1",
         name = "Nordwing Weekly Arena #11",
@@ -73,6 +92,8 @@ class SponsorTournamentRowDtoTest {
         startsAt = startsAt,
         endsAt = endsAt,
         status = TournamentStatus.COMPLETED,
+        youth = youth,
+        eventClass = eventClass,
         entrants = 2,
         pool = BigDecimal("1500"),
         sponsorBoost = BigDecimal("1500"),

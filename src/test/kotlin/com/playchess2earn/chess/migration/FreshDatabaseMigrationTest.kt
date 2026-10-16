@@ -71,7 +71,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..140).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..141).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -160,6 +160,23 @@ class FreshDatabaseMigrationTest {
         assertThat(sequences).hasSize(72)
         assertThat(sequences).allSatisfy { assertThat(it["increment_by"]).isEqualTo(50L) }
         assertThat(sequences.map { it["sequencename"] }).contains("users_seq", "notifications_seq", "tokens_seq", "complaints_seq", "backfill_runs_seq")
+    }
+
+    @Test
+    fun `a tournament is an ordinary event unless it was made a youth one`() {
+        // V141 (EG-602). NOT NULL DEFAULT FALSE: every tournament that existed
+        // before the flag reads as an ordinary event, and so does a row written
+        // without it, so nothing that already inserts tournaments has to learn
+        // the column.
+        val column =
+            jdbc.queryForMap(
+                "SELECT data_type, is_nullable, column_default FROM information_schema.columns " +
+                    "WHERE table_schema = 'public' AND table_name = 'tournaments' AND column_name = 'youth'",
+            )
+
+        assertThat(column["data_type"]).isEqualTo("boolean")
+        assertThat(column["is_nullable"]).isEqualTo("NO")
+        assertThat(column["column_default"]).isEqualTo("false")
     }
 
     @Test

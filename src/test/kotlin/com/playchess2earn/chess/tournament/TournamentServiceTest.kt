@@ -109,6 +109,24 @@ class TournamentServiceTest {
     }
 
     @Test
+    fun aYouthEventIsSavedAsOne() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val created = service().create(organizer(), createDto(youth = true))
+
+        assertThat(created.youth).isTrue()
+    }
+
+    @Test
+    fun anEventIsNotForJuniorsUnlessTheOrganizerSaysSo() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+
+        val created = service().create(organizer(), createDto())
+
+        assertThat(created.youth).isFalse()
+    }
+
+    @Test
     fun aStartTimeInThePastIsRefused() {
         assertThatThrownBy {
             service().create(organizer(), createDto(startsAt = Instant.now().minusSeconds(60)))
@@ -769,9 +787,11 @@ class TournamentServiceTest {
         sponsorAmount: BigDecimal = BigDecimal.ZERO,
         campaignId: Long? = null,
         minReputation: Int = 0,
+        youth: Boolean = false,
     ) = TournamentCreateDto(
         name = "Friday Night Blitz",
         minReputation = minReputation,
+        youth = youth,
         visibility = visibility,
         timeBaseMs = timeBaseMs,
         timeIncrementMs = timeIncrementMs,

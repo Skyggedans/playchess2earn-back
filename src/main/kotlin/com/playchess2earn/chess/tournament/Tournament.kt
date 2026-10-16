@@ -121,6 +121,14 @@ class Tournament(
     val recordingMode: TournamentRecordingMode = TournamentRecordingMode.OFF,
     @Column(nullable = false)
     val rated: Boolean = true,
+    /**
+     * An event for junior players (EG-602), fixed at create: only a brand
+     * carried for all ages may sponsor it, and no money mission may run on it.
+     * Those are `sponsor`'s rules to apply; this module only records the flag
+     * and reads it out as [eventClass].
+     */
+    @Column(nullable = false)
+    val youth: Boolean = false,
     @Column(name = "prize_model", nullable = false)
     @Enumerated(EnumType.STRING)
     val prizeModel: TournamentPrizeModel = TournamentPrizeModel.FREE,
@@ -234,6 +242,10 @@ class Tournament(
     /** The sponsor boost per place, best first; empty when there is no sponsor. */
     val sponsorAmounts: List<BigDecimal>
         get() = parseAmounts(sponsorSplit)
+
+    /** Compile stub for the RED tests of EG-602; the derivation lands with the feature. */
+    val eventClass: EventClass
+        get() = TODO("EG-602")
 
     /** Whether a player joining now would still be admitted by the clock. */
     fun acceptsEntriesAt(now: Instant): Boolean {

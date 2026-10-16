@@ -155,6 +155,26 @@ class TournamentSponsorRowsTest {
     }
 
     @Test
+    fun `a row says whether its event is for juniors and what class it is`() {
+        // The brand's own screens draw the class chip from these, and the
+        // sponsor gates (EG-602) read the same two fields.
+        given(tournamentRepository.findAllById(nn(anyCollection())))
+            .willReturn(
+                listOf(
+                    tournament("junior", TournamentVisibility.PUBLIC, youth = true),
+                    tournament("open", TournamentVisibility.PUBLIC),
+                ),
+            )
+
+        val rows = service.rowsByIds(listOf("junior", "open")).associateBy { it.id }
+
+        assertThat(rows.getValue("junior").youth).isTrue()
+        assertThat(rows.getValue("junior").eventClass).isEqualTo(EventClass.YOUTH)
+        assertThat(rows.getValue("open").youth).isFalse()
+        assertThat(rows.getValue("open").eventClass).isEqualTo(EventClass.RATED)
+    }
+
+    @Test
     fun `no ids means no query at all`() {
         assertThat(service.rowsByIds(emptyList())).isEmpty()
         assertThat(mockingDetails(tournamentRepository).invocations).isEmpty()
@@ -184,6 +204,7 @@ class TournamentSponsorRowsTest {
         id: String,
         visibility: TournamentVisibility,
         status: TournamentStatus = TournamentStatus.SCHEDULED,
+        youth: Boolean = false,
     ): Tournament {
         val now = Instant.parse("2026-08-24T12:00:00Z")
 
@@ -199,6 +220,7 @@ class TournamentSponsorRowsTest {
             startsAt = now,
             endsAt = now.plusSeconds(3600),
             durationMins = 60,
+            youth = youth,
         )
     }
 }
