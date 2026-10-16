@@ -56,6 +56,12 @@ class PuzzleStatsService(
 
         val streak = nextStreak(row, today)
 
+        // Read before the save, never after (EG-614): `row` is the managed
+        // entity, and saving a copy of it merges the copy's `lastSolvedOn =
+        // today` straight back onto it. Read afterwards, every solve by a
+        // player who already had a stats row looked like the day's second.
+        val isFirstToday = row.lastSolvedOn != today
+
         statsRepository.save(
             row.copy(
                 solvedCount = row.solvedCount + 1,
@@ -71,7 +77,7 @@ class PuzzleStatsService(
             PuzzleSolvedEvent(
                 userId = user.id!!,
                 dayStreak = streak,
-                isFirstToday = row.lastSolvedOn != today,
+                isFirstToday = isFirstToday,
                 // The same instant `today` was read from, so a solve at 23:59
                 // is that day's for the streak and for a sponsor's mission alike.
                 occurredAt = solvedAt.toEpochMilli(),
