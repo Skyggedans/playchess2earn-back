@@ -310,23 +310,28 @@ class SponsorConsentService(
      * newsletter is a paid mission, the media consents are paid for by nobody —
      * and that withdrawing costs nothing. The media ones say "events it
      * sponsors" because they are per brand, not per campaign.
+     *
+     * What a withdrawal does is said as it is (EG-604): the person leaves the
+     * brand's list ([forBrand]) at once. Nothing notifies the brand, so no
+     * sentence says it is told. A change of wording bumps its version; rows
+     * already stored keep the sentence they were given.
      */
     private fun textFor(sponsorName: String, purpose: SponsorConsentPurpose): String = when (purpose) {
         SponsorConsentPurpose.NEWSLETTER ->
             "You agree that PlayChess2Earn may give $sponsorName your ${purpose.shares.replace(",", " and ")} " +
                 "so it can e-mail you about its own products. This is a paid mission: the reward is yours to " +
                 "keep, and withdrawing later does not take it back. You can withdraw at any time from your " +
-                "consents, and $sponsorName is told when you do."
+                "consents, and you drop off $sponsorName's list of who agreed at once."
 
         SponsorConsentPurpose.WINNER_BADGE ->
             "You agree that $sponsorName may show your nickname, avatar and placing on a winner badge for events " +
                 "it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your " +
-                "consents, and $sponsorName is told when you do."
+                "consents, and you drop off $sponsorName's list of who agreed at once."
 
         SponsorConsentPurpose.NAME_IN_MEDIA ->
             "You agree that $sponsorName may name you, with your nickname and placing, in its own posts and press " +
                 "about events it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any " +
-                "time from your consents, and $sponsorName is told when you do."
+                "time from your consents, and you drop off $sponsorName's list of who agreed at once."
     }
 
     private fun toDto(

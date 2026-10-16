@@ -84,7 +84,7 @@ data class SponsorProperties(
     val consentMissionsEnabled: Boolean = false,
 
     /** The wording players agree to, and the version stamped on the record. */
-    val consentTextVersion: String = "2026-08-24",
+    val consentTextVersion: String = "2026-10-17",
 
     /**
      * The version stamped on a prize winner's consent to be named by a brand
@@ -92,7 +92,7 @@ data class SponsorProperties(
      * from [consentTextVersion], because those two sentences and the paid
      * newsletter one change on their own schedules.
      */
-    val mediaConsentTextVersion: String = "2026-10-16",
+    val mediaConsentTextVersion: String = "2026-10-17",
 
     /**
      * Salts the visitor hash so a stored key cannot be reversed to an IP by

@@ -240,7 +240,7 @@ it; the two new codes get sentences. `EventClassChip` (Casual / Rated / Youth) o
 - **V143** widens `sponsor_consents_purpose_check` to `NEWSLETTER, WINNER_BADGE, NAME_IN_MEDIA` (drop + add, like
   V136). `SponsorConsentPurpose` (`SponsorConsent.kt:145`) gains both; `shares`: WINNER_BADGE →
   `nickname,avatar,placing`, NAME_IN_MEDIA → `nickname,placing`. Wording is snapshotted as today, versioned by a new
-  `sponsor.media-consent-text-version` (default `2026-10-16`).
+  `sponsor.media-consent-text-version` (default `2026-10-17`, see Texts).
 - **Per brand, not per campaign:** the unique key is `(user_id, sponsor_id, purpose)`; a re-grant writes a fresh
   timestamp and `campaign_id` on the same row, as `SponsorConsentService.grant` does. The text therefore says
   "events it sponsors".
@@ -255,10 +255,14 @@ it; the two new codes get sentences. `EventClassChip` (Casual / Rated / Youth) o
 - `GET /brands/{slug}/consents` keeps dropping withdrawn rows and now carries `nickname` and `campaignId` (today the
   brand learns that somebody agreed, not who).
 - Texts: WINNER_BADGE `You agree that {brand} may show your nickname, avatar and placing on a winner badge for events
-  it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your consents, and
-  {brand} is told when you do.`; NAME_IN_MEDIA `You agree that {brand} may name you, with your nickname and placing,
-  in its own posts and press about events it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw
-  at any time from your consents, and {brand} is told when you do.`
+  it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your consents, and you
+  drop off {brand}'s list of who agreed at once.`; NAME_IN_MEDIA `You agree that {brand} may name you, with your
+  nickname and placing, in its own posts and press about events it sponsors on PlayChess2Earn. Nothing is paid for
+  this. You can withdraw at any time from your consents, and you drop off {brand}'s list of who agreed at once.`
+  Nothing notifies a brand of a withdrawal (the row is stamped and the brand list stops naming the person), so the
+  sentences, the NEWSLETTER one included, no longer say "{brand} is told when you do"; both text versions
+  (`sponsor.consent-text-version` and `sponsor.media-consent-text-version`) are `2026-10-17`, and rows granted on the
+  earlier wording keep the sentence they snapshotted.
 
 **Frontend.** `MediaConsentCard` on the tournament page (rail, under the sponsor card) when offers are non-empty:
 two rows, Allow / Withdraw; `BrandConsentsBlock` in the cabinet grouped by purpose. Copy: `Let {brand} name you`,
@@ -535,6 +539,9 @@ Design points the code made impossible or wrong, with the fix taken above:
   mission id. Added `mixed` for events where the payer also staked their own money.
 - **Media consents are per brand** (existing unique key), not per campaign as board 2 draws it; withdrawal reuses
   `DELETE /missions/consents/{id}`; the brand list gains `nickname`.
+- **Nothing tells a brand of a withdrawal**, so the consent sentences (NEWSLETTER included) no longer promise it:
+  they say the person drops off the brand's list at once (S5 Texts), both text versions are `2026-10-17`, and stored
+  rows keep the sentence they were granted on.
 - **No FUND after `pay`** (fund unchanged); `ended` added to the push for `close`.
 - **`owner` needs money on** (the launch reserve exists only with both enforce flags); `E2E_TOURNAMENT_PAID` dropped
   (no sponsor path reads `tournament.paid-enabled`).
