@@ -35,6 +35,11 @@ class FakeSponsorRepository : SponsorRepository by mock(SponsorRepository::class
 
     override fun findById(id: Long): Optional<Sponsor> = Optional.ofNullable(rows[id])
 
+    /** The brands locked so far, in order: the row lock itself is the database's (EG-605). */
+    val locked = mutableListOf<Long>()
+
+    override fun findByIdForUpdate(id: Long): Sponsor? = rows[id]?.also { locked += id }
+
     override fun <S : Sponsor> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
         val stored = (entity.id?.let { entity } ?: entity.withId(nextId++)) as S
@@ -141,8 +146,10 @@ class FakeSponsorSettlementRepository :
     }
 }
 
-class FakeSponsorCampaignRepository :
-    SponsorCampaignRepository by mock(SponsorCampaignRepository::class.java) {
+class FakeSponsorCampaignRepository(
+    /** The events, for the sweep's "a campaign without a term that holds events"; none when not given. */
+    private val events: FakeSponsorCampaignEventRepository? = null,
+) : SponsorCampaignRepository by mock(SponsorCampaignRepository::class.java) {
     private val rows = mutableMapOf<Long, SponsorCampaign>()
     private var nextId = 1L
 
@@ -150,18 +157,27 @@ class FakeSponsorCampaignRepository :
 
     override fun findById(id: Long): Optional<SponsorCampaign> = Optional.ofNullable(rows[id])
 
+    override fun findSponsorIdById(id: Long): Long? = rows[id]?.sponsor?.id
+
+    override fun findAllToSweep(
+        status: SponsorCampaignStatus,
+        now: Date,
+    ): List<SponsorCampaign> =
+        all()
+            .filter { campaign ->
+                val endsAt = campaign.endsAt
+
+                campaign.status == status &&
+                    (
+                        endsAt?.let { !it.after(now) }
+                            ?: (events?.findAllByCampaignId(campaign.id!!)?.isNotEmpty() == true)
+                    )
+            }.sortedWith(compareBy<SponsorCampaign, Date?>(nullsLast()) { it.endsAt }.thenBy { it.id })
+
     override fun findAllBySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorCampaign> =
         rows.values
             .filter { it.sponsor.id == sponsorId }
             .sortedWith(compareByDescending<SponsorCampaign> { it.createdAt }.thenByDescending { it.id })
-
-    override fun findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(
-        status: SponsorCampaignStatus,
-        endsAt: Date,
-    ): List<SponsorCampaign> =
-        all()
-            .filter { it.status == status && it.endsAt?.let { end -> !end.after(endsAt) } == true }
-            .sortedWith(compareBy<SponsorCampaign> { it.endsAt }.thenBy { it.id })
 
     // The conditional updates, as the database runs them (EG-532).
     override fun commitToMissions(
@@ -226,6 +242,10 @@ class FakeSponsorCampaignEventRepository :
 
     override fun findByTournamentId(tournamentId: String): SponsorCampaignEvent? =
         rows.values.firstOrNull { it.tournamentId == tournamentId }
+
+    override fun delete(entity: SponsorCampaignEvent) {
+        rows.remove(entity.id)
+    }
 
     override fun <S : SponsorCampaignEvent> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")

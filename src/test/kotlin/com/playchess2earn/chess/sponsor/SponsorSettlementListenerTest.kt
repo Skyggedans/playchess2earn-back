@@ -194,6 +194,18 @@ class SponsorSettlementListenerTest {
         verify(campaignService).completeIfSettled(campaign.id!!)
     }
 
+    @Test
+    fun `the brand's row is locked for the receipt, as for every write to its campaigns`() {
+        // Two of a campaign's events settling at once each added their money
+        // to the total they had read, and one was lost; what the lock keeps
+        // apart is proved against Postgres in SponsorCampaignEventsTest (EG-605).
+        val sponsor = brand()
+
+        listener.onTournamentSponsorSettled(event(sponsor.id!!))
+
+        assertThat(sponsors.locked).containsExactly(sponsor.id)
+    }
+
     private fun liveCampaign(sponsor: Sponsor): SponsorCampaign =
         campaigns.save(
             SponsorCampaign(

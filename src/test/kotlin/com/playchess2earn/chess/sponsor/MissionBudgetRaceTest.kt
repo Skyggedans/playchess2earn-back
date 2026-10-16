@@ -117,6 +117,7 @@ class MissionBudgetRaceTest : PostgresRepositoryTest() {
         service =
             transactional(
                 MissionService(
+                    sponsorRepository = sponsors,
                     missionRepository = missions,
                     claimRepository = claims,
                     promoCodeRepository = codes,

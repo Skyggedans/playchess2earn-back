@@ -118,6 +118,7 @@ class MissionServiceTest {
             }
 
         service = MissionService(
+            sponsorRepository = sponsors,
             missionRepository = missions,
             claimRepository = claims,
             promoCodeRepository = codes,
@@ -714,6 +715,19 @@ class MissionServiceTest {
 
         assertThat(created.tournamentId).isEqualTo("casual01")
         assertThat(missions.all().single().tournamentId).isEqualTo("casual01")
+    }
+
+    @Test
+    fun `buying a mission takes the brand's row lock, as taking an event out of the draft does`() {
+        // A removal and a purchase naming the same event at once each saw the
+        // other's work undone; what the lock keeps apart is proved against
+        // Postgres in SponsorCampaignEventsTest (EG-605).
+        val draft = draftHolding("casual01")
+
+        sponsors.locked.clear()
+        service.create("nordwing", funder.id!!, draft.id!!, eventMission("casual01"))
+
+        assertThat(sponsors.locked).containsExactly(draft.sponsor.id)
     }
 
     // ---- harness ----------------------------------------------------------

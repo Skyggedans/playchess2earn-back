@@ -14,6 +14,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.tournament.SponsorBlurbPort
 import com.playchess2earn.chess.tournament.Tournament
 import com.playchess2earn.chess.tournament.TournamentBroadcaster
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
@@ -44,6 +46,7 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Date
@@ -94,6 +97,10 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var settlements: SponsorSettlementRepository
 
+    @Autowired private lateinit var claims: SponsorMissionClaimRepository
+
+    @Autowired private lateinit var codes: SponsorPromoCodeRepository
+
     @Autowired private lateinit var audit: SponsorAuditEventRepository
 
     @Autowired private lateinit var tournaments: TournamentRepository
@@ -112,6 +119,7 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
 
     private lateinit var campaignService: SponsorCampaignService
     private lateinit var service: SponsorCampaignEventService
+    private lateinit var missionService: MissionService
     private lateinit var owner: User
     private lateinit var analyst: User
     private lateinit var brand: Sponsor
@@ -147,6 +155,7 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
         campaignService =
             transactional(
                 SponsorCampaignService(
+                    sponsorRepository = sponsors,
                     campaignRepository = campaigns,
                     campaignEventRepository = campaignEvents,
                     missionRepository = missions,
@@ -179,6 +188,30 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
                     mapper = SponsorMapper(),
                     tournamentQueryService = tournamentQueries,
                     campaignService = campaignService,
+                ),
+                transactionManager,
+            )
+
+        missionService =
+            transactional(
+                MissionService(
+                    sponsorRepository = sponsors,
+                    missionRepository = missions,
+                    claimRepository = claims,
+                    promoCodeRepository = codes,
+                    quizRepository = FakeSponsorQuizRepository(),
+                    campaignRepository = campaigns,
+                    campaignEventRepository = campaignEvents,
+                    userRepository = users,
+                    guard = guard,
+                    gates = gates,
+                    catalog = MissionCatalog(SponsorProperties(enforce = true)),
+                    resolver = mock(MissionCandidateResolver::class.java),
+                    moneyService = mock(MoneyService::class.java),
+                    properties = SponsorProperties(enforce = false),
+                    moneyProperties = MoneyProperties(enforce = false),
+                    clock = Clock.systemUTC(),
+                    eventPublisher = ApplicationEventPublisher {},
                 ),
                 transactionManager,
             )
@@ -581,6 +614,162 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
         assertThat(rows(second).map { it[0] }).containsExactly(two.id)
     }
 
+    @Test
+    fun `a campaign being cancelled takes no event added at the same moment`() {
+        val open = event("open")
+        val draft = campaign()
+
+        val race =
+            race(
+                first = { campaignService.cancel(SLUG, owner.id!!, draft) },
+                rival = { service.attach(SLUG, owner.id!!, draft, listOf(open.id)) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the cancel").isNull()
+        assertThat((race.rival.exceptionOrNull() as? CodedApiException)?.code)
+            .describedAs("the add")
+            .isEqualTo(ApiErrorCode.SPONSOR_CAMPAIGN_NOT_LIVE)
+        assertThat(statusOf(draft)).isEqualTo("CANCELLED")
+        assertThat(rows(draft)).isEmpty()
+    }
+
+    @Test
+    fun `an event added while the campaign is being cancelled is taken out again by the cancel`() {
+        val open = event("open")
+        val draft = campaign()
+
+        val race =
+            race(
+                first = { service.attach(SLUG, owner.id!!, draft, listOf(open.id)) },
+                rival = { campaignService.cancel(SLUG, owner.id!!, draft) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the add").isNull()
+        assertThat(race.rival.exceptionOrNull()).describedAs("the cancel").isNull()
+        assertThat(statusOf(draft)).isEqualTo("CANCELLED")
+        assertThat(rows(draft)).isEmpty()
+        assertThat(service.available(SLUG, owner.id!!, campaign()).map { it.tournament.id }).containsExactly(open.id)
+    }
+
+    @Test
+    fun `an event cannot leave the draft while a mission naming it is being bought`() {
+        val open = event("open")
+        val draft = campaign()
+
+        service.attach(SLUG, owner.id!!, draft, listOf(open.id))
+
+        val race =
+            race(
+                first = { missionService.create(SLUG, owner.id!!, draft, finishEvent(open.id)) },
+                rival = { service.detach(SLUG, owner.id!!, draft, open.id) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the mission").isNull()
+        assertThat((race.rival.exceptionOrNull() as? CodedApiException)?.code)
+            .describedAs("the removal")
+            .isEqualTo(ApiErrorCode.SPONSOR_EVENT_HAS_MISSIONS)
+        assertThat(rows(draft).map { it[0] }).containsExactly(open.id)
+    }
+
+    @Test
+    fun `a mission is not bought for an event that is leaving the draft at the same moment`() {
+        val open = event("open")
+        val draft = campaign()
+
+        service.attach(SLUG, owner.id!!, draft, listOf(open.id))
+
+        val race =
+            race(
+                first = { service.detach(SLUG, owner.id!!, draft, open.id) },
+                rival = { missionService.create(SLUG, owner.id!!, draft, finishEvent(open.id)) },
+            )
+
+        val refused = race.rival.exceptionOrNull() as? ApiException
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the removal").isNull()
+        assertThat(refused?.statusCode).describedAs("the mission").isEqualTo(HttpStatus.BAD_REQUEST)
+        assertThat(refused?.reason).isEqualTo("That event is not in this campaign")
+        assertThat(missions.findAllByCampaignIdOrderByIdAsc(draft)).isEmpty()
+    }
+
+    @Test
+    fun `a money mission is not bought for a draft taking a youth event at the same moment`() {
+        val youth = event("youth", youth = true)
+        val draft = campaign()
+
+        val race =
+            race(
+                first = { service.attach(SLUG, owner.id!!, draft, listOf(youth.id)) },
+                rival = { missionService.create(SLUG, owner.id!!, draft, moneyMissionOf()) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the add").isNull()
+        assertThat((race.rival.exceptionOrNull() as? CodedApiException)?.code)
+            .describedAs("the mission")
+            .isEqualTo(ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION)
+        assertThat(missions.findAllByCampaignIdOrderByIdAsc(draft)).isEmpty()
+    }
+
+    @Test
+    fun `two of a campaign's events settling at once both book their money, and the second closes the campaign`() {
+        val one = event("one", sponsorAmount = BigDecimal("100.00"))
+        val two = event("two", sponsorAmount = BigDecimal("100.00"))
+        val live = campaign(status = SponsorCampaignStatus.LIVE)
+
+        attachDirectly(live, one, boost = BigDecimal("100.00"))
+        attachDirectly(live, two, boost = BigDecimal("100.00"))
+
+        val listener = listener()
+        val race =
+            race(
+                first = { listener.onTournamentSponsorSettled(settled(one)) },
+                rival = { listener.onTournamentSponsorSettled(settled(two)) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).isNull()
+        assertThat(race.rival.exceptionOrNull()).isNull()
+
+        val after = campaigns.findById(live).get()
+
+        assertThat(after.spentBoost).isEqualByComparingTo("160.00")
+        assertThat(after.refundedBoost).isEqualByComparingTo("40.00")
+        assertThat(after.status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+    }
+
+    // ---- Closing --------------------------------------------------------
+
+    @Test
+    fun `cancelling a draft takes out its upcoming events, which are on offer again`() {
+        val open = event("open")
+        val draft = campaign()
+
+        service.attach(SLUG, owner.id!!, draft, listOf(open.id))
+
+        val cancelled = campaignService.cancel(SLUG, owner.id!!, draft)
+
+        assertThat(cancelled.status).isEqualTo("CANCELLED")
+        assertThat(cancelled.events).isEmpty()
+        assertThat(rows(draft)).isEmpty()
+        assertThat(service.available(SLUG, owner.id!!, campaign()).map { it.tournament.id }).containsExactly(open.id)
+    }
+
+    @Test
+    fun `the sweep is handed the live campaigns past their term and the live ones without a term that hold events`() {
+        val pastTerm = campaign(status = SponsorCampaignStatus.LIVE, endsAt = Instant.now().minus(Duration.ofHours(1)))
+        val holding = campaign(status = SponsorCampaignStatus.LIVE)
+        val drafted = campaign()
+
+        attachDirectly(holding, event("held"))
+        attachDirectly(drafted, event("drafted"))
+        campaign(status = SponsorCampaignStatus.LIVE)
+        campaign(status = SponsorCampaignStatus.LIVE, endsAt = Instant.now().plus(Duration.ofDays(3)))
+        campaign(status = SponsorCampaignStatus.COMPLETED, endsAt = Instant.now().minus(Duration.ofHours(2)))
+
+        val mine = campaignsOf(brand)
+
+        assertThat(campaignService.liveIdsToSweep().filter { it in mine }).containsExactly(pastTerm, holding)
+    }
+
     // ---- Settlement -----------------------------------------------------
 
     @Test
@@ -717,9 +906,55 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
     private fun attachDirectly(
         campaign: Long,
         event: Tournament,
+        boost: BigDecimal = BigDecimal.ZERO,
     ) {
-        campaignEvents.save(SponsorCampaignEvent(campaign = campaigns.findById(campaign).get(), tournamentId = event.id))
+        campaignEvents.save(SponsorCampaignEvent(campaign = campaigns.findById(campaign).get(), tournamentId = event.id, boost = boost))
     }
+
+    /** An event-scoped money mission for [tournamentId], as the builder buys one. */
+    private fun finishEvent(tournamentId: String) =
+        SponsorMissionCreateDto(
+            template = "FINISH_EVENT",
+            tournamentId = tournamentId,
+            rewardAmount = BigDecimal("2"),
+            totalBudget = BigDecimal("20"),
+        )
+
+    /** A money mission not tied to an event. */
+    private fun moneyMissionOf() =
+        SponsorMissionCreateDto(template = "SOLVE_PUZZLE", rewardAmount = BigDecimal("2"), totalBudget = BigDecimal("20"))
+
+    /** The listener over the real repositories and the campaign service. */
+    private fun listener() =
+        SponsorSettlementListener(
+            sponsorRepository = sponsors,
+            settlementRepository = settlements,
+            campaignRepository = campaigns,
+            campaignEventRepository = campaignEvents,
+            campaignService = campaignService,
+        )
+
+    /** [event] settled: 80 of its 100 won, 20 back. */
+    private fun settled(event: Tournament) =
+        TournamentSponsorSettledEvent(
+            tournamentId = event.id,
+            sponsorId = brand.id!!,
+            sponsorSlug = SLUG,
+            sponsorName = brand.name,
+            funderUserId = owner.id!!,
+            boostPromised = BigDecimal("100.00"),
+            boostPaid = BigDecimal("80.00"),
+            boostRefunded = BigDecimal("20.00"),
+        )
+
+    private fun statusOf(campaign: Long): String =
+        JdbcTemplate(dataSource).queryForObject("select status from sponsor_campaigns where id = ?", String::class.java, campaign)!!
+
+    private fun campaignsOf(of: Sponsor): Set<Long> =
+        JdbcTemplate(dataSource)
+            .queryForList("select id from sponsor_campaigns where sponsor_id = ?", of.id)
+            .map { (it["id"] as Number).toLong() }
+            .toSet()
 
     /** A money mission bought for [campaign]. */
     private fun moneyMission(campaign: Long) {

@@ -92,6 +92,7 @@ class CampaignBoostRaceTest : PostgresRepositoryTest() {
         service =
             transactional(
                 SponsorCampaignService(
+                    sponsorRepository = sponsors,
                     campaignRepository = reading,
                     campaignEventRepository = campaignEvents,
                     missionRepository = mock(SponsorMissionRepository::class.java),

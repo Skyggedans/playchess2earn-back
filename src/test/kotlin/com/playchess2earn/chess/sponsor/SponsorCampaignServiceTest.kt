@@ -24,6 +24,7 @@ import org.mockito.ArgumentMatchers.anyCollection
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.mockingDetails
+import org.mockito.Mockito.verify
 import org.mockito.invocation.Invocation
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
@@ -50,6 +51,7 @@ class SponsorCampaignServiceTest {
     private lateinit var money: MoneyService
     private lateinit var tournaments: TournamentQueryService
     private lateinit var service: SponsorCampaignService
+    private val missionService = mock(MissionService::class.java)
 
     /** Moved by hand, so a term can run out inside a test. */
     private val clock = MutableClock(Instant.parse("2026-10-16T12:00:00Z"))
@@ -63,8 +65,8 @@ class SponsorCampaignServiceTest {
     fun setUp() {
         sponsors = FakeSponsorRepository()
         members = FakeSponsorMemberRepository(sponsors)
-        campaigns = FakeSponsorCampaignRepository()
         campaignEvents = FakeSponsorCampaignEventRepository()
+        campaigns = FakeSponsorCampaignRepository(campaignEvents)
         missions = FakeSponsorMissionRepository()
         settlements = FakeSponsorSettlementRepository()
         audit = FakeSponsorAuditEventRepository()
@@ -99,12 +101,13 @@ class SponsorCampaignServiceTest {
     }
 
     private fun build(isMoneyOn: Boolean = true) = SponsorCampaignService(
+        sponsorRepository = sponsors,
         campaignRepository = campaigns,
         campaignEventRepository = campaignEvents,
         missionRepository = missions,
         // A campaign with no missions is the shape every test here cares about;
         // the mission service's own behaviour is proved in MissionServiceTest.
-        missionService = mock(MissionService::class.java),
+        missionService = missionService,
         quizService = mock(SponsorQuizService::class.java),
         memberRepository = members,
         settlementRepository = settlements,
@@ -736,7 +739,7 @@ class SponsorCampaignServiceTest {
         clock.advance(Duration.ofDays(20))
 
         assertThat(campaigns.all()).hasSize(4)
-        assertThat(service.liveIdsPastTerm()).containsExactly(ended)
+        assertThat(service.liveIdsToSweep()).containsExactly(ended)
     }
 
     @Test
@@ -829,6 +832,117 @@ class SponsorCampaignServiceTest {
         assertThat(rowsAskedFor()).hasSize(1)
         assertThat(campaign.events.associate { it.tournamentId to it.settled }).isEqualTo(mapOf("t1" to false, "t2" to true))
         assertThat(campaign.events.map { it.tournament?.id }).containsExactly("t1", "t2")
+    }
+
+    @Test
+    fun `a live campaign without a term is handed to the sweep once it holds events, and not before`() {
+        // Its events may all end with no sponsor money, and then no receipt
+        // ever comes to close it (EG-605). A draft is never handed over.
+        val empty = service.launch("nordwing", owner.id!!, open("event", budget = "600").id).id
+        val holding = service.launch("nordwing", owner.id!!, open("event", budget = "600").id).id
+        val draft = open(packageId = null).id
+
+        attachAtNoBoost(holding, "t1")
+        attachAtNoBoost(draft, "t2")
+
+        assertThat(service.liveIdsToSweep()).containsExactly(holding)
+        assertThat(empty).isNotEqualTo(holding)
+    }
+
+    @Test
+    fun `cancelling takes out the events attached at no boost that have not started, and ends the missions with the rest`() {
+        // Their prize money is their own and stays where it is; they go back
+        // on the list for another campaign (EG-605 ruling).
+        val id = open(packageId = null, budget = "1000", missions = "100").id
+
+        attachAtNoBoost(id, "soon")
+        attachAtNoBoost(id, "later")
+        givenRows(row("soon", sponsorBoost = "0"), row("later", sponsorBoost = "250"))
+
+        val before = service.get("nordwing", owner.id!!, id)
+
+        assertThat(before.closeBlockers).isEmpty()
+        assertThat(before.blockingTournamentIds).isEmpty()
+
+        val cancelled = service.cancel("nordwing", owner.id!!, id)
+
+        assertThat(cancelled.status).isEqualTo("CANCELLED")
+        assertThat(cancelled.events).isEmpty()
+        assertThat(campaignEvents.all()).isEmpty()
+        assertThat(audit.actions().filter { it == SponsorAuditEvent.CAMPAIGN_EVENT_REMOVED }).hasSize(2)
+        assertThat(audit.actions().last()).isEqualTo(SponsorAuditEvent.CAMPAIGN_CANCELLED)
+        verify(missionService).close(id)
+    }
+
+    @Test
+    fun `an event the campaign boosted still holds the cancel up while it runs, and nothing is taken out`() {
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        service.attachEvent(id, "boosted", BigDecimal("500"))
+        attachAtNoBoost(id, "soon")
+        givenRows(row("boosted"), row("soon", sponsorBoost = "0"))
+
+        val campaign = service.get("nordwing", owner.id!!, id)
+
+        assertThat(campaign.closeBlockers).containsExactly(SponsorCampaignBlocker.EVENTS_STILL_RUNNING.name)
+        assertThat(campaign.blockingTournamentIds).containsExactly("boosted")
+
+        assertThatThrownBy { service.cancel("nordwing", owner.id!!, id) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("still has events running")
+
+        assertThat(campaignEvents.all().map { it.tournamentId }).containsExactly("boosted", "soon")
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.LIVE)
+    }
+
+    @Test
+    fun `an event attached at no boost that has started holds the cancel up until it ends`() {
+        val id = open(packageId = null).id
+
+        attachAtNoBoost(id, "live")
+        givenRows(row("live", status = TournamentStatus.RUNNING, sponsorBoost = "0"))
+
+        assertThat(service.get("nordwing", owner.id!!, id).blockingTournamentIds).containsExactly("live")
+        assertThatThrownBy { service.cancel("nordwing", owner.id!!, id) }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("still has events running")
+        assertThat(campaignEvents.all()).hasSize(1)
+    }
+
+    @Test
+    fun `cancelling and closing take the brand's row lock`() {
+        // The lock every writer of a campaign takes (EG-605); what it keeps
+        // apart is proved against Postgres in SponsorCampaignEventsTest.
+        val live = service.launch("nordwing", owner.id!!, draft().id).id
+
+        sponsors.locked.clear()
+        service.completeIfSettled(live)
+
+        assertThat(sponsors.locked).containsExactly(brand.id)
+
+        sponsors.locked.clear()
+        service.cancel("nordwing", owner.id!!, live)
+
+        assertThat(sponsors.locked).containsExactly(brand.id)
+    }
+
+    @Test
+    fun `a campaign with more receipt-less events than one read of the tournaments answers still settles every one`() {
+        // rowsByIds answers at most 200 ids; the rest used to go unasked and
+        // count as running, so such a campaign never closed.
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        (1..450).forEach { attachAtNoBoost(id, "t$it") }
+        given(tournaments.rowsByIds(nn(anyCollection()))).willAnswer { asked ->
+            (asked.arguments[0] as Collection<*>).take(200).map {
+                row(it as String, status = TournamentStatus.COMPLETED, sponsorBoost = "0")
+            }
+        }
+
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().status).isEqualTo(SponsorCampaignStatus.COMPLETED)
+        assertThat(rowsAskedFor()).hasSize(3).allSatisfy({ assertThat(it).hasSizeLessThanOrEqualTo(200) })
     }
 
     /** [tournamentId] in [campaignId] at no boost, as the campaign builder attaches it (EG-605). */

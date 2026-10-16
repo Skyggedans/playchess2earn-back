@@ -141,6 +141,7 @@ class SponsorListOrderTest : PostgresRepositoryTest() {
 
     private fun campaignService() =
         SponsorCampaignService(
+            sponsorRepository = sponsors,
             campaignRepository = campaigns,
             campaignEventRepository = mock(SponsorCampaignEventRepository::class.java),
             missionRepository = mock(SponsorMissionRepository::class.java),

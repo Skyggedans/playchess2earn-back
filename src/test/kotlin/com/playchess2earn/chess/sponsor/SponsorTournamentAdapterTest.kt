@@ -170,6 +170,25 @@ class SponsorTournamentAdapterTest {
     }
 
     @Test
+    fun anEventBookedAgainstACampaignLocksTheBrandsRowBeforeAnythingIsHeld() {
+        // The create path holds the funder's balance and then commits the
+        // boost to the campaign. The sweep and a receipt close a campaign
+        // under the brand's row lock, and charge its fee on what it committed:
+        // locked here first, an event booked as the term ends waits for them,
+        // or they for it, in one order and never on each other (EG-605).
+        given(campaigns.remainingBudget(brand.id!!, 7L)).willReturn(BigDecimal("1200"))
+
+        adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false)
+
+        assertThat(sponsors.locked).containsExactly(brand.id)
+
+        sponsors.locked.clear()
+        adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false)
+
+        assertThat(sponsors.locked).isEmpty()
+    }
+
+    @Test
     fun aCampaignPastItsTermIsRefusedAsNotLive() {
         // Through the real campaign service: the tournament create path asks
         // `remainingBudget`, and on the thirty-first day of a Series campaign
@@ -290,6 +309,7 @@ class SponsorTournamentAdapterTest {
     /** The campaign service itself over in-memory rows, its time on [clock]. */
     private fun campaignService(clock: MutableClock) =
         SponsorCampaignService(
+            sponsorRepository = sponsors,
             campaignRepository = FakeSponsorCampaignRepository(),
             campaignEventRepository = FakeSponsorCampaignEventRepository(),
             missionRepository = FakeSponsorMissionRepository(),

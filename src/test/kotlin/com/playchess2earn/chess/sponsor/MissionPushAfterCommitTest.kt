@@ -168,6 +168,7 @@ class MissionPushAfterCommitTest {
         )
 
         return MissionService(
+            sponsorRepository = sponsors,
             missionRepository = missions,
             claimRepository = FakeSponsorMissionClaimRepository(),
             promoCodeRepository = FakeSponsorPromoCodeRepository(),

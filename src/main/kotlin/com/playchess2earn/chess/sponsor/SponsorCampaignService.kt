@@ -72,6 +72,7 @@ import java.util.Date
  */
 @Service
 class SponsorCampaignService(
+    private val sponsorRepository: SponsorRepository,
     private val campaignRepository: SponsorCampaignRepository,
     private val campaignEventRepository: SponsorCampaignEventRepository,
     private val missionRepository: SponsorMissionRepository,
@@ -371,6 +372,10 @@ class SponsorCampaignService(
         campaignRepository
             .findAllByStatusAndEndsAtLessThanEqualOrderByEndsAtAscIdAsc(SponsorCampaignStatus.LIVE, now())
             .map { it.id!! }
+
+    /** Stub for the RED tests of EG-605 round 1; implemented in the fix commit. */
+    @Transactional(readOnly = true)
+    fun liveIdsToSweep(): List<Long> = TODO("EG-605")
 
     /**
      * Releases the fee hold and charges the fee actually due.

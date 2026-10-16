@@ -57,6 +57,7 @@ import java.util.Date
  */
 @Service
 class MissionService(
+    private val sponsorRepository: SponsorRepository,
     private val missionRepository: SponsorMissionRepository,
     private val claimRepository: SponsorMissionClaimRepository,
     private val promoCodeRepository: SponsorPromoCodeRepository,
