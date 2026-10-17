@@ -730,6 +730,20 @@ class MissionServiceTest {
         assertThat(sponsors.locked).containsExactly(draft.sponsor.id)
     }
 
+    @Test
+    fun `taking a mission out of a draft takes the brand's row lock, as buying one does`() {
+        // A removal that read the draft before its launch committed took a
+        // mission out of a live campaign (EG-606); what the lock keeps apart
+        // is proved against Postgres in SponsorCampaignLaunchRaceTest.
+        val draft = draftHolding("casual01")
+        val mission = service.create("nordwing", funder.id!!, draft.id!!, eventMission("casual01"))
+
+        sponsors.locked.clear()
+        service.delete("nordwing", funder.id!!, draft.id!!, mission.id)
+
+        assertThat(sponsors.locked).containsExactly(draft.sponsor.id)
+    }
+
     // ---- a code mission takes no money, a money mission at least 0.01 (EG-615)
 
     @Test

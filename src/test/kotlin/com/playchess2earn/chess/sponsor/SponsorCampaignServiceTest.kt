@@ -933,6 +933,25 @@ class SponsorCampaignServiceTest {
     }
 
     @Test
+    fun `editing and launching take the brand's row lock too`() {
+        // An edit or a launch that read the draft before a cancel, or each
+        // other, committed wrote back the status and the funder it had read
+        // (EG-606); what the lock keeps apart is proved against Postgres in
+        // SponsorCampaignLaunchRaceTest.
+        val id = draft().id
+
+        sponsors.locked.clear()
+        service.update("nordwing", owner.id!!, id, SponsorCampaignUpdateDto(name = "Summer arenas", prizeBoostBudget = BigDecimal("1000")))
+
+        assertThat(sponsors.locked).containsExactly(brand.id)
+
+        sponsors.locked.clear()
+        service.launch("nordwing", owner.id!!, id)
+
+        assertThat(sponsors.locked).containsExactly(brand.id)
+    }
+
+    @Test
     fun `a campaign with more receipt-less events than one read of the tournaments answers still settles every one`() {
         // rowsByIds answers at most 200 ids; the rest used to go unasked and
         // count as running, so such a campaign never closed.
