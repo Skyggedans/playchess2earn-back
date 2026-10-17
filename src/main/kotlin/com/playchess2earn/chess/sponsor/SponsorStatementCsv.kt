@@ -14,6 +14,13 @@ import java.time.temporal.ChronoUnit
  * line break in a name stays inside its field. Everything else is a plain
  * value a spreadsheet reads as itself: the time in ISO-8601 UTC, the signed
  * amount as a plain decimal, `true`/`false`.
+ *
+ * Typed text that starts the way a formula does is written with a `'` in
+ * front, inside its quotes. A spreadsheet runs such a cell whether it is
+ * quoted or not, and the names are typed by any member who may spend and by
+ * an event's organiser, while the file is opened by whoever keeps the books:
+ * a campaign named `=HYPERLINK(...)` would have been a live link in their
+ * sheet (EG-610). The amount is the system's own and keeps its minus sign.
  */
 object SponsorStatementCsv {
     const val HEADER = "at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed"
@@ -62,6 +69,18 @@ object SponsorStatementCsv {
         return if (campaignId == null) "$safe-statement.csv" else "$safe-statement-$campaignId.csv"
     }
 
-    /** Empty when there is nothing to say; otherwise quoted, quotes doubled. */
-    private fun quoted(text: String?): String = if (text == null) "" else "\"" + text.replace("\"", "\"\"") + "\""
+    /**
+     * What a spreadsheet reads as the start of a formula: the four operators,
+     * and a tab or a carriage return, which some of them skip before one.
+     */
+    private val FORMULA_LEAD = setOf('=', '+', '-', '@', '\t', '\r')
+
+    /** Empty when there is nothing to say; otherwise quoted, quotes doubled, and a formula lead defused. */
+    private fun quoted(text: String?): String {
+        if (text == null) return ""
+
+        val safe = if (text.firstOrNull() in FORMULA_LEAD) "'$text" else text
+
+        return "\"" + safe.replace("\"", "\"\"") + "\""
+    }
 }
