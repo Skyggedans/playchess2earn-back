@@ -771,6 +771,25 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
         assertThat(rows(live).map { it[0] }).containsExactlyInAnyOrder(done.id, open.id)
     }
 
+    @Test
+    fun `an event created at no boost against a live campaign joins it with nothing escrowed`() {
+        // The tournament create path books an event against the campaign it
+        // names whatever its boost (EG-605): with brand money off every
+        // brand event is one at no boost. The row says nothing was escrowed,
+        // as the builder's own rows do, and the campaign commits nothing.
+        val open = event("open")
+        val live = campaign(status = SponsorCampaignStatus.LIVE)
+
+        assertThat(campaignService.attachEvent(live, open.id, BigDecimal.ZERO)).isTrue()
+
+        val row = rows(live).single()
+
+        assertThat(row[0]).isEqualTo(open.id)
+        assertThat(row[1] as BigDecimal).isEqualByComparingTo("0")
+        assertThat(row[2]).describedAs("escrowed at").isNull()
+        assertThat(committedBoost(live)).isEqualByComparingTo("0")
+    }
+
     // ---- Closing --------------------------------------------------------
 
     @Test

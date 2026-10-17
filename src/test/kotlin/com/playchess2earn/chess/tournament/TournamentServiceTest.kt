@@ -708,6 +708,63 @@ class TournamentServiceTest {
     }
 
     @Test
+    fun withBrandMoneyOffAnEventNamingACampaignIsStillBookedAgainstItAtNoBoost() {
+        // Production runs with brand money off, so every brand event funds
+        // nothing; "+ New event" in the campaign builder must still put the
+        // event in the campaign, or it can carry no event mission and the
+        // campaign never reports on it (EG-605).
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        funding = brandFunding(moneyAllowed = false, campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("5000"))
+
+        val created =
+            service().create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID, sponsorAmount = BigDecimal("300")),
+            )
+
+        assertThat(attached.keys).containsExactly(created.id)
+        assertThat(attached.values).singleElement().satisfies({ assertThat(it).isEqualByComparingTo("0") })
+        assertThat(reserveCalls()).isEmpty()
+    }
+
+    @Test
+    fun anEventNamingACampaignWithNoBoostIsBookedAgainstItAtNoBoost() {
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        funding = brandFunding(campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("5000"))
+
+        val created =
+            service(paidEnabled = true, enforce = true).create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID),
+            )
+
+        assertThat(attached.keys).containsExactly(created.id)
+        assertThat(attached.values).singleElement().satisfies({ assertThat(it).isEqualByComparingTo("0") })
+        assertThat(reserveCalls()).isEmpty()
+    }
+
+    @Test
+    fun aCampaignThatRefusesAnEventAtNoBoostRefusesTheWholeCreate() {
+        // The gate that let the brand book the event was asked about this
+        // campaign; an event the campaign then turns away must not be created
+        // under the brand's name outside it.
+        given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
+        funding = brandFunding(moneyAllowed = false, campaignId = CAMPAIGN_ID, remainingCampaignBudget = BigDecimal("5000"))
+        campaignTakesEvent = false
+
+        assertThatThrownBy {
+            service().create(
+                organizer(),
+                createDto(sponsorId = BRAND_ID, campaignId = CAMPAIGN_ID),
+            )
+        }.isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("can no longer take this event")
+            .isInstanceOf(CodedApiException::class.java)
+            .extracting { (it as CodedApiException).code }
+            .isEqualTo(ApiErrorCode.SPONSOR_CAMPAIGN_CHANGED)
+    }
+
+    @Test
     fun anEventWithNoCampaignIsBookedAgainstNone() {
         given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
         given(moneyService.hasMoneyOnBalance(nn(any(User::class.java)), nn(any(BigDecimal::class.java))))
