@@ -192,6 +192,35 @@ class MissionServiceTest {
     }
 
     @Test
+    fun `another brand's campaign is not found when its missions are listed, and nothing of it is read`() {
+        // Membership of the brand in the path was checked, then any campaign's
+        // missions were read: budgets, rewards and where a quiz stands in
+        // review (EG-603). Not found, as everywhere else: the id space is no
+        // oracle for what other brands are running.
+        members.save(SponsorMember(sponsor = campaign.sponsor, user = funder, role = SponsorRole.OWNER, isBilling = true))
+
+        val other = sponsors.save(Sponsor(slug = "skyline", name = "SKYLINE", status = SponsorStatus.VERIFIED))
+        val theirs = campaigns.save(SponsorCampaign(sponsor = other, name = "Skyline drive", missionBudget = BigDecimal("400")))
+
+        missions.save(
+            SponsorMission(
+                campaign = theirs,
+                template = MissionTemplate.BRAND_QUIZ,
+                rewardType = MissionRewardType.PROMO_CODE,
+                rewardAmount = BigDecimal.ZERO,
+                totalBudget = BigDecimal.ZERO,
+            ),
+        )
+
+        assertThatThrownBy { service.list("nordwing", funder.id!!, theirs.id!!) }
+            .isInstanceOfSatisfying(ApiException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.NOT_FOUND)
+                assertThat(it.reason).isEqualTo("No such campaign")
+            }
+        assertThat(quizzes.batchReads).isZero()
+    }
+
+    @Test
     fun `finishing an event makes the reward claimable`() {
         val mission = activeMission(MissionTemplate.FINISH_EVENT)
 
