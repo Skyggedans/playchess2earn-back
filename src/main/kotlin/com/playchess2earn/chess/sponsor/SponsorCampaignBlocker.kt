@@ -38,6 +38,17 @@ enum class SponsorCampaignBlocker {
      */
     YOUTH_MONEY_MISSION,
 
+    /**
+     * A campaign without a term whose every event has already run (EG-605).
+     *
+     * Launched, it would be closed by the hourly sweep within the hour — a
+     * campaign without a term closes once everything it holds has settled —
+     * and its missions would end with it, a launch the brand paid for dying
+     * quietly. Only a package with no `periodDays`: a term keeps a campaign
+     * open until it ends, however its events went.
+     */
+    EVENTS_ALREADY_RUN,
+
     /** Nobody's balance to hold the fee on. */
     NO_BILLING_MEMBER,
 

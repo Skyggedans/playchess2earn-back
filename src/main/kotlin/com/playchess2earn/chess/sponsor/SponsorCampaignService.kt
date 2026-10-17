@@ -139,7 +139,7 @@ class SponsorCampaignService(
             events = events,
             settled = settled,
             rows = rows,
-            launchBlockers = launchBlockers(access.sponsor, campaign),
+            launchBlockers = launchBlockers(access.sponsor, campaign, events, settled),
             closeBlockers = closeBlockers(campaign, holdingUp),
             blockingTournamentIds = holdingUp.map { it.tournamentId },
             checks = checks(access.sponsor, campaign),
@@ -562,10 +562,16 @@ class SponsorCampaignService(
      * brand should hear about it — the cheapest and most fundamental first, so
      * a draft with no budget is told that rather than that its billing member
      * is broke.
+     *
+     * [events] and [settled] are the campaign's events and which of them have
+     * settled, when the caller has already read them (the detail does); left
+     * out, they are read here, and only for a campaign without a term.
      */
     private fun launchBlockers(
         sponsor: Sponsor,
         campaign: SponsorCampaign,
+        events: List<SponsorCampaignEvent>? = null,
+        settled: Set<String>? = null,
     ): List<SponsorCampaignBlocker> = buildList {
         if (campaign.status != SponsorCampaignStatus.DRAFT) add(SponsorCampaignBlocker.NOT_DRAFT)
         if (!sponsor.canSpend) add(SponsorCampaignBlocker.BRAND_CANNOT_SPEND)
@@ -583,6 +589,19 @@ class SponsorCampaignService(
         // Gate 2 (EG-602). Asked before the billing lookup, which ends the
         // list early when nobody is billed.
         if (gates.youthMoneyClash(campaign.id!!)) add(SponsorCampaignBlocker.YOUTH_MONEY_MISSION)
+
+        // A campaign without a term closes once everything it holds has
+        // settled, and the hourly sweep sees to one whose events ended with
+        // no receipt: launched holding only events that have already run, it
+        // would close within the hour (EG-605). The same "settled" the sweep
+        // reads, so this and the close cannot disagree.
+        if (properties.packageOf(campaign.packageId)?.periodDays == null) {
+            val held = events ?: campaignEventRepository.findAllByCampaignId(campaign.id!!)
+
+            if (held.isNotEmpty() && (settled ?: settledIds(held)).containsAll(held.map { it.tournamentId })) {
+                add(SponsorCampaignBlocker.EVENTS_ALREADY_RUN)
+            }
+        }
 
         val billing = memberRepository.findBySponsorIdAndIsBillingTrue(sponsor.id!!)
 
@@ -718,6 +737,12 @@ class SponsorCampaignService(
             ApiException(
                 HttpStatus.CONFLICT,
                 "This campaign has a youth event and a money mission; remove one of them before launching",
+            )
+
+        SponsorCampaignBlocker.EVENTS_ALREADY_RUN ->
+            ApiException(
+                HttpStatus.CONFLICT,
+                "Every event in this campaign has already run; add an upcoming one or take them out.",
             )
 
         SponsorCampaignBlocker.NO_BILLING_MEMBER ->
