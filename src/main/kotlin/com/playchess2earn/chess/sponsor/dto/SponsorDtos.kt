@@ -667,6 +667,15 @@ data class MissionClaimDto(
     @param:JsonProperty("needsQuiz") val needsQuiz: Boolean = false,
     /** Whether collecting this one means agreeing to something first. */
     @param:JsonProperty("needsConsent") val needsConsent: Boolean = false,
+    /**
+     * Whether collecting this one moved something to the player: the reward
+     * paid out of the campaign's escrow, or a code handed out (EG-597). False
+     * while brand money is off, when a cash claim is marked paid with nothing
+     * behind it, so the client says "+N to your balance" only when it is true.
+     * Worked out at the claim and never stored: only the claim's own answer
+     * and its PAID frame can say true; every other read says false.
+     */
+    @param:JsonProperty("credited") val credited: Boolean = false,
 )
 
 /** What a [MissionPushDto] says happened. */

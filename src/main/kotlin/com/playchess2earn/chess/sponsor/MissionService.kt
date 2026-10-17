@@ -162,30 +162,39 @@ class MissionService(
         }
 
         // A code mission never touches escrow: its ceiling is the pool, and
-        // handing one out is allocation rather than payment.
-        if (mission.rewardType == MissionRewardType.PROMO_CODE) {
-            allocateCode(missionId, userId)
-        } else if (isMoneyOn && funderId != null) {
-            val isPaid = moneyService.payFromReserve(
-                holderUserId = funderId,
-                referenceType = MoneyService.REF_SPONSORSHIP,
-                referenceId = campaignId.toString(),
-                toUser = player,
-                amount = amount,
-                debitType = BalanceTxType.SPONSORSHIP_SPEND,
-                creditType = BalanceTxType.MISSION_REWARD,
-            )
+        // handing one out is allocation rather than payment. Either way the
+        // player is told whether anything reached them (EG-597): with brand
+        // money off a cash claim is marked paid and nothing moves.
+        val isCredited =
+            if (mission.rewardType == MissionRewardType.PROMO_CODE) {
+                allocateCode(missionId, userId)
 
-            // The hold moved under us — another campaign path spent it, or the
-            // brand's escrow was released early. Rolling back is the only
-            // honest answer: the claim must not read PAID with nothing behind
-            // it, and the mission must start saying "exhausted".
-            if (!isPaid) {
-                throw ApiException(HttpStatus.CONFLICT, "This campaign can no longer cover the reward")
+                true
+            } else if (isMoneyOn && funderId != null) {
+                val isPaid = moneyService.payFromReserve(
+                    holderUserId = funderId,
+                    referenceType = MoneyService.REF_SPONSORSHIP,
+                    referenceId = campaignId.toString(),
+                    toUser = player,
+                    amount = amount,
+                    debitType = BalanceTxType.SPONSORSHIP_SPEND,
+                    creditType = BalanceTxType.MISSION_REWARD,
+                )
+
+                // The hold moved under us — another campaign path spent it, or the
+                // brand's escrow was released early. Rolling back is the only
+                // honest answer: the claim must not read PAID with nothing behind
+                // it, and the mission must start saying "exhausted".
+                if (!isPaid) {
+                    throw ApiException(HttpStatus.CONFLICT, "This campaign can no longer cover the reward")
+                }
+
+                true
+            } else {
+                false
             }
-        }
 
-        val paid = toClaimDto(claimRepository.findById(claimId).orElseThrow())
+        val paid = toClaimDto(claimRepository.findById(claimId).orElseThrow()).copy(credited = isCredited)
 
         // Last, once the money has moved: a refusal above rolls the claim
         // back, and the player must not have been told first. Nobody else is
