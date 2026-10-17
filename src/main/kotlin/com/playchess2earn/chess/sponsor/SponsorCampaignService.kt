@@ -51,14 +51,20 @@ import java.util.Date
  *
  * ### One lock for every writer
  *
- * Whatever changes a campaign or what it holds — adding or taking out events,
- * buying a mission, a receipt, the sweep, a cancel, an event booked on the
- * create path — first locks the brand's `sponsors` row
- * ([SponsorRepository.findByIdForUpdate]) and reads the campaign after. Two
- * of them at once then run one after the other, each seeing what the other
- * did; and as the brand's row comes before any balance or campaign row they
- * take, none of them can be holding one of those while it waits for another
- * that waits on it (EG-605).
+ * Whatever changes a campaign or what it holds — an edit, the launch, adding
+ * or taking out events, buying or taking out a mission, a receipt, the sweep,
+ * a cancel, an event booked on the create path — first locks the brand's
+ * `sponsors` row ([SponsorRepository.findByIdForUpdate]) and reads the
+ * campaign after. Two of them at once then run one after the other, each
+ * seeing what the other did; and as the brand's row comes before any balance
+ * or campaign row they take, none of them can be holding one of those while
+ * it waits for another that waits on it (EG-605).
+ *
+ * The campaign has no version, so a save writes back every column it read:
+ * the status, who funded it, when. A launch that read the draft outside the
+ * lock let a cancel save CANCELLED over it with nobody as the funder, and
+ * the hold the launch had taken was never settled; an edit wrote the draft
+ * back over a live campaign (EG-606).
  *
  * The entity's own note used to say the event set freezes at LIVE. It does not,
  * and cannot: tournaments are created one at a time and escrow their boost as
@@ -184,6 +190,11 @@ class SponsorCampaignService(
     @Transactional
     fun update(slug: String, userId: Long, campaignId: Long, dto: SponsorCampaignUpdateDto): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // Before the campaign is read: see "One lock for every writer". A
+        // draft read before a launch committed would be saved back over it.
+        lockBrand(access.sponsor.id!!)
+
         val campaign = require(access.sponsor.id!!, campaignId)
 
         if (!campaign.status.isEditable) {
@@ -217,6 +228,12 @@ class SponsorCampaignService(
     @Transactional
     fun launch(slug: String, userId: Long, campaignId: Long): SponsorCampaignDto {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // Before the campaign is read: see "One lock for every writer". A
+        // cancel, an edit or a mission bought at the same moment finishes
+        // first and is seen below, or waits and sees the campaign live.
+        lockBrand(access.sponsor.id!!)
+
         val campaign = require(access.sponsor.id!!, campaignId)
 
         // The same predicates the detail endpoint reports, so a disabled button

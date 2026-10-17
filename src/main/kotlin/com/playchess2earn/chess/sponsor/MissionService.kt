@@ -364,6 +364,11 @@ class MissionService(
     @Transactional
     fun delete(slug: String, userId: Long, campaignId: Long, missionId: Long) {
         val access = guard.require(slug, userId, SponsorCapability.SPEND)
+
+        // The brand's row first, as buying a mission takes it: a draft read
+        // before its launch committed would let a mission be taken out of a
+        // live campaign whose escrow covers it (EG-606).
+        val _ = sponsorRepository.findByIdForUpdate(access.sponsor.id!!)
         val campaign = requireCampaign(access.sponsor.id!!, campaignId)
 
         if (!campaign.status.isEditable) {
