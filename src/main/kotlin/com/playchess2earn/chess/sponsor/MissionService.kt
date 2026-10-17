@@ -240,8 +240,12 @@ class MissionService(
 
     @Transactional(readOnly = true)
     fun list(slug: String, userId: Long, campaignId: Long): List<SponsorMissionDto> {
-        // Membership gate only; a listing has no use for the access itself.
-        val _ = guard.require(slug, userId, SponsorCapability.VIEW)
+        val access = guard.require(slug, userId, SponsorCapability.VIEW)
+
+        // The campaign has to be this brand's (EG-603). Membership of the
+        // brand in the path alone let a member read any brand's missions —
+        // budgets, rewards, where a quiz stands in review — by its id.
+        val _ = requireCampaign(access.sponsor.id!!, campaignId)
 
         val rows = missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId)
         val quizStatuses = quizStatusesOf(rows)
