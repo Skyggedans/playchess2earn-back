@@ -4,6 +4,8 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.MoneyProperties
@@ -534,6 +536,87 @@ class MissionServiceTest {
         assertThat(push.claim?.fundLeft).isEqualByComparingTo("398")
     }
 
+    // ---- credited: whether a PAID claim moved anything (EG-597) -----------
+
+    @Test
+    fun `a claim paid out of the campaign's escrow says it was credited, on the answer and on the PAID frame`() {
+        activeMission(MissionTemplate.FINISH_EVENT)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        val paid = service.claim(player.id!!, claims.all().single().id!!)
+
+        assertThat(creditedOn(paid)).describedAs("the answer").isTrue()
+        assertThat(creditedOn(pushes().single().second.claim)).describedAs("the PAID frame").isTrue()
+    }
+
+    @Test
+    fun `with brand money off a claim is marked paid but says nothing was credited, on the answer and on the PAID frame`() {
+        // The player must not be told "+N to your balance" over money that
+        // never moved: nothing is held for the campaign, and nothing is paid.
+        val unfunded = build(isMoneyOn = false)
+
+        activeMission(MissionTemplate.FINISH_EVENT)
+        unfunded.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        val paid = unfunded.claim(player.id!!, claims.all().single().id!!)
+
+        assertThat(paid.state).isEqualTo(MissionClaimState.PAID.name)
+        assertThat(creditedOn(paid)).describedAs("the answer").isFalse()
+        assertThat(pushes().single().second.kind).isEqualTo(MissionPushKind.PAID)
+        assertThat(creditedOn(pushes().single().second.claim)).describedAs("the PAID frame").isFalse()
+        assertThat(mockingDetails(money).invocations.none { it.method.name == "payFromReserve" }).isTrue()
+    }
+
+    @Test
+    fun `a code handed out is credited, whatever the money switches say`() {
+        val mission =
+            missions.save(
+                SponsorMission(
+                    campaign = campaign,
+                    template = MissionTemplate.BRAND_QUIZ,
+                    status = SponsorMissionStatus.ACTIVE,
+                    rewardType = MissionRewardType.PROMO_CODE,
+                    rewardAmount = BigDecimal.ZERO,
+                    totalBudget = BigDecimal.ZERO,
+                ),
+            )
+
+        codes.save(SponsorPromoCode(mission = mission, code = "NW-E2E15"))
+
+        val claim =
+            claims.save(
+                SponsorMissionClaim(
+                    mission = mission,
+                    userId = player.id!!,
+                    period = SponsorMissionClaim.ONCE,
+                    state = MissionClaimState.CLAIMABLE,
+                    progress = 1,
+                ),
+            )
+
+        val paid = build(isMoneyOn = false).claim(player.id!!, claim.id!!)
+
+        assertThat(paid.rewardCode).isEqualTo("NW-E2E15")
+        assertThat(creditedOn(paid)).isTrue()
+    }
+
+    @Test
+    fun `what a player reads back, and the frames before payment, never say credited`() {
+        activeMission(MissionTemplate.FINISH_EVENT)
+        service.record(finished(gamesPlayed = 4))
+
+        assertThat(creditedOn(pushes().single().second.claim)).describedAs("the CLAIMABLE frame").isFalse()
+        assertThat(creditedOn(service.openClaims(player.id!!).single())).describedAs("the list").isFalse()
+
+        service.claim(player.id!!, claims.all().single().id!!)
+
+        // A paid claim is no longer open; the one read that still shows it
+        // carries no credit either.
+        assertThat(service.openClaims(player.id!!)).isEmpty()
+    }
+
     @Test
     fun `a claim refused once marked paid tells nobody anything`() {
         // The refusal rolls the claim back to CLAIMABLE; a PAID frame sent
@@ -1017,6 +1100,41 @@ class MissionServiceTest {
                 ),
             )
         }
+    }
+
+    /** The service over the same fakes, with brand money on or off. */
+    private fun build(isMoneyOn: Boolean) =
+        MissionService(
+            sponsorRepository = sponsors,
+            missionRepository = missions,
+            claimRepository = claims,
+            promoCodeRepository = codes,
+            quizRepository = quizzes,
+            campaignRepository = campaigns,
+            campaignEventRepository = campaignEvents,
+            userRepository = users,
+            guard = SponsorGuard(sponsors, members),
+            gates = SponsorGates(missions, campaignEvents, mock(TournamentQueryService::class.java)),
+            catalog = MissionCatalog(SponsorProperties(enforce = true)),
+            resolver = resolver,
+            moneyService = money,
+            properties = SponsorProperties(enforce = isMoneyOn),
+            moneyProperties = MoneyProperties(enforce = isMoneyOn),
+            clock = clock,
+            eventPublisher = ApplicationEventPublisher { published.add(it) },
+        )
+
+    /**
+     * The `credited` field of [value] as the wire carries it: present, and a
+     * JSON boolean, through a bare `ObjectMapper` as the contract asks.
+     */
+    private fun creditedOn(value: Any?): Boolean {
+        val node = ObjectMapper().valueToTree<JsonNode>(value).get("credited")
+
+        assertThat(node).describedAs("the credited field").isNotNull()
+        assertThat(node!!.isBoolean).describedAs("credited is a JSON boolean").isTrue()
+
+        return node.booleanValue()
     }
 
     /** Every frame published so far, as (recipient, frame); nothing else may have been published. */
