@@ -171,21 +171,25 @@ class TournamentService(
             }
 
             moneyService.reserve(funding.funder, MoneyService.REF_TOURNAMENT, tournament.id, sponsorAmount)
+        }
 
-            // Books the event against the campaign in the same transaction as
-            // the escrow it accounts for. A refusal here means the campaign
-            // moved under us between the ceiling check and now, and the whole
-            // create rolls back rather than leaving money held against a plan
-            // that never took the event.
-            val campaignId = funding.campaignId
+        // Books the event against the campaign it names, in the same
+        // transaction as the escrow it accounts for. Whatever the boost: with
+        // brand money off every brand event is one at no boost, and an event
+        // created from the campaign builder that never joined the campaign
+        // could carry none of its event missions, nor be reported or settled
+        // on (EG-605). A refusal here means the campaign moved under us
+        // between the check and now, and the whole create rolls back rather
+        // than leaving money held, or the brand's name, against a plan that
+        // never took the event.
+        val campaignId = funding?.campaignId
 
-            if (campaignId != null && !sponsorPort.attachToCampaign(campaignId, tournament.id, sponsorAmount)) {
-                throw CodedApiException(
-                    HttpStatus.CONFLICT,
-                    ApiErrorCode.SPONSOR_CAMPAIGN_CHANGED,
-                    "That campaign can no longer take this event",
-                )
-            }
+        if (campaignId != null && !sponsorPort.attachToCampaign(campaignId, tournament.id, sponsorAmount)) {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.SPONSOR_CAMPAIGN_CHANGED,
+                "That campaign can no longer take this event",
+            )
         }
 
         // Hand the tournament to the clock that will start it. The stale sweep

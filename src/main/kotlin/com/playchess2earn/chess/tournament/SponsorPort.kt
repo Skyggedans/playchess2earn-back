@@ -38,7 +38,9 @@ interface SponsorPort {
     ): SponsorFundingResult
 
     /**
-     * Books [tournamentId] against a campaign and raises what it has committed.
+     * Books [tournamentId] against a campaign and raises what it has committed
+     * by [boost] — zero when brand money is off or the organizer gave none,
+     * and the event joins the campaign all the same (EG-605).
      *
      * Called inside the transaction that creates the tournament, and false
      * means refuse the whole request. Synchronous rather than an event on

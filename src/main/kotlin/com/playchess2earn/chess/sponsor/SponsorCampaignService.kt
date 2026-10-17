@@ -336,6 +336,11 @@ class SponsorCampaignService(
      * Returns false rather than throwing when the campaign cannot take the
      * event, so the caller decides what a refusal means — which, on the create
      * path, is refusing the whole request.
+     *
+     * An event at no boost joins as well — with brand money off, every one
+     * booked on the create path (EG-605). Nothing is escrowed for it, and its
+     * row says so, as the rows the campaign builder adds do: the listener
+     * books nothing for it, and it counts as settled once it ends.
      */
     @Transactional
     fun attachEvent(campaignId: Long, tournamentId: String, boost: BigDecimal): Boolean {
@@ -355,7 +360,7 @@ class SponsorCampaignService(
                 campaign = campaign,
                 tournamentId = tournamentId,
                 boost = boost,
-                escrowedAt = Date(),
+                escrowedAt = if (boost.signum() > 0) Date() else null,
             ),
         )
 
