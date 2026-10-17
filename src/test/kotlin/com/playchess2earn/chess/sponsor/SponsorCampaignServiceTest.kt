@@ -594,6 +594,81 @@ class SponsorCampaignServiceTest {
         )
     }
 
+    @Test
+    fun `a campaign without a term whose every event has already run is blocked, and the launch refuses with 409 and says why`() {
+        // Launched, the hourly sweep would close it within the hour: a
+        // campaign without a term closes once everything it holds has settled,
+        // and its missions would end with it (EG-605).
+        val id = open(packageId = null, budget = "1000", missions = "100").id
+
+        attachAtNoBoost(id, "paid")
+        attachAtNoBoost(id, "done")
+        settle("paid")
+        givenRows(row("done", status = TournamentStatus.COMPLETED, sponsorBoost = "0"))
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).containsExactly("EVENTS_ALREADY_RUN")
+
+        assertThatThrownBy { service.launch("nordwing", owner.id!!, id) }
+            .isInstanceOfSatisfying(ApiException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.CONFLICT)
+                assertThat(it.reason).isEqualTo("Every event in this campaign has already run; add an upcoming one or take them out.")
+            }
+
+        assertThat(campaigns.findById(id).get().status).isEqualTo(SponsorCampaignStatus.DRAFT)
+        assertThat(callsTo("reserve")).isEmpty()
+        verify(missionService, org.mockito.Mockito.never()).activate(id)
+    }
+
+    @Test
+    fun `an Event Sponsor campaign has no term either, and is blocked the same way`() {
+        val id = open("event", budget = "600").id
+
+        attachAtNoBoost(id, "paid")
+        settle("paid")
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).containsExactly("EVENTS_ALREADY_RUN")
+    }
+
+    @Test
+    fun `an upcoming event beside the ones that have run leaves the launch open`() {
+        val id = open(packageId = null, budget = "1000", missions = "100").id
+
+        attachAtNoBoost(id, "paid")
+        attachAtNoBoost(id, "soon")
+        settle("paid")
+        givenRows(row("soon"))
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).isEmpty()
+        assertThat(service.launch("nordwing", owner.id!!, id).status).isEqualTo("LIVE")
+    }
+
+    @Test
+    fun `a Series campaign may launch holding only events that have run, since its term keeps it open`() {
+        val id = open("series", budget = "3000").id
+
+        attachAtNoBoost(id, "paid")
+        settle("paid")
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).isEmpty()
+        assertThat(service.launch("nordwing", owner.id!!, id).status).isEqualTo("LIVE")
+    }
+
+    @Test
+    fun `the events that have run are named after the youth clash and before who pays`() {
+        members.all().filter { it.isBilling }.forEach { members.save(it.copy(isBilling = false)) }
+
+        val id = open(packageId = null, budget = "1000", missions = "100").id
+
+        holdYouthEventAndMoneyMission(id)
+        settle("youth01")
+
+        assertThat(service.get("nordwing", owner.id!!, id).launchBlockers).containsExactly(
+            SponsorCampaignBlocker.YOUTH_MONEY_MISSION.name,
+            "EVENTS_ALREADY_RUN",
+            SponsorCampaignBlocker.NO_BILLING_MEMBER.name,
+        )
+    }
+
     /** Puts a youth event and a CASH mission into the draft [id], however they got there. */
     private fun holdYouthEventAndMoneyMission(id: Long) {
         val campaign = campaigns.findById(id).get()
