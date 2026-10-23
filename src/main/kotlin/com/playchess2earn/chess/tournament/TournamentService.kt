@@ -317,6 +317,11 @@ class TournamentService(
      * back. Once it is running the seat is spent — the field was paired around
      * it — so the row survives as [TournamentPlayerStatus.WITHDRAWN] with its
      * points intact and no refund. Games already played happened.
+     *
+     * Under the event's row lock, taken before the player row is read, because
+     * this gives money back: a cancellation refunds every entry through
+     * settlement, and the two releases unserialized gave the one fee back twice
+     * (EG-625).
      */
     @IgnorableReturnValue
     @Transactional
@@ -324,7 +329,7 @@ class TournamentService(
         user: User,
         tournamentId: String,
     ): Tournament {
-        val tournament = require(tournamentId)
+        val tournament = requireLocked(tournamentId)
         val player =
             tournamentPlayerRepository.findByTournamentIdAndUserId(tournamentId, user.id!!)
                 ?: return tournament
@@ -371,6 +376,13 @@ class TournamentService(
     /**
      * Pulls a tournament that has not started and refunds every escrow under it —
      * the organizer's deposit and every entry fee alike.
+     *
+     * Under the event's row lock, so the refusal below is decided on the row as
+     * it stands and the settlement that follows is the only one releasing the
+     * field's escrow. The lock is taken here rather than left to the `save`
+     * further down: nothing reads the row between them, so Hibernate is free to
+     * hold that update until the transaction commits — which is long after
+     * [leave] would have released the same money (EG-625).
      */
     @IgnorableReturnValue
     @Transactional
@@ -378,7 +390,7 @@ class TournamentService(
         user: User,
         tournamentId: String,
     ): Tournament {
-        val tournament = require(tournamentId)
+        val tournament = requireLocked(tournamentId)
 
         if (tournament.organizer.id != user.id) {
             throw ApiException(HttpStatus.FORBIDDEN, "Only the organizer can cancel this tournament")
@@ -426,6 +438,11 @@ class TournamentService(
         tournamentRepository.findById(tournamentId).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "No tournament with id $tournamentId")
         }
+
+    /** [require], with the row held for the rest of the transaction — see [TournamentRowLock]. */
+    private fun requireLocked(tournamentId: String): Tournament =
+        tournamentRepository.findByIdForUpdate(tournamentId)
+            ?: throw ApiException(HttpStatus.NOT_FOUND, "No tournament with id $tournamentId")
 
     /**
      * Downgrades a money model to [TournamentPrizeModel.FREE] when either switch

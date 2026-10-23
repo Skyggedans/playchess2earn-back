@@ -23,7 +23,6 @@ import org.mockito.Mockito.verify
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
-import java.util.Optional
 
 /**
  * Leaving a scheduled tournament gives back the entry fee and nothing else
@@ -122,7 +121,9 @@ class TournamentLeaveRefundTest {
         val holds = listOfNotNull(entry, other).map { hold(it) }
         val entered = TournamentPlayer(id = 1L, tournament = tournament, user = someone, entryPaid = BigDecimal(entry))
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(Optional.of(tournament))
+        // Read under the event's row lock since EG-625; the plain read stands
+        // in for it here, the lock itself being TournamentLeaveCancelRaceTest's.
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
         given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(entered)
         given(ledger.findAllByReferenceTypeAndReferenceId(MoneyService.REF_TOURNAMENT, tournament.id)).willReturn(holds)
         given(userBalanceRepository.findByUserIdAndCurrency(7L, "USD"))

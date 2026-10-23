@@ -380,7 +380,7 @@ class TournamentServiceTest {
         val tournament = saved(prizeModel = TournamentPrizeModel.PAID_ENTRY, entryFee = BigDecimal("10"))
         val existing = registered(tournament, entryPaid = BigDecimal("10"))
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
         given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(existing)
 
         service().leave(player(), tournament.id)
@@ -402,7 +402,7 @@ class TournamentServiceTest {
             )
         val existing = registered(tournament, entryPaid = BigDecimal("10"))
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
         given(playerRepository.findByTournamentIdAndUserId(nn(anyString()), anyLong())).willReturn(existing)
         given(playerRepository.save(nn(any(TournamentPlayer::class.java)))).willAnswer { it.arguments[0] }
 
@@ -416,7 +416,7 @@ class TournamentServiceTest {
     fun onlyTheOrganizerCanCancel() {
         val tournament = saved()
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
 
         assertThatThrownBy {
             service().cancel(player(), tournament.id)
@@ -428,7 +428,7 @@ class TournamentServiceTest {
     fun cancellingBeforeTheStartRefundsTheWholeField() {
         val tournament = saved()
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
         given(tournamentRepository.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
 
         val canceled = service().cancel(organizer(), tournament.id)
@@ -443,7 +443,7 @@ class TournamentServiceTest {
     fun aTournamentThatHasStartedCannotBeCancelled() {
         val tournament = saved(status = TournamentStatus.RUNNING)
 
-        given(tournamentRepository.findById(tournament.id)).willReturn(java.util.Optional.of(tournament))
+        given(tournamentRepository.findByIdForUpdate(tournament.id)).willReturn(tournament)
 
         assertThatThrownBy {
             service().cancel(organizer(), tournament.id)
