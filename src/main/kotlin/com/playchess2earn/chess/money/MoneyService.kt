@@ -3,7 +3,6 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.slf4j.LoggerFactory
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Slice
 import org.springframework.data.domain.SliceImpl
@@ -160,7 +159,7 @@ class MoneyService(
     ) {
         if (!moneyProperties.enforce || amount.signum() == 0) return
 
-        val balance = getOrCreate(user)
+        val balance = getOrCreate(user.id!!)
 
         if (balance.availableAmount < amount) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
@@ -288,7 +287,7 @@ class MoneyService(
     ) {
         if (!moneyProperties.enforce) return
 
-        val balance = getOrCreate(user)
+        val balance = getOrCreate(user.id!!)
         val charge = balance.availableAmount.min(moneyProperties.cancelPenalty)
 
         if (charge <= BigDecimal.ZERO) return
@@ -374,6 +373,13 @@ class MoneyService(
      * Idempotent through the same "no escrow left" guard as [settle], and gated
      * by [MoneyProperties.enforce]. Deliberately NOT built on [credit], which is
      * un-gated by design and would move real money with enforcement off.
+     *
+     * That guard stops a pot nobody escrowed against, not a pot where only
+     * some did. Entries taken while enforcement was off escrow nothing, so a
+     * pot that mixes them with entries taken after the switch nets a debit for
+     * money that was never collected — charged to the player's own balance.
+     * Which is why enforcement is switched only when nothing is held;
+     * `docs/money-enforcement.md` says how.
      *
      * [types] relabels one user's row. A pot can hold money from somebody who is
      * not a player — a brand's prize contribution is entered against its billing
@@ -483,7 +489,7 @@ class MoneyService(
         referenceType: String?,
         referenceId: String?,
     ) {
-        val balance = getOrCreate(user)
+        val balance = getOrCreate(user.id!!)
         val updated =
             userBalanceRepository.saveAndFlush(
                 balance.copy(availableAmount = balance.availableAmount.add(amount)),
@@ -522,7 +528,7 @@ class MoneyService(
     ): BigDecimal {
         if (amount <= BigDecimal.ZERO) return BigDecimal.ZERO
 
-        val balance = getOrCreate(user)
+        val balance = getOrCreate(user.id!!)
         val charge = balance.availableAmount.min(amount)
 
         if (charge <= BigDecimal.ZERO) return BigDecimal.ZERO
@@ -548,7 +554,7 @@ class MoneyService(
         user: User,
         totalChargeUsd: BigDecimal,
     ) {
-        val balance = getOrCreate(user)
+        val balance = getOrCreate(user.id!!)
 
         if (balance.availableAmount < totalChargeUsd) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
@@ -562,13 +568,30 @@ class MoneyService(
         )
     }
 
-    /** Returns a held-but-not-sent withdrawal to available (reject / provably-failed tx). */
+    /**
+     * Returns a held-but-not-sent withdrawal to available (reject /
+     * provably-failed tx).
+     *
+     * Opens no row when there is none. The hold being returned was taken off a
+     * row by [reserveForWithdrawal], so there always is one; opening a fresh
+     * one here would hand somebody money they never held. Unreachable,
+     * therefore, and logged rather than silent: a hold that is not returned
+     * leaves money stuck in pending, and nothing but the log would say whose
+     * (EG-622).
+     */
     @Transactional
     fun releaseWithdrawal(
         user: User,
         totalChargeUsd: BigDecimal,
     ) {
-        val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD) ?: return
+        val balance =
+            userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)
+                ?: return log.warn(
+                    "No {} balance for user {}: the {} held for a withdrawal was not returned",
+                    CURRENCY_USD,
+                    user.id,
+                    totalChargeUsd.toPlainString(),
+                )
 
         userBalanceRepository.saveAndFlush(
             balance.copy(
@@ -583,6 +606,12 @@ class MoneyService(
      * the pending hold and writes the one CRYPTO_WITHDRAWAL row (−totalCharge);
      * available was already reduced at reserve time, so the row's balanceAfter is
      * the current available.
+     *
+     * Opens no row when there is none, for the same reason [releaseWithdrawal]
+     * does not: the hold being cleared was taken off a row. Unreachable, and
+     * logged rather than silent — money has left the platform on a withdrawal
+     * the ledger has no line for, and reconciliation needs to know which one
+     * (EG-622).
      */
     @Transactional
     fun settleWithdrawal(
@@ -590,7 +619,15 @@ class MoneyService(
         totalChargeUsd: BigDecimal,
         referenceId: String,
     ) {
-        val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD) ?: return
+        val balance =
+            userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)
+                ?: return log.warn(
+                    "No {} balance for user {}: the completed withdrawal {} of {} wrote no ledger row",
+                    CURRENCY_USD,
+                    user.id,
+                    referenceId,
+                    totalChargeUsd.toPlainString(),
+                )
 
         val updated =
             userBalanceRepository.saveAndFlush(
@@ -648,6 +685,11 @@ class MoneyService(
      * nothing to take; failing instead would turn a settlement that has always
      * gone through into one that rolls back. It is logged, so the shortfall it
      * leaves in the pot can be reconciled.
+     *
+     * A zero delta is not a movement and writes nothing — no row opened, no
+     * ledger line, and no warning about a balance it never needed. No caller
+     * passes one today ([settlePot] and [settle] both skip a net of zero); the
+     * branch is here so that whoever does is not told a debit went missing.
      */
     private fun applyToAvailable(
         userId: Long,
@@ -656,10 +698,12 @@ class MoneyService(
         referenceType: String,
         referenceId: String,
     ) {
+        if (delta.signum() == 0) return
+
         val balance =
             userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD)
                 ?: if (delta.signum() > 0) {
-                    openForCredit(userId)
+                    open(userId)
                 } else {
                     log.warn(
                         "No {} balance for user {}: {} {} under {} {} took nothing",
@@ -683,31 +727,39 @@ class MoneyService(
     }
 
     /**
-     * Opens [userId]'s balance at zero for a credit that found none, and
-     * returns it.
+     * [userId]'s USD balance row, opening one at zero if they have never had
+     * money (EG-616, EG-622).
      *
-     * Not [getOrCreate], which needs a [User] where this has only an id, and
-     * whose save-then-catch cannot survive a concurrent first insert: the
-     * violation aborts the transaction, and the second of two first credits
-     * rolls back whole, payer's side and all. [UserBalanceRepository.insertIfAbsent]
-     * waits for the other insert instead and then finds its row, so both
-     * credits land.
+     * The row is opened by [UserBalanceRepository.insertIfAbsent] and read
+     * back — never by a JPA insert whose unique violation is caught. Postgres
+     * cannot recover from that violation inside the same transaction: it marks
+     * it rollback-only and refuses every later statement, so the catch's
+     * re-read fails with it and the whole write rolls back. For a brand-new
+     * player's first two writes at once — a welcome bonus while their first
+     * deposit is credited, a mission reward beside a tournament prize — the
+     * one that loses the insert is money already taken off somebody else, and
+     * rolling it back loses it. The conflict-safe insert waits for the other
+     * one to commit instead, inserts nothing, and finds its row.
+     *
+     * Opening a row for a write that then moves nothing (a stake refused for
+     * want of funds, a clawback with nothing to take) leaves a zero row
+     * behind, exactly as the insert-then-check it replaced did.
      */
-    private fun openForCredit(userId: Long): UserBalance {
+    private fun getOrCreate(userId: Long): UserBalance =
+        userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD) ?: open(userId)
+
+    /**
+     * Opens [userId]'s balance at zero and returns it, for a caller that has
+     * already looked and found none.
+     *
+     * Separate from [getOrCreate] only so that a credit which has just read
+     * the balance row itself does not read it a second time to open one.
+     */
+    private fun open(userId: Long): UserBalance {
         userBalanceRepository.insertIfAbsent(userId, CURRENCY_USD)
 
         return checkNotNull(userBalanceRepository.findByUserIdAndCurrency(userId, CURRENCY_USD)) {
             "No $CURRENCY_USD balance for user $userId right after opening one"
-        }
-    }
-
-    private fun getOrCreate(user: User): UserBalance {
-        userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)?.let { return it }
-
-        return try {
-            userBalanceRepository.saveAndFlush(UserBalance(user = user))
-        } catch (_: DataIntegrityViolationException) {
-            userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD)!!
         }
     }
 

@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 
 interface UserBalanceRepository : JpaRepository<UserBalance, Long> {
@@ -18,7 +19,9 @@ interface UserBalanceRepository : JpaRepository<UserBalance, Long> {
 
     /**
      * Opens [userId]'s balance in [currency] at zero, unless it is already
-     * open (EG-616).
+     * open (EG-616). Every first write goes through here since EG-622 —
+     * `MoneyService.getOrCreate`, which the stakes, the penalties and the
+     * withdrawal holds all use, caught the violation and re-read until then.
      *
      * Native and `ON CONFLICT DO NOTHING` because check, insert, catch the
      * violation and re-read cannot work inside one transaction: the violation
@@ -30,8 +33,16 @@ interface UserBalanceRepository : JpaRepository<UserBalance, Long> {
      * The id comes from the entity's own sequence, as Hibernate's would.
      * `flushAutomatically` writes any pending JPA work first; deliberately NOT
      * `clearAutomatically`, which would detach entities the caller still holds.
+     *
+     * `@Transactional` because that flush needs a real one and a caller need
+     * not have brought any: a balance mutation normally runs inside the
+     * caller's boundary, but `reserve` and `chargeCancelPenalty` declare none
+     * of their own, and the JPA insert this replaced took its transaction from
+     * `SimpleJpaRepository` when there was nothing to join (EG-622). REQUIRED,
+     * so it still joins the caller's when there is one and rolls back with it.
      */
     @IgnorableReturnValue
+    @Transactional
     @Modifying(flushAutomatically = true)
     @Query(
         value = """
