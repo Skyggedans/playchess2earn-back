@@ -153,7 +153,8 @@ jwt:
 money:
   # Master switch for real balance enforcement. Stays false until the deposit
   # chain (crypto Stages 1–2) can fund balances; flipping it on before that
-  # would reject every paid game (nobody has a funded balance yet).
+  # would reject every paid game (nobody has a funded balance yet). Flip it
+  # only when nothing is escrowed — see docs/money-enforcement.md.
   enforce: ${MONEY_ENFORCE:false}
   cancel-penalty: ${MONEY_CANCEL_PENALTY:1.00}
   settlement-rake: ${MONEY_SETTLEMENT_RAKE:0.05}

@@ -13,6 +13,11 @@ import java.math.BigDecimal
  * `true` only once the deposit chain (Stages 1–2) can fund balances — before
  * that, real enforcement would reject every paid game, because no balance is
  * funded yet.
+ *
+ * It is read per call, so flipping it with money escrowed leaves a pot whose
+ * entries were taken under one setting and settled under the other, which does
+ * not balance either way round. No code can repair that: the money was never
+ * moved. It is an operational rule instead — `docs/money-enforcement.md`.
  */
 @ConfigurationProperties(prefix = "money")
 data class MoneyProperties(
