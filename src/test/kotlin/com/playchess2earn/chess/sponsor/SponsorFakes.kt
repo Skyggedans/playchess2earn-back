@@ -268,6 +268,11 @@ class FakeSponsorMissionRepository :
 
     override fun findById(id: Long): Optional<SponsorMission> = Optional.ofNullable(rows[id])
 
+    /** The missions locked so far, in order: the row lock itself is the database's (EG-624). */
+    val locked = mutableListOf<Long>()
+
+    override fun findByIdForUpdate(id: Long): SponsorMission? = rows[id]?.also { locked += id }
+
     override fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission> =
         rows.values.filter { it.campaign.id == campaignId }.sortedBy { it.id }
 

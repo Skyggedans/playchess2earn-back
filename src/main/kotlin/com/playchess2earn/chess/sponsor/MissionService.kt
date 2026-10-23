@@ -145,6 +145,15 @@ class MissionService(
         val player = userRepository.findById(userId).orElse(null)
             ?: throw ApiException(HttpStatus.NOT_FOUND, "No such claim")
 
+        // The mission's row first, then this claim's own (EG-624). Both writers
+        // of these two row types take them in that order: the campaign's close
+        // ends the mission and expires its claims afterwards, so a claim that
+        // took its own row first and reached for the mission's second made a
+        // cycle Postgres broke by aborting one of them — usually the player's,
+        // which reached them as a 500 and had to be collected again. Waiting
+        // here instead, a claim crossing a close is refused in words.
+        val _ = missionRepository.findByIdForUpdate(missionId)
+
         // The conditional update decides the race. Zero rows means another
         // request already paid it, which is a reason to stop rather than retry.
         if (claimRepository.markPaid(claimId, Date()) == 0) {

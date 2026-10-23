@@ -320,6 +320,23 @@ class MissionServiceTest {
     }
 
     @Test
+    fun `a claim locks the mission's row, as the campaign's close does`() {
+        // One order for both writers of these two row types (EG-624): the
+        // mission first, then the claim rows. Claiming took its own claim row
+        // first and reached for the mission's second, and a close crossing it
+        // made a cycle Postgres broke by aborting one of them. What the order
+        // keeps apart is proved against Postgres in MissionClaimCloseRaceTest.
+        activeMission(MissionTemplate.FINISH_EVENT)
+        service.record(finished(gamesPlayed = 4))
+
+        val claim = claims.all().single()
+
+        service.claim(player.id!!, claim.id!!)
+
+        assertThat(missions.locked).containsExactly(claim.mission.id)
+    }
+
+    @Test
     fun `a second click finds the reward already collected`() {
         activeMission(MissionTemplate.FINISH_EVENT)
         service.record(finished(gamesPlayed = 4))

@@ -34,12 +34,6 @@ class SponsorSettlementListener(
 
     @ApplicationModuleListener
     fun onTournamentSponsorSettled(event: TournamentSponsorSettledEvent) {
-        if (settlementRepository.existsByTournamentId(event.tournamentId)) {
-            log.debug("Sponsorship for {} is already recorded", event.tournamentId)
-
-            return
-        }
-
         // Locked first, as every writer of a brand's campaigns locks it
         // (EG-605): two of a campaign's events settling at once each added
         // their money to the total they had read, and one was lost; and the
@@ -48,6 +42,17 @@ class SponsorSettlementListener(
 
         if (sponsor == null) {
             log.warn("Settled tournament {} names brand {}, which is gone", event.tournamentId, event.sponsorId)
+
+            return
+        }
+
+        // Read under the lock, never before it (EG-624). A redelivery that
+        // looked first passed the check on a snapshot older than the receipt
+        // the delivery ahead of it was about to commit, then waited here and
+        // died on `uq_sponsor_settlements_tournament` — a dead letter, where
+        // this check exists to let it skip cleanly.
+        if (settlementRepository.existsByTournamentId(event.tournamentId)) {
+            log.debug("Sponsorship for {} is already recorded", event.tournamentId)
 
             return
         }

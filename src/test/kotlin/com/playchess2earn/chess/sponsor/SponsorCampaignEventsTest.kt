@@ -749,6 +749,38 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the same event delivered twice at once is skipped the second time, not refused by the receipt's key`() {
+        // The idempotency check has to be read under the brand's lock (EG-624).
+        // Read before it, the second delivery passed it on a snapshot older
+        // than the first receipt, then waited on the lock and died on
+        // uq_sponsor_settlements_tournament -- a dead letter instead of the
+        // clean skip the check exists to give it.
+        val one = event("one", sponsorAmount = BigDecimal("100.00"))
+        val live = campaign(status = SponsorCampaignStatus.LIVE)
+
+        attachDirectly(live, one, boost = BigDecimal("100.00"))
+
+        val listener = listener()
+        val race =
+            race(
+                first = { listener.onTournamentSponsorSettled(settled(one)) },
+                rival = { listener.onTournamentSponsorSettled(settled(one)) },
+            )
+
+        assertThat(race.first.exceptionOrNull()).describedAs("the first delivery").isNull()
+        assertThat(race.rival.exceptionOrNull()).describedAs("the redelivery").isNull()
+
+        assertThat(settlements.findAllBySponsorIdOrderByPaidAtDesc(brand.id!!)).hasSize(1)
+
+        val after = campaigns.findById(live).get()
+
+        // Booked once: a second receipt would double every figure the brand's
+        // dashboard shows.
+        assertThat(after.spentBoost).isEqualByComparingTo("80.00")
+        assertThat(after.refundedBoost).isEqualByComparingTo("20.00")
+    }
+
+    @Test
     fun `an event added while the sweep closes the campaign keeps it open`() {
         // Its only event ended with no sponsor money, so the sweep would close
         // it; an event joining at that moment must be seen by the close, not

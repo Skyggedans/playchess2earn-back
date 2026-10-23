@@ -6,7 +6,9 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
 
-interface SponsorMissionRepository : JpaRepository<SponsorMission, Long> {
+interface SponsorMissionRepository :
+    JpaRepository<SponsorMission, Long>,
+    SponsorMissionRowLock {
     fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission>
 
     /** Whether a mission of [campaignId] names [tournamentId]: what keeps an event in its draft (EG-605). */

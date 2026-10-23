@@ -10,6 +10,7 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.playchess2earn.chess.sponsor.SponsorMissionRowLockImpl
 import com.playchess2earn.chess.sponsor.SponsorRowLockImpl
 import com.playchess2earn.chess.tribunal.TribunalCaseRowLockImpl
 import com.playchess2earn.chess.user.UserRowRefreshImpl
@@ -85,9 +86,9 @@ class GameAggregateWriteBoundaryTest {
         // Covers a persist/merge of a Game through anyone else's EntityManager.
         // GameService's nested and synthetic classes (Companion, the outcome data
         // classes, inlined lambdas) are part of it and stay allowed. So are the
-        // lobby's, the tribunal case's, the brand's and the withdrawal's row
-        // locks and the users row re-read, which only read through it — see
-        // the next five tests.
+        // lobby's, the tribunal case's, the brand's, the mission's and the
+        // withdrawal's row locks and the users row re-read, which only read
+        // through it — see the next six tests.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
@@ -99,6 +100,8 @@ class GameAggregateWriteBoundaryTest {
             .doNotHaveFullyQualifiedName(TribunalCaseRowLockImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(SponsorRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(SponsorMissionRowLockImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(CryptoWithdrawalRowLockImpl::class.java.name)
             .should()
@@ -195,6 +198,38 @@ class GameAggregateWriteBoundaryTest {
         val calls =
             production
                 .get(SponsorRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * Another holder for the same reason as the brand's: a mission has to be
+     * locked before the claim collecting from it writes its own claim row, in
+     * the order the campaign's close takes the two in (EG-624), and read again
+     * even when the persistence context already has it. It may find, lock and
+     * refresh, and nothing else.
+     */
+    @Test
+    fun `the mission's row lock only finds, locks and refreshes`() {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(SponsorMissionRowLockImpl::class.java.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(SponsorMissionRowLockImpl::class.java)
                 .methodCallsFromSelf
                 .filter { it.targetOwner.name == EntityManager::class.java.name }
                 .map { it.name }
