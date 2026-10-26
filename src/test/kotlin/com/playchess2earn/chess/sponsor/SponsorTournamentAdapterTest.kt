@@ -14,6 +14,8 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -189,16 +191,66 @@ class SponsorTournamentAdapterTest {
         // under the brand's row lock, and charge its fee on what it committed:
         // locked here first, an event booked as the term ends waits for them,
         // or they for it, in one order and never on each other (EG-605).
-        given(campaigns.remainingBudget(brand.id!!, 7L)).willReturn(BigDecimal("1200"))
+        given(campaigns.remainingBudget(brand.id!!, 7L)).willAnswer {
+            // Asked with the lock already held: the campaign's budget is read
+            // inside the window the lock protects, not before it.
+            assertThat(sponsors.locked).containsExactly(brand.id)
 
-        adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
+            BigDecimal("1200")
+        }
 
+        val result = adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
+
+        assertThat(result).isInstanceOf(SponsorFundingResult.Funded::class.java)
         assertThat(sponsors.locked).containsExactly(brand.id)
 
         sponsors.locked.clear()
         adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
 
         assertThat(sponsors.locked).isEmpty()
+    }
+
+    @Test
+    fun aBookingRefusedOnTheBrandOrTheCallerNeverLocksTheBrandsRow() {
+        // The brand's row is the bottleneck of everything its team does:
+        // launch, cancel, attach, buying a mission and the settlement
+        // listener all wait on it. Taken before the caller is known to be a
+        // spender, any signed-in stranger could hold it for the length of a
+        // refusal, over and over, and stall the brand's own people (EG-628).
+        val unbilled = sponsors.save(Sponsor(slug = "unbilled", name = "UNBILLED", status = SponsorStatus.VERIFIED))
+
+        members.save(SponsorMember(sponsor = unbilled, user = owner, role = SponsorRole.OWNER))
+
+        val draft = sponsors.save(Sponsor(slug = "draftco", name = "DRAFTCO", status = SponsorStatus.DRAFT))
+
+        members.save(SponsorMember(sponsor = draft, user = owner, role = SponsorRole.OWNER, isBilling = true))
+
+        assertThat(adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = 404L, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
+        assertThat(adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = analyst.id!!, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
+        assertThat(adapter().resolveFunding(draft.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
+        assertThat(adapter().resolveFunding(unbilled.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NO_BILLING_MEMBER))
+        assertThat(adapter().resolveFunding(999L, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
+
+        assertThat(sponsors.locked).isEmpty()
+    }
+
+    @Test
+    fun aBrandThatStopsSpendingWhileTheLockIsAwaitedIsRefused() {
+        // The checks before the lock read the brand as it was before the wait.
+        // It is read again once the lock is granted, so a close that committed
+        // meanwhile is seen before the campaign is read at all — the money
+        // this request would hold belongs to a brand that may no longer spend.
+        sponsors.onLock = { sponsors.save(brand.copy(status = SponsorStatus.CLOSED)) }
+
+        assertThat(adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
+            .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
+
+        verify(campaigns, never()).remainingBudget(anyLong(), anyLong())
     }
 
     @Test

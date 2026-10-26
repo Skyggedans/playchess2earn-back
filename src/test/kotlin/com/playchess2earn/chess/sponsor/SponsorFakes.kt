@@ -38,7 +38,19 @@ class FakeSponsorRepository : SponsorRepository by mock(SponsorRepository::class
     /** The brands locked so far, in order: the row lock itself is the database's (EG-605). */
     val locked = mutableListOf<Long>()
 
-    override fun findByIdForUpdate(id: Long): Sponsor? = rows[id]?.also { locked += id }
+    /**
+     * What commits while this request waits for the lock, run just before it
+     * is granted. The real thing is another transaction committing and the
+     * refresh under the lock reading it; here it is a save the locked read
+     * then sees.
+     */
+    var onLock: (() -> Unit)? = null
+
+    override fun findByIdForUpdate(id: Long): Sponsor? {
+        onLock?.invoke()
+
+        return rows[id]?.also { locked += id }
+    }
 
     override fun <S : Sponsor> save(entity: S): S {
         @Suppress("UNCHECKED_CAST")
