@@ -141,15 +141,15 @@ class SponsorMissionMigrationTest {
     }
 
     private fun seed() {
-        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'Nordwing', 'TECH', 'VERIFIED')")
+        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'Nordwing', 'TECH', 'VERIFIED')").getOrThrow()
         exec(
             "INSERT INTO sponsor_campaigns (sponsor_id, name, status, prize_boost_budget, mission_budget) " +
                 "VALUES (1, 'Spring', 'DRAFT', 1000, 400)",
-        )
+        ).getOrThrow()
         exec(
             "INSERT INTO sponsor_missions (campaign_id, template, status, reward_type, reward_amount, total_budget) " +
                 "VALUES (1, 'FINISH_EVENT', 'ACTIVE', 'CASH', 2, 400)",
-        )
+        ).getOrThrow()
     }
 
     private fun insertMission(

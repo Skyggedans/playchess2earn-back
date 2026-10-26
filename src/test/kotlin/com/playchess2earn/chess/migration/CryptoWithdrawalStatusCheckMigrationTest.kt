@@ -144,9 +144,9 @@ class CryptoWithdrawalStatusCheckMigrationTest {
     @Test
     fun `only completed rows get a completion time and only queued rows a queue time from the backfill`() {
         createLegacyTable()
-        insert(1, "COMPLETED")
-        insert(2, "REQUESTED")
-        insert(3, "REJECTED")
+        insert(1, "COMPLETED").getOrThrow()
+        insert(2, "REQUESTED").getOrThrow()
+        insert(3, "REJECTED").getOrThrow()
         migrate()
 
         assertThat(stamp("completed_at", "COMPLETED")).isEqualTo("2026-01-02 11:00:00")
@@ -160,7 +160,7 @@ class CryptoWithdrawalStatusCheckMigrationTest {
     @Test
     fun `running it twice changes nothing`() {
         createLegacyTable()
-        insert(1, "COMPLETED")
+        insert(1, "COMPLETED").getOrThrow()
         migrate()
         migrate()
 

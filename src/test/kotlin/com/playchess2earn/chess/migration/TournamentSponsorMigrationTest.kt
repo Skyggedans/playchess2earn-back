@@ -174,7 +174,7 @@ class TournamentSponsorMigrationTest {
         // a bug, not a rounding artifact.
         createSchema()
         migrate()
-        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'N', 'TECH', 'VERIFIED')")
+        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'N', 'TECH', 'VERIFIED')").getOrThrow()
 
         assertThat(insertReceipt(promised = "500", paid = "400", refunded = "100").isSuccess).isTrue()
         assertThat(
@@ -186,7 +186,7 @@ class TournamentSponsorMigrationTest {
     fun `one tournament gets one receipt`() {
         createSchema()
         migrate()
-        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'N', 'TECH', 'VERIFIED')")
+        exec("INSERT INTO sponsors (slug, name, category, status) VALUES ('nordwing', 'N', 'TECH', 'VERIFIED')").getOrThrow()
 
         assertThat(insertReceipt().isSuccess).isTrue()
         assertThat(insertReceipt().isFailure).isTrue()

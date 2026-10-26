@@ -164,7 +164,7 @@ class SponsorModuleMigrationTest {
     fun `only one member of a brand may hold the budget`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertMember(userId = 1, isBilling = true).isSuccess).isTrue()
         assertThat(insertMember(userId = 2, role = "FINANCE", isBilling = true).isFailure).isTrue()
@@ -176,8 +176,8 @@ class SponsorModuleMigrationTest {
     fun `the billing index is partial, so another brand keeps its own`() {
         createReferencedTables()
         migrate()
-        insertSponsor(slug = "nordwing")
-        insertSponsor(slug = "southwing", name = "Southwing")
+        insertSponsor(slug = "nordwing").getOrThrow()
+        insertSponsor(slug = "southwing", name = "Southwing").getOrThrow()
 
         assertThat(insertMember(sponsorId = 1, userId = 1, isBilling = true).isSuccess).isTrue()
         assertThat(insertMember(sponsorId = 2, userId = 2, isBilling = true).isSuccess).isTrue()
@@ -187,7 +187,7 @@ class SponsorModuleMigrationTest {
     fun `a role that cannot commit money cannot hold it either`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertMember(role = "MANAGER", isBilling = true).isFailure).isTrue()
         assertThat(insertMember(role = "ANALYST", isBilling = true).isFailure).isTrue()
@@ -198,7 +198,7 @@ class SponsorModuleMigrationTest {
     fun `the same person joins a brand once`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertMember(userId = 1, role = "OWNER").isSuccess).isTrue()
         assertThat(insertMember(userId = 1, role = "ANALYST").isFailure).isTrue()
@@ -208,7 +208,7 @@ class SponsorModuleMigrationTest {
     fun `a campaign cannot commit more than it promised`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertCampaign(budget = "1000", committed = "1000").isSuccess).isTrue()
         assertThat(insertCampaign(budget = "1000", committed = "1001").isFailure).isTrue()
@@ -219,7 +219,7 @@ class SponsorModuleMigrationTest {
         // "Escrow covers 100% of what a campaign advertises" — the database half.
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertCampaign(status = "LIVE").isFailure).isTrue()
         assertThat(insertCampaign(status = "LIVE", fundedBy = "1", fundedAt = "now()").isSuccess).isTrue()
@@ -230,8 +230,8 @@ class SponsorModuleMigrationTest {
         // The double-count guard: a replayed settlement cannot be booked twice.
         createReferencedTables()
         migrate()
-        insertSponsor()
-        insertCampaign()
+        insertSponsor().getOrThrow()
+        insertCampaign().getOrThrow()
 
         assertThat(insertCampaignEvent(tournamentId = "t1").isSuccess).isTrue()
         assertThat(insertCampaignEvent(tournamentId = "t1").isFailure).isTrue()
@@ -242,8 +242,8 @@ class SponsorModuleMigrationTest {
     fun `an event cannot pay out and refund more than the brand put in`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
-        insertCampaign()
+        insertSponsor().getOrThrow()
+        insertCampaign().getOrThrow()
 
         assertThat(insertCampaignEvent(boost = "500", paid = "300", refunded = "200").isSuccess).isTrue()
         assertThat(insertCampaignEvent(tournamentId = "t2", boost = "500", paid = "300", refunded = "201").isFailure)
@@ -275,7 +275,7 @@ class SponsorModuleMigrationTest {
     fun `a visitor is counted once per brand, kind and day`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertVisit().isSuccess).isTrue()
         assertThat(insertVisit().isFailure).isTrue()
@@ -287,7 +287,7 @@ class SponsorModuleMigrationTest {
         // bar of the seven-day chart after the first to zero.
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertVisit(day = "current_date").isSuccess).isTrue()
         assertThat(insertVisit(day = "current_date + 1").isSuccess).isTrue()
@@ -297,7 +297,7 @@ class SponsorModuleMigrationTest {
     fun `a copy of the code is a separate slot from an open`() {
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertVisit(kind = "PAGE").isSuccess).isTrue()
         assertThat(insertVisit(kind = "PERK_COPY").isSuccess).isTrue()
@@ -309,7 +309,7 @@ class SponsorModuleMigrationTest {
         // platform cannot observe it, so there must be no column that claims to.
         createReferencedTables()
         migrate()
-        insertSponsor()
+        insertSponsor().getOrThrow()
 
         assertThat(insertVisit(kind = "REDEMPTION").isFailure).isTrue()
         assertThat(insertVisit(kind = "IMPRESSION").isFailure).isTrue()
