@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.Date
 
 /**
@@ -381,6 +382,27 @@ class SponsorCampaignService(
         if (!campaign.takesEvents(now())) return null
 
         return campaign.prizeBoostBudget.subtract(campaign.committedBoost).max(BigDecimal.ZERO)
+    }
+
+    /**
+     * Whether the term of this brand's campaign covers an event starting at
+     * [startsAt] (EG-627). False for a campaign that is not this brand's, as
+     * [remainingBudget] answers null for it: the id space is no oracle.
+     *
+     * Asked after [remainingBudget] on the create path, so a campaign that is
+     * not running is told as such rather than blamed on the event's date.
+     */
+    @Transactional(readOnly = true)
+    fun termCoversEventStarting(
+        sponsorId: Long,
+        campaignId: Long,
+        startsAt: Instant,
+    ): Boolean {
+        val campaign = campaignRepository.findById(campaignId).orElse(null) ?: return false
+
+        if (campaign.sponsor.id != sponsorId) return false
+
+        return campaign.startsInsideTerm(Date.from(startsAt))
     }
 
     /**

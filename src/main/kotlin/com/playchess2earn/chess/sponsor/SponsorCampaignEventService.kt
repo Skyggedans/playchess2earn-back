@@ -65,8 +65,10 @@ class SponsorCampaignEventService(
      *
      * A campaign that takes no more events blocks every row with
      * `CAMPAIGN_CLOSED`, over anything else: nothing about one event can
-     * change that. Otherwise gate 2 answers per youth event, the category
-     * before the money mission.
+     * change that. An event that starts after the term comes next, over a
+     * gate: the campaign cannot hold that event at all, whatever its category
+     * (EG-627). Otherwise gate 2 answers per youth event, the category before
+     * the money mission.
      */
     @Transactional(readOnly = true)
     fun available(
@@ -82,7 +84,8 @@ class SponsorCampaignEventService(
         val rows = onOffer(access.sponsor.id!!)
         val blocked =
             if (takesNewEvents(campaign)) {
-                gates.eventRefusals(access.sponsor, campaignId, rows).mapValues { it.value.name }
+                gates.eventRefusals(access.sponsor, campaignId, rows).mapValues { it.value.name } +
+                    rows.filterNot { startsInsideTerm(campaign, it) }.associate { it.id to EVENT_AFTER_TERM }
             } else {
                 rows.associate { it.id to CAMPAIGN_CLOSED }
             }
@@ -130,6 +133,18 @@ class SponsorCampaignEventService(
                         "That event can no longer be added",
                     )
             }
+
+        // The term covers the days the brand bought, and the campaign waits
+        // for every event it holds: one starting after the term would stretch
+        // it to that event (EG-627). Told before a gate, as the list dims it
+        // before a gate too.
+        picked.firstOrNull { !startsInsideTerm(campaign, it) }?.let {
+            throw CodedApiException(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.SPONSOR_EVENT_AFTER_TERM,
+                "That event starts after this campaign's term ends",
+            )
+        }
 
         // Gate 2, as every other path that brings a youth event and a money
         // mission together asks it. One refusal is the same for every youth
@@ -210,6 +225,12 @@ class SponsorCampaignEventService(
     private fun takesNewEvents(campaign: SponsorCampaign): Boolean =
         campaign.status == SponsorCampaignStatus.DRAFT || campaign.takesEvents(Date.from(clock.instant()))
 
+    /** Whether [row] begins inside [campaign]'s term, the create path's own question (EG-627). */
+    private fun startsInsideTerm(
+        campaign: SponsorCampaign,
+        row: SponsorTournamentRow,
+    ): Boolean = campaign.startsInsideTerm(Date.from(row.startsAt))
+
     /** Gate 2's refusal as the add path answers it, under the codes the tournament create path uses. */
     private fun refuse(refusal: SponsorGateRefusal): ApiException =
         when (refusal) {
@@ -257,5 +278,8 @@ class SponsorCampaignEventService(
     private companion object {
         /** The `blockedReason` of every row of a campaign that takes no more events. */
         const val CAMPAIGN_CLOSED = "CAMPAIGN_CLOSED"
+
+        /** The `blockedReason` of a row that starts after the campaign's term ends (EG-627). */
+        const val EVENT_AFTER_TERM = "EVENT_AFTER_TERM"
     }
 }

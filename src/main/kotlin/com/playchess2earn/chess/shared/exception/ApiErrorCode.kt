@@ -289,4 +289,16 @@ enum class ApiErrorCode {
      * those missions first, so the client says that.
      */
     SPONSOR_EVENT_HAS_MISSIONS,
+
+    /**
+     * An event starts after the term of the campaign it would join ends
+     * (EG-627). The campaign is running and may still take events; this one
+     * begins past the days the brand bought, and the campaign waits for every
+     * event it holds, so taking it would stretch the term to the event.
+     *
+     * Carried on a 403 from the create wizard and on a 409 from the brand's
+     * own picker, which also dims such rows before they are picked. Apart from
+     * [SPONSOR_CAMPAIGN_NOT_LIVE] because the remedy is the event's date.
+     */
+    SPONSOR_EVENT_AFTER_TERM,
 }

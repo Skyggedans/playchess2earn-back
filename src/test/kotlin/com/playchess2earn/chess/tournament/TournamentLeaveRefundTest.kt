@@ -84,6 +84,7 @@ class TournamentLeaveRefundTest {
                     campaignId: Long?,
                     actorUserId: Long,
                     youth: Boolean,
+                    eventStartsAt: Instant,
                 ) =
                     SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED)
 

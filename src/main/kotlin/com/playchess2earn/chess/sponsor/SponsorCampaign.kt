@@ -125,6 +125,20 @@ class SponsorCampaign(
      */
     fun takesEvents(now: Date): Boolean =
         status == SponsorCampaignStatus.LIVE && endsAt.let { it == null || now.before(it) }
+
+    /**
+     * Whether an event starting at [start] begins inside the term — always
+     * true for a campaign that has none.
+     *
+     * Asked of the event, not of the clock, and so a separate question from
+     * [takesEvents]: a campaign waits for every event it holds before it
+     * closes, so one attached on the last day that starts three months later
+     * would hold the fee and the mission money until then, and the thirty days
+     * the brand bought would not be thirty days (EG-627). Both ways into a
+     * campaign ask this — the create path through the port, the brand's own
+     * picker over each row it offers.
+     */
+    fun startsInsideTerm(start: Date): Boolean = endsAt.let { it == null || start.before(it) }
 }
 
 fun SponsorCampaign.copy(

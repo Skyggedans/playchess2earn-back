@@ -2,6 +2,7 @@ package com.playchess2earn.chess.tournament
 
 import com.playchess2earn.chess.user.User
 import java.math.BigDecimal
+import java.time.Instant
 
 /**
  * Everything `tournament` needs to know about a brand in order to charge it.
@@ -29,12 +30,20 @@ interface SponsorPort {
      * [youth] is the request's own "Youth event" flag (EG-602): a youth event
      * takes only a brand carried for all ages, and no campaign that pays money
      * missions.
+     *
+     * [eventStartsAt] is when the event being created begins. A campaign with
+     * a term takes no event that starts after it ends, however many days are
+     * left on the term itself: the campaign waits for every event it holds, so
+     * one starting next spring would keep it, its missions and the money it
+     * holds open until then, and the thirty days the brand bought would stop
+     * being thirty days (EG-627).
      */
     fun resolveFunding(
         sponsorId: Long,
         campaignId: Long?,
         actorUserId: Long,
         youth: Boolean,
+        eventStartsAt: Instant,
     ): SponsorFundingResult
 
     /**
@@ -110,6 +119,13 @@ enum class SponsorFundingRefusal {
 
     /** A youth event booked against a campaign that pays a money mission (EG-602). */
     YOUTH_MONEY_MISSION,
+
+    /**
+     * The campaign is running, and the event starts after its term ends
+     * (EG-627). Apart from [CAMPAIGN_NOT_LIVE] because the campaign is live
+     * and the remedy is the event's own date, not another campaign.
+     */
+    EVENT_AFTER_CAMPAIGN_TERM,
 }
 
 /**

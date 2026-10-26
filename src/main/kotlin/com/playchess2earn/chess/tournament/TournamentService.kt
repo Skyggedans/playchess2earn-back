@@ -80,7 +80,7 @@ class TournamentService(
             } else {
                 BigDecimal.ZERO
             }
-        val funding = resolveSponsorFunding(organizer, dto)
+        val funding = resolveSponsorFunding(organizer, dto, startsAt)
         val sponsorAmount = sponsorBoostFor(funding, dto)
         val splitBps = parseSplit(properties.defaultSplitBps)
 
@@ -548,10 +548,14 @@ class TournamentService(
     private fun resolveSponsorFunding(
         organizer: User,
         dto: TournamentCreateDto,
+        startsAt: Instant,
     ): SponsorFunding? {
         val sponsorId = dto.sponsorId ?: return null
 
-        return when (val result = sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!, dto.youth)) {
+        return when (
+            val result =
+                sponsorPort.resolveFunding(sponsorId, dto.campaignId, organizer.id!!, dto.youth, startsAt)
+        ) {
             is SponsorFundingResult.Funded -> result.funding
             is SponsorFundingResult.Refused ->
                 throw when (result.reason) {
@@ -588,6 +592,13 @@ class TournamentService(
                             HttpStatus.FORBIDDEN,
                             ApiErrorCode.SPONSOR_YOUTH_MONEY_MISSION,
                             "That campaign pays money missions, so it cannot take a youth event",
+                        )
+
+                    SponsorFundingRefusal.EVENT_AFTER_CAMPAIGN_TERM ->
+                        CodedApiException(
+                            HttpStatus.FORBIDDEN,
+                            ApiErrorCode.SPONSOR_EVENT_AFTER_TERM,
+                            "That event starts after that campaign's term ends",
                         )
                 }
         }

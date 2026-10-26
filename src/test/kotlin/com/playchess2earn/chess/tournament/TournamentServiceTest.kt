@@ -64,6 +64,7 @@ class TournamentServiceTest {
                 campaignId: Long?,
                 actorUserId: Long,
                 youth: Boolean,
+                eventStartsAt: Instant,
             ): SponsorFundingResult =
                 funding
                     .also { askedYouth = youth }

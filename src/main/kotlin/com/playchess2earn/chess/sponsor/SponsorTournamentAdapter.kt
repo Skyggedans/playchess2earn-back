@@ -10,6 +10,7 @@ import com.playchess2earn.chess.tournament.SponsorPort
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.math.BigDecimal
+import java.time.Instant
 
 /**
  * Answers `tournament`'s one question about a brand.
@@ -40,11 +41,13 @@ class SponsorTournamentAdapter(
         campaignId: Long?,
         actorUserId: Long,
         youth: Boolean,
+        eventStartsAt: Instant,
     ): SponsorFundingResult {
         // The first three refusals all read as NOT_ALLOWED on purpose. A brand
         // that does not exist, one that is not verified and one the caller has
         // the wrong role on must be indistinguishable from outside — see
         // SponsorFundingRefusal.
+        //
         //
         // Booking against a campaign locks the brand's row first, before this
         // transaction holds anybody's balance (EG-605). A receipt and the sweep
@@ -81,6 +84,14 @@ class SponsorTournamentAdapter(
         // brand thinks it is reconciling.
         val remaining = campaignId?.let {
             campaignService.remainingBudget(sponsorId, it) ?: return Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE)
+        }
+
+        // The campaign is running and still takes events; this one may begin
+        // after the term the brand bought, and the campaign waits for every
+        // event it holds before it closes (EG-627). Asked after the budget, so
+        // a campaign that is not running keeps its own reason.
+        if (campaignId != null && !campaignService.termCoversEventStarting(sponsorId, campaignId, eventStartsAt)) {
+            return Refused(SponsorFundingRefusal.EVENT_AFTER_CAMPAIGN_TERM)
         }
 
         // Gate 2 (EG-602), asked last on purpose. Only somebody who may spend

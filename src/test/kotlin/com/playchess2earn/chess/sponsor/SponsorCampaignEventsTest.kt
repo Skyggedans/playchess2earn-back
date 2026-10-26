@@ -415,6 +415,47 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `an event starting after the campaign's term is dimmed in the list and refused if it is picked`() {
+        // The campaign waits for every event it holds before it closes, so an
+        // event that starts after the term would keep the campaign, its
+        // missions and the money they hold open until then — the thirty days
+        // the brand bought, stretched to whenever that event runs (EG-627).
+        val open = event("open", startsIn = Duration.ofDays(2))
+        val late = event("late", startsIn = Duration.ofDays(40))
+        val live = campaign(status = SponsorCampaignStatus.LIVE, endsAt = Instant.now().plus(Duration.ofDays(30)))
+
+        assertThat(reasons(service.available(SLUG, owner.id!!, live)))
+            .containsExactly(open.id to null, late.id to "EVENT_AFTER_TERM")
+
+        // Picked anyway — a stale list, or a client that ignored the reason —
+        // and the whole request is refused, as every other refusal here is.
+        val refused = refusal { service.attach(SLUG, owner.id!!, live, listOf(open.id, late.id)) }
+
+        assertThat(refused.statusCode).isEqualTo(HttpStatus.CONFLICT)
+        assertThat((refused as? CodedApiException)?.code).isEqualTo(ApiErrorCode.SPONSOR_EVENT_AFTER_TERM)
+        assertThat(rows(live)).isEmpty()
+
+        // The one that starts inside the term joins on its own.
+        assertThat(service.attach(SLUG, owner.id!!, live, listOf(open.id)).events.map { it.tournamentId })
+            .containsExactly(open.id)
+    }
+
+    @Test
+    fun `a campaign with no term takes an event whenever it starts`() {
+        // Only a package with a period has a term. Without one the campaign
+        // closes when its events do, so how far out they are is the brand's
+        // business — and a draft has no term at all until it launches.
+        val late = event("late", startsIn = Duration.ofDays(400))
+        val draft = campaign()
+        val live = campaign(status = SponsorCampaignStatus.LIVE)
+
+        assertThat(reasons(service.available(SLUG, owner.id!!, draft))).containsExactly(late.id to null)
+        assertThat(reasons(service.available(SLUG, owner.id!!, live))).containsExactly(late.id to null)
+        assertThat(service.attach(SLUG, owner.id!!, live, listOf(late.id)).events.map { it.tournamentId })
+            .containsExactly(late.id)
+    }
+
+    @Test
     fun `one event that is not on offer refuses the whole request, and none of the others join`() {
         val open = event("open")
         val held = event("held")

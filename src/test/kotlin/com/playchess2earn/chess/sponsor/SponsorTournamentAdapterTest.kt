@@ -10,6 +10,8 @@ import com.playchess2earn.chess.tournament.TournamentQueryService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import java.math.BigDecimal
@@ -36,6 +38,13 @@ class SponsorTournamentAdapterTest {
     private lateinit var missions: FakeSponsorMissionRepository
     private lateinit var gates: SponsorGates
 
+    /**
+     * When the event being created begins. Inside the term of every campaign
+     * these tests launch, so only the tests about the term itself have to say
+     * anything about it (EG-627).
+     */
+    private val insideTerm: Instant = Instant.parse("2026-10-16T12:00:00Z")
+
     private val owner = testUser(1, "m.lindqvist")
     private val finance = testUser(2, "k.moller")
     private val analyst = testUser(3, "j.berg")
@@ -57,6 +66,10 @@ class SponsorTournamentAdapterTest {
         members.save(SponsorMember(sponsor = brand, user = owner, role = SponsorRole.OWNER))
         members.save(SponsorMember(sponsor = brand, user = finance, role = SponsorRole.FINANCE, isBilling = true))
         members.save(SponsorMember(sponsor = brand, user = analyst, role = SponsorRole.ANALYST))
+
+        // Unless a test is about the term, the campaign's days cover the event
+        // being created (EG-627); the real service answers this from the row.
+        given(campaigns.termCoversEventStarting(anyLong(), anyLong(), nn(any()))).willReturn(true)
     }
 
     private fun adapter(
@@ -77,7 +90,7 @@ class SponsorTournamentAdapterTest {
 
     @Test
     fun aSpenderOfAVerifiedBrandGetsTheKitAndTheBillingMember() {
-        val result = adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false)
+        val result = adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
 
         assertThat(result).isInstanceOf(SponsorFundingResult.Funded::class.java)
 
@@ -99,7 +112,7 @@ class SponsorTournamentAdapterTest {
     @Test
     fun moneyIsAllowedOnlyWhenBothSwitchesAreOn() {
         fun moneyAllowed(sponsorEnforce: Boolean, moneyEnforce: Boolean): Boolean {
-            val result = adapter(sponsorEnforce, moneyEnforce).resolveFunding(brand.id!!, null, owner.id!!, youth = false)
+            val result = adapter(sponsorEnforce, moneyEnforce).resolveFunding(brand.id!!, null, owner.id!!, youth = false, eventStartsAt = insideTerm)
 
             return (result as SponsorFundingResult.Funded).funding.moneyAllowed
         }
@@ -111,7 +124,7 @@ class SponsorTournamentAdapterTest {
 
     @Test
     fun anUnknownBrandIsNotAllowed() {
-        assertThat(adapter().resolveFunding(sponsorId = 999L, campaignId = null, actorUserId = owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(sponsorId = 999L, campaignId = null, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
     }
 
@@ -122,19 +135,19 @@ class SponsorTournamentAdapterTest {
         val draft = sponsors.save(Sponsor(slug = "draftco", name = "DRAFTCO", status = SponsorStatus.DRAFT))
         members.save(SponsorMember(sponsor = draft, user = owner, role = SponsorRole.OWNER, isBilling = true))
 
-        assertThat(adapter().resolveFunding(draft.id!!, null, owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(draft.id!!, null, owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
     }
 
     @Test
     fun aStrangerIsNotAllowed() {
-        assertThat(adapter().resolveFunding(brand.id!!, null, actorUserId = 404L, youth = false))
+        assertThat(adapter().resolveFunding(brand.id!!, null, actorUserId = 404L, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
     }
 
     @Test
     fun aMemberWhoCannotSpendIsNotAllowed() {
-        assertThat(adapter().resolveFunding(brand.id!!, null, analyst.id!!, youth = false))
+        assertThat(adapter().resolveFunding(brand.id!!, null, analyst.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
     }
 
@@ -143,7 +156,7 @@ class SponsorTournamentAdapterTest {
         val unbilled = sponsors.save(Sponsor(slug = "acme", name = "ACME", status = SponsorStatus.VERIFIED))
         members.save(SponsorMember(sponsor = unbilled, user = owner, role = SponsorRole.OWNER))
 
-        assertThat(adapter().resolveFunding(unbilled.id!!, null, owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(unbilled.id!!, null, owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NO_BILLING_MEMBER))
     }
 
@@ -154,7 +167,7 @@ class SponsorTournamentAdapterTest {
         // fund from", and the request is refused rather than funded outside it.
         given(campaigns.remainingBudget(brand.id!!, 7L)).willReturn(null)
 
-        assertThat(adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE))
     }
 
@@ -162,7 +175,7 @@ class SponsorTournamentAdapterTest {
     fun aLiveCampaignRidesOnTheFundingWithWhatItHasLeft() {
         given(campaigns.remainingBudget(brand.id!!, 7L)).willReturn(BigDecimal("1200"))
 
-        val result = adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false)
+        val result = adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
         val funding = (result as SponsorFundingResult.Funded).funding
 
         assertThat(funding.campaignId).isEqualTo(7L)
@@ -178,12 +191,12 @@ class SponsorTournamentAdapterTest {
         // or they for it, in one order and never on each other (EG-605).
         given(campaigns.remainingBudget(brand.id!!, 7L)).willReturn(BigDecimal("1200"))
 
-        adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false)
+        adapter().resolveFunding(brand.id!!, campaignId = 7L, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
 
         assertThat(sponsors.locked).containsExactly(brand.id)
 
         sponsors.locked.clear()
-        adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false)
+        adapter().resolveFunding(brand.id!!, campaignId = null, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm)
 
         assertThat(sponsors.locked).isEmpty()
     }
@@ -207,14 +220,85 @@ class SponsorTournamentAdapterTest {
 
         clock.advance(Duration.ofDays(30).minusSeconds(1))
 
-        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!, youth = false))
+        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isInstanceOf(SponsorFundingResult.Funded::class.java)
 
         clock.advance(Duration.ofSeconds(1))
 
-        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!, youth = false))
+        assertThat(adapter.resolveFunding(brand.id!!, campaignId = id, actorUserId = owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE))
         assertThat(adapter.attachToCampaign(id, "t1", BigDecimal("100"))).isFalse()
+    }
+
+    @Test
+    fun anEventStartingAfterTheCampaignsTermIsRefusedForThatAndNotForTheTerm() {
+        // A Series campaign is thirty days, and it stays open until every
+        // event it holds has settled. An event attached on day one that starts
+        // in three months would hold the fee and the mission money for three
+        // months, and the thirty days the brand bought would not be thirty
+        // days (EG-627). The campaign is live, so the refusal is about the
+        // event's own date, not about the campaign.
+        val clock = MutableClock(insideTerm)
+        val service = campaignService(clock)
+        val draft =
+            service.create(
+                "nordwing",
+                owner.id!!,
+                SponsorCampaignCreateDto(name = "Autumn series", prizeBoostBudget = BigDecimal("3000"), packageId = "series"),
+            )
+        val id = service.launch("nordwing", owner.id!!, draft.id).id
+        val adapter =
+            SponsorTournamentAdapter(sponsors, members, SponsorProperties(enforce = true), MoneyProperties(enforce = true), service, gates)
+
+        assertThat(
+            adapter.resolveFunding(
+                brand.id!!,
+                campaignId = id,
+                actorUserId = owner.id!!,
+                youth = false,
+                eventStartsAt = clock.instant().plus(Duration.ofDays(90)),
+            ),
+        ).isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.EVENT_AFTER_CAMPAIGN_TERM))
+
+        // The last hour of the term still takes an event, and one starting
+        // inside it is funded as it always was.
+        assertThat(
+            adapter.resolveFunding(
+                brand.id!!,
+                campaignId = id,
+                actorUserId = owner.id!!,
+                youth = false,
+                eventStartsAt = clock.instant().plus(Duration.ofDays(30)).minus(Duration.ofHours(1)),
+            ),
+        ).isInstanceOf(SponsorFundingResult.Funded::class.java)
+    }
+
+    @Test
+    fun aCampaignWithNoTermTakesAnEventWheneverItStarts() {
+        // Only a package with a period has a term. Without one the campaign
+        // closes when its events do, so a distant event is the brand's
+        // business and nobody else's.
+        val clock = MutableClock(insideTerm)
+        val service = campaignService(clock)
+        val draft =
+            service.create(
+                "nordwing",
+                owner.id!!,
+                SponsorCampaignCreateDto(name = "Open ended", prizeBoostBudget = BigDecimal("3000")),
+            )
+        val id = service.launch("nordwing", owner.id!!, draft.id).id
+        val adapter =
+            SponsorTournamentAdapter(sponsors, members, SponsorProperties(enforce = true), MoneyProperties(enforce = true), service, gates)
+
+        assertThat(
+            adapter.resolveFunding(
+                brand.id!!,
+                campaignId = id,
+                actorUserId = owner.id!!,
+                youth = false,
+                eventStartsAt = clock.instant().plus(Duration.ofDays(400)),
+            ),
+        ).isInstanceOf(SponsorFundingResult.Funded::class.java)
     }
 
     @Test
@@ -222,9 +306,9 @@ class SponsorTournamentAdapterTest {
         // Verified by hand, so it may spend — and still not on juniors (EG-602).
         val betting = restrictedBrand()
 
-        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isInstanceOf(SponsorFundingResult.Funded::class.java)
-        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = true))
+        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.YOUTH_CATEGORY))
     }
 
@@ -234,9 +318,9 @@ class SponsorTournamentAdapterTest {
         // nothing about a brand to somebody who cannot spend for it.
         val betting = restrictedBrand()
 
-        assertThat(adapter().resolveFunding(betting.id!!, null, actorUserId = 404L, youth = true))
+        assertThat(adapter().resolveFunding(betting.id!!, null, actorUserId = 404L, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
-        assertThat(adapter().resolveFunding(betting.id!!, null, analyst.id!!, youth = true))
+        assertThat(adapter().resolveFunding(betting.id!!, null, analyst.id!!, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NOT_ALLOWED))
     }
 
@@ -244,13 +328,13 @@ class SponsorTournamentAdapterTest {
     fun aBrandWithNobodyToBillIsToldThatBeforeItsCategory() {
         val betting = restrictedBrand(billed = false)
 
-        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = true))
+        assertThat(adapter().resolveFunding(betting.id!!, null, owner.id!!, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.NO_BILLING_MEMBER))
     }
 
     @Test
     fun aYouthEventOfABrandCarriedForAllAgesIsFunded() {
-        assertThat(adapter().resolveFunding(brand.id!!, null, owner.id!!, youth = true))
+        assertThat(adapter().resolveFunding(brand.id!!, null, owner.id!!, youth = true, eventStartsAt = insideTerm))
             .isInstanceOf(SponsorFundingResult.Funded::class.java)
     }
 
@@ -260,9 +344,9 @@ class SponsorTournamentAdapterTest {
 
         given(campaigns.remainingBudget(brand.id!!, campaign.id!!)).willReturn(BigDecimal("1200"))
 
-        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = false))
+        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = false, eventStartsAt = insideTerm))
             .isInstanceOf(SponsorFundingResult.Funded::class.java)
-        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = true))
+        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.YOUTH_MONEY_MISSION))
     }
 
@@ -274,9 +358,12 @@ class SponsorTournamentAdapterTest {
 
         given(campaigns.remainingBudget(brand.id!!, campaign.id!!)).willReturn(null)
 
-        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = true))
+        assertThat(adapter().resolveFunding(brand.id!!, campaign.id, owner.id!!, youth = true, eventStartsAt = insideTerm))
             .isEqualTo(SponsorFundingResult.Refused(SponsorFundingRefusal.CAMPAIGN_NOT_LIVE))
     }
+
+    /** A matcher where the parameter is not nullable, as the other suites spell it. */
+    private fun <T> nn(value: T?): T = value as T
 
     /** A verified brand whose category a human had to clear, with the owner as its spender. */
     private fun restrictedBrand(billed: Boolean = true): Sponsor {
