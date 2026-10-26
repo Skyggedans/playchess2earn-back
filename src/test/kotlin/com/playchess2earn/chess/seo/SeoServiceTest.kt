@@ -15,6 +15,48 @@ class SeoServiceTest {
     private val origin = "https://playchess2earn.com"
     private val service = SeoService(userProvider, gameProvider, sponsorProvider, origin)
 
+    // ---- the public lists ------------------------------------------------
+
+    @Test
+    fun `the watch and tournament lists are indexable, with the head the app already serves`() {
+        // Both are public to a signed-out visitor and both fell through to
+        // the catch-all, which answers with the site name, a generic blurb
+        // and `noindex` — the two pages a search for "watch chess for money"
+        // should land on, hidden (EG-325).
+        val watch = service.renderHead("/watch")
+        val tournaments = service.renderHead("/tournaments")
+
+        assertThat(watch).contains("<title>Watch live chess games")
+        assertThat(watch).contains("https://playchess2earn.com/watch")
+        assertThat(watch).doesNotContain("noindex")
+        assertThat(service.renderBody("/watch")).contains("Watch live chess")
+
+        assertThat(tournaments).contains("<title>Chess tournaments for money")
+        assertThat(tournaments).contains("https://playchess2earn.com/tournaments")
+        assertThat(tournaments).doesNotContain("noindex")
+        assertThat(service.renderBody("/tournaments")).contains("Chess tournaments")
+    }
+
+    @Test
+    fun `the puzzle hub is noindex by decision, and says what it is`() {
+        // A signed-out visitor is redirected to /signin, so there is nothing
+        // for a crawler to read: `noindex` is the right answer, and it is now
+        // this branch's answer rather than the catch-all's accident. The head
+        // still names the page, because a link to it is shared in chats.
+        val head = service.renderHead("/puzzles")
+
+        assertThat(head).contains("<title>Chess puzzles")
+        assertThat(head).contains("noindex")
+        assertThat(service.renderBody("/puzzles")).isEmpty()
+    }
+
+    @Test
+    fun `neither list is mistaken for a game id`() {
+        assertThat(service.renderHead("/watch")).doesNotContain("Live chess game")
+        assertThat(service.renderHead("/tournaments")).doesNotContain("Live chess game")
+        assertThat(service.renderHead("/puzzles")).doesNotContain("Live chess game")
+    }
+
     // ---- sponsors --------------------------------------------------------
 
     @Test
@@ -370,7 +412,11 @@ class SeoServiceTest {
             val head = service.renderHead(path)
 
             assertThat(head).describedAs(path).doesNotContain("Game not found")
-            assertThat(head).describedAs(path).doesNotContain("chess game")
+            // The game head's own wording, rather than the substring "chess
+            // game": /watch's title legitimately reads "Watch live chess
+            // games" (EG-325).
+            assertThat(head).describedAs(path).doesNotContain("Live chess game ")
+            assertThat(head).describedAs(path).doesNotContain("chess game —")
         }
     }
 }

@@ -33,6 +33,9 @@ class SeoService(
             is SeoRoute.Home -> buildHead(homeMeta())
             is SeoRoute.Welcome -> buildHead(welcomeMeta())
             is SeoRoute.Players -> buildHead(playersMeta())
+            is SeoRoute.Watch -> buildHead(watchMeta())
+            is SeoRoute.Tournaments -> buildHead(tournamentsMeta())
+            is SeoRoute.Puzzles -> buildHead(puzzlesMeta())
             is SeoRoute.Profile -> profileHead(route.nickname, route.path)
             is SeoRoute.Game -> gameHead(route.id, route.path)
             is SeoRoute.Sponsors -> buildHead(sponsorsMeta())
@@ -45,6 +48,10 @@ class SeoService(
             is SeoRoute.Home -> homeBody()
             is SeoRoute.Welcome -> welcomeBody()
             is SeoRoute.Players -> playersBody()
+            is SeoRoute.Watch -> watchBody()
+            is SeoRoute.Tournaments -> tournamentsBody()
+            // Nothing a crawler may read: the hub itself is behind sign-in.
+            is SeoRoute.Puzzles -> ""
             is SeoRoute.Profile -> profileBody(route.nickname)
             is SeoRoute.Game -> gameBody(route.id)
             is SeoRoute.Sponsors -> sponsorsBody()
@@ -66,6 +73,19 @@ class SeoService(
         if (path == "/welcome") return SeoRoute.Welcome
 
         if (path == "/players") return SeoRoute.Players
+
+        // Public to a signed-out visitor, and the two pages a search for
+        // watching or playing chess for money should land on. Without these
+        // they fell to the catch-all and were served `noindex` (EG-325).
+        if (path == "/watch") return SeoRoute.Watch
+
+        if (path == "/tournaments") return SeoRoute.Tournaments
+
+        // The opposite case, and deliberate: the hub is one player's rating,
+        // streak and earnings, so `_requiresAuth` bounces a signed-out
+        // visitor to /signin. It gets `noindex` by this branch rather than by
+        // falling through, and the app's own resolver no longer advertises it.
+        if (path == "/puzzles") return SeoRoute.Puzzles
 
         if (path == "/sponsors") return SeoRoute.Sponsors
 
@@ -330,6 +350,42 @@ class SeoService(
             path = "/players",
         )
 
+    /** Mirrors `resolveSeoMeta`'s `/watch` branch in the Flutter repo. */
+    private fun watchMeta() =
+        HeadMeta(
+            title = "Watch live chess games — $SITE_NAME",
+            description =
+                "Spectate live money games on $SITE_NAME board-first: real-stakes " +
+                    "matches, ratings, clocks and prize pools, updated move by move.",
+            path = "/watch",
+        )
+
+    /** Mirrors `resolveSeoMeta`'s `/tournaments` branch in the Flutter repo. */
+    private fun tournamentsMeta() =
+        HeadMeta(
+            title = "Chess tournaments for money — $SITE_NAME",
+            description =
+                "Arena tournaments on $SITE_NAME: continuous pairing, live standings " +
+                    "and real prize pools. Join a scheduled event or run your own with " +
+                    "a guaranteed prize fund.",
+            path = "/tournaments",
+        )
+
+    /**
+     * Named, so a link shared in a chat is not a bare site name, and
+     * `noindex` on purpose: the page redirects a signed-out visitor to
+     * /signin, so there is nothing to index (EG-325).
+     */
+    private fun puzzlesMeta() =
+        HeadMeta(
+            title = "Chess puzzles — $SITE_NAME",
+            description =
+                "Solve tactics for real stakes on $SITE_NAME. Sign in to play the " +
+                    "daily puzzle, duels, races and puzzle tournaments.",
+            path = "/puzzles",
+            index = false,
+        )
+
     private fun genericMeta(path: String) =
         HeadMeta(
             title = SITE_NAME,
@@ -433,6 +489,21 @@ class SeoService(
         seoContent(
             "<h1>Players &amp; leaderboard</h1>" +
                 "<p>Top-rated $SITE_NAME players by variant and speed.</p>",
+        )
+
+    private fun watchBody() =
+        seoContent(
+            "<h1>Watch live chess games</h1>" +
+                "<p>Live money games on $SITE_NAME, board first: the stake, both " +
+                "ratings, the clocks and the prize pool, move by move.</p>",
+        )
+
+    private fun tournamentsBody() =
+        seoContent(
+            "<h1>Chess tournaments for money</h1>" +
+                "<p>Arena tournaments on $SITE_NAME: continuous pairing, live " +
+                "standings and real prize pools — join a scheduled event or run " +
+                "your own with a guaranteed prize fund.</p>",
         )
 
     // --- builders / helpers ---
@@ -575,6 +646,12 @@ class SeoService(
         data object Welcome : SeoRoute
 
         data object Players : SeoRoute
+
+        data object Watch : SeoRoute
+
+        data object Tournaments : SeoRoute
+
+        data object Puzzles : SeoRoute
 
         data object Sponsors : SeoRoute
 

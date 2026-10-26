@@ -114,6 +114,21 @@ class SeoSitemapServiceTest {
     }
 
     @Test
+    fun `the watch and tournament lists are in the static sitemap`() {
+        // Both are public and now indexable, so a crawler is told they exist
+        // rather than left to find them from a link (EG-325).
+        assertThat(service.staticSitemap()).contains("$origin/watch")
+        assertThat(service.staticSitemap()).contains("$origin/tournaments")
+    }
+
+    @Test
+    fun `the puzzle hub is not in the static sitemap`() {
+        // It bounces a signed-out visitor to /signin; listing it would send a
+        // crawler to a redirect.
+        assertThat(service.staticSitemap()).doesNotContain("$origin/puzzles")
+    }
+
+    @Test
     fun `a brand's private area is disallowed to crawlers`() {
         assertThat(service.robots()).contains("Disallow: /brand")
     }
