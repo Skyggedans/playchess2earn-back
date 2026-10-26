@@ -1,0 +1,42 @@
+# Where a firing rule goes (EG-465): one Telegram channel, the one the owner
+# already reads.
+#
+# **Rendered at container start, not read as it stands.** The `${...}` below is
+# substituted by `docker-compose.monitoring.yml`'s entrypoint, which also
+# writes the bot token to the file `bot_token_file` names. Neither the token
+# nor the chat id is in this repository — both come from the environment, as
+# GRAFANA_ADMIN_PASSWORD does:
+#
+#   ALERTMANAGER_TELEGRAM_BOT_TOKEN=123456:AA...    # from @BotFather
+#   ALERTMANAGER_TELEGRAM_CHAT_ID=-1001234567890    # the chat the bot is in
+#
+# Alertmanager refuses an unsubstituted config, so a missing variable fails the
+# container rather than silently sending nowhere.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: telegram
+  # Grouped by what fired and how badly, so two replicas desyncing in the same
+  # minute are one message. Repeated every six hours while it keeps firing:
+  # often enough not to be forgotten, seldom enough to stay readable.
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 6h
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /tmp/telegram-token
+        chat_id: ${ALERTMANAGER_TELEGRAM_CHAT_ID}
+        parse_mode: HTML
+        # Resolved messages too: a desync that stopped is as worth knowing as
+        # one that started, and without them the channel only ever grows.
+        send_resolved: true
+        message: |-
+          {{ range .Alerts -}}
+          <b>{{ .Labels.alertname }}</b> · {{ .Labels.severity }} · {{ .Status }}
+          {{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          {{ end -}}

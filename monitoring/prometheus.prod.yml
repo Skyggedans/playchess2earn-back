@@ -9,6 +9,14 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# Where a firing rule goes (EG-465). Without this block the rules only ever
+# showed on /alerts and on a Grafana panel, which is to say nowhere at three in
+# the morning.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: pc2e
     metrics_path: /actuator/prometheus

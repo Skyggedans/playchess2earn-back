@@ -8,6 +8,7 @@
 # Both services bind to 127.0.0.1 only — nothing is exposed publicly. View Grafana
 # from your machine over an SSH tunnel:
 #   ssh -L 3000:localhost:3000 <prod-host>      # then open http://localhost:3000
+# (and 9093 for the Alertmanager's own UI, where a channel can be silenced).
 # (tunnel 9090 too if you want the raw Prometheus UI). To expose Grafana on a public
 # subdomain instead, drop the 127.0.0.1 prefix and route grafana.<domain> to :3000
 # through nginx/Traefik with TLS.
@@ -20,6 +21,30 @@ services:
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
+    restart: always
+
+  # The channel a firing rule reaches (EG-465). The committed
+  # monitoring/alertmanager.yml carries no secrets: the token is written to a
+  # file and the chat id substituted here, at start, from the environment.
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    environment:
+      - ALERTMANAGER_TELEGRAM_BOT_TOKEN=${ALERTMANAGER_TELEGRAM_BOT_TOKEN:?set ALERTMANAGER_TELEGRAM_BOT_TOKEN}
+      - ALERTMANAGER_TELEGRAM_CHAT_ID=${ALERTMANAGER_TELEGRAM_CHAT_ID:?set ALERTMANAGER_TELEGRAM_CHAT_ID}
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.src.yml:ro
+      - alertmanager_data:/alertmanager
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        printf '%s' "$$ALERTMANAGER_TELEGRAM_BOT_TOKEN" > /tmp/telegram-token
+        sed "s|\$${ALERTMANAGER_TELEGRAM_CHAT_ID}|$$ALERTMANAGER_TELEGRAM_CHAT_ID|" \
+          /etc/alertmanager/alertmanager.src.yml > /tmp/alertmanager.yml
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
     restart: always
 
   grafana:
@@ -42,3 +67,4 @@ services:
 volumes:
   prometheus_data:
   grafana_data:
+  alertmanager_data:

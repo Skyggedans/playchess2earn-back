@@ -1,9 +1,10 @@
 # Prometheus alerting rules, loaded by both scrape configs (`rule_files`).
 #
-# There is no Alertmanager in the stack yet: a firing rule shows on
-# Prometheus's /alerts page and on the Grafana dashboard's "Board desyncs"
-# panel, which is where the on-call looks today. Routing to a channel is the
-# next step, not a precondition for having the rule.
+# A firing rule reaches the Telegram channel through the Alertmanager in
+# docker-compose.monitoring.yml (EG-465), and shows on Prometheus's /alerts
+# page and on the Grafana dashboard. Every rule therefore carries a summary
+# that reads as a sentence and a description that says where to look: those
+# two are the whole message a phone gets.
 groups:
   - name: pc2e-game
     rules:
@@ -44,6 +45,27 @@ groups:
             "lost on time … a frozen client?" in the pc2e log names it; then
             GET /game/{id} and, for the same player, the desync reports at
             GET /admin/client-errors?kind=REALTIME.
+
+  - name: pc2e-cluster
+    rules:
+      # A replica that stopped answering the scrape: crashed, OOM-killed, or
+      # restarted and not yet back. Nothing else in this file can say it — a
+      # dead target reports no metrics, so every other rule simply goes quiet
+      # about that instance, which reads exactly like "nothing is wrong".
+      # A minute, so a deploy's own rolling restart does not page anybody.
+      - alert: ReplicaDown
+        expr: up{job="pc2e"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A pc2e replica has not answered the scrape for a minute ({{ $labels.instance }})"
+          description: >-
+            {{ $labels.instance }} is not being scraped. If this is not a
+            deploy: `docker compose ps` for its state and
+            `docker logs --tail 200 <replica>` for why it went — exit 143 is
+            memory (earlyoom or the OOM killer), and the stack stays up on the
+            other replica meanwhile, with the clients' sockets moving to it.
 
   - name: pc2e-realtime
     rules:
