@@ -172,7 +172,7 @@ class PuzzleService(
         val rating = ratingService.ratingOf(userId)
 
         val seated =
-            queueService.withOpenTable(dto.mode, dto.stake, rating, properties.ratingBand) { open ->
+            queueService.withOpenTable(dto.mode, dto.stake, rating, properties.ratingBand, dto.tableId) { open ->
                 val joinable =
                     open
                         ?.sessionId
@@ -183,6 +183,14 @@ class PuzzleService(
                         ?.takeIf { playerRepository.findBySessionIdAndUserId(it.id, userId) == null }
 
                 if (joinable == null) {
+                    // A tap on a live card is binding. Opening a fresh table
+                    // here would escrow the player alone at a table nobody
+                    // else is sitting at, believing they had joined somebody;
+                    // the refusal sends the client back to re-read the strip.
+                    if (dto.tableId != null) {
+                        throw ApiException(HttpStatus.CONFLICT, "That table is no longer open")
+                    }
+
                     val opened = openTable(user, userId, dto, terms)
 
                     PuzzleSeatOutcome(value = opened.first, openedSessionId = opened.second.id)

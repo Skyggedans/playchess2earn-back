@@ -45,12 +45,17 @@ class PuzzleQueueService(
      * and returning null leaves the queue untouched. Doing the pairing decision
      * and the enqueue in one locked step is what stops the same seat being sold
      * twice.
+     *
+     * [preferred] asks for one particular table — the card the player tapped —
+     * and narrows the choice to it rather than widening from it: either that
+     * table is still queued and in band, or nothing is offered at all.
      */
     fun <T> withOpenTable(
         mode: PuzzleMode,
         stake: BigDecimal,
         rating: Int,
         band: Int,
+        preferred: String? = null,
         seat: (PuzzleOpenSeat?) -> PuzzleSeatOutcome<T>,
     ): T? {
         val key = queueKey(mode, stake)
@@ -61,7 +66,7 @@ class PuzzleQueueService(
         }
 
         return try {
-            val outcome = seat(nearest(key, rating, band))
+            val outcome = seat(nearest(key, rating, band, preferred))
 
             outcome.claimedSessionId?.let { redisTemplate.opsForZSet().remove(key, it) }
 
@@ -99,19 +104,28 @@ class PuzzleQueueService(
     ): List<PuzzleOpenSeat> = all(queueKey(mode, stake)).sortedBy { abs(it.rating - rating) }
 
     /**
-     * The nearest-rated open table inside the band.
+     * The nearest-rated open table inside the band, or [preferred] itself.
      *
      * Widening outward from the seeker's own rating rather than taking the head
      * of the queue is what makes a duel a fair pairing instead of a lottery.
+     * A [preferred] table skips the widening and keeps only the band: the player
+     * read that card and is owed that table or a refusal, not a substitute.
      */
     private fun nearest(
         key: String,
         rating: Int,
         band: Int,
+        preferred: String? = null,
     ): PuzzleOpenSeat? =
         all(key)
             .filter { abs(it.rating - rating) <= band }
-            .minByOrNull { abs(it.rating - rating) }
+            .let { inBand ->
+                if (preferred == null) {
+                    inBand.minByOrNull { abs(it.rating - rating) }
+                } else {
+                    inBand.firstOrNull { it.sessionId == preferred }
+                }
+            }
 
     private fun all(key: String): List<PuzzleOpenSeat> =
         redisTemplate

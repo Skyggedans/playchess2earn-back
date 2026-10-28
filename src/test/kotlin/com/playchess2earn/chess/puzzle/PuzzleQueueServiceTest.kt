@@ -79,6 +79,60 @@ class PuzzleQueueServiceTest {
     }
 
     @Test
+    fun theTableTheCallerAskedForIsOfferedEvenWhenAnotherIsNearer() {
+        // Join on a live card means that card's table. The strip can show two
+        // tables at one stake, and the nearest-rated rule would seat the player
+        // at the other one — somewhere they never tapped.
+        stubQueue("nearer" to 1520.0, "tapped" to 1650.0)
+
+        val offered =
+            service.withOpenTable(
+                PuzzleMode.DUEL,
+                stake,
+                rating = 1500,
+                band = 500,
+                preferred = "tapped",
+            ) { open -> PuzzleSeatOutcome(value = open?.sessionId) }
+
+        assertThat(offered).isEqualTo("tapped")
+    }
+
+    @Test
+    fun theTableTheCallerAskedForIsNotOfferedFromOutsideTheBand() {
+        // The band is the pairing's fairness rule and a tap cannot waive it.
+        stubQueue("tapped" to 2400.0)
+
+        val offered =
+            service.withOpenTable(
+                PuzzleMode.DUEL,
+                stake,
+                rating = 1200,
+                band = 200,
+                preferred = "tapped",
+            ) { open -> PuzzleSeatOutcome(value = open?.sessionId) }
+
+        assertThat(offered).isNull()
+    }
+
+    @Test
+    fun theTableTheCallerAskedForHavingLeftTheQueueOffersNothingElse() {
+        // Falling back to whatever is still open is the bug: the caller is told
+        // nothing was found and re-reads the strip instead of being escrowed at
+        // a table they never chose.
+        stubQueue("someone-else" to 1500.0)
+
+        val offered =
+            service.withOpenTable(
+                PuzzleMode.DUEL,
+                stake,
+                rating = 1500,
+                band = 500,
+                preferred = "gone",
+            ) { open -> PuzzleSeatOutcome(value = open?.sessionId) }
+
+        assertThat(offered).isNull()
+    }
+    @Test
     fun aFilledTableLeavesTheQueue() {
         stubQueue("s1" to 1500.0)
 

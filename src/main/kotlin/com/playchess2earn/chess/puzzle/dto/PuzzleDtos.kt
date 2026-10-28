@@ -104,6 +104,14 @@ data class PuzzleSessionCreateDto(
     val mode: PuzzleMode,
     @field:DecimalMin("0.0")
     val stake: BigDecimal,
+    /**
+     * The open table this request is for, from the card the player tapped.
+     *
+     * Absent on a plain Play, which asks only for the best pairing at the
+     * stake. Present, it is binding rather than a hint: a table that has gone
+     * is refused, never swapped for another one.
+     */
+    val tableId: String? = null,
 )
 
 /**
