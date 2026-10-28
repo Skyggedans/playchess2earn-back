@@ -76,6 +76,7 @@ claude-session_*.txt
 /.claude/*
 !/.claude/skills/
 !/.claude/settings.json
+!/.claude/commands/
 
 # rust-skills is installed INTO the Rust engine so it is offered there and
 # nowhere else (scripts/setup-agent.sh does it). The install is a symlink into

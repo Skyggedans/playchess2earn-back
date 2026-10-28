@@ -37,7 +37,7 @@ Initialises the `scalachess-wrapper` submodule, runs `sbt publishM2` inside it, 
 ## Migrations
 
 - **The version number is taken at PUSH time, never when you write the file.** `out-of-order` and `validate-on-migrate` sit at their defaults (false / true), so a number reserved ahead of a lower one that lands later is a production boot failure, not a merge conflict. Reserved per-developer ranges are wrong here.
-- Write `V000__name.sql` while you work; after `git pull --ff-only`, rename it to the next free number and commit. Head is V143.
+- Write `V000__name.sql` while you work; after `git pull --ff-only`, rename it to the next free number and commit. Read the head from the directory, never from a document: `ls src/main/resources/db/migration/ | sort -t V -k2 -n | tail -1`.
 - **Never edit an applied migration — a typo in a comment counts.** `AppliedMigrationChecksumsTest` pins every checksum. A new migration appends one line to `src/test/resources/db/applied-migration-checksums.txt`: pin `N=0`, run the test, take the real checksum off the failure message.
 - The same migration bumps `(1..N)` in `FreshDatabaseMigrationTest` and `MigrateFromEmptyDatabaseRawTest`, and the counts in `docs/database-bootstrap.md`.
 - V56 is a Kotlin migration (`src/main/kotlin/db/migration/V56__Collusion_indexes.kt`), not SQL, and has no checksum line.
