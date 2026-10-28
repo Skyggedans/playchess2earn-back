@@ -76,6 +76,11 @@ claude-session_*.txt
 /.claude/*
 !/.claude/skills/
 !/.claude/settings.json
+
+# rust-skills is installed INTO the Rust engine so it is offered there and
+# nowhere else (scripts/setup-agent.sh does it). The install is a symlink into
+# the machine's own skills store, so it is per-machine like the rest of .claude.
+/analysis-engine/.claude/
 CLAUDE.local.md
 /.remember/
 /.superpowers/

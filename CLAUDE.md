@@ -24,6 +24,16 @@ Initialises the `scalachess-wrapper` submodule, runs `sbt publishM2` inside it, 
 - Repository tests extend `PostgresRepositoryTest` (singleton Testcontainers Postgres, Flyway off); migration tests use a raw container with `baselineVersion(n-1).target(n)`. Never H2 — it accepts queries Postgres rejects.
 - One heavy Gradle run at a time per machine: exit 143 in the middle of a suite is the OOM killer, not a test failure. `./gradlew --stop` fixes a `GradleWorkerMain` not-found error, but it stops every daemon for the user — with someone else building, kill your own by PID.
 
+## The agent harness
+
+- `bash scripts/setup-agent.sh` installs what an agent needs here, and `--check` reports it without installing. It is deliberately **not** part of `scripts/setup.sh`: it talks to npm, to the plugin marketplace and to the network, and a build must not.
+- **Skills**: JetBrains' Kotlin set (`Kotlin/kotlin-agent-skills` — JPA entity mapping plus eight tooling ones) and `find-skills`, installed globally through the `skills` CLI; the agent id is **`claude-code`**, and a plain `claude` is refused with "Invalid agents". `.claude/skills/kotlin-style` is committed instead of installed — it is the formatting contract the build has no linter for, and the `PostToolUse` hook in `.claude/settings.json` points the agent at it by path on every `.kt` edit.
+- **`rust-skills` is installed into `analysis-engine/` and nowhere else**, so it is offered on the Rust engine and never on the Kotlin side. The install is a symlink into the machine's own skills store, so `/analysis-engine/.claude/` is gitignored like the rest of `.claude`.
+- **Plugins** (all from `claude-plugins-official`): `superpowers` — the process skills the house workflow is built on, and the reason an agent here brainstorms before building and writes a failing test first; `remember`; `atlassian` for Jira and Confluence; `kotlin-lsp` and `rust-analyzer-lsp` for go-to-definition over 1500 Kotlin files and the Rust engine.
+- **MCP**: `.mcp.json` is committed, so a fresh clone sees `codegraph` and Claude Code asks once whether to trust it. `codegraph` is `npm i -g @colbymchenry/codegraph` and answers "what calls this" off a pre-built index instead of a grep sweep; the `.codegraph/` index is per-machine and building it is your decision (`codegraph init .`).
+- `ktlint` is optional and only ever printed, not installed: the skill says to run it on the file you touched and nothing else, because 642 of 1494 files are not clean and a wider run buries your change.
+- Not installed by the script and not shared: anything that authenticates per person (the Jira login, Telegram, Figma, Firebase), your model and effort settings, your permission allow-list, and `rtk`. `--extras` installs the public optional half and prints the one user-scope hook rtk needs rather than editing your settings for you.
+
 ## Migrations
 
 - **The version number is taken at PUSH time, never when you write the file.** `out-of-order` and `validate-on-migrate` sit at their defaults (false / true), so a number reserved ahead of a lower one that lands later is a production boot failure, not a merge conflict. Reserved per-developer ranges are wrong here.

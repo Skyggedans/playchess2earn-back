@@ -30,3 +30,9 @@ echo
 echo "Setup done. Next:"
 echo "  ./gradlew gameRulesTest   # seconds — the game-rules contract alone"
 echo "  ./gradlew test            # the real gate; needs Docker for Testcontainers"
+echo
+echo "Working with a coding agent here? The harness this repository is written"
+echo "for — skills, plugins, MCP servers — installs separately, because none of"
+echo "it belongs in a build:"
+echo "  bash scripts/setup-agent.sh          # install what is missing"
+echo "  bash scripts/setup-agent.sh --check  # report only"
