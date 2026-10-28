@@ -306,6 +306,46 @@ class NotificationService(
         )
     }
 
+    /**
+     * A boost pushed this player's own boosted game down the list (EG-372).
+     *
+     * The bid is what makes it worth an interruption: they paid for the place
+     * and the panel promised to say when it went. [LobbyGameOutbidEvent.byCommission]
+     * is part of the repeat key, so a second boost past the same game is a
+     * second notification rather than a repeat of the first.
+     */
+    @ApplicationModuleListener
+    fun onLobbyGameOutbid(event: LobbyGameOutbidEvent) {
+        val user = userRepository.findById(event.outbidUserId).orElse(null) ?: return
+        val lobbyGame = lobbyRepository.findById(event.lobbyGameId).orElse(null) ?: return
+        val booster = userRepository.findById(event.byUserId).orElse(null)
+
+        self.deliverLobbyGameOutbid(
+            user,
+            lobbyGame,
+            booster,
+            listOf(lobbyGame.id, event.byCommission.stripTrailingZeros().toPlainString()),
+        )
+    }
+
+    @Transactional
+    fun deliverLobbyGameOutbid(
+        user: User,
+        lobbyGame: LobbyGame,
+        booster: User?,
+        about: List<Any?>,
+    ) {
+        deliverInApp(
+            Notification(
+                type = NotificationType.LOBBY_GAME_OUTBID,
+                fromUser = booster,
+                toUser = user,
+                lobbyGame = lobbyGame,
+            ),
+            about,
+        )
+    }
+
     @ApplicationModuleListener
     fun onTournamentPrizeWon(event: TournamentPrizeWonEvent) {
         val user = userRepository.findById(event.userId).orElse(null) ?: return
@@ -1409,6 +1449,12 @@ class NotificationService(
                     "Turn it back on in Settings once it's fixed."
             }
 
+            // Says what to do about it, because that is the whole point of
+            // telling them: the place is bought back by topping up the bid.
+            NotificationType.LOBBY_GAME_OUTBID -> {
+                "Your game slipped" to "$from boosted past it — top up to take the place back."
+            }
+
             NotificationType.INVITE_TO_GAME -> {
                 "New challenge" to "$from invited you to play."
             }
@@ -1531,6 +1577,12 @@ class NotificationService(
             // subject line of an inbox they may share — is a privacy decision
             // nobody asked for. The bell and the push are the whole delivery.
             NotificationType.DIRECT_MESSAGE -> null
+
+            // Unreachable — the type has no category, and `deliverInApp` only
+            // composes an e-mail inside the `category != null` branch — and
+            // right even so: a place in a waiting list is worth a bell and a
+            // push, not a letter.
+            NotificationType.LOBBY_GAME_OUTBID -> null
 
             NotificationType.KYC_APPROVED -> {
                 NotificationEmail(

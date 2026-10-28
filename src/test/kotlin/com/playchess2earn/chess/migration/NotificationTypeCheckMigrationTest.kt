@@ -16,7 +16,7 @@ import java.sql.DriverManager
  * never widens again, so every new enum value needs a migration or its insert
  * fails and the notification is silently never delivered. That failure mode has
  * cost this project eleven previous migrations
- * (V13/V14/V15/V20/V21/V29/V50/V72/V74/V79/V81) and it is invisible to every other kind
+ * (V13/V14/V15/V20/V21/V29/V50/V72/V74/V79/V81/V139) and it is invisible to every other kind
  * of test: `ddl-auto` rebuilds the table without the constraint, so a
  * `@DataJpaTest` happily inserts a value production would reject.
  *
@@ -102,6 +102,13 @@ class NotificationTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the outbid notice is the one V144 is for`() {
+        migrate()
+
+        assertThat(insert(NotificationType.LOBBY_GAME_OUTBID.name).isSuccess).isTrue()
+    }
+
+    @Test
     fun `the two verification decisions are the ones V107 is for`() {
         migrate()
 
@@ -177,7 +184,7 @@ class NotificationTypeCheckMigrationTest {
 
     companion object {
         /** The newest migration that recreates `notifications_type_check`. */
-        private const val LATEST_WIDENING = "V139__fairplay_clawback_return.sql"
+        private const val LATEST_WIDENING = "V144__notifications_type_outbid.sql"
 
         private val postgres =
             PostgreSQLContainer("postgres:18-alpine")

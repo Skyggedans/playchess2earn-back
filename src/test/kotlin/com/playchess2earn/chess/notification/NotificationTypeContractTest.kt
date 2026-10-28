@@ -65,6 +65,7 @@ class NotificationTypeContractTest {
                 "SPONSORSHIP_SETTLED",
                 "DIRECT_MESSAGE",
                 "KYC_APPROVED",
+                "LOBBY_GAME_OUTBID",
                 "KYC_REJECTED",
             )
     }

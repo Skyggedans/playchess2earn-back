@@ -116,6 +116,11 @@ fun linkFor(notification: Notification): String {
         NotificationType.KYC_REJECTED,
         -> VERIFICATION_SETTINGS
 
+        // The lobby, not the board: what the reader wants is the Boost button
+        // on their own strip, and the game has not started — there is nothing
+        // on its board to look at.
+        NotificationType.LOBBY_GAME_OUTBID -> HOME
+
         NotificationType.FRIENDSHIP_REQUESTED,
         NotificationType.FRIENDSHIP_ACCEPTED,
         NotificationType.FRIENDSHIP_REMOVED,

@@ -30,6 +30,7 @@ import com.playchess2earn.chess.shared.event.KycDecidedEvent
 import com.playchess2earn.chess.shared.event.LobbyGameAcceptedEvent
 import com.playchess2earn.chess.shared.event.LobbyGameCanceledEvent
 import com.playchess2earn.chess.shared.event.LobbyGameInvitedEvent
+import com.playchess2earn.chess.shared.event.LobbyGameOutbidEvent
 import com.playchess2earn.chess.shared.event.ResponsibleBreakEndedEvent
 import com.playchess2earn.chess.shared.event.ResponsibleLimitRaiseAppliedEvent
 import com.playchess2earn.chess.shared.event.SponsorMemberInvitedEvent
@@ -239,6 +240,14 @@ class NotificationListenerRepeatTest {
                 case("a challenge accepted") { s, next -> s.onLobbyGameAccepted(LobbyGameAcceptedEvent(BOB.id!!, game(next))) },
                 case("a challenge declined") { s, next -> s.onLobbyGameCanceled(LobbyGameCanceledEvent(BOB.id!!, game(next))) },
                 case("a tournament board ready") { s, next -> s.onTournamentGameReady(TournamentGameReadyEvent(BOB.id!!, game(next))) },
+                // The next event of the kind is the same game outbid again, by
+                // a higher bid: that is a second slip, not a repeat of the
+                // first, which is why the bid is part of the key (EG-372).
+                case("a game outbid") { s, next ->
+                    s.onLobbyGameOutbid(
+                        LobbyGameOutbidEvent(BOB.id!!, "g1", ALICE.id!!, if (next) BigDecimal("20") else TEN),
+                    )
+                },
                 case("a tournament prize") { s, next ->
                     s.onTournamentPrizeWon(TournamentPrizeWonEvent(BOB.id!!, if (next) "t2" else "t1", "Cup", 1))
                 },

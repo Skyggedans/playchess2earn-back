@@ -125,6 +125,14 @@ val NotificationType.category: NotificationCategory?
             NotificationType.GAME_ACCEPTED,
             NotificationType.GAME_DECLINED,
             -> null
+
+            // Deliberately unmapped, for the same reason as the two above:
+            // this is the outcome of something the recipient paid for, under a
+            // sentence the boost panel printed before it took their money
+            // ("We'll tell you if you slip"). Filing it under a category would
+            // let an unrelated switch — game noise, social noise — take away a
+            // promise that was made unconditionally.
+            NotificationType.LOBBY_GAME_OUTBID -> null
         }
 
 /**

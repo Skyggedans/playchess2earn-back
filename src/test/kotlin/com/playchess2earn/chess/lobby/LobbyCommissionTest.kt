@@ -11,6 +11,7 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.event.LobbyGameOutbidEvent
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
@@ -63,7 +64,7 @@ class LobbyCommissionTest {
             lobbyRepository = lobbyRepository,
             lobbyMapper = lobbyMapper,
             moneyService = moneyService,
-            eventPublisher = mock(ApplicationEventPublisher::class.java),
+            eventPublisher = ApplicationEventPublisher { published.add(it) },
             objectMapper = mock(ObjectMapper::class.java),
             redisTemplate = redisTemplate,
             userService = mock(UserService::class.java),
@@ -76,6 +77,9 @@ class LobbyCommissionTest {
             antiCheat = AntiCheatProperties(),
             self = mock(LobbyService::class.java),
         )
+
+    /** Everything the service published, in order. */
+    private val published = mutableListOf<Any>()
 
     private val owner = User(id = 7L, email = "owner@example.com", nickname = "owner", roles = listOf(UserRole.USER))
     private val stranger = User(id = 8L, email = "other@example.com", nickname = "stranger", roles = listOf(UserRole.USER))
@@ -95,6 +99,25 @@ class LobbyCommissionTest {
         commission = commission,
         type = GameType.PUBLIC,
         creator = owner,
+    )
+
+    /** Somebody else's waiting game, holding a bid of its own. */
+    private fun otherGame(
+        id: String,
+        of: User,
+        commission: String,
+    ) = LobbyGame(
+        id = id,
+        bet = BigDecimal.TEN,
+        timeLimit = GameTimeLimit.LIMITED,
+        variant = GameVariant.CLASSIC,
+        recordable = false,
+        side = GameSideSelection.RANDOM,
+        status = LobbyGameStatus.WAIT,
+        creatorNickname = of.nickname,
+        commission = BigDecimal(commission),
+        type = GameType.PUBLIC,
+        creator = of,
     )
 
     private fun dtoFor(game: LobbyGame) =
@@ -179,6 +202,39 @@ class LobbyCommissionTest {
         assertThat(result.position).isEqualTo(2)
 
         verify(moneyService).reserve(nn(eq(owner)), nn(eq("g1")), nn(eq(BigDecimal("11"))))
+    }
+
+    @Test
+    fun `the games this boost jumped over are told they have been outbid`() {
+        // The boost panel promises it in writing: "another player can boost
+        // past you. We'll tell you if you slip, so you can decide whether to
+        // top up." Nothing used to.
+        val game = lobbyGame(commission = BigDecimal("4"))
+
+        givenBoostable(game)
+        given(lobbyRepository.findOutbidByBoost("g1", BigDecimal("4"), BigDecimal("15")))
+            .willReturn(listOf(otherGame("g2", stranger, "9")))
+
+        service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal("11")))
+
+        val outbid = published.filterIsInstance<LobbyGameOutbidEvent>().single()
+
+        assertThat(outbid.outbidUserId).isEqualTo(stranger.id)
+        assertThat(outbid.lobbyGameId).isEqualTo("g2")
+        assertThat(outbid.byUserId).isEqualTo(owner.id)
+        assertThat(outbid.byCommission).isEqualByComparingTo("15")
+    }
+
+    @Test
+    fun `a boost that overtook nobody tells nobody`() {
+        val game = lobbyGame(commission = BigDecimal("4"))
+
+        givenBoostable(game)
+        given(lobbyRepository.findOutbidByBoost(anyText(), anyAmount(), anyAmount())).willReturn(emptyList())
+
+        service.setGameCommission(owner, LobbyCommissionDto(id = "g1", commission = BigDecimal("11")))
+
+        assertThat(published.filterIsInstance<LobbyGameOutbidEvent>()).isEmpty()
     }
 
     @Test

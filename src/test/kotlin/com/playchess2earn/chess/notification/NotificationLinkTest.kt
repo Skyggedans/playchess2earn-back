@@ -67,6 +67,15 @@ class NotificationLinkTest {
     }
 
     @Test
+    fun `an outbid game opens the lobby, not its board`() {
+        // What the reader wants is the Boost button on their own strip. The
+        // game has not started — there is nothing on its board to look at —
+        // and it is board-shaped enough to be mis-filed with the group above.
+        assertThat(linkFor(notification(NotificationType.LOBBY_GAME_OUTBID, lobbyGame = game("g42"))))
+            .isEqualTo("/")
+    }
+
+    @Test
     fun `a filed auto-withdrawal opens that request, not the wallet at large`() {
         listOf(
             NotificationType.AUTO_WITHDRAWAL_FILED,

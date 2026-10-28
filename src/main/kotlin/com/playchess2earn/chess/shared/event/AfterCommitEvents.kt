@@ -130,6 +130,25 @@ data class LobbyGameReadyToStartEvent(
     val lobbyGameId: String,
 )
 
+/**
+ * Somebody's boost moved [lobbyGameId] down the waiting list, past a bid its
+ * own owner had paid for (EG-372).
+ *
+ * Raised by the lobby, which owns the ordering rule, rather than computed
+ * where it is delivered: who was overtaken is a question only `LobbyListOrder`
+ * can answer. One event per game that slipped.
+ *
+ * [byCommission] is the bid that did it — on the row, not the increment — and
+ * is part of what tells one slip from the next, so a second boost past the
+ * same game is a second notification rather than a repeat.
+ */
+data class LobbyGameOutbidEvent(
+    val outbidUserId: Long,
+    val lobbyGameId: String,
+    val byUserId: Long,
+    val byCommission: BigDecimal,
+)
+
 data class LobbyGameCanceledEvent(
     val canceledByUserId: Long,
     val lobbyGameId: String,

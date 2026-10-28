@@ -167,6 +167,17 @@ enum class NotificationType {
     KYC_APPROVED,
 
     /**
+     * Somebody's boost pushed your own boosted game down the waiting list
+     * (EG-372).
+     *
+     * The one notification the interface promises in writing before it is
+     * earned: the boost panel sells the bid with "another player can boost
+     * past you. We'll tell you if you slip, so you can decide whether to top
+     * up." Only ever sent to a player who had paid for the place they lost.
+     */
+    LOBBY_GAME_OUTBID,
+
+    /**
      * A document did not pass and needs taking again.
      *
      * The REASON is deliberately not in this notification, nor in the e-mail it

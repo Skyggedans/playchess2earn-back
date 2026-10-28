@@ -533,9 +533,11 @@ class LobbyService(
 
         moneyService.reserve(user, lobby.id, priorityDto.commission)
 
+        val raised = lobby.commission.add(priorityDto.commission)
+
         return lobby
             .copy(
-                commission = lobby.commission.add(priorityDto.commission),
+                commission = raised,
             ).let {
                 lobbyMapper.mapToDto(lobbyRepository.saveAndFlush(it))
             }.let {
@@ -544,6 +546,37 @@ class LobbyService(
                 )
             }.also {
                 updatePositionFromFilterAndSend(it)
+                tellTheOutbid(lobby.id, lobby.commission, raised, user)
+            }
+    }
+
+    /**
+     * Tells the players this boost pushed down that they have slipped
+     * (EG-372).
+     *
+     * The boost panel promises it where the money is asked for — "another
+     * player can boost past you. We'll tell you if you slip, so you can decide
+     * whether to top up" — and until now nothing did. Only the owners of games
+     * holding a bid of their own hear it: a game nobody boosted slips whenever
+     * anybody posts one, and that is not news.
+     *
+     * Published inside the transaction, as every other lobby event is, so a
+     * boost that does not commit tells nobody.
+     */
+    private fun tellTheOutbid(
+        boostedId: String,
+        from: BigDecimal,
+        to: BigDecimal,
+        booster: User,
+    ) {
+        lobbyRepository
+            .findOutbidByBoost(boostedId, from, to)
+            .forEach { outbid ->
+                val ownerId = outbid.creator.id ?: return@forEach
+
+                if (ownerId == booster.id) return@forEach
+
+                eventPublisher.publishEvent(LobbyGameOutbidEvent(ownerId, outbid.id, booster.id!!, to))
             }
     }
 

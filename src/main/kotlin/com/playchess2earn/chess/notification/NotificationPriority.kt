@@ -84,5 +84,10 @@ val NotificationType.priority: NotificationPriority
             // that time out.
             NotificationType.KYC_APPROVED,
             NotificationType.KYC_REJECTED,
+            // Not MONEY: nothing moved now — the player's own money moved when
+            // they boosted. Not ACT_NOW: that band is for something waiting on
+            // the player that expires, and a game that slipped is still
+            // waiting for an opponent whether they top up or not.
+            NotificationType.LOBBY_GAME_OUTBID,
             -> NotificationPriority.FYI
         }

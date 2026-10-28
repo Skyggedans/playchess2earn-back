@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.math.BigDecimal
 import java.util.Date
 
 interface LobbyRepository :
@@ -82,6 +83,36 @@ interface LobbyRepository :
         pageable: Pageable,
         filter: LobbyFilterDto,
     ): Page<LobbyGame>
+
+    /**
+     * The waiting games a boost from [from] to [to] jumped over, of the
+     * players who had paid for the place they lost (EG-372).
+     *
+     * Only bids: a game nobody boosted slips every time anybody posts one, and
+     * its owner was never promised anything. The bounds are the booster's own
+     * commission before and after, so this is exactly the set that was above
+     * the booster and is now below it.
+     *
+     * Exclusive at both ends. A game whose bid equals [from] is left out
+     * because `commission DESC, created_at DESC, id` — not the bid alone —
+     * decided which of the two was above, and telling somebody they slipped
+     * when they may not have is worse than saying nothing.
+     */
+    @Query(
+        """
+            SELECT l FROM LobbyGame l
+            WHERE l.status = com.playchess2earn.chess.lobby.LobbyGameStatus.WAIT
+              AND l.type = com.playchess2earn.chess.shared.chess.GameType.PUBLIC
+              AND l.id <> :boostedId
+              AND l.commission > :from
+              AND l.commission < :to
+        """,
+    )
+    fun findOutbidByBoost(
+        @Param("boostedId") boostedId: String,
+        @Param("from") from: BigDecimal,
+        @Param("to") to: BigDecimal,
+    ): List<LobbyGame>
 
     fun existsByCreatorNicknameAndNicknameToChallengeAndStatus(
         creatorNickname: String,
