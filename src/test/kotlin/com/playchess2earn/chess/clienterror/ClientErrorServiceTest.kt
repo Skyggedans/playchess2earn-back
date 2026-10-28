@@ -129,6 +129,17 @@ class ClientErrorServiceTest {
     }
 
     @Test
+    fun `a failure before Dart ran is stored as BOOT`() {
+        // The one kind no Dart hook can ever report: a 404 on main.dart.js, a
+        // CanvasKit that would not load. Filed as OTHER it would sit in the
+        // same bucket as a typo'd kind and be impossible to alert on.
+        service().record(batch(report(kind = "BOOT")), context)
+
+        assertThat(captureSaved().single().kind).isEqualTo("BOOT")
+        assertThat(recorded("BOOT")).isEqualTo(1.0)
+    }
+
+    @Test
     fun `a known kind is accepted in any case`() {
         service().record(batch(report(kind = "network")), context)
 
@@ -231,11 +242,12 @@ class ClientErrorServiceTest {
 
         val meters = registry.find("pc2e.client.errors").counters()
 
-        assertThat(meters).hasSize(8)
+        assertThat(meters).hasSize(9)
         assertThat(meters.map { it.id.getTag("kind") to it.id.getTag("outcome") })
             .containsExactlyInAnyOrder(
                 "UNCAUGHT" to "recorded",
                 "FLUTTER" to "recorded",
+                "BOOT" to "recorded",
                 "PROVIDER" to "recorded",
                 "NETWORK" to "recorded",
                 "REALTIME" to "recorded",

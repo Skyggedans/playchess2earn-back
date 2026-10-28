@@ -219,7 +219,8 @@ class ClientErrorService(
     companion object {
         const val METER = "pc2e.client.errors"
         const val DESYNC_METER = "pc2e.game.desync"
-        val KINDS = setOf("UNCAUGHT", "FLUTTER", "PROVIDER", "NETWORK", "REALTIME", "LOG")
+        /** `BOOT` is the one no Dart hook can report: the load that never reached `main()`. */
+        val KINDS = setOf("UNCAUGHT", "FLUTTER", "PROVIDER", "NETWORK", "REALTIME", "LOG", "BOOT")
         private const val REALTIME_KIND = "REALTIME"
 
         /** What the client's `CheckBoardAgainstFrameUseCase` reports under. */

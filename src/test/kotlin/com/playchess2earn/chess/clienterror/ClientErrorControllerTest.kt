@@ -21,7 +21,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
  */
 class ClientErrorControllerTest {
     private val service = mock(ClientErrorService::class.java)
-    private val controller = ClientErrorController(service)
+    private val controller = ClientErrorController(service, mock(ClientErrorBeaconParser::class.java))
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
