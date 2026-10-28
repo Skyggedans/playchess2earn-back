@@ -18,20 +18,24 @@ interface SponsorCampaignRepository : JpaRepository<SponsorCampaign, Long> {
      * receipt, but an event that ended with no sponsor money never sends one,
      * so nothing else would ever close it. The longest overdue first, then the
      * ones without a term; the id only breaks a tie (EG-513).
+     *
+     * Ids, not entities (EG-629): the only caller hands each one to a sweep
+     * that loads and locks the row itself, so loading the whole campaign here
+     * was a row the sweep then read again.
      */
     @Query(
         """
-        select c from SponsorCampaign c
+        select c.id from SponsorCampaign c
          where c.status = :status
            and (c.endsAt <= :now
                 or (c.endsAt is null and exists (select 1 from SponsorCampaignEvent e where e.campaign = c)))
          order by c.endsAt asc nulls last, c.id asc
         """,
     )
-    fun findAllToSweep(
+    fun findIdsToSweep(
         @Param("status") status: SponsorCampaignStatus,
         @Param("now") now: Date,
-    ): List<SponsorCampaign>
+    ): List<Long>
 
     /**
      * The brand [id] belongs to, without loading the campaign: a writer locks

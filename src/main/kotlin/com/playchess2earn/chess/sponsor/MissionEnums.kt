@@ -66,6 +66,15 @@ enum class SponsorMissionStatus {
     val isOpen: Boolean get() = this == ACTIVE
 
     val isTerminal: Boolean get() = this == ENDED || this == REFUNDED
+
+    /**
+     * Whether the budget is what stopped it (EG-629).
+     *
+     * Asked by the REST answer and by the push frame, which is why it is here
+     * rather than written as `== EXHAUSTED` in both. An ENDED mission is also
+     * over, but for a different reason and with a different sentence.
+     */
+    val hasRunOut: Boolean get() = this == EXHAUSTED
 }
 
 /**

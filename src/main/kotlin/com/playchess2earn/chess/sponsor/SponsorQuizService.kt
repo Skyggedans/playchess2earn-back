@@ -171,7 +171,7 @@ class SponsorQuizService(
 
     /** Everything waiting to be read. Admin only — see the controller. */
     fun pending(): List<SponsorQuizDto> = quizRepository
-        .findAllByStatus(SponsorQuizStatus.PENDING_REVIEW)
+        .findPendingWithBrand(SponsorQuizStatus.PENDING_REVIEW)
         .map {
             val brand = it.mission.campaign.sponsor
 

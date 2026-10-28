@@ -156,6 +156,16 @@ class SponsorConsentService(
         val campaign = event.campaign
         val sponsor = campaign.sponsor
 
+        // Owner decision, 2026-10-28 (EG-629): a brand that may no longer
+        // spend, or a campaign that was cancelled, asks nobody. The grant is
+        // refused at the gate anyway, so the form was a question asked for
+        // nothing. A COMPLETED campaign still asks: its events happened, the
+        // brand is named on them, and that is the ordinary state of an event
+        // whose prizes have just been paid.
+        if (!sponsor.status.canSpend || campaign.status == SponsorCampaignStatus.CANCELLED) {
+            return emptyList()
+        }
+
         return MEDIA_PURPOSES.map { purpose ->
             val standing = consentRepository
                 .findByUserIdAndSponsorIdAndPurpose(userId, sponsor.id!!, purpose)

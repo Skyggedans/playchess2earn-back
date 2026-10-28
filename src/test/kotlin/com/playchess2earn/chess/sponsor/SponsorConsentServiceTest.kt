@@ -336,6 +336,61 @@ class SponsorConsentServiceTest {
     }
 
     @Test
+    fun `a brand that may no longer spend asks nobody`() {
+        // Owner decision, 2026-10-28 (EG-629): a suspended or closed brand is
+        // not offered. The grant would be refused at the gate anyway, and
+        // putting a consent form in front of a winner for a brand that cannot
+        // use it is a question asked for nothing.
+        placed("t-autumn", player, place = 1)
+
+        listOf(SponsorStatus.RESTRICTED, SponsorStatus.CLOSED).forEach { status ->
+            campaignEvents.deleteAll()
+
+            // Through the event's own campaign, as the service reads it.
+            val brand = sponsors.save(campaign.sponsor.copy(status = status))
+
+            event(
+                "t-autumn",
+                inCampaign = campaigns.save(
+                    SponsorCampaign(
+                        id = campaign.id,
+                        sponsor = brand,
+                        name = campaign.name,
+                        status = campaign.status,
+                        missionBudget = campaign.missionBudget,
+                        fundedByUserId = campaign.fundedByUserId,
+                        fundedAt = campaign.fundedAt,
+                    ),
+                ),
+            )
+
+            assertThat(service().mediaOffers(player.id!!, "t-autumn"))
+                .`as`("%s", status)
+                .isEmpty()
+        }
+    }
+
+    @Test
+    fun `a cancelled campaign asks nobody`() {
+        placed("t-autumn", player, place = 1)
+        event("t-autumn", inCampaign = campaigns.save(campaign.copy(status = SponsorCampaignStatus.CANCELLED)))
+
+        assertThat(service().mediaOffers(player.id!!, "t-autumn")).isEmpty()
+    }
+
+    @Test
+    fun `a completed campaign still asks its winners`() {
+        // The events it funded are real and the brand is named on them —
+        // that is the whole case the status table makes for keeping a
+        // RESTRICTED brand's page up, and a settled campaign is the ordinary
+        // state for an event whose prizes have just been paid.
+        placed("t-autumn", player, place = 1)
+        event("t-autumn", inCampaign = campaigns.save(campaign.copy(status = SponsorCampaignStatus.COMPLETED)))
+
+        assertThat(service().mediaOffers(player.id!!, "t-autumn")).hasSize(2)
+    }
+
+    @Test
     fun `a winner of an event in no campaign is asked by no brand`() {
         placed("t-unsponsored", player, place = 1)
 

@@ -284,6 +284,24 @@ class SponsorCampaignServiceTest {
     }
 
     @Test
+    fun `the stamps a campaign keeps are the clock's, not the wall's`() {
+        // `fundedAt` and `endsAt` already come from the injected clock;
+        // `settledAt` and an event's `escrowedAt` were `Date()`, so a test that
+        // moves time could not read them and a replay could not reproduce them.
+        val id = service.launch("nordwing", owner.id!!, draft().id).id
+
+        service.attachEvent(id, "t1", BigDecimal("500"))
+
+        assertThat(campaignEvents.all().single().escrowedAt).isEqualTo(Date.from(clock.instant()))
+
+        clock.advance(Duration.ofHours(3))
+        settle("t1")
+        service.completeIfSettled(id)
+
+        assertThat(campaigns.all().single().settledAt).isEqualTo(Date.from(clock.instant()))
+    }
+
+    @Test
     fun `a campaign closes only once its last event has settled`() {
         val id = service.launch("nordwing", owner.id!!, draft().id).id
 

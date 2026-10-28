@@ -429,7 +429,9 @@ class MissionService(
                 // open one, and the players who did are the ones to tell.
                 val holders = claimRepository.openHolderIds(mission.id!!)
 
-                missionRepository.end(mission.id!!)
+                // A conditional update: zero rows means another close got there
+                // first, and the holders were told then.
+                val hasEnded = missionRepository.end(mission.id!!) == 1
 
                 // Anything reached but never collected lapses with the mission.
                 // The money behind it goes back through the campaign's own
@@ -444,8 +446,9 @@ class MissionService(
                     }
 
                 // `ended`: their rows are gone, and a Claim button left on
-                // one would only be refused.
-                tellHolders(mission.id!!, holders)
+                // one would only be refused. Not sent when this close changed
+                // nothing — that frame has already gone out once.
+                if (hasEnded) tellHolders(mission.id!!, holders)
             }
     }
 
@@ -563,7 +566,7 @@ class MissionService(
             rewardAmount = mission.rewardAmount,
             fundLeft = mission.available,
             fundTotal = mission.totalBudget,
-            exhausted = mission.status == SponsorMissionStatus.EXHAUSTED,
+            exhausted = mission.status.hasRunOut,
             // Only ever the code this player holds. A pool is not a thing to
             // hand somebody a view of.
             rewardCode = if (mission.rewardType == MissionRewardType.PROMO_CODE) {
@@ -626,9 +629,24 @@ class MissionService(
 
         val saved = save(mission, candidate.userId, period, existing, progress, MissionClaimState.CLAIMABLE, now)
 
-        if (saved != null) tellPlayer(candidate.userId, MissionPushKind.CLAIMABLE, toClaimDto(saved))
+        // Read once for both frames: they describe the same row at the same
+        // moment, and this used to be two identical reads back to back.
+        val fund = missionRepository.findFundById(mission.id!!)
 
-        tellHolders(mission.id!!, otherHolders(mission.id!!, candidate.userId), isMeterOnly = true)
+        if (saved != null) tellPlayer(candidate.userId, MissionPushKind.CLAIMABLE, toClaimDto(saved), fund)
+
+        // A code mission has no budget behind it — its ceiling is how many
+        // codes the brand pasted in — so a FUND frame about it carries 0 of 0
+        // and reads as exhausted. That is not a meter, it is a lie with
+        // numbers in it.
+        if (mission.rewardType.consumesBudget) {
+            tellHolders(
+                mission.id!!,
+                otherHolders(mission.id!!, candidate.userId),
+                fund,
+                isMeterOnly = true,
+            )
+        }
     }
 
     /**
@@ -691,11 +709,12 @@ class MissionService(
         userId: Long,
         kind: MissionPushKind,
         claim: MissionClaimDto,
+        fund: SponsorMissionFund? = null,
     ) {
-        val fund = missionRepository.findFundById(claim.missionId) ?: return
+        val row = fund ?: missionRepository.findFundById(claim.missionId) ?: return
 
         eventPublisher.publishEvent(
-            StompSendToUserEvent(userId.toString(), USER_MISSIONS, pushOf(kind, claim.missionId, fund, claim)),
+            StompSendToUserEvent(userId.toString(), USER_MISSIONS, pushOf(kind, claim.missionId, row, claim)),
         )
     }
 
@@ -716,14 +735,15 @@ class MissionService(
     private fun tellHolders(
         missionId: Long,
         holders: Collection<Long>,
+        fund: SponsorMissionFund? = null,
         isMeterOnly: Boolean = false,
     ) {
         if (holders.isEmpty()) return
 
         if (isMeterOnly && !fundThrottle.isWindowOpen(missionId)) return
 
-        val fund = missionRepository.findFundById(missionId) ?: return
-        val push = pushOf(MissionPushKind.FUND, missionId, fund, claim = null)
+        val row = fund ?: missionRepository.findFundById(missionId) ?: return
+        val push = pushOf(MissionPushKind.FUND, missionId, row, claim = null)
 
         holders.forEach { eventPublisher.publishEvent(StompSendToUserEvent(it.toString(), USER_MISSIONS, push)) }
     }
@@ -741,8 +761,8 @@ class MissionService(
         claim: MissionClaimDto?,
     ): MissionPushDto {
         val total = fund.getTotalBudget()
-        val left = total.subtract(fund.getPaid()).subtract(fund.getCommitted()).max(BigDecimal.ZERO)
-        val isExhausted = fund.getStatus() == SponsorMissionStatus.EXHAUSTED
+        val left = missionFundLeft(total, fund.getPaid(), fund.getCommitted())
+        val isExhausted = fund.getStatus().hasRunOut
 
         return MissionPushDto(
             kind = kind,

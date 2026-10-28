@@ -131,11 +131,28 @@ class SponsorMission(
 ) : AbstractEntity() {
     /** What is left to promise anybody. Never negative. */
     val available: BigDecimal
-        get() = totalBudget.subtract(paid).subtract(committed).max(BigDecimal.ZERO)
+        get() = missionFundLeft(totalBudget, paid, committed)
 
     /** Whether one more reward of this size still fits. */
     fun canPromise(amount: BigDecimal): Boolean = available >= amount
 }
+
+/**
+ * What a mission's fund has left to promise anybody. Never negative.
+ *
+ * One function for both surfaces that answer it (EG-629): [SponsorMission] for
+ * the REST read, and the push frame, which reads the same three numbers off
+ * the row as scalars because a conditional update leaves the entity a
+ * transaction loaded as it was read. Two copies of a subtraction with a clamp
+ * on it are two things to drift, and a client told "-2 left" would be a worse
+ * answer than zero — reachable, because a brand may reduce a budget under
+ * commitments already made.
+ */
+fun missionFundLeft(
+    totalBudget: BigDecimal,
+    paid: BigDecimal,
+    committed: BigDecimal,
+): BigDecimal = totalBudget.subtract(paid).subtract(committed).max(BigDecimal.ZERO)
 
 fun SponsorMission.copy(
     status: SponsorMissionStatus = this.status,

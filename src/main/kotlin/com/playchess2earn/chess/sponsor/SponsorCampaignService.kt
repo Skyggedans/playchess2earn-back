@@ -361,7 +361,7 @@ class SponsorCampaignService(
                 campaign = campaign,
                 tournamentId = tournamentId,
                 boost = boost,
-                escrowedAt = if (boost.signum() > 0) Date() else null,
+                escrowedAt = if (boost.signum() > 0) now() else null,
             ),
         )
 
@@ -460,10 +460,7 @@ class SponsorCampaignService(
      * term or events is still waiting for its first and is not among them.
      */
     @Transactional(readOnly = true)
-    fun liveIdsToSweep(): List<Long> =
-        campaignRepository
-            .findAllToSweep(SponsorCampaignStatus.LIVE, now())
-            .map { it.id!! }
+    fun liveIdsToSweep(): List<Long> = campaignRepository.findIdsToSweep(SponsorCampaignStatus.LIVE, now())
 
     /**
      * Releases the fee hold and charges the fee actually due.
@@ -502,7 +499,7 @@ class SponsorCampaignService(
             )
         }
 
-        return campaignRepository.save(campaign.copy(status = status, settledAt = Date()))
+        return campaignRepository.save(campaign.copy(status = status, settledAt = now()))
     }
 
     private val isMoneyOn: Boolean get() = properties.enforce && moneyProperties.enforce

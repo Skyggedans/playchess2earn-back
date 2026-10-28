@@ -15,6 +15,7 @@ import com.playchess2earn.chess.sponsor.dto.SponsorStatementRowDto
 import com.playchess2earn.chess.sponsor.dto.SponsorTournamentRowDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
+import com.playchess2earn.chess.tournament.EventClass
 import com.playchess2earn.chess.user.UserService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -477,7 +478,7 @@ class SponsorBrandControllerTest {
             endsAt = AT + 3_600_000,
             status = "SCHEDULED",
             youth = id == "y0uth",
-            eventClass = if (id == "y0uth") "YOUTH" else "RATED",
+            eventClass = if (id == "y0uth") EventClass.YOUTH else EventClass.RATED,
             players = 0,
             pool = BigDecimal.ZERO,
             sponsorBoost = BigDecimal.ZERO,

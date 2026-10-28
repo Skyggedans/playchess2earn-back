@@ -11,6 +11,18 @@ interface SponsorMissionRepository :
     SponsorMissionRowLock {
     fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission>
 
+    /**
+     * Whether a campaign has a mission of this reward type (EG-629).
+     *
+     * The youth gate asks only whether one of them pays money; it used to load
+     * every mission of the campaign — budgets, thresholds, caps — to answer a
+     * yes or no.
+     */
+    fun existsByCampaignIdAndRewardType(
+        campaignId: Long,
+        rewardType: MissionRewardType,
+    ): Boolean
+
     /** Whether a mission of [campaignId] names [tournamentId]: what keeps an event in its draft (EG-605). */
     fun existsByCampaignIdAndTournamentId(
         campaignId: Long,

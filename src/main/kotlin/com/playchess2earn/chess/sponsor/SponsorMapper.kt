@@ -185,7 +185,7 @@ class SponsorMapper {
      *
      * Shared by the public brand page and the campaign detail, so the two
      * cannot describe the same tournament differently. `entrants` becomes
-     * `players`, the enums become their names and the instant becomes epoch
+     * `players`, the status becomes its name and the instant becomes epoch
      * millis — the client owns the timezone.
      */
     fun toRowDto(row: SponsorTournamentRow) = SponsorTournamentRowDto(
@@ -199,7 +199,7 @@ class SponsorMapper {
         endsAt = row.endsAt.toEpochMilli(),
         status = row.status.name,
         youth = row.youth,
-        eventClass = row.eventClass.name,
+        eventClass = row.eventClass,
         players = row.entrants,
         pool = row.pool,
         sponsorBoost = row.sponsorBoost,

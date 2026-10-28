@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.sponsor.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.tournament.EventClass
 import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -71,8 +72,14 @@ data class SponsorTournamentRowDto(
     @param:JsonProperty("status") val status: String,
     /** An event for junior players (EG-602). */
     @param:JsonProperty("youth") val youth: Boolean,
-    /** `CASUAL`, `RATED` or `YOUTH`, a name like [status]: youth first, then rated. */
-    @param:JsonProperty("eventClass") val eventClass: String,
+    /**
+     * `CASUAL`, `RATED` or `YOUTH`: youth first, then rated.
+     *
+     * The enum, not its name (EG-629): it is an enum on the card and on the
+     * detail, and a String here was the one place the same value travelled
+     * untyped. Jackson writes the name either way, so the wire is unchanged.
+     */
+    @param:JsonProperty("eventClass") val eventClass: EventClass,
     @param:JsonProperty("players") val players: Long,
     @param:JsonProperty("pool") val pool: BigDecimal,
     @param:JsonProperty("sponsorBoost") val sponsorBoost: BigDecimal,

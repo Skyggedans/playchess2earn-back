@@ -151,6 +151,42 @@ class MissionServiceTest {
     }
 
     @Test
+    fun `a promise on a code mission tells the holders nothing about a fund it has not got`() {
+        // A promo-code mission has no budget behind it — its ceiling is how
+        // many codes the brand pasted in — so a FUND frame about it carries
+        // 0 of 0, which is not a meter, it is a lie with numbers in it.
+        val mission = codeMission(MissionTemplate.FINISH_EVENT)
+
+        // A free code in the pool, so the promise succeeds: an empty pool is
+        // genuinely exhausted and that frame is one the holders should get.
+        codes.save(SponsorPromoCode(mission = mission, code = "NW-E2E15"))
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+
+        service.record(finished(gamesPlayed = 4))
+
+        assertThat(pushes().filter { it.second.kind == MissionPushKind.FUND }).isEmpty()
+        assertThat(pushes().map { it.second.kind }).containsExactly(MissionPushKind.CLAIMABLE)
+    }
+
+    @Test
+    fun `closing a campaign twice tells the holders once`() {
+        // `end` is a conditional update: the second close changes no row, and
+        // a frame saying the mission has ended is one the players already got.
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4))
+
+        service.close(campaign.id!!)
+        published.clear()
+
+        service.close(campaign.id!!)
+
+        assertThat(pushes()).isEmpty()
+        assertThat(mission.id).isNotNull()
+    }
+
+    @Test
     fun `a second promise inside the throttle window sends no fund frame`() {
         // A mission with ten thousand holders sends ten thousand frames every
         // time somebody reaches the bar. The meter is a nice-to-have: it
@@ -1137,6 +1173,21 @@ class MissionServiceTest {
             rewardAmount = BigDecimal("2"),
             totalBudget = BigDecimal("100"),
         )
+
+    /** A mission whose reward is a code: finite, and with no budget behind it. */
+    private fun codeMission(template: MissionTemplate): SponsorMission = missions.save(
+        SponsorMission(
+            campaign = campaign,
+            tournamentId = if (template.isEventScoped) TOURNAMENT else null,
+            template = template,
+            status = SponsorMissionStatus.ACTIVE,
+            rewardType = MissionRewardType.PROMO_CODE,
+            rewardAmount = BigDecimal.ZERO,
+            threshold = template.defaultThreshold,
+            totalBudget = BigDecimal.ZERO,
+            minReputation = 60,
+        ),
+    )
 
     private fun quizMission(): SponsorMission = missions.save(
         SponsorMission(

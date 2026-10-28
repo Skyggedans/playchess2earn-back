@@ -81,14 +81,14 @@ class SponsorGates(
 
     /** Whether any event attached to [campaignId] is for juniors. */
     fun holdsYouthEvent(campaignId: Long): Boolean =
-        tournamentQueryService.anyYouth(campaignEventRepository.findAllByCampaignId(campaignId).map { it.tournamentId })
+        tournamentQueryService.anyYouth(campaignEventRepository.findTournamentIdsByCampaignId(campaignId))
 
     /**
      * Whether [campaignId] has a mission that pays money. A code mission does
      * not: it hands out the brand's own codes and never touches escrow.
      */
     private fun paysMoneyMissions(campaignId: Long): Boolean =
-        missionRepository.findAllByCampaignIdOrderByIdAsc(campaignId).any { it.rewardType == MissionRewardType.CASH }
+        missionRepository.existsByCampaignIdAndRewardType(campaignId, MissionRewardType.CASH)
 }
 
 /**

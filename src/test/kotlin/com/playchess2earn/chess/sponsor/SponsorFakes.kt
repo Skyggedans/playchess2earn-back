@@ -173,10 +173,10 @@ class FakeSponsorCampaignRepository(
 
     override fun findSponsorIdById(id: Long): Long? = rows[id]?.sponsor?.id
 
-    override fun findAllToSweep(
+    override fun findIdsToSweep(
         status: SponsorCampaignStatus,
         now: Date,
-    ): List<SponsorCampaign> =
+    ): List<Long> =
         all()
             .filter { campaign ->
                 val endsAt = campaign.endsAt
@@ -187,6 +187,7 @@ class FakeSponsorCampaignRepository(
                             ?: (events?.findAllByCampaignId(campaign.id!!)?.isNotEmpty() == true)
                     )
             }.sortedWith(compareBy<SponsorCampaign, Date?>(nullsLast()) { it.endsAt }.thenBy { it.id })
+            .map { it.id!! }
 
     override fun findAllBySponsorIdOrderByCreatedAtDescIdDesc(sponsorId: Long): List<SponsorCampaign> =
         rows.values
@@ -251,6 +252,9 @@ class FakeSponsorCampaignEventRepository :
 
     fun all(): List<SponsorCampaignEvent> = rows.values.sortedBy { it.id }
 
+    override fun findTournamentIdsByCampaignId(campaignId: Long): List<String> =
+        findAllByCampaignId(campaignId).map { it.tournamentId }
+
     override fun findAllByCampaignId(campaignId: Long): List<SponsorCampaignEvent> =
         rows.values.filter { it.campaign.id == campaignId }.sortedBy { it.id }
 
@@ -284,6 +288,11 @@ class FakeSponsorMissionRepository :
     val locked = mutableListOf<Long>()
 
     override fun findByIdForUpdate(id: Long): SponsorMission? = rows[id]?.also { locked += id }
+
+    override fun existsByCampaignIdAndRewardType(
+        campaignId: Long,
+        rewardType: MissionRewardType,
+    ): Boolean = findAllByCampaignIdOrderByIdAsc(campaignId).any { it.rewardType == rewardType }
 
     override fun findAllByCampaignIdOrderByIdAsc(campaignId: Long): List<SponsorMission> =
         rows.values.filter { it.campaign.id == campaignId }.sortedBy { it.id }
@@ -519,6 +528,13 @@ class FakeSponsorQuizRepository :
 
     override fun findAllByStatus(status: SponsorQuizStatus): List<SponsorQuiz> =
         rows.values.filter { it.status == status }.sortedBy { it.id }
+
+    /**
+     * The same rows. In production this one fetches the brand chain in the
+     * query rather than lazily per row (EG-629); a fake has nothing lazy, so
+     * the only difference it can carry is the name.
+     */
+    override fun findPendingWithBrand(status: SponsorQuizStatus): List<SponsorQuiz> = findAllByStatus(status)
 
     override fun findAllByMissionIdIn(missionIds: Collection<Long>): List<SponsorQuiz> {
         batchReads++
