@@ -74,6 +74,7 @@ class MissionService(
     private val moneyProperties: MoneyProperties,
     private val clock: Clock,
     private val eventPublisher: ApplicationEventPublisher,
+    private val fundThrottle: MissionFundThrottle,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -627,7 +628,7 @@ class MissionService(
 
         if (saved != null) tellPlayer(candidate.userId, MissionPushKind.CLAIMABLE, toClaimDto(saved))
 
-        tellHolders(mission.id!!, otherHolders(mission.id!!, candidate.userId))
+        tellHolders(mission.id!!, otherHolders(mission.id!!, candidate.userId), isMeterOnly = true)
     }
 
     /**
@@ -705,12 +706,21 @@ class MissionService(
      * Only holders of an open claim on it ever hear this. No public topic: a
      * player who cannot earn from a mission must not learn it exists (the
      * anti-farm rule), and a paid or lapsed claim has nothing left to collect.
+     *
+     * [isMeterOnly] marks the frame nobody acts on — the running total after a
+     * promise — which is throttled to one per mission per window on a popular
+     * mission (EG-626). A mission that has run out or ended is not: players
+     * decide what to do next on those, and a Claim button left on a mission
+     * that is gone would only be refused.
      */
     private fun tellHolders(
         missionId: Long,
         holders: Collection<Long>,
+        isMeterOnly: Boolean = false,
     ) {
         if (holders.isEmpty()) return
+
+        if (isMeterOnly && !fundThrottle.isWindowOpen(missionId)) return
 
         val fund = missionRepository.findFundById(missionId) ?: return
         val push = pushOf(MissionPushKind.FUND, missionId, fund, claim = null)

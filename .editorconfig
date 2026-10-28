@@ -1,0 +1,36 @@
+# The formatting this repo already follows. Nothing enforces it: the Gradle
+# build declares no formatter, so this file is where the shape is written down
+# for every editor on every machine. The code style is ktlint's
+# `ktlint_official` (its default) — run `ktlint -F <file>` from src/ if you have
+# the binary; otherwise .claude/skills/kotlin-style/SKILL.md states the same
+# rules in prose.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+max_line_length = 140
+ktlint_code_style = ktlint_official
+# IntelliJ's own formatter, for a developer who has no ktlint. The import
+# layout matches 602 of the 605 files with three or more imports; the
+# star-import thresholds stop the IDE re-creating the `java.util.*` and
+# `jakarta.persistence.*` wildcards that the 60 remaining files picked up from
+# its default threshold of 5.
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+ij_kotlin_imports_layout = *,java.**,javax.**,kotlin.**,^
+ij_kotlin_packages_to_use_import_on_demand = unset
+ij_kotlin_name_count_to_use_star_import = 2147483647
+ij_kotlin_name_count_to_use_star_import_for_members = 2147483647
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

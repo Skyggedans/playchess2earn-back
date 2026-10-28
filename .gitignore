@@ -63,3 +63,19 @@ data/
 .codegraph/
 .ai/
 claude-session_*.txt
+
+# Heap dumps (-XX:+HeapDumpOnOutOfMemoryError). 870 MB each, and they land in
+# the repository root, so they would otherwise ride along in `git add .` and in
+# the Docker build context.
+*.hprof
+
+# Per-machine agent state. Only .claude/skills/** and .claude/settings.json are
+# shared — the style skill both developers' agents read, and the project hooks.
+# Everything else under .claude/ is one machine's session: plans, checkpoints,
+# mailbox, worktrees, scheduled tasks, settings.local.json, RESUME.md.
+/.claude/*
+!/.claude/skills/
+!/.claude/settings.json
+CLAUDE.local.md
+/.remember/
+/.superpowers/

@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v jq >/dev/null 2>&1 || exit 0; f=$(jq -r '.tool_response.filePath // .tool_input.file_path // empty'); case \"$f\" in *.kt|*.kts) jq -n --arg c 'Apply .claude/skills/kotlin-style/SKILL.md to this Kotlin edit \u2014 read it now if you have not this session. Check at least: two or more parameters wrap one per line with a trailing comma and a constructor list always wraps; a multiline expression body starts on the line after `=`; no wildcard imports, block re-sorted, java/javax/kotlin last; 140 columns for code and 80 for comments; never two blank lines, and none inside a parameter list; `const val` is SCREAMING_SNAKE in a companion object; validation is `@Valid @RequestBody` plus `@field:`, Jackson is `@param:JsonProperty`; no computed value dropped (compileKotlin fails on it); entities are plain classes with every string width spelled out; refusals are ApiException with no trailing full stop; the logger is `log` with `{}` placeholders; test names are backticked sentences. Revise the edit if it violates any.' '{hookSpecificOutput:{hookEventName:\"PostToolUse\",additionalContext:$c},suppressOutput:true}';; esac; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

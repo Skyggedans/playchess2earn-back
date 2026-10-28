@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Pre-commit checks. Enable with:  git config core.hooksPath .githooks
+# (scripts/setup.sh does it for you.)
+#
+# Deterministic only — no model, no network, no GPU, no JVM: this runs on a
+# bare clone with nothing installed. It is a stopgap for the mistakes that
+# otherwise cost a full Kotlin compile to find. The real gate is
+# `./gradlew test`; run it before you push, not before every commit.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# Spring Modulith boundaries: a module's internals, import cycles,
+# cross-module field injection, and @Transactional beside an
+# @ApplicationModuleListener (which stops the context from starting). ~0.1 s.
+tools/check_module_boundaries.sh

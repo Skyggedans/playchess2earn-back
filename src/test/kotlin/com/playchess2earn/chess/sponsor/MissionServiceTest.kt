@@ -61,6 +61,12 @@ class MissionServiceTest {
     private lateinit var users: FakeUserRepository
     private lateinit var money: MoneyService
     private lateinit var resolver: MissionCandidateResolver
+
+    /**
+     * Open by default: the throttle is about load, and every other test in
+     * here is about what a frame says.
+     */
+    private lateinit var fundThrottle: MissionFundThrottle
     private lateinit var service: MissionService
 
     private val clock = MutableClock(Instant.parse("2026-10-08T12:00:00Z"))
@@ -89,6 +95,9 @@ class MissionServiceTest {
         users = FakeUserRepository()
         money = mock(MoneyService::class.java)
         resolver = mock(MissionCandidateResolver::class.java)
+        fundThrottle = mock(MissionFundThrottle::class.java)
+
+        given(fundThrottle.isWindowOpen(anyLong())).willReturn(true)
 
         listOf(funder, player).forEach(users::add)
 
@@ -137,7 +146,65 @@ class MissionServiceTest {
             moneyProperties = MoneyProperties(enforce = true),
             clock = clock,
             eventPublisher = ApplicationEventPublisher { published.add(it) },
+            fundThrottle = fundThrottle,
         )
+    }
+
+    @Test
+    fun `a second promise inside the throttle window sends no fund frame`() {
+        // A mission with ten thousand holders sends ten thousand frames every
+        // time somebody reaches the bar. The meter is a nice-to-have: it
+        // catches up on the next frame that does go out, and the player who
+        // reached the bar still hears about their own claim at once.
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+
+        given(fundThrottle.isWindowOpen(anyLong())).willReturn(false)
+
+        service.record(finished(gamesPlayed = 4))
+
+        assertThat(pushes().filter { it.second.kind == MissionPushKind.FUND }).isEmpty()
+        assertThat(pushes().map { it.second.kind }).containsExactly(MissionPushKind.CLAIMABLE)
+    }
+
+    @Test
+    fun `a mission that runs out tells the other holders even inside the window`() {
+        // Players act on this one: a Claim button that cannot work is worse
+        // than a mission that says it is out, so the throttle never applies.
+        val mission = activeMission(MissionTemplate.FINISH_EVENT, budget = "2")
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4, userId = player.id!!))
+        published.clear()
+
+        given(fundThrottle.isWindowOpen(anyLong())).willReturn(false)
+
+        service.record(finished(gamesPlayed = 4, userId = LATECOMER))
+
+        val fund = pushes().filter { it.second.kind == MissionPushKind.FUND }
+
+        assertThat(fund.map { it.first }).containsExactlyInAnyOrder(OTHER, player.id!!)
+        fund.forEach { (_, push) -> assertThat(push.exhausted).isTrue() }
+    }
+
+    @Test
+    fun `a mission that ends tells the holders even inside the window`() {
+        val mission = activeMission(MissionTemplate.FINISH_EVENT)
+
+        holding(mission, OTHER to MissionClaimState.ACTIVE)
+        service.record(finished(gamesPlayed = 4))
+        published.clear()
+
+        given(fundThrottle.isWindowOpen(anyLong())).willReturn(false)
+
+        service.close(campaign.id!!)
+
+        val fund = pushes().filter { it.second.kind == MissionPushKind.FUND }
+
+        assertThat(fund.map { it.first }).containsExactlyInAnyOrder(OTHER, player.id!!)
+        fund.forEach { (_, push) -> assertThat(push.ended).isTrue() }
+        assertThat(mission.id).isNotNull()
     }
 
     @Test
@@ -1139,6 +1206,7 @@ class MissionServiceTest {
             moneyProperties = MoneyProperties(enforce = isMoneyOn),
             clock = clock,
             eventPublisher = ApplicationEventPublisher { published.add(it) },
+            fundThrottle = fundThrottle,
         )
 
     /**

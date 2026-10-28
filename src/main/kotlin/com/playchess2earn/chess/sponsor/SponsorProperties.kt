@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import java.math.BigDecimal
+import java.time.Duration
 
 /**
  * The switches and ceilings around brand money, and the tier catalog.
@@ -36,6 +37,16 @@ data class SponsorProperties(
     val maxCampaignBudget: BigDecimal = BigDecimal("100000"),
 
     val maxMembers: Int = 20,
+
+    /**
+     * How often one mission's fund meter may be pushed to its holders.
+     *
+     * Only the meter: a mission that has run out or ended is pushed whatever
+     * this says. Ten seconds is short enough that a player watching the number
+     * sees it move and long enough to cap a popular mission's frames at one
+     * per mission per window rather than one per holder per promise (EG-626).
+     */
+    val missionFundPushWindow: Duration = Duration.ofSeconds(10),
 
     /**
      * The anti-farm floor a mission gets when the brand does not set one.

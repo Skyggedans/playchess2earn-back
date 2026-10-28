@@ -185,6 +185,7 @@ class MissionPushAfterCommitTest {
             moneyProperties = MoneyProperties(enforce = false),
             clock = Clock.fixed(NOW, ZoneOffset.UTC),
             eventPublisher = context,
+            fundThrottle = openFundWindow(),
         )
     }
 

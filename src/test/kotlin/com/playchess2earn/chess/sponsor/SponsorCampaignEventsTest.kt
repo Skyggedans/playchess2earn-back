@@ -212,6 +212,7 @@ class SponsorCampaignEventsTest : PostgresRepositoryTest() {
                     moneyProperties = MoneyProperties(enforce = false),
                     clock = Clock.systemUTC(),
                     eventPublisher = ApplicationEventPublisher {},
+                    fundThrottle = openFundWindow(),
                 ),
                 transactionManager,
             )
