@@ -190,14 +190,9 @@ services:
   analysis-engine-lb:
     logging: *default-logging
 
-  # Without MAXMIND_* credentials the sidecar exits at once and
-  # `restart: unless-stopped` turns that into a permanent crash loop, so it
-  # only joins the project when geo is actually provisioned:
-  # COMPOSE_PROFILES=geo (plus MAXMIND_ACCOUNT_ID / MAXMIND_LICENSE_KEY). The
-  # `geoip` volume still mounts (empty) into pc2e, which is what
-  # geo.enabled=false expects.
+  # The `geo` profile gate sits in the base file, so every environment inherits
+  # it rather than this one alone; nothing but logging is left to say here.
   geoipupdate:
-    profiles: [ "geo" ]
     logging: *default-logging
 
   livekit:

@@ -594,9 +594,19 @@ services:
   # never enters the application, and the tar/checksum/atomic-rename dance is the
   # vendor's problem rather than ours. The app only notices the file's mtime move.
   #
-  # Without MAXMIND credentials it exits and geo resolution stays inert, which is
-  # exactly what `geo.enabled: false` expects — see `geo.on-resolution-failure`.
+  # Opt-in in every environment, this file's dev path included: without
+  # credentials the image exits at once ("You must set the environment variable
+  # GEOIPUPDATE_ACCOUNT_ID"), and a restart policy turned that into a permanent
+  # crash loop wherever nothing gated the service — which was every path that
+  # does not merge the prod overlay, the one that used to hold this gate alone
+  # (EG-636). Name the profile to run it: COMPOSE_PROFILES=geo, plus
+  # MAXMIND_ACCOUNT_ID / MAXMIND_LICENSE_KEY.
+  #
+  # With the profile off the `geoip` volume still mounts into pc2e and stays
+  # empty, and geo resolution stays inert, which is exactly what
+  # `geo.enabled: false` expects — see `geo.on-resolution-failure`.
   geoipupdate:
+    profiles: [ "geo" ]
     image: ghcr.io/maxmind/geoipupdate:v7
     environment:
       GEOIPUPDATE_ACCOUNT_ID: ${MAXMIND_ACCOUNT_ID:-}
@@ -606,7 +616,11 @@ services:
       GEOIPUPDATE_FREQUENCY: ${MAXMIND_FREQUENCY:-72}
     volumes:
       - geoip:/usr/share/GeoIP
-    restart: unless-stopped
+    # Bounded, and on failure only. A refused download deserves another try, but
+    # a missing licence key is permanent and must not be retried for ever; and
+    # under GEOIPUPDATE_FREQUENCY=0 the one-shot run exits 0, which
+    # `unless-stopped` would restart as well.
+    restart: on-failure:5
 
 volumes:
   geoip:
