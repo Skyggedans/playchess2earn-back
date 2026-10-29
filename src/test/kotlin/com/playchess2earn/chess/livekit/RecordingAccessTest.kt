@@ -79,8 +79,10 @@ class RecordingAccessTest {
 
     @Test
     fun `a panelist of a case that has resolved is refused`() {
-        // The tribunal answers no once the case is resolved, even to the
-        // panel that decided it.
+        // Whether a resolved case still lets its panel in is the tribunal's
+        // call, and it is pinned where it is made: RecordingReviewAdapterTest,
+        // `a panelist of a case that has resolved may no longer see`. Here the
+        // port's no only has to reach the panelist as a 403.
         given(review.sitsOnOpenPanel("reviewer", "g1", 2)).willReturn(false)
 
         assertRefused(viewer("reviewer", UserRole.USER, UserRole.MODERATOR))
