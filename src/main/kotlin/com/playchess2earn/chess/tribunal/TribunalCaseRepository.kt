@@ -127,4 +127,24 @@ interface TribunalCaseRepository :
         gameId: String,
         roundNumber: Int,
     ): List<TribunalCase>
+
+    /**
+     * Every case of [status] about [gameId], whichever round it names, appeals
+     * included — an appeal row carries its original's game and round.
+     *
+     * Backs [RecordingReviewAdapter.sitsOnOpenPanel]. A case with no game
+     * (chat abuse, a collusion finding not tied to one) never matches:
+     * `game_id = ?` is never true of a NULL.
+     */
+    fun findAllByGameIdAndStatus(
+        gameId: String,
+        status: CaseStatus,
+    ): List<TribunalCase>
+
+    /**
+     * Every case about any of [gameIds], whatever its status: the recording
+     * retention sweep asks once per batch which of them a case still holds.
+     * A case with no game is never among them, as above.
+     */
+    fun findAllByGameIdIn(gameIds: Collection<String>): List<TribunalCase>
 }
