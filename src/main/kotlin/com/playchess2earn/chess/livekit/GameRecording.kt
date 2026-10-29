@@ -13,8 +13,11 @@ import jakarta.persistence.JoinColumns
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
 import java.time.Instant
+import java.util.Date
 
 /**
  * Per-round recording state. A rematch gets a separate egress and S3 object.
@@ -73,7 +76,25 @@ class GameRecording(
     var fileSizeBytes: Long? = null,
     @Column(length = 1024)
     var error: String? = null,
+    /**
+     * When the retention sweep deleted the round's objects (EG-639). The row
+     * stays, so the round still reads as recorded, with no video to hand out:
+     * the sweep clears [s3Key] and [location] in the same write.
+     */
+    @Column(name = "purged_at")
+    var purgedAt: Instant? = null,
 ) : AbstractEntity()
+
+/**
+ * Where every object of one round's recording lives in the bucket. The egress
+ * writes under it and the retention sweep deletes by it, so a round whose
+ * egress never reported a key, or wrote a second file on a restart, is
+ * removed all the same.
+ */
+fun recordingPrefix(
+    gameId: String,
+    roundNumber: Int,
+): String = "recordings/$gameId/round-$roundNumber/"
 
 enum class RecordingStatus {
     REQUESTING,
@@ -105,4 +126,28 @@ interface GameRecordingRepository : JpaRepository<GameRecording, String> {
      * is the one being recorded now.
      */
     fun findFirstByGameIdOrderByRoundNumberDesc(gameId: String): GameRecording?
+
+    /**
+     * The recordings past the retention window and not yet purged, oldest
+     * first: those that ended before [endedBefore], and those that never
+     * ended — egress never reported back — written before [createdBefore].
+     *
+     * Ordered by the row's own write time, which nothing changes after the
+     * insert, so the order holds across the pages of one pass while webhooks
+     * land; the id only breaks ties.
+     */
+    @Query(
+        """
+        select r from GameRecording r
+        where r.purgedAt is null
+          and (r.recordingEndedAt < :endedBefore
+            or (r.recordingEndedAt is null and r.createdAt < :createdBefore))
+        order by r.createdAt, r.id
+        """,
+    )
+    fun findPurgeCandidates(
+        endedBefore: Instant,
+        createdBefore: Date,
+        pageable: Pageable,
+    ): List<GameRecording>
 }

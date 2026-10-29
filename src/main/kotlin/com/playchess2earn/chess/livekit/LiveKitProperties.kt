@@ -19,4 +19,10 @@ data class LiveKitProperties(
     val connectTimeout: Duration = Duration.ofSeconds(2),
     /** How long one attempt may wait on LiveKit for each read and write once connected. */
     val readTimeout: Duration = Duration.ofSeconds(5),
+    /**
+     * How long a round's recording is kept after it ends, or after its row was
+     * written when it never ended, unless a case about the game still holds it
+     * (EG-639). See `RecordingRetentionService`.
+     */
+    val recordingRetention: Duration = Duration.ofDays(30),
 )

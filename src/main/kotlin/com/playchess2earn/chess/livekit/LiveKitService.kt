@@ -226,7 +226,7 @@ class LiveKitService(
 
         val output = LivekitEgress.EncodedFileOutput.newBuilder()
             .setFileType(LivekitEgress.EncodedFileType.MP4)
-            .setFilepath("recordings/$gameId/round-$roundNumber/{time}.mp4")
+            .setFilepath("${recordingPrefix(gameId, roundNumber)}{time}.mp4")
             .setS3(buildS3Upload())
             .build()
 
