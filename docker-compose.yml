@@ -573,8 +573,13 @@ services:
       - "traefik.http.services.minio.loadbalancer.server.port=9001"
     restart: unless-stopped
 
-  # One-shot init: create the recordings bucket and allow anonymous downloads
-  # (replay videos are linked directly from S3 URLs in dev).
+  # One-shot init: create the recordings bucket with no anonymous access. A
+  # recording carries the players' cameras (and soon their screens), so it is
+  # served only through the short-lived presigned URL the server hands out
+  # (RecordingService.presignGet), which needs no bucket policy. The prod
+  # overlay overrides only this service's profile and image, so production's
+  # MinIO route gets the same policy. `none` is set on every run, which closes
+  # a bucket an older init opened to anonymous download (EG-639).
   minio-init:
     image: minio/mc:latest
     depends_on:
@@ -584,7 +589,7 @@ services:
       /bin/sh -c "
         mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin} &&
         mc mb --ignore-existing local/pc2e-recordings &&
-        mc anonymous set download local/pc2e-recordings
+        mc anonymous set none local/pc2e-recordings
       "
     restart: "no"
 
