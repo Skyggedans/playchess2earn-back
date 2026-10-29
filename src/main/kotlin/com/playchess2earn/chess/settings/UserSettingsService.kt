@@ -88,6 +88,7 @@ private fun UserSettings.toDto(): UserSettingsDto =
                 tribunal = ChannelPrefsDto(notifyTribunalPush, notifyTribunalEmail),
             ),
         weeklyDigest = weeklyDigest,
+        showToSpectators = showToSpectators,
     )
 
 private fun UserSettingsDto.toEntity(
@@ -126,4 +127,5 @@ private fun UserSettingsDto.toEntity(
         notifyTribunalPush = notifications.tribunal.push,
         notifyTribunalEmail = notifications.tribunal.email,
         weeklyDigest = weeklyDigest,
+        showToSpectators = showToSpectators,
     )

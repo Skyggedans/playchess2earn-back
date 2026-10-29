@@ -31,9 +31,11 @@ class UserSettings(
     val confirmResign: Boolean = true,
     @Column(nullable = false)
     val moveSounds: Boolean = true,
-    // Onboarding "Fair play" defaults: whether camera/screen recording start on
-    // when this user creates a staked game. The create-game flow pre-fills its
-    // recording toggle from these; there is no per-stream split in gameplay yet.
+    // Onboarding "Fair play" defaults, which nothing reads any more: a Full
+    // game holds both players to their capture (EG-639), so there is no
+    // per-game opt-out left to default. Both stay until the client that stops
+    // reading them is deployed: the one in production casts each to a bool and
+    // its settings screen breaks without them.
     @Column(nullable = false)
     val recordCameraDefault: Boolean = false,
     @Column(nullable = false)
@@ -89,4 +91,12 @@ class UserSettings(
     val notifyTribunalEmail: Boolean = true,
     @Column(nullable = false)
     val weeklyDigest: Boolean = false,
+    /**
+     * "Spectators can see me" (EG-639): one switch over the player's camera,
+     * microphone and screen together, off until they turn it on. The client
+     * that publishes enforces it through LiveKit's track subscription
+     * permissions; it never affects the opponent or the recording.
+     */
+    @Column(name = "show_to_spectators", nullable = false)
+    val showToSpectators: Boolean = false,
 ) : AbstractEntity()

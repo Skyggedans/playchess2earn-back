@@ -40,8 +40,12 @@ data class UserSettingsDto(
     val confirmResign: Boolean,
     @param:JsonProperty("moveSounds")
     val moveSounds: Boolean,
-    // Defaulted so a settings payload from an older client (pre-onboarding) still
-    // deserializes; onboarding and the Settings UI send them explicitly.
+    // Defaulted so a settings payload from an older client (pre-onboarding)
+    // still deserializes, and so a client that stops sending them is not
+    // refused. Nothing reads them (EG-639), but both stay until the client
+    // that stops reading them is deployed: the one in production casts each
+    // to a bool on the answer, and still sends both, which the mapper would
+    // refuse as unknown fields once they were gone.
     @param:JsonProperty("recordCameraDefault")
     val recordCameraDefault: Boolean = false,
     @param:JsonProperty("recordScreenDefault")
@@ -66,4 +70,13 @@ data class UserSettingsDto(
     val notifications: NotificationPrefsDto,
     @param:JsonProperty("weeklyDigest")
     val weeklyDigest: Boolean,
+    /**
+     * "Spectators can see me" (EG-639): one switch over the player's camera,
+     * microphone and screen together. The client that publishes enforces it
+     * through LiveKit's track subscription permissions; it never affects the
+     * opponent or the recording. Defaulted, so the client in production, which
+     * autosaves every field but this one, still saves — with the switch off.
+     */
+    @param:JsonProperty("showToSpectators")
+    val showToSpectators: Boolean = false,
 )
