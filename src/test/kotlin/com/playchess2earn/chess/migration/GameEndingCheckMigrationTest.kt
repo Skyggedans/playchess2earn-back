@@ -173,6 +173,19 @@ class GameEndingCheckMigrationTest {
     }
 
     @Test
+    fun `a game lost to a lapsed capture survives the constraint on both tables`() {
+        // The literal rather than the enum, so this reads red against the
+        // CHECK V136 left before the value exists (EG-639, GR-PRES-17).
+        migrateReason()
+
+        listOf("games", "game_rounds").forEach { table ->
+            assertThat(insertReason(table, "CAPTURE_LOST").isSuccess)
+                .`as`("a game lost to a lapsed capture, written to %s", table)
+                .isTrue()
+        }
+    }
+
+    @Test
     fun `a game with no reason recorded is still allowed`() {
         migrateReason()
 

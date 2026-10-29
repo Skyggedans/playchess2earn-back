@@ -229,6 +229,25 @@ class FrameSequenceGeneratorTest {
     }
 
     @Test
+    fun `a game lost to a lapsed capture ends on a frame of its own, as a disconnect does`() {
+        // The capture sweep settles it (EG-639, GR-PRES-17): never the move
+        // frame.
+        val reason = GameConclusionReason.CAPTURE_LOST
+        val game = game(status = GameStatus.FORFEIT, winner = GameSide.BLACK, reason = reason, blackScore = 1)
+        val moves =
+            listOf(
+                ply(game, 1, 1, "e2e4", "e4", at = 1_000),
+                ply(game, 1, 2, "e7e5", "e5", at = 2_000),
+            )
+
+        val frames = frames(game, moves, listOf(round(game, 1, GameStatus.FORFEIT, GameSide.BLACK, reason)))
+
+        assertThat(frames.map { it["s"].asText() }).containsExactly("START", "START", "PROGRESS", "FORFEIT")
+        assertThat(frames.last()["cr"].asText()).isEqualTo("CAPTURE_LOST")
+        assertThat(frames.last()["w"].asText()).isEqualTo("BLACK")
+    }
+
+    @Test
     @GameRule("GR-FRAME-01")
     fun `an evaluation rides on its own frame, repeating the move`() {
         val game = game(status = GameStatus.RESIGN, winner = GameSide.BLACK, reason = GameConclusionReason.RESIGNATION)
