@@ -77,13 +77,18 @@ opened="$(grep -rl 'Type\.OPEN' --include='package-info.java' "$main" 2>/dev/nul
 # One awk pass over the sorted file list: awk opens each file itself, so the
 # list never travels through argv and the order — and so the output — is the
 # same everywhere.
+#
+# The three package lists reach awk through its environment, not `-v`: they
+# are newline-separated, and the BSD awk macOS ships rejects a newline inside
+# a `-v` value ("newline in string") where gawk takes it, so `-v` failed the
+# hook on every Mac. ENVIRON is POSIX and hands the value over untouched.
 # shellcheck disable=SC2086
 find $roots -type f \( -name '*.kt' -o -name '*.java' \) |
   LC_ALL=C sort |
-  awk -v PKGS="$packages" -v NAMED="$named" -v OPENED="$opened" '
+  PKGS="$packages" NAMED="$named" OPENED="$opened" awk '
 BEGIN {
   ROOT = "com.playchess2earn.chess"
-  load(PKGS, pkg); load(NAMED, named); load(OPENED, opened)
+  load(ENVIRON["PKGS"], pkg); load(ENVIRON["NAMED"], named); load(ENVIRON["OPENED"], opened)
 }
 
 { files++; scan($0) }
