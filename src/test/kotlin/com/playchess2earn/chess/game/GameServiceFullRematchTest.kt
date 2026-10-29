@@ -225,12 +225,19 @@ class GameServiceFullRematchTest {
 
     @Test
     fun `a Full rematch asks for both seats, lowest id first, before the stakes are taken`() {
-        // The higher id accepts; the claims are still taken lowest id first,
-        // so two transactions over one pair of players queue in one order.
-        confirm(black, finished(offeredBy = "u1"))
+        // Every rematch swaps the seats (EG-501), so on round 2 u2, the higher
+        // id, plays white and the lobby lists them first; u2 accepts, too. The
+        // claims are still taken lowest id first, so two transactions over one
+        // pair of players queue in one order whichever round they are on.
+        val round2 = finished(offeredBy = "u1").withSeatsSwapped().copy(currentRoundNumber = 2)
+
+        assertThat(round2.lobby.whitePlayer?.id).isEqualTo(2L)
+
+        confirm(black, round2)
 
         val order = inOrder(lobbyService, moneyService)
 
+        // `white` is u1, id 1, seated black this round; `black` is u2, id 2.
         order.verify(lobbyService).requireFullSeatFree(white)
         order.verify(lobbyService).requireFullSeatFree(black)
         order.verify(moneyService).reserve(white, "g1", stake)
