@@ -150,6 +150,32 @@ class RedisMapperRoundtripTest {
         assertThat(read).isEqualTo(pairing)
     }
 
+    /** A Full search's declaration rides on its seek into the seat it ends in (EG-639). */
+    @Test
+    fun `a seek that declared its screen comes back with it`() {
+        val seek = fullSeek(screenCapable = true)
+
+        val (_, read) = roundtrip(seek)
+
+        assertThat(read).isEqualTo(seek)
+        assertThat((read as MatchmakingSeek).criteria.screenCapable).isTrue()
+    }
+
+    /**
+     * The redis mapper fails on unknown properties, so a seek the old client
+     * causes must carry no new field: a replica still on the previous build
+     * reads it during the rolling deploy.
+     */
+    @Test
+    fun `a seek that declared nothing writes no screenCapable`() {
+        val seek = fullSeek(screenCapable = null)
+
+        val (json, read) = roundtrip(seek)
+
+        assertThat(json).doesNotContain("screenCapable")
+        assertThat(read).isEqualTo(seek)
+    }
+
     @Test
     fun nestedLichessCacheEntryIsRegistered() {
         val entry =
@@ -297,4 +323,22 @@ class RedisMapperRoundtripTest {
         assertThat(read).isInstanceOf(Set::class.java)
         assertThat(read as Set<*>).isEmpty()
     }
+
+    private fun fullSeek(screenCapable: Boolean?) =
+        MatchmakingSeek(
+            id = "s1",
+            userId = 7,
+            rating = 1486,
+            criteria =
+                MatchmakingCriteria(
+                    variant = GameVariant.CLASSIC,
+                    timeLimit = GameTimeLimit.LIMITED,
+                    time = 600_000,
+                    timeIncrement = 1_000,
+                    bet = BigDecimal.TEN,
+                    recordable = true,
+                    screenCapable = screenCapable,
+                ),
+            queuedAtEpochMs = 1735689600000,
+        )
 }

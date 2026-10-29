@@ -99,6 +99,35 @@ class MatchmakingSettlementTest {
     }
 
     @Test
+    fun `a confirmed pairing hands each player's declaration to the lobby`() {
+        givenLobbyGame()
+
+        // Each seat is held to what its own player declared (GR-PRES-17): the
+        // white seeker said their device can share a screen, the black seeker's
+        // client said nothing.
+        val declared =
+            pairing.copy(
+                white = seek("s1", alice.id!!, recordable = true, screenCapable = true),
+                black = seek("s2", bob.id!!, recordable = true),
+            )
+
+        settlement.start(declared)
+
+        verify(lobbyService).createMatchmakingPairing(
+            white = alice,
+            black = bob,
+            bet = BigDecimal.TEN,
+            variant = GameVariant.CLASSIC,
+            timeLimit = GameTimeLimit.LIMITED,
+            timeMs = 600_000,
+            timeIncrementMs = 1_000,
+            recordable = true,
+            whiteScreenCapable = true,
+            blackScreenCapable = null,
+        )
+    }
+
+    @Test
     fun `both stakes move from the pairing onto the game, in that order`() {
         givenLobbyGame()
 
@@ -214,6 +243,8 @@ class MatchmakingSettlementTest {
     private fun seek(
         id: String,
         userId: Long,
+        recordable: Boolean = false,
+        screenCapable: Boolean? = null,
     ) = MatchmakingSeek(
         id = id,
         userId = userId,
@@ -225,7 +256,8 @@ class MatchmakingSettlementTest {
                 time = 600_000,
                 timeIncrement = 1_000,
                 bet = BigDecimal.TEN,
-                recordable = false,
+                recordable = recordable,
+                screenCapable = screenCapable,
             ),
         queuedAtEpochMs = System.currentTimeMillis(),
     )
