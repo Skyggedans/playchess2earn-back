@@ -490,6 +490,15 @@ interface GameRepository : JpaRepository<Game, String> {
     @Query("select new com.playchess2earn.chess.game.SeriesScoreCounters(g.whitePlayerScore, g.blackPlayerScore) from Game g where g.id = :id")
     fun findSeriesScore(id: String): SeriesScoreCounters
 
+    /**
+     * The version [id]'s row is committed at now, read past the persistence
+     * context: whether the board a command was decided on has been replaced
+     * since, while the command waited on a lock. Null when there is no such
+     * game.
+     */
+    @Query("select g.version from Game g where g.id = :id")
+    fun findVersionById(id: String): Long?
+
     /** Games with one of [statuses] that involve any of [userIds] as a player. */
     @Query(
         """

@@ -33,7 +33,9 @@ import com.playchess2earn.chess.shared.event.StartRecordingEvent
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.event.StopRecordingEvent
 import com.playchess2earn.chess.shared.event.YourMoveEvent
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.shared.redis.incrementInWindow
 import com.playchess2earn.chess.shared.web.StompErrorCode
@@ -2778,6 +2780,63 @@ class GameService(
         )
     }
 
+    /**
+     * A Full rematch opens no second Full seat (GR-PRES-18, EG-639). The
+     * board's round has ended, so it holds no seat of its own; without this a
+     * player could sit down at a new Full table and then confirm an old
+     * opponent's rematch, and one "Stop sharing" would lapse two games.
+     *
+     * Each of [players] goes through the lobby's own rule, which asks, takes
+     * that player's claim and asks again ([LobbyService.requireFullSeatFree]),
+     * lowest user id first, so two transactions over one pair queue on the
+     * claims in one order. Called before any stake moves; an Off board asks
+     * nobody.
+     *
+     * The refusal goes to [actor] alone, on the code the client already
+     * shows the message of: their own reason when the seat is theirs, and
+     * only "another Full table" when it is the opponent's, which says no more
+     * about them than [StompErrorCode.OPPONENT_STAKE_REFUSED] does.
+     *
+     * Under the claims the board itself may have moved on: the Accept has no
+     * debounce, and a second copy of a CONFIRM that read the board before the
+     * first one committed waits on its claims, then finds both players seated
+     * at the round the first one opened. That is this board replaced, not
+     * another table, and it is refused as the version-checked save would have
+     * refused it ([refusingStaleState]).
+     */
+    private fun requireFullSeatsFree(
+        game: Game,
+        actor: User,
+        players: List<User>,
+    ) {
+        if (!game.lobby.recordable) return
+
+        players.sortedBy { it.id }.forEach { player ->
+            try {
+                lobbyService.requireFullSeatFree(player)
+            } catch (e: CodedApiException) {
+                if (e.code != ApiErrorCode.FULL_TABLE_HELD) throw e
+
+                if (gameRepository.findVersionById(game.id) != game.version) {
+                    throw OptimisticLockException("Game ${game.id} was replaced while its rematch waited for the Full-seat claims")
+                }
+
+                log.info("Full rematch on game {} refused: user {} holds another Full seat", game.id, player.id)
+
+                throw GameException(
+                    StompErrorCode.UNABLE_TO_CONFIRM_OFFER,
+                    if (player.id == actor.id) {
+                        "You already have a Full table — finish or cancel it first"
+                    } else {
+                        "Your opponent is at another Full table right now"
+                    },
+                    game.id,
+                    actor.id,
+                )
+            }
+        }
+    }
+
     private fun processRematchOffer(
         interaction: StompGameInteractionDto,
         user: User,
@@ -2805,6 +2864,7 @@ class GameService(
                 // Asked at the offer, like the rematch cap, so the player who
                 // asks is the one who hears it. Only the offerer: the other
                 // player is asked when they answer.
+                requireFullSeatsFree(game, actor = user, players = listOf(user))
                 requireMayStake(game, actor = user, players = listOf(user))
 
                 game.copy(
@@ -2839,6 +2899,13 @@ class GameService(
                         game.id,
                     )
                 }
+
+                // Both seats, before any stake moves (GR-PRES-18).
+                requireFullSeatsFree(
+                    game,
+                    actor = user,
+                    players = listOfNotNull(game.lobby.whitePlayer, game.lobby.blackPlayer),
+                )
 
                 // After every refusal a second delivery could meet: a repeated
                 // CONFIRM is refused above without touching money (GR-INTER-08).
