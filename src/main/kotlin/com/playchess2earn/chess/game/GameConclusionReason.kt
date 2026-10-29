@@ -15,9 +15,10 @@ package com.playchess2earn.chess.game
  * Pairs with `Game.concludedBy`, which names *who* chose it. The two are
  * orthogonal: `concludedBy` is set for [RESIGNATION] and [AGREEMENT], and null
  * for every reason a rule produced on its own -- except on a voided round
- * ([NO_FIRST_MOVE], or [DISCONNECT] before the first moves), which has no
- * winner to tell the two players apart: there it names the player whose
- * absence voided it.
+ * ([NO_FIRST_MOVE], or [DISCONNECT] or [CAPTURE_LOST] before the first moves),
+ * which has no winner to tell the two players apart: there it names the player
+ * whose absence voided it. A [CAPTURE_LOST] round voided because both seats
+ * lapsed blames the platform, not a player, and names nobody.
  *
  * There is deliberately no THREEFOLD: scalachess's `autoDraw` does not fire on
  * repetition and the product has no claim mechanism, so a threefold draw is not
@@ -55,4 +56,11 @@ enum class GameConclusionReason {
      * moves (EG-533, FIDE 6.9): a draw, under the variant's rule.
      */
     TIMEOUT_INSUFFICIENT_MATERIAL,
+
+    /**
+     * A required capture (camera, microphone or screen) stayed down past its
+     * lapse in a Full game (GR-PRES-17, EG-639): a forfeit to the opponent, or
+     * a void before both sides have moved or with both seats down.
+     */
+    CAPTURE_LOST,
 }

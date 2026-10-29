@@ -58,7 +58,7 @@ V2's `fk_moves_round`, `fk_game_recording_round`, `uq_game_recording_round` and
 
 | Test | Proves |
 | --- | --- |
-| `MigrateFromEmptyDatabaseRawTest` | V1..V146 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
+| `MigrateFromEmptyDatabaseRawTest` | V1..V147 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
 | `FreshDatabaseMigrationTest` | The Spring Boot slice boots Flyway then Hibernate with `ddl-auto=validate`; the update script Hibernate would run contains only the `uk<hash>` unique keys it re-creates on every boot and the column-type rewrites pinned in `hibernate-type-drift.txt`, and every pinned rewrite still happens (a fixed column leaves the list); every column an entity declares `text` is text; 72 sequences with increment 50; the puzzle seed and its sequence; the CHECK lists the chain owns. |
 | `AppliedMigrationChecksumsTest` | Every migration on the classpath is pinned and unchanged. |
 
@@ -100,16 +100,16 @@ Run them alone with
   `Executing SQL callback: beforeMigrate - bootstrap hibernate owned tables`,
   a burst of `WARN … column "…" already exists, skipping` lines (Postgres
   notices from `ADD COLUMN IF NOT EXISTS`, harmless), then
-  `Successfully applied 146 migrations`. Start **one** replica first
+  `Successfully applied 147 migrations`. Start **one** replica first
   (`--scale pc2e=1`); the second replica's callback blocks on the advisory lock
   and returns.
 - Verification, as of V132 (measured 2026-10-09 on an empty Postgres 18 by
   booting the jar; V131 and V132 add a table each, earlier versions since V124
   none; V133 widens a CHECK and V134 adds two columns, neither a table; V135
-  adds a table; V136 widens a CHECK; V137 dates rows and adds an index; V138 adds a unique key; V139 adds a column and widens two CHECKs; V140 adds columns, a partial unique index and widens a CHECK; V141 adds a column; V142 adds two columns; V143 widens a CHECK; V144 widens a CHECK; V145 adds a column; V146 adds a table. The history count grows with every
+  adds a table; V136 widens a CHECK; V137 dates rows and adds an index; V138 adds a unique key; V139 adds a column and widens two CHECKs; V140 adds columns, a partial unique index and widens a CHECK; V141 adds a column; V142 adds two columns; V143 widens a CHECK; V144 widens a CHECK; V145 adds a column; V146 adds a table; V147 widens a CHECK. The history count grows with every
   migration, the table count with every new table):
   `SELECT count(*), max(installed_rank) FROM flyway_schema_history`
-  → `132 | 132` (`133 | 133` from V133, `134 | 134` from V134, `135 | 135` from V135, `136 | 136` from V136, `137 | 137` from V137, `138 | 138` from V138, `139 | 139` from V139, `140 | 140` from V140, `141 | 141` from V141, `142 | 142` from V142, `143 | 143` from V143, `144 | 144` from V144, `145 | 145` from V145, `146 | 146` from V146); `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
+  → `132 | 132` (`133 | 133` from V133, `134 | 134` from V134, `135 | 135` from V135, `136 | 136` from V136, `137 | 137` from V137, `138 | 138` from V138, `139 | 139` from V139, `140 | 140` from V140, `141 | 141` from V141, `142 | 142` from V142, `143 | 143` from V143, `144 | 144` from V144, `145 | 145` from V145, `146 | 146` from V146, `147 | 147` from V147); `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
   → 93 (94 from V135, 95 from V146); `SELECT count(*) FROM puzzles` → 220.
 - A database that was created Hibernate-first with Flyway off (the pre-fix
   workaround) still cannot run the chain from 0: V8 fails on the duplicate

@@ -110,10 +110,11 @@ class GameEndingCheckMigrationTest {
 
     /**
      * V116 added conclusion_reason and its constraint; V125 rewrote it with
-     * NO_FIRST_MOVE (EG-492) and V136 with TIMEOUT_INSUFFICIENT_MATERIAL
-     * (EG-533), each standing on its own like V116 did.
+     * NO_FIRST_MOVE (EG-492), V136 with TIMEOUT_INSUFFICIENT_MATERIAL (EG-533)
+     * and V147 with CAPTURE_LOST (EG-639), each standing on its own like V116
+     * did.
      */
-    private fun migrateReason() = migrate(from = "135", to = "136")
+    private fun migrateReason() = migrate(from = "146", to = "147")
 
     private var row = 0
 
