@@ -12,6 +12,11 @@ import com.fasterxml.jackson.annotation.JsonTypeName
  * Kept off the game frame on purpose: presence is volatile and the game frame is
  * cached, so mixing them would serve a stale "opponent is offline" long after
  * they returned.
+ *
+ * In a Full game it also carries each seat's capture lapse (GR-PRES-17,
+ * EG-639): as volatile as a dropped connection, and as much a deadline the
+ * table has to see. A client that does not know the two fields never receives
+ * them while no lapse runs.
  */
 @JsonTypeName("StompGamePresenceDto")
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -26,4 +31,16 @@ data class StompGamePresenceDto(
     /** Epoch ms at which the first offline player forfeits; null when both are here. */
     @param:JsonProperty("fd")
     val forfeitDeadline: Long? = null,
+    /**
+     * Epoch ms at which White loses the game for a lapsed capture
+     * (GR-PRES-17); null when none runs.
+     */
+    @param:JsonProperty("wcd")
+    val whiteCaptureDeadline: Long? = null,
+    /**
+     * Epoch ms at which Black loses the game for a lapsed capture
+     * (GR-PRES-17); null when none runs.
+     */
+    @param:JsonProperty("bcd")
+    val blackCaptureDeadline: Long? = null,
 )

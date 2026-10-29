@@ -25,6 +25,10 @@ import java.util.concurrent.TimeUnit
  * `side -> deadline epoch ms` (both sides can be offline at once), plus one ZSET
  * of the earliest deadline per game — the same shape the move-clock deadlines
  * use, so `GameSchedule` sweeps it the same way.
+ *
+ * The frame it publishes also carries the capture lapses of a Full game
+ * ([GameCaptureLapses], GR-PRES-17), read beside the windows; this service
+ * only reports them.
  */
 @Service
 class GamePresenceService(
@@ -34,6 +38,10 @@ class GamePresenceService(
     private val properties: GameDisconnectProperties,
     private val maintenanceState: MaintenanceStatePort,
     private val onlinePresenceService: OnlinePresenceService,
+    // The capture lapses the frame carries (GR-PRES-17). Defaulted on the
+    // template, as GameService's clock index is, so the tests that build this
+    // service by hand get one that reads through it.
+    private val captureLapses: GameCaptureLapses = GameCaptureLapses(redisTemplate),
 ) {
     private val log = LoggerFactory.getLogger(GamePresenceService::class.java)
 
@@ -63,7 +71,7 @@ class GamePresenceService(
             log.info("Player {} went offline in game {} as {}, forfeits at {}", userId, gameId, side, deadline)
         }
 
-        games.forEach { (gameId, _) -> broadcastQuietly(gameId) }
+        games.forEach { (gameId, _) -> publishQuietly(gameId) }
     }
 
     /** Disarms this player's grace window wherever it is running; every window first, as above. */
@@ -81,7 +89,7 @@ class GamePresenceService(
                 removed > 0
             }
 
-        disarmed.forEach { (gameId, _) -> broadcastQuietly(gameId) }
+        disarmed.forEach { (gameId, _) -> publishQuietly(gameId) }
     }
 
     /**
@@ -105,7 +113,7 @@ class GamePresenceService(
 
         redisTemplate.opsForHash<String, Any>().delete(gameKey(game.id), side.name)
         armEarliestDeadline(game.id)
-        broadcastQuietly(game.id)
+        publishQuietly(game.id)
 
         log.info("Player {} is connected again in game {} as {}: their window stands down", userId, game.id, side)
 
@@ -149,7 +157,15 @@ class GamePresenceService(
         redisTemplate.opsForZSet().add(DISCONNECT_DEADLINES, gameId, at.toDouble())
     }
 
-    /** Drops all disconnect bookkeeping for a game — it is over, or no longer forfeitable. */
+    /**
+     * Drops all disconnect bookkeeping for a game — it is over, or no longer
+     * forfeitable.
+     *
+     * The capture lapses are not part of it and stay where they are: this
+     * also runs mid-game, for an orphaned disconnect entry, and a lapse it
+     * dropped there would vanish without a frame. `GameService` drops them
+     * itself with every ending and every new round.
+     */
     fun clear(gameId: String) {
         redisTemplate.delete(gameKey(gameId))
         redisTemplate.opsForZSet().remove(DISCONNECT_DEADLINES, gameId)
@@ -158,12 +174,15 @@ class GamePresenceService(
     /** The presence frame for [gameId] — what the table is told after every change. */
     fun snapshot(gameId: String): StompGamePresenceDto {
         val offline = offlineDeadlines(gameId)
+        val capture = captureLapses.deadlines(gameId)
 
         return StompGamePresenceDto(
             id = gameId,
             whiteOnline = !offline.containsKey(GameSide.WHITE),
             blackOnline = !offline.containsKey(GameSide.BLACK),
             forfeitDeadline = offline.values.minOrNull(),
+            whiteCaptureDeadline = capture[GameSide.WHITE],
+            blackCaptureDeadline = capture[GameSide.BLACK],
         )
     }
 
@@ -176,8 +195,12 @@ class GamePresenceService(
         )
     }
 
-    /** A frame that cannot go out costs the table a stale dot, never a window. */
-    private fun broadcastQuietly(gameId: String) {
+    /**
+     * Pushes the current presence frame, after a change the caller made. A
+     * frame that cannot go out costs the table a stale dot, never a window or
+     * a lapse.
+     */
+    fun publishQuietly(gameId: String) {
         try {
             broadcast(gameId)
         } catch (e: Exception) {
