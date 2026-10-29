@@ -97,6 +97,7 @@ class LateRoomEventsTest {
                 roundRepository = mock(GameRoundRepository::class.java),
                 s3Props = S3Properties(bucket = "recordings"),
                 s3Presigner = mock(S3Presigner::class.java),
+                recordingAccess = RecordingAccess(mock(RecordingReviewPort::class.java)),
                 transactionManager = NoTransactions(),
             ),
             mock(StompPushes::class.java),

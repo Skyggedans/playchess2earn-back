@@ -13,6 +13,8 @@ import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.livekit.GameRecording
 import com.playchess2earn.chess.livekit.GameRecordingRepository
 import com.playchess2earn.chess.livekit.LiveKitService
+import com.playchess2earn.chess.livekit.RecordingAccess
+import com.playchess2earn.chess.livekit.RecordingReviewPort
 import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.livekit.RecordingStatus
 import com.playchess2earn.chess.lobby.LobbyGame
@@ -221,6 +223,7 @@ class GameRoundStaleWriteRaceTest : PostgresRepositoryTest() {
                 roundRepository = rounds,
                 s3Props = S3Properties(bucket = "recordings"),
                 s3Presigner = mock(S3Presigner::class.java),
+                recordingAccess = RecordingAccess(mock(RecordingReviewPort::class.java)),
                 transactionManager = transactionManager,
             )
         annulment =

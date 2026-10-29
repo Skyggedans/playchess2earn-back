@@ -2,6 +2,7 @@ package com.playchess2earn.chess.livekit
 
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.storage.S3Properties
 import livekit.LivekitEgress
 import org.slf4j.LoggerFactory
@@ -26,6 +27,7 @@ class RecordingService(
     private val roundRepository: GameRoundRepository,
     private val s3Props: S3Properties,
     private val s3Presigner: S3Presigner,
+    private val recordingAccess: RecordingAccess,
     transactionManager: PlatformTransactionManager,
 ) {
     companion object {
@@ -192,15 +194,37 @@ class RecordingService(
         repo.save(recording)
     }
 
+    /**
+     * The recording of the round the game is on, for an admin or the panel of
+     * an open case about that round. The game is read first to learn the
+     * round; a missing game is a 404 that tells nothing new, since the game
+     * itself is public at `GET /game/{gameId}`.
+     */
     @Transactional(readOnly = true)
-    fun getRecordingForGame(gameId: String): RecordingDto? {
+    fun getRecordingForGame(
+        gameId: String,
+        viewer: UserPrincipal,
+    ): RecordingDto? {
         val game = gameRepository.findById(gameId).orElse(null) ?: return null
-        return getRecordingForRound(gameId, game.currentRoundNumber)
+
+        return getRecordingForRound(gameId, game.currentRoundNumber, viewer)
     }
 
+    /**
+     * Refused before the row is read (EG-639): a 403 where there is a video
+     * and a 404 where there is none would tell a stranger which rounds were
+     * recorded.
+     */
     @Transactional(readOnly = true)
-    fun getRecordingForRound(gameId: String, roundNumber: Int): RecordingDto? =
-        repo.findByGameIdAndRoundNumber(gameId, roundNumber)?.let(::toDto)
+    fun getRecordingForRound(
+        gameId: String,
+        roundNumber: Int,
+        viewer: UserPrincipal,
+    ): RecordingDto? {
+        recordingAccess.requireMayView(viewer, gameId, roundNumber)
+
+        return repo.findByGameIdAndRoundNumber(gameId, roundNumber)?.let(::toDto)
+    }
 
     private fun findForWebhook(info: LivekitEgress.EgressInfo): GameRecording? =
         repo.findByEgressId(info.egressId)

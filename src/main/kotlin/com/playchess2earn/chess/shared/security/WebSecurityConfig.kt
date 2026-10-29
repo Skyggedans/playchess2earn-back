@@ -115,8 +115,14 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}/h2h", permitAll)
                 authorize("/game/{gameId}/rounds", permitAll)
                 authorize("/game/{gameId}/rounds/{roundNumber}", permitAll)
-                authorize("/game/{gameId}/recording", permitAll)
-                authorize("/game/{gameId}/rounds/{roundNumber}/recording", permitAll)
+                // A recording shows the players' cameras and screens: signed in
+                // here, and the service lets in only an admin or the panel of
+                // an open case about the game (RecordingAccess, EG-639).
+                authorize("/game/{gameId}/recording", authenticated)
+                authorize("/game/{gameId}/rounds/{roundNumber}/recording", authenticated)
+                // The one open recording route: the LiveKit token is how a
+                // signed-out spectator subscribes to the board's live cameras.
+                // It mints access to the room, never to a stored video.
                 authorize("/game/{gameId}/recording/token", permitAll)
                 authorize("/chat/game/{gameId}", permitAll)
                 authorize("/chat/game/{gameId}/spectators", permitAll)
