@@ -30,6 +30,16 @@ data class RecordingProperties(
      * relaxed later without a deploy, not because a small stake is safe.
      */
     val requiredAboveStake: BigDecimal = BigDecimal.ZERO,
+    /**
+     * Whether a Full seat that declared nothing (no `screenCapable`) is held to
+     * camera and microphone (GR-PRES-17, EG-639).
+     *
+     * Off until the client that declares is deployed: the client in production
+     * sends nothing, and nobody may be forfeited for a source their client
+     * cannot publish. Once on, leaving the field out is no way around the rule.
+     * `LOBBY_RECORDING_ENFORCE_UNDECLARED=true` turns it on.
+     */
+    val enforceUndeclared: Boolean = false,
 )
 
 /**

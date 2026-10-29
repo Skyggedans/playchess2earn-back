@@ -725,6 +725,12 @@ lobby:
   recording:
     enforce-for-stakes: ${LOBBY_RECORDING_ENFORCE:false}
     required-above-stake: ${LOBBY_RECORDING_MIN_STAKE:0}
+    # A Full seat whose client sent no `screenCapable` is undeclared (EG-639).
+    # This stays off until the client that declares it is deployed, so nobody
+    # is held to a source their client cannot publish. Once it is on, an
+    # undeclared seat in a Full game must keep camera and microphone live, so
+    # leaving the field out is no way around the rule (GR-PRES-17).
+    enforce-undeclared: ${LOBBY_RECORDING_ENFORCE_UNDECLARED:false}
 
 # Collusion detection. Records leads for a human; it opens nothing and punishes
 # nobody. As with `fairplay`, the thresholds below are priors rather than numbers
