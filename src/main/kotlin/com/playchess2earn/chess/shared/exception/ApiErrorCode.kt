@@ -301,4 +301,14 @@ enum class ApiErrorCode {
      * [SPONSOR_CAMPAIGN_NOT_LIVE] because the remedy is the event's date.
      */
     SPONSOR_EVENT_AFTER_TERM,
+
+    /**
+     * A Full (recorded) create, accept or search by a player who already holds
+     * a Full seat (GR-PRES-18). Carried on a 409.
+     *
+     * One grant belongs to one room, so one "Stop sharing" must never lapse
+     * two games. The client says so in its own words and lets go of the
+     * capture its click asked for.
+     */
+    FULL_TABLE_HELD,
 }

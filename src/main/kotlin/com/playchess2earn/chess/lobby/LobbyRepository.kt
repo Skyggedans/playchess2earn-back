@@ -7,6 +7,8 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.util.Date
 
@@ -160,4 +162,40 @@ interface LobbyRepository :
         @Param("b") b: Long,
         @Param("since") since: Date,
     ): Long
+
+    /**
+     * Whether [creatorId] has a board of their own in [status] whose Full flag
+     * is [recordable] — a posted board or a challenge they sent (GR-PRES-18).
+     */
+    fun existsByCreatorIdAndRecordableAndStatus(
+        creatorId: Long,
+        recordable: Boolean,
+        status: LobbyGameStatus,
+    ): Boolean
+
+    /**
+     * Takes [userId]'s Full-seat claim (GR-PRES-18) for the rest of the
+     * current transaction, waiting while another of their requests holds it.
+     *
+     * The two-key form, as `TournamentRepository.tryLockArena` uses, because
+     * the single-key space belongs to the schema bootstrap.
+     *
+     * It blocks, where the arena lock does not, and it is keyed by the
+     * caller's own id, so only one player's own Full requests ever queue on
+     * it: a double click waits for the first click to commit, then sees what
+     * it wrote. Two players whose ids hash alike share a claim, which costs
+     * one of them a beat, never a double seat.
+     *
+     * `pg_advisory_xact_lock` returns `void`, which Hibernate cannot map,
+     * hence the `count(*)` around it; the count is always 1 and means
+     * nothing. It is an advisory lock and not a row lock, so it needs no
+     * `*RowLock` fragment and no `GameAggregateWriteBoundaryTest` entry.
+     */
+    @IgnorableReturnValue
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(
+        nativeQuery = true,
+        value = "select count(*) from (select pg_advisory_xact_lock(hashtext('full-seat'), hashtext(cast(:userId as text)))) as claimed",
+    )
+    fun lockFullSeat(@Param("userId") userId: Long): Long
 }

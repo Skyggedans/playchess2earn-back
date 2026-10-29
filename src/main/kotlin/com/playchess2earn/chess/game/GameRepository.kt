@@ -526,6 +526,33 @@ interface GameRepository : JpaRepository<Game, String> {
     fun findPlayingSeats(statuses: Collection<String>): List<PlayingSeatRow>
 
     /**
+     * Whether [userId] sits at a recordable board outside tournaments whose
+     * game is in one of [statuses] (passed as status names), or which was
+     * accepted at or after [since] and has no game yet (GR-PRES-18).
+     *
+     * From the lobby, not the game, because the ready event creates the game
+     * only after the accept commits: for that moment the board is the only
+     * thing that says the player has sat down. A board whose round has ended
+     * matches nothing, a rematch offer on it included.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select exists (
+                select 1 from lobby l left join games g on g.id = l.id
+                where l.recordable and l.status = 'ACCEPTED' and l.type <> 'TOURNAMENT'
+                  and (l.white_player_id = :userId or l.black_player_id = :userId)
+                  and (g.status in (:statuses) or (g.id is null and l.updated_at >= :since))
+            )
+        """,
+    )
+    fun existsLiveRecordableSeat(
+        userId: Long,
+        statuses: Collection<String>,
+        since: Date,
+    ): Boolean
+
+    /**
      * Ids of rated (staked, two-player) games with at least one round in
      * [statuses], most recent first — paginated id projection for the SEO games
      * sitemap.
