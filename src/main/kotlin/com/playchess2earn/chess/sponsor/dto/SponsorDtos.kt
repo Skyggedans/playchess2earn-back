@@ -928,6 +928,7 @@ data class MissionPayoutSummaryDto(
  * and charge the ledger cannot split from the boost.
  */
 data class SponsorStatementRowDto(
+    @param:JsonProperty("id") val id: Long,
     @param:JsonProperty("at") val at: Long,
     @param:JsonProperty("kind") val kind: String,
     @param:JsonProperty("amount") val amount: BigDecimal,
@@ -939,10 +940,23 @@ data class SponsorStatementRowDto(
     @param:JsonProperty("mixed") val mixed: Boolean,
 )
 
-/** One page of the statement, newest first; [hasMore] says whether `Load more` has anything to load. */
+/**
+ * One page of the statement, newest first; [hasMore] says whether `Load more`
+ * has anything to load.
+ *
+ * There is no page number. [nextCursor] is an opaque token naming the last row
+ * of this page: hand it back as `after` to get the next one, so that a
+ * movement written while somebody is reading cannot shift the window under
+ * them (EG-633). It is null when there is nothing more to ask for.
+ *
+ * The server issues it rather than letting the client build one out of a row,
+ * because a row's [SponsorStatementRowDto.at] is milliseconds and the ledger
+ * keeps microseconds — a cursor rounded to the row's own `at` would land just
+ * before it and show it twice.
+ */
 data class SponsorStatementPageDto(
     @param:JsonProperty("items") val items: List<SponsorStatementRowDto>,
-    @param:JsonProperty("page") val page: Int,
     @param:JsonProperty("size") val size: Int,
     @param:JsonProperty("hasMore") val hasMore: Boolean,
+    @param:JsonProperty("nextCursor") val nextCursor: String?,
 )

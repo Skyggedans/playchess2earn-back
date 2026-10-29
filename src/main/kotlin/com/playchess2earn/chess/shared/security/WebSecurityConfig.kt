@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationFailu
 import com.playchess2earn.chess.shared.security.oauth2.OAuth2AuthenticationSuccessHandler
 import com.playchess2earn.chess.shared.security.oauth2.RedisOAuth2AuthorizationRequestRepository
 import com.playchess2earn.chess.shared.web.CorsProperties
+import com.playchess2earn.chess.shared.web.ResponseHeaders
 import com.playchess2earn.chess.user.UserRole
 import jakarta.servlet.DispatcherType
 import org.springframework.context.annotation.Bean
@@ -413,6 +414,9 @@ class WebSecurityConfig(
                 allowedOrigins = corsProps.subdomains
                 allowedMethods = listOf("*")
                 allowedHeaders = listOf("*")
+                // Named, not "*": with credentials on, a browser ignores a
+                // wildcard here and the page sees none of them.
+                exposedHeaders = ResponseHeaders.EXPOSED
                 allowCredentials = true
             }
 

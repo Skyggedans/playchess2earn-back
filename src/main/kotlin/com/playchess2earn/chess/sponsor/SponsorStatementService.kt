@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.money.LedgerCursor
 import com.playchess2earn.chess.money.LedgerEntry
 import com.playchess2earn.chess.money.LedgerLeg
 import com.playchess2earn.chess.money.MoneyService
@@ -12,6 +13,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.RoundingMode
+import java.time.Instant
 
 /**
  * A brand's money, as the ledger recorded it (EG-610): every movement of the
@@ -53,36 +55,67 @@ class SponsorStatementService(
     private val tournamentQueryService: TournamentQueryService,
     private val moneyService: MoneyService,
 ) {
-    /** One page of the statement: the whole brand, or one of its campaigns and the events attached to it. */
+    /**
+     * One page of the statement: the whole brand, or one of its campaigns and
+     * the events attached to it.
+     *
+     * [after] is the token this endpoint handed out with the previous page,
+     * and null for the first. A page number would be wrong here: the ledger is
+     * written while it is read, and an offset counted from a list that grew by
+     * one serves the row above the cursor a second time (EG-633).
+     *
+     * A token that is not one is refused rather than quietly read as the first
+     * page — a client that keeps asking for "the next page" and keeps being
+     * handed the first would loop, and the loop would look like a server that
+     * had run out of rows.
+     */
     fun statement(
         slug: String,
         userId: Long,
         campaignId: Long?,
-        page: Int,
+        after: String?,
         size: Int,
     ): SponsorStatementPageDto {
         val scope = scope(guard.require(slug, userId, SponsorCapability.VIEW).sponsor, campaignId)
         val bounded = size.coerceIn(1, MAX_PAGE_SIZE)
-        val from = page.coerceAtLeast(0)
-        val slice = moneyService.ledgerFor(scope.legs, TYPES, from, bounded)
+        val cursor =
+            after?.let { LedgerCursor.decode(it) ?: throw ApiException(HttpStatus.BAD_REQUEST, "Not a statement cursor") }
+        val page = moneyService.ledgerFor(scope.legs, TYPES, cursor, bounded)
+        val entries = page.entries
 
         return SponsorStatementPageDto(
-            items = slice.content.map(scope::row),
-            page = from,
+            items = entries.map(scope::row),
             size = bounded,
-            hasMore = slice.hasNext(),
+            hasMore = page.hasMore,
+            nextCursor = if (page.hasMore) entries.lastOrNull()?.let { LedgerCursor(it.at, it.id).encode() } else null,
         )
     }
 
-    /** The same lines for a download: the newest [MAX_EXPORT_ROWS] of them. */
+    /**
+     * The same lines for a download: the newest [MAX_EXPORT_ROWS] of them, and
+     * where they stop when the brand has moved money for longer than that.
+     *
+     * The ceiling stays — a brand that has been running for years would
+     * otherwise hold a cursor and a request thread for as long as its history
+     * takes to write out — but it is no longer silent. A file that is quietly
+     * not the whole statement is worse than a short one that says so, because
+     * the person opening it is reconciling their own books against it
+     * (EG-633). One row more than the ceiling is read, which is how the cut
+     * is known without counting the history.
+     */
     fun export(
         slug: String,
         userId: Long,
         campaignId: Long?,
-    ): List<SponsorStatementRowDto> {
+    ): SponsorStatementExport {
         val scope = scope(guard.require(slug, userId, SponsorCapability.VIEW).sponsor, campaignId)
+        val page = moneyService.ledgerFor(scope.legs, TYPES, null, MAX_EXPORT_ROWS)
+        val rows = page.entries.map(scope::row)
 
-        return moneyService.ledgerFor(scope.legs, TYPES, 0, MAX_EXPORT_ROWS).content.map(scope::row)
+        return SponsorStatementExport(
+            rows = rows,
+            truncatedAt = if (page.hasMore) rows.lastOrNull()?.at?.let(Instant::ofEpochMilli) else null,
+        )
     }
 
     /**
@@ -167,6 +200,7 @@ class SponsorStatementService(
             val campaign = campaignId?.let(campaigns::get)
 
             return SponsorStatementRowDto(
+                id = entry.id,
                 at = entry.at.toEpochMilli(),
                 kind = SponsorStatementKind.of(entry.referenceType, entry.type)?.name ?: entry.type.name,
                 amount = entry.amount.setScale(2, RoundingMode.HALF_UP),
@@ -190,3 +224,15 @@ class SponsorStatementService(
         val TYPES = SponsorStatementKind.CAMPAIGN_TYPES + SponsorStatementKind.EVENT_TYPES
     }
 }
+
+/**
+ * What a download carries: the rows, and the point they stop at when the
+ * ledger had more than the ceiling.
+ *
+ * [truncatedAt] is the time of the oldest row in [rows] — everything before it
+ * is missing from this file — and null when the whole statement fitted.
+ */
+data class SponsorStatementExport(
+    val rows: List<SponsorStatementRowDto>,
+    val truncatedAt: Instant?,
+)

@@ -15,6 +15,12 @@ import java.time.temporal.ChronoUnit
  * value a spreadsheet reads as itself: the time in ISO-8601 UTC, the signed
  * amount as a plain decimal, `true`/`false`.
  *
+ * The file opens with a UTF-8 byte order mark. Excel on Windows reads a CSV
+ * in the machine's ANSI code page unless one is there, so without it every
+ * non-ASCII brand or player name arrives mangled in the one application most
+ * of these files are opened in (EG-633). Three bytes, and nothing else reads
+ * them as content.
+ *
  * Typed text that starts the way a formula does is written with a `'` in
  * front, inside its quotes. A spreadsheet runs such a cell whether it is
  * quoted or not, and the names are typed by any member who may spend and by
@@ -30,9 +36,34 @@ object SponsorStatementCsv {
 
     private const val LINE_END = "\r\n"
 
-    fun render(rows: List<SponsorStatementRowDto>): String =
+    /**
+     * The UTF-8 byte order mark, so Excel on Windows reads the file as UTF-8
+     * rather than as the machine's code page.
+     */
+    private const val BOM = "\uFEFF"
+
+    /**
+     * What a cut-short export ends with, in place of the rows it does not
+     * carry.
+     *
+     * A quoted field on a line of its own: a spreadsheet shows it in the first
+     * column as text, and nothing parsing the file can mistake it for a
+     * movement. The leading `#` is not one of the leads a spreadsheet reads as
+     * a formula, so it needs no defusing.
+     */
+    private const val TRUNCATED_LEAD = "#"
+
+    /**
+     * The statement as a file. [truncatedAt] is the time of the oldest row
+     * present when older ones were left out, and null when the whole thing
+     * fitted — see `SponsorStatementService.export`.
+     */
+    fun render(
+        rows: List<SponsorStatementRowDto>,
+        truncatedAt: Instant? = null,
+    ): String =
         buildString {
-            append(HEADER).append(LINE_END)
+            append(BOM).append(HEADER).append(LINE_END)
 
             rows.forEach { row ->
                 append(
@@ -48,6 +79,16 @@ object SponsorStatementCsv {
                         quoted(row.payer),
                         row.mixed.toString(),
                     ).joinToString(","),
+                ).append(LINE_END)
+            }
+
+            truncatedAt?.let {
+                append(
+                    quoted(
+                        "$TRUNCATED_LEAD This export stops at the newest ${rows.size} movements. " +
+                            "Anything before ${DateTimeFormatter.ISO_INSTANT.format(it.truncatedTo(ChronoUnit.SECONDS))} " +
+                            "is not in this file.",
+                    ),
                 ).append(LINE_END)
             }
         }

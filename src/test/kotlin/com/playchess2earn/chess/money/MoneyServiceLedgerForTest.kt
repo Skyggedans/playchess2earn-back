@@ -72,7 +72,7 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
         // The campaign's number, under a lobby game's reference type.
         row(funder, BalanceTxType.GAME_RESERVE, "-1.00", "LobbyGame", "7")
 
-        val entries = money.ledgerFor(legs(TOURNAMENT to "t1", SPONSORSHIP to "7"), statementTypes, 0, 50).content
+        val entries = money.ledgerFor(legs(TOURNAMENT to "t1", SPONSORSHIP to "7"), statementTypes, null, 50).entries
 
         assertThat(entries.map { it.amount.toPlainString() }).containsExactlyInAnyOrder("-100.00", "-60.00")
         assertThat(entries).allSatisfy({ assertThat(it.userId).isEqualTo(funder.id) })
@@ -84,7 +84,7 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
         // A funder who also played and won: a win is not the brand's money.
         row(funder, BalanceTxType.TOURNAMENT_WIN, "40.00", TOURNAMENT, "t1")
 
-        val entries = money.ledgerFor(legs(TOURNAMENT to "t1"), statementTypes, 0, 50).content
+        val entries = money.ledgerFor(legs(TOURNAMENT to "t1"), statementTypes, null, 50).entries
 
         assertThat(entries.map { it.type }).containsExactly(BalanceTxType.GAME_RESERVE)
     }
@@ -98,7 +98,7 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
         val tiedHigh = row(funder, BalanceTxType.SPONSORSHIP_SPEND, "-5.00", SPONSORSHIP, "7", at = now.minusSeconds(60))
         val oldest = row(funder, BalanceTxType.GAME_RESERVE, "-60.00", SPONSORSHIP, "7", at = now.minusSeconds(3_600))
 
-        val entries = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, 0, 50).content
+        val entries = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, null, 50).entries
 
         assertThat(entries.map { it.id }).containsExactly(newest.id, tiedHigh.id, tiedLow.id, oldest.id)
     }
@@ -110,23 +110,59 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
                 row(funder, BalanceTxType.GAME_RESERVE, "-1.00", SPONSORSHIP, "7", at = now.minusSeconds(60L * minutes)).id
             }
 
-        val first = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, 0, 2)
-        val second = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, 1, 2)
-        val last = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, 2, 2)
+        val first = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, null, 2)
+        val second = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, cursorOf(first), 2)
+        val last = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, cursorOf(second), 2)
 
-        assertThat(first.content.map { it.id }).containsExactly(ids[0], ids[1])
-        assertThat(first.hasNext()).isTrue()
-        assertThat(second.content.map { it.id }).containsExactly(ids[2], ids[3])
-        assertThat(second.hasNext()).isTrue()
-        assertThat(last.content.map { it.id }).containsExactly(ids[4])
-        assertThat(last.hasNext()).isFalse()
+        assertThat(first.entries.map { it.id }).containsExactly(ids[0], ids[1])
+        assertThat(first.hasMore).isTrue()
+        assertThat(second.entries.map { it.id }).containsExactly(ids[2], ids[3])
+        assertThat(second.hasMore).isTrue()
+        assertThat(last.entries.map { it.id }).containsExactly(ids[4])
+        assertThat(last.hasMore).isFalse()
+    }
+
+    @Test
+    fun `a movement written above the window while somebody reads does not serve a seen row again`() {
+        val ids =
+            (0 until 4).map { minutes ->
+                row(funder, BalanceTxType.GAME_RESERVE, "-1.00", SPONSORSHIP, "7", at = now.minusSeconds(60L * (minutes + 1))).id
+            }
+
+        val first = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, null, 2)
+
+        assertThat(first.entries.map { it.id }).containsExactly(ids[0], ids[1])
+
+        // The brand spends again while the reader is still on page one. Counted
+        // from the top, the next two rows would start one short of where the
+        // reader got to and repeat the row they are looking at.
+        row(funder, BalanceTxType.SPONSORSHIP_SPEND, "-9.00", SPONSORSHIP, "7", at = now)
+
+        val second = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, cursorOf(first), 2)
+
+        assertThat(second.entries.map { it.id }).containsExactly(ids[2], ids[3])
+    }
+
+    @Test
+    fun `a cursor on an instant two rows share steps past exactly the one it names`() {
+        val low = row(funder, BalanceTxType.GAME_RESERVE, "-1.00", SPONSORSHIP, "7", at = now)
+        val high = row(funder, BalanceTxType.GAME_RESERVE, "-2.00", SPONSORSHIP, "7", at = now)
+
+        val first = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, null, 1)
+
+        assertThat(first.entries.single().id).isEqualTo(high.id)
+
+        val second = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, cursorOf(first), 1)
+
+        assertThat(second.entries.single().id).isEqualTo(low.id)
+        assertThat(second.hasMore).isFalse()
     }
 
     @Test
     fun `an entry says who moved it, when, what kind, the signed amount and against what`() {
         val written = row(funder, BalanceTxType.SPONSORSHIP_SPEND, "-5.00", SPONSORSHIP, "7", at = now)
 
-        val entry = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, 0, 50).content.single()
+        val entry = money.ledgerFor(legs(SPONSORSHIP to "7"), statementTypes, null, 50).entries.single()
 
         assertThat(entry.id).isEqualTo(written.id)
         assertThat(entry.at).isEqualTo(now)
@@ -146,7 +182,7 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
 
         ids.forEach { row(funder, BalanceTxType.GAME_RESERVE, "-1.00", TOURNAMENT, it) }
 
-        val entries = money.ledgerFor(ids.map { LedgerLeg(TOURNAMENT, it, funder.id!!) }, statementTypes, 0, 500).content
+        val entries = money.ledgerFor(ids.map { LedgerLeg(TOURNAMENT, it, funder.id!!) }, statementTypes, null, 500).entries
 
         assertThat(entries.map { it.referenceId }).containsExactlyInAnyOrderElementsOf(ids)
     }
@@ -155,11 +191,14 @@ class MoneyServiceLedgerForTest : PostgresRepositoryTest() {
     fun `no legs read nothing`() {
         row(funder, BalanceTxType.GAME_RESERVE, "-60.00", SPONSORSHIP, "7")
 
-        val page = money.ledgerFor(emptyList(), statementTypes, 0, 50)
+        val page = money.ledgerFor(emptyList(), statementTypes, null, 50)
 
-        assertThat(page.content).isEmpty()
-        assertThat(page.hasNext()).isFalse()
+        assertThat(page.entries).isEmpty()
+        assertThat(page.hasMore).isFalse()
     }
+
+    /** Where the next page resumes: the last row of the one just read. */
+    private fun cursorOf(page: LedgerPage): LedgerCursor = page.entries.last().let { LedgerCursor(it.at, it.id) }
 
     private fun legs(vararg references: Pair<String, String>): List<LedgerLeg> =
         references.map { (type, id) -> LedgerLeg(type, id, funder.id!!) }

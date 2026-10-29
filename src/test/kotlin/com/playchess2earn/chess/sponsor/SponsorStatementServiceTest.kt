@@ -26,6 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import java.math.BigDecimal
+import java.sql.Timestamp
+import java.time.Instant
 import java.util.Date
 import javax.sql.DataSource
 
@@ -281,23 +283,82 @@ class SponsorStatementServiceTest : PostgresRepositoryTest() {
         launch(spring)
         payMission(spring, "5.00")
 
-        val first = service.statement(brand.slug, owner.id!!, null, 0, 2)
-        val second = service.statement(brand.slug, owner.id!!, null, 1, 2)
+        val first = service.statement(brand.slug, owner.id!!, null, null, 2)
+        val second = service.statement(brand.slug, owner.id!!, null, first.nextCursor, 2)
 
         assertThat(first.items.map { it.kind }).containsExactly("MISSION_PAID", "CAMPAIGN_RELEASED")
         assertThat(first.hasMore).isTrue()
         assertThat(second.items.map { it.kind }).containsExactly("CAMPAIGN_RESERVED")
         assertThat(second.hasMore).isFalse()
-        assertThat(second.page).isEqualTo(1)
-        assertThat(service.statement(brand.slug, owner.id!!, null, 0, 0).size).isEqualTo(1)
-        assertThat(service.statement(brand.slug, owner.id!!, null, 0, 1_000).size).isEqualTo(100)
+        assertThat(second.nextCursor).isNull()
+        assertThat(service.statement(brand.slug, owner.id!!, null, null, 0).size).isEqualTo(1)
+        assertThat(service.statement(brand.slug, owner.id!!, null, null, 1_000).size).isEqualTo(100)
     }
 
     @Test
-    fun `the export stops at 5,000 rows, newest first`() {
+    fun `a movement written while the reader is on page one neither repeats a row already seen nor hides one`() {
+        launch(spring)
+        payMission(spring, "5.00")
+        payMission(spring, "6.00")
+
+        val all = statement()
+
+        assertThat(all).hasSize(5)
+
+        val first = service.statement(brand.slug, owner.id!!, null, null, 2)
+
+        assertThat(first.items).containsExactlyElementsOf(all.take(2))
+        assertThat(first.hasMore).isTrue()
+
+        // The ledger does not hold still while somebody reads it: an offset
+        // counted from the top of a list that just grew serves the row before
+        // the cursor a second time, and a list that shrank skips one.
+        payMission(spring, "7.00")
+
+        val second = service.statement(brand.slug, owner.id!!, null, first.nextCursor, 2)
+
+        assertThat(second.items).containsExactlyElementsOf(all.drop(2).take(2))
+        assertThat(second.hasMore).isTrue()
+    }
+
+    @Test
+    fun `two movements identical to the millisecond are both on the statement, and the cursor steps past exactly one`() {
         launch(spring)
 
-        // Many small releases, older than the launch, written in one statement.
+        // Two rows handed the same instant, so only the id tells them apart —
+        // which is why the cursor is a pair and not a timestamp on its own.
+        //
+        // The timestamp comes from the JVM, not from the database's `now()`:
+        // `created_at` is written through the driver in this machine's zone,
+        // and a container running in UTC would stamp these an hour behind the
+        // rows Hibernate wrote, putting them in the wrong place in the order.
+        val shared = Timestamp.from(Instant.now().plusSeconds(60))
+
+        JdbcTemplate(dataSource).update(
+            """
+            insert into balance_transactions
+                (id, user_id, currency, type, amount, balance_after, reference_type, reference_id, created_at, updated_at)
+            select 910000000 + g, ?, 'USD', 'GAME_RESERVE_RELEASE', 2.00, 0, 'Sponsorship', ?, ?, now()
+            from generate_series(1, 2) g
+            """.trimIndent(),
+            owner.id,
+            spring.id.toString(),
+            shared,
+        )
+
+        val page = service.statement(brand.slug, owner.id!!, null, null, 1)
+
+        assertThat(page.items.single().id).isEqualTo(910000002L)
+
+        val next = service.statement(brand.slug, owner.id!!, null, page.nextCursor, 1)
+
+        assertThat(next.items.single().id).isEqualTo(910000001L)
+    }
+
+    @Test
+    fun `an export that hits the ceiling says where it stopped instead of looking complete`() {
+        launch(spring)
+
         JdbcTemplate(dataSource).update(
             """
             insert into balance_transactions
@@ -310,10 +371,28 @@ class SponsorStatementServiceTest : PostgresRepositoryTest() {
             spring.id.toString(),
         )
 
-        val rows = service.export(brand.slug, owner.id!!, null)
+        val export = service.export(brand.slug, owner.id!!, null)
 
-        assertThat(rows).hasSize(5_000)
-        assertThat(rows.first().kind).isEqualTo("CAMPAIGN_RESERVED")
+        assertThat(export.rows).hasSize(5_000)
+        assertThat(export.truncatedAt).isEqualTo(Instant.ofEpochMilli(export.rows.last().at))
+    }
+
+    @Test
+    fun `an export that fits says nothing about a ceiling it never reached`() {
+        launch(spring)
+
+        val export = service.export(brand.slug, owner.id!!, null)
+
+        assertThat(export.rows.map { it.kind }).containsExactly("CAMPAIGN_RESERVED")
+        assertThat(export.truncatedAt).isNull()
+    }
+
+    @Test
+    fun `a cursor that is not one is refused, rather than quietly handing back the first page again`() {
+        launch(spring)
+
+        assertThatThrownBy { service.statement(brand.slug, owner.id!!, null, "not-a-cursor", 2) }
+            .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.BAD_REQUEST) }
     }
 
     @Test
@@ -327,16 +406,16 @@ class SponsorStatementServiceTest : PostgresRepositoryTest() {
     fun `an analyst may read the statement`() {
         launch(spring)
 
-        assertThat(service.statement(brand.slug, analyst.id!!, null, 0, 50).items.map { it.kind })
+        assertThat(service.statement(brand.slug, analyst.id!!, null, null, 50).items.map { it.kind })
             .containsExactly("CAMPAIGN_RESERVED")
-        assertThat(service.export(brand.slug, analyst.id!!, null).map { it.kind }).containsExactly("CAMPAIGN_RESERVED")
+        assertThat(service.export(brand.slug, analyst.id!!, null).rows.map { it.kind }).containsExactly("CAMPAIGN_RESERVED")
     }
 
     @Test
     fun `somebody who is not on the brand may not read it, nor export it`() {
         launch(spring)
 
-        assertThatThrownBy { service.statement(brand.slug, stranger.id!!, null, 0, 50) }
+        assertThatThrownBy { service.statement(brand.slug, stranger.id!!, null, null, 50) }
             .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN) }
         assertThatThrownBy { service.export(brand.slug, stranger.id!!, null) }
             .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN) }
@@ -347,14 +426,14 @@ class SponsorStatementServiceTest : PostgresRepositoryTest() {
         val other = sponsors.save(Sponsor(slug = "eg610-other", name = "Other", status = SponsorStatus.VERIFIED))
         val theirs = liveCampaign(other, "Their cup")
 
-        assertThatThrownBy { service.statement(brand.slug, owner.id!!, theirs.id, 0, 50) }
+        assertThatThrownBy { service.statement(brand.slug, owner.id!!, theirs.id, null, 50) }
             .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.NOT_FOUND) }
         assertThatThrownBy { service.export(brand.slug, owner.id!!, theirs.id) }
             .isInstanceOfSatisfying(ApiException::class.java) { assertThat(it.statusCode).isEqualTo(HttpStatus.NOT_FOUND) }
     }
 
     private fun statement(campaignId: Long? = null): List<SponsorStatementRowDto> =
-        service.statement(brand.slug, owner.id!!, campaignId, 0, 100).items
+        service.statement(brand.slug, owner.id!!, campaignId, null, 100).items
 
     /** A campaign with a ◎10 fee and a ◎50 mission budget, funded by the owner unless it never launched. */
     private fun liveCampaign(

@@ -50,10 +50,41 @@ class SponsorStatementCsvTest {
             )
     }
 
+    @Test
+    fun `the file opens with a byte order mark, so a spreadsheet on Windows reads the names as UTF-8`() {
+        val csv = SponsorStatementCsv.render(listOf(row(campaign = "Kestrel Air — Flüge")))
+
+        assertThat(csv).startsWith("\uFEFF" + SponsorStatementCsv.HEADER + "\r\n")
+        assertThat(csv).contains("Kestrel Air — Flüge")
+    }
+
+    @Test
+    fun `an export cut short at the ceiling says so on a line of its own, naming where it stops`() {
+        val csv =
+            SponsorStatementCsv.render(
+                listOf(row(campaign = "Spring cup")),
+                truncatedAt = Instant.parse("2026-01-02T03:04:05Z"),
+            )
+
+        val last = csv.split("\r\n").last { it.isNotEmpty() }
+
+        assertThat(last).startsWith("\"#")
+        assertThat(last).contains("1")
+        assertThat(last).contains("2026-01-02T03:04:05Z")
+    }
+
+    @Test
+    fun `an export that fits carries no such line, and the rows are all there is`() {
+        val csv = SponsorStatementCsv.render(listOf(row(campaign = "Spring cup")))
+
+        assertThat(csv.split("\r\n").filter { it.isNotEmpty() }).hasSize(2)
+    }
+
     private fun row(
         campaign: String,
         tournament: String = "Weekly Arena",
     ) = SponsorStatementRowDto(
+        id = 42L,
         at = Instant.parse("2026-10-16T12:00:00Z").toEpochMilli(),
         kind = "BOOST_PAID",
         amount = BigDecimal("-70.00"),

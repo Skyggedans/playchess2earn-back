@@ -5,9 +5,9 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.math.BigDecimal
+import java.sql.Timestamp
 import java.time.Instant
 import java.util.Date
-
 
 interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long> {
     fun findAllByUserIdOrderByCreatedAtDesc(userId: Long): List<BalanceTransaction>
@@ -158,6 +158,22 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
      * reference id), with the user and the type checked on the few rows that
      * index finds. The order is `created_at`, the id breaking ties only
      * (EG-513).
+     *
+     * Paged by keyset, not by offset: `after` is the (time, id) of the last
+     * row the caller saw, and the row pair comparison matches the sort exactly
+     * — so a row written above the window while somebody is reading cannot
+     * push a row they have already seen back onto the next page, and a row
+     * leaving it cannot hide one (EG-633). Both arguments are cast, because a
+     * first page binds them as nulls and Postgres will not infer a type for a
+     * parameter it only ever sees in a comparison.
+     *
+     * `afterAt` is a [Timestamp] and not an [Instant] on purpose. `created_at`
+     * is a `timestamp without time zone` holding what the driver wrote through
+     * the JVM's own zone; an `Instant` binds as UTC, which on a machine east of
+     * it reads as an hour before every row in the table, and the comparison
+     * then matches nothing at all — a second page that is silently empty
+     * rather than an error. Going back through [Timestamp] is the exact
+     * inverse of how the column is read into [LedgerEntry.at].
      */
     @Query(
         nativeQuery = true,
@@ -175,8 +191,12 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
              and t.user_id = leg.user_id
             join users u on u.id = t.user_id
             where t.type in (:types)
+              and (
+                    cast(:afterId as bigint) is null
+                 or (t.created_at, t.id) < (cast(:afterAt as timestamp), cast(:afterId as bigint))
+              )
             order by t.created_at desc, t.id desc
-            limit :limit offset :offset
+            limit :limit
         """,
     )
     fun findByLegs(
@@ -184,8 +204,9 @@ interface BalanceTransactionRepository : JpaRepository<BalanceTransaction, Long>
         @Param("referenceIds") referenceIds: String,
         @Param("userIds") userIds: String,
         @Param("types") types: Collection<String>,
+        @Param("afterAt") afterAt: Timestamp?,
+        @Param("afterId") afterId: Long?,
         @Param("limit") limit: Int,
-        @Param("offset") offset: Long,
     ): List<LedgerEntryRow>
 }
 

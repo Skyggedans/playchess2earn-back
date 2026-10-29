@@ -5,6 +5,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.security.WebSecurityTestContext
 import com.playchess2earn.chess.shared.security.securedMvc
 import com.playchess2earn.chess.shared.security.signedInAs
+import com.playchess2earn.chess.shared.web.ResponseHeaders
 import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
@@ -124,16 +125,23 @@ class SponsorBrandControllerTest {
     }
 
     @Test
-    fun `the statement page carries its rows and paging under the contract's names, the time as a bare integer`() {
-        given(statementService.statement(SLUG, CALLER_ID, 12L, 1, 20))
-            .willReturn(SponsorStatementPageDto(items = listOf(boostRow), page = 1, size = 20, hasMore = true))
+    fun `the statement page carries its rows and its cursor under the contract's names, the time as a bare integer`() {
+        given(statementService.statement(SLUG, CALLER_ID, 12L, "1792152000000000:4321", 20))
+            .willReturn(
+                SponsorStatementPageDto(
+                    items = listOf(boostRow),
+                    size = 20,
+                    hasMore = true,
+                    nextCursor = "1792152000000000:77",
+                ),
+            )
 
         val body =
             mvc
                 .perform(
                     get("/brands/$SLUG/statement")
                         .param("campaignId", "12")
-                        .param("page", "1")
+                        .param("after", "1792152000000000:4321")
                         .param("size", "20")
                         .accept(MediaType.APPLICATION_JSON)
                         .signedInAs("USER"),
@@ -144,12 +152,14 @@ class SponsorBrandControllerTest {
         val page = wire.readTree(body)
         val row = page["items"].single()
 
-        assertThat(page.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("items", "page", "size", "hasMore")
-        assertThat(page["page"].asInt()).isEqualTo(1)
+        assertThat(page.fieldNames().asSequence().toSet())
+            .containsExactlyInAnyOrder("items", "size", "hasMore", "nextCursor")
         assertThat(page["size"].asInt()).isEqualTo(20)
         assertThat(page["hasMore"].asBoolean()).isTrue()
+        assertThat(page["nextCursor"].asText()).isEqualTo("1792152000000000:77")
         assertThat(row.fieldNames().asSequence().toSet())
             .containsExactlyInAnyOrder(
+                "id",
                 "at",
                 "kind",
                 "amount",
@@ -160,6 +170,7 @@ class SponsorBrandControllerTest {
                 "payer",
                 "mixed",
             )
+        assertThat(row["id"].asLong()).isEqualTo(77L)
         assertThat(row["at"].isIntegralNumber).isTrue()
         assertThat(row["at"].asLong()).isEqualTo(AT)
         assertThat(row["kind"].asText()).isEqualTo("BOOST_PAID")
@@ -172,8 +183,8 @@ class SponsorBrandControllerTest {
 
     @Test
     fun `with nothing asked, the statement is the whole brand's first page of fifty`() {
-        given(statementService.statement(SLUG, CALLER_ID, null, 0, 50))
-            .willReturn(SponsorStatementPageDto(items = emptyList(), page = 0, size = 50, hasMore = false))
+        given(statementService.statement(SLUG, CALLER_ID, null, null, 50))
+            .willReturn(SponsorStatementPageDto(items = emptyList(), size = 50, hasMore = false, nextCursor = null))
 
         val body =
             mvc
@@ -187,7 +198,8 @@ class SponsorBrandControllerTest {
 
     @Test
     fun `the CSV is a UTF-8 text-csv attachment named for the brand and campaign, with the contract's header and quoted text`() {
-        given(statementService.export(SLUG, CALLER_ID, 12L)).willReturn(listOf(campaignRow, boostRow))
+        given(statementService.export(SLUG, CALLER_ID, 12L))
+            .willReturn(SponsorStatementExport(listOf(campaignRow, boostRow), truncatedAt = null))
 
         val response =
             mvc
@@ -204,9 +216,10 @@ class SponsorBrandControllerTest {
             .isEqualTo(MediaType.parseMediaType("text/csv;charset=UTF-8"))
         assertThat(response.getHeader(HttpHeaders.CONTENT_DISPOSITION))
             .isEqualTo("attachment; filename=\"$SLUG-statement-12.csv\"")
+        assertThat(response.getHeader(ResponseHeaders.STATEMENT_TRUNCATED)).isEqualTo("false")
         assertThat(response.getContentAsString(Charsets.UTF_8).split("\r\n"))
             .containsExactly(
-                "at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed",
+                "\uFEFFat,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed",
                 "2026-10-16T12:00:00Z,CAMPAIGN_RESERVED,-60.00,USD,12,\"Spring, Summer cup\",,,\"nordwingpay\",false",
                 "2026-10-16T12:00:00Z,BOOST_PAID,-70.00,USD,12,\"Spring, Summer cup\",t1,\"The \"\"Big\"\" Open\",\"nordwingpay\",true",
                 "",
@@ -215,7 +228,7 @@ class SponsorBrandControllerTest {
 
     @Test
     fun `the whole brand's CSV is named for the brand alone`() {
-        given(statementService.export(SLUG, CALLER_ID, null)).willReturn(emptyList())
+        given(statementService.export(SLUG, CALLER_ID, null)).willReturn(SponsorStatementExport(emptyList(), truncatedAt = null))
 
         val response =
             mvc
@@ -227,7 +240,7 @@ class SponsorBrandControllerTest {
         assertThat(response.getHeader(HttpHeaders.CONTENT_DISPOSITION))
             .isEqualTo("attachment; filename=\"$SLUG-statement.csv\"")
         assertThat(response.getContentAsString(Charsets.UTF_8))
-            .isEqualTo("at,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed\r\n")
+            .isEqualTo("\uFEFFat,kind,amount,currency,campaign_id,campaign,tournament_id,tournament,payer,mixed\r\n")
     }
 
     @Test
@@ -535,6 +548,7 @@ class SponsorBrandControllerTest {
         val campaignRow =
             SponsorStatementRowDto(
                 at = AT,
+                id = 76L,
                 kind = "CAMPAIGN_RESERVED",
                 amount = BigDecimal("-60.00"),
                 campaignId = 12L,
@@ -548,6 +562,7 @@ class SponsorBrandControllerTest {
         val boostRow =
             SponsorStatementRowDto(
                 at = AT,
+                id = 77L,
                 kind = "BOOST_PAID",
                 amount = BigDecimal("-70.00"),
                 campaignId = 12L,

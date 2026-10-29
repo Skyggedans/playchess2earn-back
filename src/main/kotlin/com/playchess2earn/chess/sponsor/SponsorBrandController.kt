@@ -1,29 +1,28 @@
 package com.playchess2earn.chess.sponsor
 
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.web.ResponseHeaders
 import com.playchess2earn.chess.sponsor.dto.BrandDto
 import com.playchess2earn.chess.sponsor.dto.BrandSummaryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorAvailableEventDto
+import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignEventsAttachDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCampaignUpdateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
 import com.playchess2earn.chess.sponsor.dto.SponsorCreateDto
+import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
+import com.playchess2earn.chess.sponsor.dto.SponsorMemberRoleDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionCreateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionDto
-import com.playchess2earn.chess.sponsor.dto.SponsorConsentDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorQuizDto
 import com.playchess2earn.chess.sponsor.dto.SponsorQuizSaveDto
-import com.playchess2earn.chess.sponsor.dto.SponsorMemberAddDto
-import com.playchess2earn.chess.sponsor.dto.SponsorBudgetDto
-import com.playchess2earn.chess.sponsor.dto.SponsorDashboardDto
-import com.playchess2earn.chess.sponsor.dto.SponsorMemberRoleDto
 import com.playchess2earn.chess.sponsor.dto.SponsorStatementPageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorUpdateDto
 import com.playchess2earn.chess.user.UserService
-import org.springframework.web.multipart.MultipartFile
-import org.springframework.web.bind.annotation.RequestParam
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -37,7 +36,9 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
 import java.nio.charset.StandardCharsets
 
 /**
@@ -115,15 +116,21 @@ class SponsorBrandController(
     fun budget(authentication: Authentication, @PathVariable slug: String): SponsorBudgetDto =
         sponsorQueryService.budget(slug, authentication.userId())
 
-    /** The brand's money from the ledger, newest first: the whole brand, or one campaign and its events (EG-610). */
+    /**
+     * The brand's money from the ledger, newest first: the whole brand, or one
+     * campaign and its events (EG-610).
+     *
+     * Paged by cursor: `after` is the `nextCursor` the previous page carried,
+     * and is left off for the first one (EG-633).
+     */
     @GetMapping("/{slug}/statement")
     fun statement(
         authentication: Authentication,
         @PathVariable slug: String,
         @RequestParam(required = false) campaignId: Long?,
-        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(required = false) after: String?,
         @RequestParam(defaultValue = "50") size: Int,
-    ): SponsorStatementPageDto = statementService.statement(slug, authentication.userId(), campaignId, page, size)
+    ): SponsorStatementPageDto = statementService.statement(slug, authentication.userId(), campaignId, after, size)
 
     /**
      * The same statement as a CSV download.
@@ -139,7 +146,7 @@ class SponsorBrandController(
         @PathVariable slug: String,
         @RequestParam(required = false) campaignId: Long?,
     ): ResponseEntity<String> {
-        val rows = statementService.export(slug, authentication.userId(), campaignId)
+        val export = statementService.export(slug, authentication.userId(), campaignId)
 
         return ResponseEntity
             .ok()
@@ -147,7 +154,8 @@ class SponsorBrandController(
             .header(
                 HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename=\"${SponsorStatementCsv.filename(slug, campaignId)}\"",
-            ).body(SponsorStatementCsv.render(rows))
+            ).header(ResponseHeaders.STATEMENT_TRUNCATED, (export.truncatedAt != null).toString())
+            .body(SponsorStatementCsv.render(export.rows, export.truncatedAt))
     }
 
     @PostMapping("/{slug}/submit")

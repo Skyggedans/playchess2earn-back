@@ -3,14 +3,12 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.User
 import org.slf4j.LoggerFactory
-import org.springframework.data.domain.PageRequest
-import org.springframework.data.domain.Slice
-import org.springframework.data.domain.SliceImpl
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.sql.Timestamp
 
 /**
  * The game's balance façade — `game` and `lobby` call it to check funds, reserve
@@ -58,6 +56,13 @@ class MoneyService(
      * else's money on the asker's statement. One query whatever the number of
      * legs; see [BalanceTransactionRepository.findByLegs].
      *
+     * [after] is the last row the caller has already seen, and null for the
+     * first page. The ledger is still being written while somebody reads it,
+     * so an offset counted from the top of it is wrong twice over: a row
+     * arriving above the window pushes a row they have seen onto the next
+     * page, and a row leaving it hides one entirely. Anchoring to a row
+     * instead makes both impossible (EG-633).
+     *
      * The page says whether another follows by asking for one row more than it
      * returns, rather than counting the whole history to page through it once.
      */
@@ -65,16 +70,14 @@ class MoneyService(
     fun ledgerFor(
         legs: Collection<LedgerLeg>,
         types: Set<BalanceTxType>,
-        page: Int,
+        after: LedgerCursor?,
         size: Int,
-    ): Slice<LedgerEntry> {
-        require(page >= 0) { "page must not be negative" }
+    ): LedgerPage {
         require(size > 0) { "size must be positive" }
 
-        val pageable = PageRequest.of(page, size)
         val asked = legs.distinct()
 
-        if (asked.isEmpty() || types.isEmpty()) return SliceImpl(emptyList(), pageable, false)
+        if (asked.isEmpty() || types.isEmpty()) return LedgerPage(emptyList(), false)
 
         asked.forEach { leg ->
             // The legs travel comma-joined; a comma inside one would split it
@@ -90,8 +93,9 @@ class MoneyService(
                 referenceIds = asked.joinToString(LEG_SEPARATOR) { it.referenceId },
                 userIds = asked.joinToString(LEG_SEPARATOR) { it.userId.toString() },
                 types = types.map { it.name },
+                afterAt = after?.at?.let(Timestamp::from),
+                afterId = after?.id,
                 limit = size + 1,
-                offset = pageable.offset,
             )
 
         val entries =
@@ -108,7 +112,7 @@ class MoneyService(
                 )
             }
 
-        return SliceImpl(entries, pageable, rows.size > size)
+        return LedgerPage(entries, rows.size > size)
     }
 
     /**
