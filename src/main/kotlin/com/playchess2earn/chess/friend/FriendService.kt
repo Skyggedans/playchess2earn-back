@@ -55,15 +55,20 @@ class FriendService(
         } else {
             friendRepository.findAcceptedFriendIds(viewerId).toSet()
         }
-        val onlineVisibility = userSettingsRepository.findByUserIdIn(friendIds)
-            .associate { it.userId to it.onlineVisibility }
+        // One read, two answers: the presence check needs `onlineVisibility` and
+        // the row's Challenge button needs `challengePolicy`, and both are
+        // columns of the same settings row.
+        val settingsByUser = userSettingsRepository.findByUserIdIn(friendIds)
+            .associateBy { it.userId }
 
         return friends.map { friend ->
             val id = friend.id!!
 
             // Online-status privacy: show real presence only to viewers this friend
             // allows (default FRIENDS); everyone else sees OFFLINE.
-            val visible = (onlineVisibility[id] ?: AudiencePolicy.FRIENDS)
+            val settings = settingsByUser[id]
+
+            val visible = (settings?.onlineVisibility ?: AudiencePolicy.FRIENDS)
                 .allows(isSelf = id == viewerId, isFriend = id in viewerFriendIds)
 
             FriendDto(
@@ -78,6 +83,8 @@ class FriendService(
                     else -> FriendPresence.OFFLINE
                 },
                 mutual = viewerId != null && viewerId != userId && id in viewerFriendIds,
+                title = friend.title,
+                challengePolicy = settings?.challengePolicy ?: AudiencePolicy.EVERYONE,
             )
         }
     }
