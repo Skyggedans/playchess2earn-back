@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.storage.S3Properties
 import io.livekit.server.*
 import livekit.LivekitEgress
+import livekit.LivekitModels.ParticipantInfo
 import livekit.LivekitModels.Room
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -66,8 +67,10 @@ class LiveKitService(
         // reconnect/reload instead of leaving a ghost participant behind. userId is
         // already unique across the two players (white != black), so no suffix is
         // needed — a random suffix would defeat LiveKit's duplicate-identity replace.
-        val identity = if (isPlayer) {
-            "player-${userPrincipal.id}"
+        // The capture rule reads a seat's tracks by this identity (GR-PRES-17).
+        val playerId = userPrincipal?.id
+        val identity = if (isPlayer && playerId != null) {
+            playerIdentity(playerId)
         } else {
             generateRandomSpectatorId()
         }
@@ -122,6 +125,31 @@ class LiveKitService(
     fun listActiveRoomNames(): List<String> =
         executeWithRetry("listRooms") { roomServiceClient.listRooms(emptyList()) }
             .map { it.name }
+
+    /**
+     * [gameId]'s room as LiveKit lists it now, in one attempt: a poll that
+     * fails is asked again next tick, and the retry loop's backoff would only
+     * hold the caller's thread longer. LiveKitException(BAD_GATEWAY) on a
+     * non-2xx (a room never created or gone) or an IOException.
+     *
+     * A 2xx with no body is refused as well: an empty list would read as
+     * every seat dark, and a seat is never judged on a room that was not read.
+     */
+    fun listParticipants(gameId: String): List<ParticipantInfo> {
+        val label = "listParticipants($gameId)"
+        val response =
+            try {
+                roomServiceClient.listParticipants(gameId).execute()
+            } catch (e: IOException) {
+                throw LiveKitException(HttpStatus.BAD_GATEWAY, "LiveKit $label network error: ${e.message}")
+            }
+
+        if (!response.isSuccessful) {
+            throw LiveKitException(HttpStatus.BAD_GATEWAY, "LiveKit $label returned HTTP ${response.code()}: ${response.message()}")
+        }
+
+        return response.body() ?: throw LiveKitException(HttpStatus.BAD_GATEWAY, "LiveKit $label returned an empty body")
+    }
 
     /**
      * Creates the room for round [roundNumber] of [gameId], while that round
