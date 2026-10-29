@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
+import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.UserRole
 import org.springframework.data.domain.Page
@@ -560,6 +561,41 @@ interface GameRepository : JpaRepository<Game, String> {
         statuses: Collection<String>,
         since: Date,
     ): Boolean
+
+    /**
+     * Every recorded board outside [excluded] whose round is in one of
+     * [statuses]: the boards the capture monitor watches (GR-PRES-17).
+     *
+     * The lobby's seats are the round's own: a rematch swaps them
+     * ([Game.seats], EG-501). A board with an empty seat is no board to judge.
+     */
+    @Query(
+        """
+        select new com.playchess2earn.chess.game.CaptureBoard(g.id, g.currentRoundNumber, g.lobby.whitePlayer.id, g.lobby.blackPlayer.id)
+        from Game g
+        where g.lobby.recordable = true and g.lobby.type <> :excluded and g.status in :statuses
+          and g.lobby.whitePlayer is not null and g.lobby.blackPlayer is not null
+        """,
+    )
+    fun findCaptureBoards(
+        statuses: List<GameStatus>,
+        excluded: GameType,
+    ): List<CaptureBoard>
+
+    /** [id] as [findCaptureBoards] reads it; null while it is not watched. */
+    @Query(
+        """
+        select new com.playchess2earn.chess.game.CaptureBoard(g.id, g.currentRoundNumber, g.lobby.whitePlayer.id, g.lobby.blackPlayer.id)
+        from Game g
+        where g.id = :id and g.lobby.recordable = true and g.lobby.type <> :excluded and g.status in :statuses
+          and g.lobby.whitePlayer is not null and g.lobby.blackPlayer is not null
+        """,
+    )
+    fun findCaptureBoard(
+        id: String,
+        statuses: List<GameStatus>,
+        excluded: GameType,
+    ): CaptureBoard?
 
     /**
      * Ids of rated (staked, two-player) games with at least one round in
