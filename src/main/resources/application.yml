@@ -715,10 +715,15 @@ lobby:
   # cannot reach — a person reading an engine off a second screen. Left optional,
   # it is exactly the players worth recording who decline.
   #
+  # Even so, the rule is off by the owner's decision (EG-639): the creator picks
+  # Off or Full at any stake. It is kept rather than deleted to see whether
+  # players ask for it back. LOBBY_RECORDING_ENFORCE=true turns it on again, for
+  # every staked game or, with LOBBY_RECORDING_MIN_STAKE, only above that stake.
+  #
   # `required-above-stake: 0` means every staked game. The threshold exists so
   # the rule can be relaxed without a deploy, not because a small stake is safe.
   recording:
-    enforce-for-stakes: ${LOBBY_RECORDING_ENFORCE:true}
+    enforce-for-stakes: ${LOBBY_RECORDING_ENFORCE:false}
     required-above-stake: ${LOBBY_RECORDING_MIN_STAKE:0}
 
 # Collusion detection. Records leads for a human; it opens nothing and punishes

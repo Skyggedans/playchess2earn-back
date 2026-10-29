@@ -16,8 +16,13 @@ import java.math.BigDecimal
  */
 @ConfigurationProperties(prefix = "lobby.recording")
 data class RecordingProperties(
-    /** Off leaves the pre-existing behaviour, where recording is a free choice. */
-    val enforceForStakes: Boolean = true,
+    /**
+     * Off leaves recording a free choice at any stake, and off is how it ships:
+     * the owner's decision (EG-639) is that the creator picks Off or Full
+     * whatever the stake. The rule is kept rather than deleted to see whether
+     * players ask for it back; `LOBBY_RECORDING_ENFORCE=true` turns it on.
+     */
+    val enforceForStakes: Boolean = false,
     /**
      * Stake above which recording stops being optional.
      *
