@@ -6,14 +6,23 @@
 # seed is two friend requests through the public API, the way a person would
 # send them, plus one `UPDATE` for the only thing an API cannot do.
 #
-#   friends        white and black are friends: black asked, white accepted.
+#   friends        white and black are friends: white asked, black accepted.
 #                  So white's Friends tab has a row to drive — Challenge,
 #                  message, the title — and black's list has white in it.
-#   notifications  the same, and then the oldest of white's notifications is
-#                  dated three days back, so the centre has a row under
-#                  "Earlier" as well as under "Today". That date cannot be
-#                  asked for over the API: the server stamps a notification
-#                  when it writes it, which is the point of the stamp.
+#   notifications  the same, plus black follows white, and then the oldest of
+#                  white's notifications is dated three days back — so the
+#                  centre has a row under "Earlier" AND one under "Today",
+#                  which is the whole point: one group proves nothing about
+#                  the other. That date cannot be asked for over the API: the
+#                  server stamps a notification when it writes it, which is
+#                  the point of the stamp.
+#
+# White asks and black accepts, in that direction on purpose. Accepting a
+# request deletes the addressee's own "sent you a friend request" notification
+# — deliberately, so the bell card does not linger over a request that has been
+# answered — so the other direction leaves white with a friendship and an empty
+# inbox, and a seed that aged a row would be racing that deletion. The
+# acceptance notification white gets instead is nobody's to delete.
 #
 # Usage:
 #   eval "$(scripts/e2e-profile.sh friends)"
@@ -123,17 +132,18 @@ relation="$(jq -r '. // empty' "$BODY_FILE" | tr -d '"')"
 if [[ "$relation" == FRIENDS ]]; then
     log "white and black are already friends; leaving it alone"
 else
-    # Black asks and white accepts, so white's inbox holds the request and
-    # black's holds the acceptance — two notifications, one for each side.
-    status="$(request POST "/friends/$white_id" "$black_token")"
+    # White asks and black accepts, so the notification white keeps is the
+    # acceptance — see the note at the top of this file about which of the two
+    # the server deletes.
+    status="$(request POST "/friends/$black_id" "$white_token")"
     [[ "$status" == 200 || "$status" == 204 ]] \
-        || unexpected "POST /friends/$white_id (black asks)" "$status"
-    log "black asked white to be friends"
+        || unexpected "POST /friends/$black_id (white asks)" "$status"
+    log "white asked black to be friends"
 
-    status="$(request POST "/friends/$black_id/accept" "$white_token")"
+    status="$(request POST "/friends/$white_id/accept" "$black_token")"
     [[ "$status" == 200 || "$status" == 204 ]] \
-        || unexpected "POST /friends/$black_id/accept (white accepts)" "$status"
-    log "white accepted"
+        || unexpected "POST /friends/$white_id/accept (black accepts)" "$status"
+    log "black accepted"
 fi
 
 # Read it back as the client will, rather than trusting the two writes.
@@ -143,8 +153,32 @@ jq -e --arg nick "$E2E_BLACK_NICKNAME" 'any(.[]; .nickname == $nick)' "$BODY_FIL
     || die "black is not in white's friends list after seeding"
 log "white's friends list has black in it"
 
+# --- a second, recent notification ------------------------------------------
+if [[ "$role" == notifications ]]; then
+    # White needs two: the acceptance will be dated back, and something has to
+    # be left under "Today" — a centre with one group proves nothing about the
+    # other. A follow is the cheapest durable one there is, and nothing
+    # deletes it.
+    status="$(request POST "/follows/$white_id" "$black_token")"
+    [[ "$status" == 200 || "$status" == 204 ]] \
+        || unexpected "POST /follows/$white_id (black follows white)" "$status"
+    log "black followed white"
+fi
+
 # --- the Earlier group -------------------------------------------------------
 if [[ "$role" == notifications ]]; then
+    # A notification is written by a listener after the friend request's own
+    # transaction commits, so it is not there the instant the request returns.
+    # Wait for it rather than assuming: the first run of this script failed
+    # here, which is the system behaving correctly and the seed being hasty.
+    for _ in $(seq 1 30); do
+        count="$(printf "SELECT count(*) FROM notifications WHERE to_user_id = :'uid';\n" | sql "uid=$white_id")"
+        ((count >= 2)) && break
+        sleep 0.5
+    done
+    ((count >= 2)) || die "white has $count notification(s) after 15 s; two are needed, one for each group"
+    log "white has $count notification(s)"
+
     # The one thing the API cannot be asked for: a notification is stamped when
     # the server writes it, so a row under "Earlier" has to be dated by hand.
     # Absolute rather than `created_at - interval`, so a second run leaves the
