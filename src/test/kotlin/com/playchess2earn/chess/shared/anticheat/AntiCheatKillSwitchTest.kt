@@ -249,8 +249,10 @@ class AntiCheatKillSwitchTest {
     @Test
     fun `a staked game may be played without a camera again`() {
         // Mandatory recording is prevention, not detection — but it is still a
-        // refusal a player runs into, so it belongs behind the switch.
-        val policy = RecordingPolicy(RecordingProperties(), off)
+        // refusal a player runs into, so it belongs behind the switch. The rule
+        // itself ships off (EG-639), so it is turned on here — otherwise this
+        // would pass without the kill switch doing anything.
+        val policy = RecordingPolicy(RecordingProperties(enforceForStakes = true), off)
 
         assertThat(policy.isRequiredFor(BigDecimal.TEN)).isFalse()
 

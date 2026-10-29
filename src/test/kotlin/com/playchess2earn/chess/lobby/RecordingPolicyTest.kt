@@ -10,7 +10,9 @@ import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 
 class RecordingPolicyTest {
-    private val policy = RecordingPolicy(RecordingProperties(), AntiCheatProperties())
+    // The rule ships switched off (EG-639); every test but the one about the
+    // defaults is about the rule once an operator turns it back on.
+    private val policy = RecordingPolicy(RecordingProperties(enforceForStakes = true), AntiCheatProperties())
 
     private fun bet(amount: String) = BigDecimal(amount)
 
@@ -51,7 +53,11 @@ class RecordingPolicyTest {
 
     @Test
     fun `the threshold can be raised without a deploy`() {
-        val lenient = RecordingPolicy(RecordingProperties(requiredAboveStake = BigDecimal("50")), AntiCheatProperties())
+        val lenient =
+            RecordingPolicy(
+                RecordingProperties(enforceForStakes = true, requiredAboveStake = BigDecimal("50")),
+                AntiCheatProperties(),
+            )
 
         assertThat(lenient.isRequiredFor(bet("10"))).isFalse()
         assertThat(lenient.isRequiredFor(bet("50"))).isFalse()
@@ -65,6 +71,14 @@ class RecordingPolicyTest {
         assertThat(off.isRequiredFor(bet("1000"))).isFalse()
 
         assertThatCode { off.requireRecordingFor(bet("1000"), isRecordable = false) }
+            .doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `by default a staked game may be played unrecorded`() {
+        val shipped = RecordingPolicy(RecordingProperties(), AntiCheatProperties())
+
+        assertThatCode { shipped.requireRecordingFor(bet("10"), isRecordable = false) }
             .doesNotThrowAnyException()
     }
 }
