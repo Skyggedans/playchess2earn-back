@@ -45,6 +45,25 @@ data class TribunalPanelistDto(
     val rationale: String,
 )
 
+/**
+ * One keyset page of the verdict archive (EG-657).
+ *
+ * There is no page number. [nextCursor] is an opaque token naming the last
+ * case of this page: hand it back as `after` to get the next one, so a case
+ * resolved while somebody is reading cannot shift the window under them
+ * (EG-633). Null when there is nothing more to ask for.
+ *
+ * The server issues it rather than letting the client build one out of a row,
+ * because two cases can be resolved in the same instant and only the id tells
+ * them apart — a cursor on the time alone would serve one of them twice or
+ * skip it.
+ */
+data class TribunalArchivePageDto(
+    val items: List<TribunalResolvedCaseDto>,
+    val hasMore: Boolean,
+    val nextCursor: String?,
+)
+
 /** A resolved case in the public archive: accused revealed, full panel. */
 data class TribunalResolvedCaseDto(
     val id: Long,
