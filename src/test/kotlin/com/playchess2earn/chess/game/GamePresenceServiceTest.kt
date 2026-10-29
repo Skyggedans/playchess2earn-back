@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
+import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.maintenance.MaintenanceStatePort
 import com.playchess2earn.chess.user.User
@@ -24,6 +25,7 @@ import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.redis.core.HashOperations
 import org.springframework.data.redis.core.RedisTemplate
@@ -42,6 +44,7 @@ class GamePresenceServiceTest {
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val maintenanceState = mock(MaintenanceStatePort::class.java)
     private val onlinePresenceService = mock(OnlinePresenceService::class.java)
+    private val captureLapses = mock(GameCaptureLapses::class.java)
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, Any>
@@ -123,6 +126,7 @@ class GamePresenceServiceTest {
             properties = GameDisconnectProperties(grace = grace, enabled = enabled),
             maintenanceState = maintenanceState,
             onlinePresenceService = onlinePresenceService,
+            captureLapses = captureLapses,
         )
     }
 
@@ -279,6 +283,55 @@ class GamePresenceServiceTest {
 
         assertThat(service.offlineDeadlines("g1")).isEmpty()
         assertThat(zSet).isEmpty()
+    }
+
+    // ---- the capture lapses the table sees (GR-PRES-17) ---------------------------
+
+    @Test
+    fun `the presence frame carries each side's capture deadline`() {
+        given(captureLapses.deadlines("g1")).willReturn(mapOf(GameSide.WHITE to 5_000L))
+        val service = service()
+
+        val snapshot = service.snapshot("g1")
+
+        assertThat(snapshot.whiteCaptureDeadline).isEqualTo(5_000L)
+        assertThat(snapshot.blackCaptureDeadline).isNull()
+        // Serialised as the push is: a bare ObjectMapper reads no
+        // @param:JsonProperty and would write the Kotlin names.
+        assertThat(JacksonMapper().mapper().writeValueAsString(snapshot))
+            .contains("\"wcd\":5000")
+            .doesNotContain("bcd")
+    }
+
+    @Test
+    fun `a capture lapse is no disconnect`() {
+        given(captureLapses.deadlines("g1")).willReturn(mapOf(GameSide.BLACK to 5_000L))
+        val service = service()
+
+        val snapshot = service.snapshot("g1")
+
+        assertThat(snapshot.blackOnline).isTrue()
+        assertThat(snapshot.forfeitDeadline).isNull()
+        assertThat(snapshot.blackCaptureDeadline).isEqualTo(5_000L)
+    }
+
+    @Test
+    fun `dropping a game's disconnect bookkeeping leaves its capture lapses running`() {
+        val service = service()
+
+        service.clear("g1")
+
+        verifyNoInteractions(captureLapses)
+    }
+
+    @Test
+    fun `a capture change is pushed to the table quietly`() {
+        willThrow(IllegalStateException("broker down")).given(eventPublisher).publishEvent(nn(any(StompSendEvent::class.java)))
+        val service = service()
+
+        service.publishQuietly("g1")
+
+        verify(eventPublisher).publishEvent(nn(any(StompSendEvent::class.java)))
     }
 
     // ---- a push that fails costs nobody their window (EG-504) ---------------------
