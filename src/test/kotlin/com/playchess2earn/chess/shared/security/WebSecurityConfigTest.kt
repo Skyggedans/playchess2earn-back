@@ -104,7 +104,8 @@ class WebSecurityConfigTest {
          * to render signed out, and the tier, placement and mission catalogs
          * are what a prospective sponsor reads before they have an account
          * (EG-599). A real brand's slug has to stay reachable next to the
-         * literals.
+         * literals. A game's LiveKit token is minted for a guest too: a
+         * spectator subscribes to the board's cameras signed out (EG-639).
          */
         @JvmStatic
         fun publicRoutes(): List<Arguments> =
@@ -116,6 +117,7 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/sponsors/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation/visit"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation/perk/copy"),
+                Arguments.of("GET", "/game/g1/recording/token"),
             )
 
         /**
@@ -124,7 +126,10 @@ class WebSecurityConfigTest {
          * campaign builder's events (EG-605) are a brand's private list and
          * its spending, never a guest's. A prize winner's media consents
          * (EG-604) are asked of, given and withdrawn by that signed-in player,
-         * and the brand's list of who agreed is its members' alone.
+         * and the brand's list of who agreed is its members' alone. A game's
+         * recording shows the players' cameras and screens, and opens only to
+         * an admin or the panel of an open case about it (EG-639), so a guest
+         * is never handed one.
          */
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
@@ -140,6 +145,8 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/missions/consents"),
                 Arguments.of("DELETE", "/missions/consents/41"),
                 Arguments.of("GET", "/brands/nordwing-aviation/consents"),
+                Arguments.of("GET", "/game/g1/recording"),
+                Arguments.of("GET", "/game/g1/rounds/2/recording"),
             )
     }
 }

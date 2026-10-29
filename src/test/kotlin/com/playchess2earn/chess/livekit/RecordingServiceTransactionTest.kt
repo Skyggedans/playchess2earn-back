@@ -1,19 +1,27 @@
 package com.playchess2earn.chess.livekit
 
+import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.shared.storage.S3Properties
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import livekit.LivekitEgress
+import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.http.HttpStatus
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import java.util.Optional
 
 /**
  * Stamping the move offsets on a recording start runs in the caller's
@@ -37,6 +45,7 @@ class RecordingServiceTransactionTest {
             roundRepository = mock(GameRoundRepository::class.java),
             s3Props = S3Properties(bucket = "recordings"),
             s3Presigner = mock(S3Presigner::class.java),
+            recordingAccess = RecordingAccess(mock(RecordingReviewPort::class.java)),
             transactionManager = mock(PlatformTransactionManager::class.java),
         )
 
@@ -74,5 +83,30 @@ class RecordingServiceTransactionTest {
 
         verify(gameRepository).backfillVideoOffsets("g1", 2, 1_000L)
         verify(gameRepository, never()).findById(anyString())
+    }
+
+    /**
+     * The access check runs before the recording row is read (EG-639). A 403
+     * for a round with a video and a 404 for one without would tell a stranger
+     * which games were recorded; both endpoints refuse first instead.
+     */
+    @Test
+    fun `a refused viewer is not told whether a recording exists`() {
+        val stranger = UserPrincipal(User(id = 7, email = "stranger@pc2e.local", nickname = "stranger", roles = listOf(UserRole.USER)))
+        val game = mock(Game::class.java)
+
+        given(game.currentRoundNumber).willReturn(2)
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game))
+
+        assertThatThrownBy { service.getRecordingForRound("g1", 2, stranger) }
+            .isInstanceOfSatisfying(LiveKitException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+            }
+        assertThatThrownBy { service.getRecordingForGame("g1", stranger) }
+            .isInstanceOfSatisfying(LiveKitException::class.java) {
+                assertThat(it.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+            }
+
+        verify(repo, never()).findByGameIdAndRoundNumber(anyString(), anyInt())
     }
 }
