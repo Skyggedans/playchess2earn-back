@@ -84,6 +84,28 @@ class GameSchedule(
     }
 
     /**
+     * The same sweep for capture lapses in Full games (GR-PRES-17): a required
+     * camera, microphone or screen down past its lapse loses the game. Its own
+     * index, as the grace windows have theirs. The last look at the room that
+     * [GameService.checkCaptureDeadline] takes waits on LiveKit, which is why
+     * it runs on the executor, never on this scheduler's thread; per-game dedup
+     * across nodes is its Redis claim.
+     */
+    @Scheduled(fixedRate = 1000, scheduler = SchedulingConfig.REALTIME_SCHEDULER)
+    fun captureDeadlineChecker() {
+        val now = System.currentTimeMillis().toDouble()
+
+        redisTemplate
+            .opsForZSet()
+            .rangeByScore(GameCaptureLapses.CAPTURE_DEADLINES, Double.NEGATIVE_INFINITY, now)
+            ?.forEach { gameId ->
+                executorService.execute {
+                    guarded("capture", gameId as String) { gameService.checkCaptureDeadline(gameId) }
+                }
+            }
+    }
+
+    /**
      * The same sweep for first moves: rounds with a clock whose side to move has
      * not made its first move in time (EG-492). No clock runs before black's
      * first move, so neither sweep above would ever reach such a game. Per-game

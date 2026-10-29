@@ -87,7 +87,7 @@ Five tickets were lost to this. In this order, every time:
 
 ## Cross-repo rules
 
-- `docs/game-rules.md` exists in both repos with the **same 96 `GR-<AREA>-<nn>` ids**, and **this repo owns the wording**: a new id is allocated here first. A rule is a row here + `@GameRule("GR-…")` on the back test + the row and the `GR-…: ` test-name prefix in the front, in the same change. One id, one test per repo; changing a rule's text is a product decision, not a refactor.
+- `docs/game-rules.md` exists in both repos with the **same 98 `GR-<AREA>-<nn>` ids**, and **this repo owns the wording**: a new id is allocated here first. A rule is a row here + `@GameRule("GR-…")` on the back test + the row and the `GR-…: ` test-name prefix in the front, in the same change. One id, one test per repo; changing a rule's text is a product decision, not a refactor.
 - A new STOMP topic or `/app` mapping needs a row in `WebSocketMessageAuthorizationTest`, and **it ships and is deployed before the front subscribes**. A refused SUBSCRIBE is an ERROR frame that closes the whole socket and puts the client into a reconnect loop. Personal topics live under `/topic/user/{id}/…`; never use `simpDestMatchers` for a STOMP rule (it matches every frame type).
 - Any change where one side must go first — a field the client will read, a removed endpoint, a migration — states the **deploy order in the Jira ticket**: back-first or front-first, and which migration rides along.
 

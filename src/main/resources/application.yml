@@ -565,8 +565,8 @@ livekit:
 # THE MASTER SWITCH for everything fair-play related. Set ANTICHEAT_ENABLED=false
 # and the whole system goes quiet: no automatic post-game analysis, no fair-play
 # reports, no collusion scan, no link graph, no tribunal case opening, no per-pair
-# challenge cap, no rematch ceiling, no mandatory recording, no repeat-pairing
-# cooldown — and NO PAYOUT IS HELD.
+# challenge cap, no rematch ceiling, no mandatory recording, no capture forfeit,
+# no repeat-pairing cooldown — and NO PAYOUT IS HELD.
 #
 # That last one is the point. A kill switch that leaves the effect players
 # actually notice — money not moving — still running is not a kill switch. The

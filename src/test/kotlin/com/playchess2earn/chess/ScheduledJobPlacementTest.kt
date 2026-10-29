@@ -71,6 +71,7 @@ class ScheduledJobPlacementTest {
                 GameSchedule::clockReconciler,
                 GameSchedule::gameTimersChecker,
                 GameSchedule::disconnectDeadlineChecker,
+                GameSchedule::captureDeadlineChecker,
                 GameSchedule::firstMoveDeadlineChecker,
                 MatchmakingSchedule::expirePairings,
                 PuzzleSchedule::expireDeadlines,

@@ -47,7 +47,7 @@ import java.time.ZonedDateTime
  * ShedLock's own extractor out of the real [ShedLockConfig], which is also
  * where a window ShedLock would refuse at every run shows up.
  *
- * The nine realtime jobs hold no lock by design: they run on every replica
+ * The ten realtime jobs hold no lock by design: they run on every replica
  * ([ScheduledJobPlacementTest]).
  */
 class ScheduledJobLockWindowTest {

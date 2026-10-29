@@ -137,6 +137,14 @@ class GameService(
     // Boards found out of step with the saved game (EG-542). Defaulted for
     // the same reason as the timeout metrics.
     private val boardMetrics: GameBoardMetrics = GameBoardMetrics(SimpleMeterRegistry()),
+    // The capture lapses of Full games (GR-PRES-17). Defaulted on the template
+    // as the clocks are, so a hand-built service clears them through it.
+    private val captureLapses: GameCaptureLapses = GameCaptureLapses(redisTemplate),
+    private val capture: GameCaptureProperties = GameCaptureProperties(),
+    // The last look at a Full game's room. Defaulted to a look that cannot
+    // read it, so a hand-built service never forfeits for capture; Spring
+    // injects the livekit adapter once there is one.
+    private val captureLook: CaptureLookPort = CaptureLookPort.UNREADABLE,
 ) {
     private val log = LoggerFactory.getLogger(GameService::class.java)
 
@@ -564,6 +572,172 @@ class GameService(
     }
 
     /**
+     * Settles a Full game against a player whose required capture stayed down
+     * past its lapse (GR-PRES-17, EG-639): a forfeit to the opponent, settled
+     * as a disconnect's is. Before both sides have moved the round is voided
+     * against them instead (GR-PRES-11); with both seats down when the first
+     * lapse falls due it is voided against nobody, as a platform fault.
+     *
+     * Nobody is blamed for what is not theirs. Every one of these stands the
+     * lapse down, tells the table and lets the claim go, settling nothing: a
+     * disconnect window on the seat (it governs), the maintenance wall up while
+     * the lapse ran, a room the last look cannot read or a round not being
+     * recorded (every lapse of the game), and a capture back by the last look.
+     * The monitor arms a lapse again if the capture is still down afterwards.
+     *
+     * The locks, in order. The Redis claim first, as the disconnect sweep
+     * takes it. Every stand-down branch after it holds no database lock, and
+     * the last look at the room -- a LiveKit call bounded by that client's own
+     * timeout -- is taken there, before any row is locked. Only then are the
+     * users rows locked (by the rating settlement, [settleBeforeFirstMoves] or
+     * [lockPlayers]), money moves next, and the save comes last and is checked
+     * against the row's version: a move that commits in between makes it fail,
+     * and the next tick judges the game again.
+     */
+    @Transactional
+    fun checkCaptureDeadline(gameId: String) {
+        // The master switch: nothing arms and nothing forfeits while it is off.
+        if (!antiCheat.enabled) {
+            captureLapses.clear(gameId)
+
+            return
+        }
+
+        val now = now()
+        val lapses = captureLapses.deadlines(gameId)
+
+        if (lapses.isEmpty()) {
+            // Stood down since the index was read: an orphaned entry, drop it.
+            captureLapses.clear(gameId)
+
+            return
+        }
+
+        val due =
+            lapses.filterValues { it <= now }.minByOrNull { it.value } ?: run {
+                captureLapses.sweepAgainAt(gameId, lapses.values.min())
+
+                return
+            }
+
+        // The disconnect sweep's claim discipline (EG-504): short, and let go
+        // on a rollback, so a forfeit that failed is retried at the next tick.
+        val claim = "$CAPTURE_CHECK_LOCK::$gameId"
+        val claimed =
+            redisTemplate
+                .opsForValue()
+                .setIfAbsent(claim, "1", Duration.ofSeconds(TIMER_CLAIM_TTL_SECONDS))
+        if (claimed != true) return
+
+        releaseUnlessCommitted(claim)
+
+        val loaded = loadGame(gameId)
+
+        // Ended meanwhile: a lapse is the round's, and that round is over. The
+        // disconnect bookkeeping is not this sweep's to drop.
+        if (!loaded.status.isInProgress) {
+            captureLapses.clear(gameId)
+
+            return
+        }
+
+        val (side, deadline) = due
+
+        if (side in gamePresenceService.offlineDeadlines(gameId)) {
+            log.info("Capture lapse of {} in game {} gives way to the disconnect window", side, gameId)
+
+            standCaptureDown(gameId, claim, side)
+
+            return
+        }
+
+        val lapsedFrom = Instant.ofEpochMilli(deadline - capture.lapse.toMillis())
+
+        if (maintenanceState.wasDownBetween(lapsedFrom, Instant.ofEpochMilli(now))) {
+            log.info("Capture lapse of {} in game {} ran behind the maintenance wall; it stands down", side, gameId)
+
+            standCaptureDown(gameId, claim, side)
+
+            return
+        }
+
+        val lapsed = loaded.captureBoard()?.let { captureLook.lapsedSides(it) }
+
+        if (lapsed == null) {
+            log.info("Game {} cannot be judged for capture at the last look; every lapse stands down", gameId)
+
+            standCaptureDown(gameId, claim)
+
+            return
+        }
+
+        if (side !in lapsed) {
+            log.info("Capture of {} in game {} is back by the last look", side, gameId)
+
+            standCaptureDown(gameId, claim, side)
+
+            return
+        }
+
+        if (lapses.keys.containsAll(GameSide.entries) && lapsed.containsAll(GameSide.entries)) {
+            log.info("Game {} voided: both seats' capture down when the first lapse fell due", gameId)
+
+            voidForThePlatform(loaded)
+
+            return
+        }
+
+        if (loaded.moves.size < 2) {
+            log.info("Game {} settled against {} — capture down past its lapse before the first moves", gameId, side)
+
+            settleBeforeFirstMoves(loaded, side, GameConclusionReason.CAPTURE_LOST)
+
+            return
+        }
+
+        log.info("Game {} forfeited by {} — capture down past its lapse", gameId, side)
+
+        val game =
+            loaded
+                .copy(
+                    currentSide = null,
+                    winnerSide = side.negate(),
+                    status = GameStatus.FORFEIT,
+                    conclusionReason = GameConclusionReason.CAPTURE_LOST,
+                ).let {
+                    settleRating(it)
+                }
+
+        cleanUp(game)
+
+        val gameDto = self.saveGame(game)
+
+        publishGameState(gameMapper.mapToStompShortDto(gameDto))
+        runningGamesService.refreshAfterCommit(game)
+    }
+
+    /**
+     * Stands [side]'s capture lapse in [gameId] down, or every lapse there
+     * when [side] is null, tells the table, and lets [claim] go: a lapse the
+     * other seat still runs is then judged at its own deadline, not after the
+     * claim's TTL.
+     */
+    private fun standCaptureDown(
+        gameId: String,
+        claim: String,
+        side: GameSide? = null,
+    ) {
+        if (side == null) {
+            captureLapses.clear(gameId)
+        } else {
+            captureLapses.disarm(gameId, side)
+        }
+
+        gamePresenceService.publishQuietly(gameId)
+        redisTemplate.delete(claim)
+    }
+
+    /**
      * Settles a round whose first move did not come in time (EG-492).
      *
      * Each side of a round with a clock has [GameFirstMoveProperties.timeout]
@@ -691,6 +865,35 @@ class GameService(
             ),
             refunded,
         )
+    }
+
+    /**
+     * Voids the round with nobody to blame: both seats' required capture was
+     * down when the first lapse fell due, which is presumed the platform's
+     * fault (GR-PRES-17). Both stakes back, and no penalty, no reputation entry
+     * and nobody named, as a stale game voided by an outage (GR-PRES-07).
+     *
+     * The users rows are locked before the escrow is released, the order a
+     * rating settlement of either player takes (EG-508).
+     */
+    private fun voidForThePlatform(game: Game) {
+        lockPlayers(game)
+        cleanUp(game)
+
+        val refunded = moneyService.cancelReserve(game.lobby.id)
+        val voided =
+            stampRefund(
+                game.copy(
+                    status = GameStatus.CANCEL,
+                    conclusionReason = GameConclusionReason.CAPTURE_LOST,
+                    concludedBy = null,
+                ),
+                refunded,
+            )
+        val gameDto = self.saveGame(voided)
+
+        publishGameState(gameMapper.mapToStompShortDto(gameDto))
+        runningGamesService.refreshAfterCommit(voided)
     }
 
     /**
@@ -2017,11 +2220,16 @@ class GameService(
      * The deadline and the presence removals are deferred to the commit, like
      * cleanUp's: a rematch that rolls back leaves the finished board as it
      * was.
+     *
+     * The capture lapses go too (GR-PRES-17): a lapse is keyed by side, and
+     * the new round swaps the seats (EG-501), so one the monitor armed as the
+     * last round ended would run against the other player.
      */
     private fun clearLastRoundTriggers(gameId: String) {
         evictGameTimersFromCache(gameId)
         removeTimerDeadlineAfterCommit(gameId)
         afterCommit { gamePresenceService.clear(gameId) }
+        afterCommit { captureLapses.clear(gameId) }
     }
 
     private fun cleanUp(game: Game) {
@@ -2040,6 +2248,11 @@ class GameService(
         // back (an optimistic-lock conflict, EG-450), a forfeit lost the window
         // that would retry it and a live game lost its grace window (EG-456).
         afterCommit { gamePresenceService.clear(game.id) }
+
+        // The capture lapses end with the round too (GR-PRES-17), and for the
+        // same reason only once the end commits: a capture forfeit that rolls
+        // back keeps the lapse that retries it.
+        afterCommit { captureLapses.clear(game.id) }
     }
 
     /**
@@ -3377,6 +3590,10 @@ class GameService(
         // The same, for the disconnect grace window. Its own prefix so a game can
         // be claimed independently by each of the two deadline sweeps.
         private const val DISCONNECT_CHECK_LOCK = "disconnect_check_lock"
+
+        // The same, for a capture lapse (GR-PRES-17): its own prefix, so the
+        // capture sweep claims a game apart from the disconnect sweep.
+        private const val CAPTURE_CHECK_LOCK = "capture_check_lock"
 
         // The same, for the first-move deadline: a third prefix, so each of the
         // three sweeps claims a game on its own.
