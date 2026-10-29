@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.lobby
 
 import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
@@ -13,8 +14,16 @@ import java.math.BigDecimal
  * [side] is deliberately NOT part of [pool]: a colour preference must not split
  * the pool in two and halve everyone's liquidity. It is honoured at seating
  * instead — see [MatchmakingService.assignSides].
+ *
+ * Nor is [screenCapable], for the same reason: a phone's Full search still
+ * meets a desktop's. It is the seeker's own declaration (GR-PRES-17, EG-639),
+ * handed to the seat the pairing ends in — see [MatchmakingSettlement.start].
+ * Null when the client declared nothing, and then not written at all: the
+ * redis mapper refuses unknown fields, so a replica still on the previous
+ * build reads every seek the old client causes during a rolling deploy.
  */
 @JsonTypeName("MatchmakingCriteria")
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class MatchmakingCriteria(
     val variant: GameVariant,
     val timeLimit: GameTimeLimit,
@@ -23,6 +32,7 @@ data class MatchmakingCriteria(
     val bet: BigDecimal,
     val recordable: Boolean,
     val side: GameSideSelection = GameSideSelection.RANDOM,
+    val screenCapable: Boolean? = null,
 ) {
     /**
      * The queue this seek belongs in. Everything that must match exactly is in

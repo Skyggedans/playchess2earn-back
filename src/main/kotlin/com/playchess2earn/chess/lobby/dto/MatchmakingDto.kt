@@ -29,8 +29,10 @@ enum class MatchmakingPhase {
  *
  * [side] is a preference, not a constraint: it never narrows who you can be
  * paired with, it only decides who gets White when exactly one of the two asked
- * for a colour.
+ * for a colour. [screenCapable] narrows nothing either: a phone's Full search
+ * meets a desktop's.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 data class MatchmakingSearchDto(
     @param:JsonProperty("bet")
     @field:DecimalMin("0.0")
@@ -49,6 +51,15 @@ data class MatchmakingSearchDto(
     val recordable: Boolean,
     @param:JsonProperty("side")
     val side: GameSideSelection = GameSideSelection.RANDOM,
+    /**
+     * Whether the seeker's device can share a whole screen, sent with a Full
+     * search (GR-PRES-17, EG-639) and carried into the seat the search ends
+     * in: camera, microphone and the screen, or camera and microphone when
+     * false. Absent from a client that does not declare, which leaves the seat
+     * undeclared. Echoed back as it was sent.
+     */
+    @param:JsonProperty("screenCapable")
+    val screenCapable: Boolean? = null,
 )
 
 /** The opponent a pairing proposes, and where each side's confirmation stands. */

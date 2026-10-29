@@ -8,22 +8,24 @@ import com.playchess2earn.chess.lobby.dto.MatchmakingStateDto
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.rating.UserRatingRepository
-import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
 import com.playchess2earn.chess.shared.chess.SpeedClassifier
 import com.playchess2earn.chess.shared.event.StompSendToUserEvent
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.geo.GeoGuard
+import com.playchess2earn.chess.shared.responsible.ResponsibleGuard
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.isService
-import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.redisson.api.RedissonClient
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Duration
@@ -72,6 +74,7 @@ class MatchmakingService(
     private val recordingPolicy: RecordingPolicy,
     private val geoGuard: GeoGuard,
     private val responsibleGuard: ResponsibleGuard,
+    private val fullSeats: FullSeatGuard,
     private val antiCheat: AntiCheatProperties,
     private val eventPublisher: ApplicationEventPublisher,
     private val redissonClient: RedissonClient,
@@ -82,7 +85,20 @@ class MatchmakingService(
      *
      * Idempotent: a client that resends the request — a double click, a reload
      * mid-flight — gets its existing state back rather than a second seek.
+     *
+     * A Full search is a Full seat (GR-PRES-18, EG-639): refused with 409
+     * FULL_TABLE_HELD while the player holds another, asked before any lock
+     * and again under the player's own claim ([FullSeatGuard]), and before the
+     * money check. Full meets only Full, because recordability is in the pool
+     * key; the screen declaration is not, and rides on the seek into the seat.
+     *
+     * Transactional only so the claim has something to hold it: the
+     * transaction ends once the seek is in Redis and this returns. The pushes
+     * already wait for a commit, so nothing a player sees changes. The claim is
+     * a database lock taken before the queue's pool lock, and no path takes
+     * them the other way round.
      */
+    @Transactional
     fun startSearch(
         user: User,
         search: MatchmakingSearchDto,
@@ -104,8 +120,27 @@ class MatchmakingService(
 
         val userId = user.id ?: throw ApiException(HttpStatus.UNAUTHORIZED, "Sign in to play")
 
-        store.pairingOfUser(userId)?.let { return stateOf(userId, it) }
-        store.seekOfUser(userId)?.let { return searchingState(it) }
+        runningState(userId)?.let { return it }
+
+        if (search.recordable) {
+            try {
+                fullSeats.requireNoneHeld(userId)
+            } catch (held: CodedApiException) {
+                // The Full seat found may be this request's twin — the other
+                // half of a double click, queued since the look above. That
+                // search is the answer, not the refusal.
+                runningState(userId)?.let { return it }
+
+                throw held
+            }
+
+            fullSeats.claim(userId)
+
+            // A twin that held the claim before us has queued by now.
+            runningState(userId)?.let { return it }
+
+            fullSeats.requireNoneHeld(userId)
+        }
 
         if (!moneyService.hasMoneyOnBalance(user, search.bet)) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Not enough money")
@@ -416,6 +451,11 @@ class MatchmakingService(
         eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), DESTINATION, state))
     }
 
+    /** The offer or the search [userId] already has: what a resent search gets back. */
+    private fun runningState(userId: Long): MatchmakingStateDto? =
+        store.pairingOfUser(userId)?.let { stateOf(userId, it) }
+            ?: store.seekOfUser(userId)?.let { searchingState(it) }
+
     private fun stateOf(
         userId: Long,
         pairing: MatchmakingPairing,
@@ -542,6 +582,7 @@ class MatchmakingService(
             bet = bet,
             recordable = recordable,
             side = side,
+            screenCapable = screenCapable,
         )
 
     private fun MatchmakingCriteria.toDto() =
@@ -553,6 +594,7 @@ class MatchmakingService(
             variant = variant,
             recordable = recordable,
             side = side,
+            screenCapable = screenCapable,
         )
 
     companion object {

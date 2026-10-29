@@ -41,6 +41,9 @@ class MatchmakingSettlement(
      * against the lobby game are two halves of a single move, and a crash between
      * them would hand both players their stake back on a game that is about to
      * start.
+     *
+     * The terms are the pool's, so either seek's would do; each seat's screen
+     * declaration is its own player's (GR-PRES-17), stored with the seat.
      */
     @Transactional
     fun start(pairing: MatchmakingPairing): String {
@@ -58,6 +61,8 @@ class MatchmakingSettlement(
                 timeMs = criteria.time,
                 timeIncrementMs = criteria.timeIncrement,
                 recordable = criteria.recordable,
+                whiteScreenCapable = pairing.white.criteria.screenCapable,
+                blackScreenCapable = pairing.black.criteria.screenCapable,
             )
 
         // Whether the pairing escrow moved is immaterial: it is re-taken against the game right here.
