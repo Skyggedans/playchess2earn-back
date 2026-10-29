@@ -36,13 +36,15 @@ class GameHistoryRoundsTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var history: GameHistoryRepository
 
+    @Autowired private lateinit var bookmarks: GameBookmarkRepository
+
     private lateinit var fixture: StakedSeriesFixture
     private lateinit var service: GameHistoryService
 
     @BeforeEach
     fun setUp() {
         fixture = StakedSeriesFixture(entityManager).build()
-        service = GameHistoryService(history, refunds)
+        service = GameHistoryService(history, refunds, bookmarks)
     }
 
     @Test
@@ -179,8 +181,14 @@ class GameHistoryRoundsTest : PostgresRepositoryTest() {
             .containsEntry(1, null)
     }
 
+    /**
+     * Three since EG-655, not two: the rounds, their refunds, and which of
+     * their games the reader bookmarked. The number that matters is that it
+     * does not grow with the rounds — seven rounds cost the same three
+     * statements as one would.
+     */
     @Test
-    fun `the whole history is two statements, however many rounds it holds`() {
+    fun `the whole history is three statements, however many rounds it holds`() {
         refund(caseId = ANNULLING_CASE, gameId = SERIES, round = 4, amount = "10.50")
 
         val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
@@ -190,7 +198,7 @@ class GameHistoryRoundsTest : PostgresRepositoryTest() {
         val rows = service.history(fixture.zoe.id!!)
 
         assertThat(rows).hasSize(7)
-        assertThat(statistics.prepareStatementCount).isEqualTo(2)
+        assertThat(statistics.prepareStatementCount).isEqualTo(3)
     }
 
     @Test

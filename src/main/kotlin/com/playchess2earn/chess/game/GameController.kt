@@ -10,16 +10,20 @@ import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.user.UserService
 import jakarta.validation.Valid
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.security.core.Authentication
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,6 +40,36 @@ class GameController(
     fun getUserHistory(
         @PathVariable userId: Long,
     ): List<GameHistoryDto> = gameHistoryService.history(userId)
+
+    /**
+     * Marks a game in the caller's own history (EG-655).
+     *
+     * PUT rather than POST, and idempotent all the way down: marking a game
+     * that is already marked is the same request, which is what a double tap
+     * or a second tab sends. The bookmark belongs to whoever is signed in; the
+     * path names the game and never the player.
+     */
+    @PutMapping("/{gameId}/bookmark")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun bookmarkGame(
+        authentication: Authentication,
+        @PathVariable gameId: String,
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        gameHistoryService.bookmark(userId = user.id!!, gameId = gameId)
+    }
+
+    @DeleteMapping("/{gameId}/bookmark")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun unbookmarkGame(
+        authentication: Authentication,
+        @PathVariable gameId: String,
+    ) {
+        val user = userService.getAuthenticatedUser(authentication)
+
+        gameHistoryService.unbookmark(userId = user.id!!, gameId = gameId)
+    }
 
     /**
      * The caller's own games, as a PGN file.

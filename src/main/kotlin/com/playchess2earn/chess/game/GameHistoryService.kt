@@ -16,14 +16,16 @@ import java.math.BigDecimal
  * a row per finished round (EG-490), each seen from the seat the player had in
  * it, with what that round moved for them.
  *
- * Two statements whatever its length: the rounds, then the fair-play refunds
- * for their games. A refund is null for essentially every round ever played,
- * and asking per row would cost a round trip per round to say "no".
+ * Three statements whatever its length: the rounds, the fair-play refunds for
+ * their games, and which of those games the reader has bookmarked. A refund is
+ * null for essentially every round ever played, and asking either question per
+ * row would cost a round trip per round to say "no".
  */
 @Service
 class GameHistoryService(
     private val gameHistoryRepository: GameHistoryRepository,
     private val fairPlayRefundRepository: FairPlayRefundRepository,
+    private val gameBookmarkRepository: GameBookmarkRepository,
 ) {
     @Transactional(readOnly = true)
     fun history(userId: Long): List<GameHistoryDto> {
@@ -31,8 +33,15 @@ class GameHistoryService(
 
         if (rounds.isEmpty()) return emptyList()
 
+        val gameIds = rounds.map { it.gameId }.distinct()
+
         val refunds =
-            refundsByRound(rounds, fairPlayRefundRepository.findAllByGameIdInAndVictimId(rounds.map { it.gameId }.distinct(), userId))
+            refundsByRound(rounds, fairPlayRefundRepository.findAllByGameIdInAndVictimId(gameIds, userId))
+
+        // Three statements whatever its length, not two: which of these games
+        // the reader marked is one more `IN` over the same ids, and asking per
+        // row would cost a round trip per round to say "no".
+        val bookmarked = gameBookmarkRepository.findBookmarkedGameIds(userId, gameIds).toSet()
 
         return rounds.map { row ->
             val refund = refunds[row.gameId to row.roundNumber]
@@ -58,12 +67,31 @@ class GameHistoryService(
                 // `LobbyGame.isRated`, read off the row: a stake, or a tournament.
                 isRated = row.bet > BigDecimal.ZERO || type == GameType.TOURNAMENT,
                 isTournament = type == GameType.TOURNAMENT,
+                tournamentName = row.tournamentName,
+                isBookmarked = row.gameId in bookmarked,
                 fairPlayRefund = refund?.refundedAmount,
                 fairPlayCaseId = refund?.caseId,
                 fairPlayRatingRestored = refund?.ratingRestored,
                 fairPlayRefundPaidAt = refund?.paidAt?.time,
             )
         }
+    }
+
+    /**
+     * Marks [gameId] for [userId], or leaves the mark it already has.
+     *
+     * No check that the game exists or that the player sat in it: a bookmark
+     * is a note to self with nothing at stake, the history it filters is this
+     * player's own, and a row for a game they cannot see shows them nothing.
+     */
+    fun bookmark(userId: Long, gameId: String) {
+        gameBookmarkRepository.insertIfAbsent(userId = userId, gameId = gameId)
+    }
+
+    /** Unmarks it. Unmarking one that is not marked is not an error. */
+    @Transactional
+    fun unbookmark(userId: Long, gameId: String) {
+        gameBookmarkRepository.deleteByUserIdAndGameId(userId = userId, gameId = gameId)
     }
 
     /**

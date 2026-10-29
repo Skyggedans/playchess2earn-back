@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.player
 
 import com.playchess2earn.chess.PostgresRepositoryTest
+import com.playchess2earn.chess.game.GameBookmarkRepository
 import com.playchess2earn.chess.game.GameHistoryRepository
 import com.playchess2earn.chess.game.GameHistoryService
 import com.playchess2earn.chess.game.GamePerformanceRepository
@@ -41,6 +42,8 @@ class RoundMoneyReadModelsTest : PostgresRepositoryTest() {
     @Autowired private lateinit var performance: GamePerformanceRepository
 
     @Autowired private lateinit var history: GameHistoryRepository
+
+    @Autowired private lateinit var bookmarks: GameBookmarkRepository
 
     @Autowired private lateinit var refunds: FairPlayRefundRepository
 
@@ -218,5 +221,5 @@ class RoundMoneyReadModelsTest : PostgresRepositoryTest() {
     private fun statsOf(user: User): PlayerStats = readRepository.findByUserIdIn(listOf(user.id!!)).single()
 
     private fun historyNet(user: User): BigDecimal =
-        GameHistoryService(history, refunds).history(user.id!!).fold(BigDecimal.ZERO) { sum, row -> sum + row.money }
+        GameHistoryService(history, refunds, bookmarks).history(user.id!!).fold(BigDecimal.ZERO) { sum, row -> sum + row.money }
 }

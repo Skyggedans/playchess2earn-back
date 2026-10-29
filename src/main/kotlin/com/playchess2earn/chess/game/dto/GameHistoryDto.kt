@@ -54,6 +54,13 @@ data class GameHistoryDto(
     /** Whether it was played inside a tournament. */
     val isTournament: Boolean = false,
     /**
+     * The tournament's name, for the row that draws it under a trophy. Null
+     * for an ordinary game, and for a tournament whose row has since gone.
+     */
+    val tournamentName: String? = null,
+    /** Whether the player reading this history marked the game (EG-655). */
+    val isBookmarked: Boolean = false,
+    /**
      * Set only when a Tribunal confirmed the opponent cheated in THIS round and
      * the stake plus the platform's fee were paid back.
      *

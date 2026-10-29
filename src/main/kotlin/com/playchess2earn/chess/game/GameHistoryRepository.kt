@@ -25,6 +25,7 @@ interface HistoryRoundRow {
     val money: BigDecimal
     val settled: Boolean?
     val playedAt: Long
+    val tournamentName: String?
 }
 
 /**
@@ -57,9 +58,15 @@ interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
                    m.rating_delta                               AS "ratingDelta",
                    m.delta                                      AS "money",
                    m.settled                                    AS "settled",
-                   cast(extract(epoch FROM m.played_at) * 1000 AS bigint) AS "playedAt"
+                   cast(extract(epoch FROM m.played_at) * 1000 AS bigint) AS "playedAt",
+                   t.name                                       AS "tournamentName"
               FROM money m
               LEFT JOIN users u ON u.id = m.opponent_id
+              -- The lobby again, for the one column the seat CTE does not
+              -- carry: four CTEs share those columns, and three other readers
+              -- share them, so the join belongs to the reader that wants it.
+              LEFT JOIN lobby lb ON lb.id = m.game_id
+              LEFT JOIN tournaments t ON t.id = lb.tournament_id
              ORDER BY m.played_at DESC, m.game_id DESC, m.round_number DESC
         """,
     )

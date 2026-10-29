@@ -20,6 +20,8 @@ class UserGameStatsRoundsTest : PostgresRepositoryTest() {
 
     @Autowired private lateinit var history: GameHistoryRepository
 
+    @Autowired private lateinit var bookmarks: GameBookmarkRepository
+
     @Autowired private lateinit var refunds: FairPlayRefundRepository
 
     private lateinit var fixture: StakedSeriesFixture
@@ -50,7 +52,7 @@ class UserGameStatsRoundsTest : PostgresRepositoryTest() {
     fun `games completed is exactly the history the Games tab lists`() {
         // The profile header and the tab's badge show the first, the tab the second.
         val stats = UserGameStatsAdapter(rounds).statsFor(fixture.rook.id!!)
-        val rows = GameHistoryService(history, refunds).history(fixture.rook.id!!)
+        val rows = GameHistoryService(history, refunds, bookmarks).history(fixture.rook.id!!)
 
         assertThat(stats.gamesCompleted).isEqualTo(rows.size)
     }
