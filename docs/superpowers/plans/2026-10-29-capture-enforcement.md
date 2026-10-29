@@ -72,6 +72,18 @@
 6. A player finishes a Full game, sits down at a new Full table, and then their old opponent's rematch offer is confirmed: the round does not open and no stake moves (pinned in Task 5).
 7. A rematch round opens on a board where a lapse was running in the last round: the new round starts with no lapse and no `wcd`/`bcd` (pinned in Task 8).
 
+## Settled before execution (2026-10-29)
+
+The writer's open questions, answered so the executor does not stop on them:
+
+- **Bell accept:** the front accepts Rec challenges through `PUT /lobby/{id}/accept?screenCapable=` (front plan 3, Task 9). `PUT /notifications/{id}/accept` stays as it is — undeclared, as Review Focus 4 says.
+- **One Full seat from the back deploy on:** accepted. Until the new front ships, the old form makes every staked game Full, so a player holds one staked table at a time. Production is a nominal stand with no real players yet.
+- **Rematch:** GR-PRES-18 covers a Full rematch too (Task 5 stays).
+- **Arena boards:** out of both rules, as planned; tournament capture is EG-645.
+- **A room or egress that never came up:** the round's recording row (FAILED or absent) is the flag the case panel reads; no separate list now.
+- **Owner's decision on the waiting seat (front, for context):** while a Full table waits or a search runs, the client holds only the screen; camera and microphone open when the room does. The start window (Task 8/9) therefore also covers the camera and microphone being opened at game start.
+- **Task 13 is not executed now** — it waits for the front deploy.
+
 ---
 
 ### Task 1: A seat's required sources are stored as its consent record
