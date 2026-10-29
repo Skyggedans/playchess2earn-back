@@ -65,6 +65,8 @@ class LobbyServiceRowLockTest {
             responsibleGuard = mock(ResponsibleGuard::class.java),
             limits = LobbyLimitsProperties(),
             antiCheat = AntiCheatProperties(),
+            seatCapture = mock(SeatCaptureService::class.java),
+            fullSeats = mock(FullSeatGuard::class.java),
             self = mock(LobbyService::class.java),
         )
 

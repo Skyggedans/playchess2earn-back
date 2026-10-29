@@ -38,6 +38,7 @@ import org.springframework.data.redis.core.HashOperations
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.math.BigDecimal
+import java.util.Date
 
 /**
  * What a Full create, accept or matchmaking pairing writes about its seats,
@@ -86,7 +87,10 @@ class LobbyServiceCaptureTest {
 
     @BeforeEach
     fun setUp() {
-        given(lobbyRepository.saveAndFlush(anyLobbyGame())).willAnswer { it.arguments[0] }
+        // Stamped as the database would; the response DTO requires it.
+        given(lobbyRepository.saveAndFlush(anyLobbyGame())).willAnswer {
+            (it.arguments[0] as LobbyGame).apply { createdAt = createdAt ?: Date() }
+        }
 
         // A public board is broadcast over the cached filter hash; an empty one keeps it a no-op.
         given(redisTemplate.opsForHash<Any, Any>()).willReturn(hashOps)
@@ -112,7 +116,9 @@ class LobbyServiceCaptureTest {
 
         service.acceptGame(acceptor, "g1", screenCapable = false)
 
-        verify(seatCapture).declare(savedBoard(), 8L, false)
+        val saved = savedBoard()
+
+        verify(seatCapture).declare(saved, 8L, false)
     }
 
     @Test
@@ -208,7 +214,9 @@ class LobbyServiceCaptureTest {
         order.verify(fullSeats).requireNoneHeld(8L)
         order.verify(lobbyRepository).findByIdForUpdate("g1")
 
-        verify(seatCapture).declare(savedBoard(), 8L, null)
+        val saved = savedBoard()
+
+        verify(seatCapture).declare(saved, 8L, null)
     }
 
     @Test

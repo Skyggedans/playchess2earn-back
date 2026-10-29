@@ -26,6 +26,7 @@ import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Duration
@@ -49,6 +50,8 @@ class LobbyService(
     private val responsibleGuard: ResponsibleGuard,
     private val limits: LobbyLimitsProperties,
     private val antiCheat: AntiCheatProperties,
+    private val seatCapture: SeatCaptureService,
+    private val fullSeats: FullSeatGuard,
     @param:Lazy private val self: LobbyService,
 ) {
     /**
@@ -134,6 +137,46 @@ class LobbyService(
                 "You have played this opponent for stakes too many times today",
             )
         }
+    }
+
+    /**
+     * GR-PRES-18 for [user]: asks, takes their claim and asks again. Needs the
+     * caller's transaction, which holds the claim until it ends. Public
+     * because a Full rematch is held to the same rule.
+     *
+     * The first answer takes no lock, so a player who plainly holds a Full
+     * seat is refused without queueing on anything. The second is the one
+     * that counts: of two Full requests by one player at the same moment, the
+     * later waits on the claim until the earlier commits, then sees the seat
+     * it took. Called before any lobby row is locked and before any money
+     * moves.
+     *
+     * A user with no id — the transient principal [requireUnlocked] tolerates
+     * — holds no seat and is not asked.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun requireFullSeatFree(user: User) {
+        val userId = user.id ?: return
+
+        fullSeats.requireNoneHeld(userId)
+        fullSeats.claim(userId)
+        fullSeats.requireNoneHeld(userId)
+    }
+
+    /**
+     * Stores [user]'s declaration for their seat at [lobby] (GR-PRES-17): the
+     * consent record, written in the transaction that seats them so that it
+     * commits with the seat or not at all. An Off board, or a seat that
+     * declared nothing, stores nothing ([SeatCaptureService.declare]).
+     */
+    private fun declareSeat(
+        lobby: LobbyGame,
+        user: User,
+        screenCapable: Boolean?,
+    ) {
+        val userId = user.id ?: return
+
+        seatCapture.declare(lobby, userId, screenCapable)
     }
 
     @ApplicationModuleListener
@@ -276,11 +319,19 @@ class LobbyService(
             requirePairChallengeAllowance(user, lobbyGame)
         }
 
-        return lobbyRepository
-            .saveAndFlush(lobbyGame)
+        // The last refusal, and the only one that queues: on the creator's own
+        // Full-seat claim, never on a board or on money (GR-PRES-18).
+        if (createDto.recordable) {
+            requireFullSeatFree(user)
+        }
+
+        val saved = lobbyRepository.saveAndFlush(lobbyGame)
+
+        declareSeat(saved, user, createDto.screenCapable)
+
+        return lobbyMapper
+            .mapToDto(saved)
             .let {
-                lobbyMapper.mapToDto(it)
-            }.let {
                 moneyService.reserve(user, it.id, it.bet)
 
                 it.copy(
@@ -309,8 +360,16 @@ class LobbyService(
     fun acceptGame(
         user: User,
         id: String,
+        screenCapable: Boolean? = null,
     ): LobbyGameDto {
         requireUnlocked(user)
+
+        // GR-PRES-18, answered and claimed before the row lock: no path that
+        // holds a lobby row asks for a claim. A board that is not there reads
+        // null and falls through to the locked read, which answers 404.
+        if (lobbyRepository.findRecordableById(id) == true) {
+            requireFullSeatFree(user)
+        }
 
         // Under the row lock, before any money moves: of two accepts the second
         // waits here for the first to commit, then finds the board taken (EG-507).
@@ -349,6 +408,9 @@ class LobbyService(
             ).let {
                 lobbyRepository.saveAndFlush(it)
             }.let {
+                // No declaration from the notification bell: the seat is
+                // stored as undeclared and still met the rule above.
+                declareSeat(it, user, screenCapable)
                 eventPublisher.publishEvent(LobbyGameAcceptedEvent(user.id!!, it.id))
                 eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
                 lobbyMapper.mapToDto(it)
@@ -458,6 +520,11 @@ class LobbyService(
      *
      * [creator] is the white player as provenance only. A pairing has no human
      * who created it, and `LobbyGame.creator` is non-null.
+     *
+     * Each seat stores the declaration its search was made with
+     * ([whiteScreenCapable], [blackScreenCapable]). No Full-seat claim is taken
+     * here (GR-PRES-18): each search took its player's claim, and the pairing
+     * is that same seat.
      */
     @Transactional
     fun createMatchmakingPairing(
@@ -469,6 +536,8 @@ class LobbyService(
         timeMs: Int,
         timeIncrementMs: Int,
         recordable: Boolean,
+        whiteScreenCapable: Boolean? = null,
+        blackScreenCapable: Boolean? = null,
     ): LobbyGame {
         val lobbyGame =
             LobbyGame(
@@ -489,6 +558,8 @@ class LobbyService(
             )
 
         return lobbyRepository.saveAndFlush(lobbyGame).also {
+            declareSeat(it, white, whiteScreenCapable)
+            declareSeat(it, black, blackScreenCapable)
             eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
         }
     }

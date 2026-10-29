@@ -72,11 +72,20 @@ class LobbyController(
         return lobbyService.createGame(authenticatedUser, createDto)
     }
 
+    /**
+     * [screenCapable] is the joiner's declaration for a Full board: whether
+     * their device can share a whole screen (GR-PRES-17, EG-639). Absent from
+     * a client that does not declare, which leaves the seat undeclared.
+     */
     @PutMapping("/{id}/accept")
-    fun acceptGame(authentication: Authentication, @PathVariable id: String): LobbyGameDto {
+    fun acceptGame(
+        authentication: Authentication,
+        @PathVariable id: String,
+        @RequestParam(required = false) screenCapable: Boolean?,
+    ): LobbyGameDto {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
 
-        return lobbyService.acceptGame(authenticatedUser, id)
+        return lobbyService.acceptGame(authenticatedUser, id, screenCapable)
     }
 
     @PutMapping("/commission")

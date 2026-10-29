@@ -63,6 +63,8 @@ class LobbyPairLimitTest {
             responsibleGuard = mock(ResponsibleGuard::class.java),
             limits = properties,
             antiCheat = AntiCheatProperties(),
+            seatCapture = mock(SeatCaptureService::class.java),
+            fullSeats = mock(FullSeatGuard::class.java),
             self = mock(LobbyService::class.java),
         )
 

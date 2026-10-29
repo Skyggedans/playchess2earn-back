@@ -57,6 +57,8 @@ class LobbyServiceMayStakeTest {
             responsibleGuard = responsibleGuard,
             limits = LobbyLimitsProperties(),
             antiCheat = AntiCheatProperties(),
+            seatCapture = mock(SeatCaptureService::class.java),
+            fullSeats = mock(FullSeatGuard::class.java),
             self = mock(LobbyService::class.java),
         )
 

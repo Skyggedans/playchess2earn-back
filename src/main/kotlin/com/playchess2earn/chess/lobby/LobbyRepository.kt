@@ -174,6 +174,17 @@ interface LobbyRepository :
     ): Boolean
 
     /**
+     * The board's Full flag, read without a lock: it never changes after the
+     * create. Null when there is no board.
+     *
+     * An accept asks it before the row lock, so that the Full-seat rule
+     * (GR-PRES-18) is answered, and the joiner's claim taken, before the board
+     * is locked: no path that holds a lobby row asks for a claim.
+     */
+    @Query("select l.recordable from LobbyGame l where l.id = :id")
+    fun findRecordableById(@Param("id") id: String): Boolean?
+
+    /**
      * Takes [userId]'s Full-seat claim (GR-PRES-18) for the rest of the
      * current transaction, waiting while another of their requests holds it.
      *

@@ -187,6 +187,8 @@ class MatchmakingSettlementTest {
                 ArgumentMatchers.anyInt(),
                 ArgumentMatchers.anyInt(),
                 ArgumentMatchers.anyBoolean(),
+                ArgumentMatchers.any(),
+                ArgumentMatchers.any(),
             ),
         ).willReturn(
             LobbyGame(

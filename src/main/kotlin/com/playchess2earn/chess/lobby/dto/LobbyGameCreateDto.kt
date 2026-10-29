@@ -58,4 +58,14 @@ data class LobbyGameCreateDto(
     @param:JsonProperty("nicknameToChallenge")
     @field:Size(max = 255, message = "length")
     val nicknameToChallenge: String? = null,
+
+    /**
+     * Whether the creator's device can share a whole screen, sent with a Full
+     * create (GR-PRES-17, EG-639): the seat is then held to camera, microphone
+     * and the screen, or to camera and microphone when false. Absent from a
+     * client that does not declare, which leaves the seat undeclared; an Off
+     * board stores nothing either way.
+     */
+    @param:JsonProperty("screenCapable")
+    val screenCapable: Boolean? = null,
 )
