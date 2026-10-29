@@ -107,6 +107,21 @@ class GameScheduleTest {
     }
 
     @Test
+    fun `the capture sweep checks every game whose lapse has run out, and a failure is a WARN line`() {
+        // Its own index, as the disconnect windows have theirs: a lapse runs
+        // out on its own clock, whatever the other deadlines of the game say.
+        given(zSet.rangeByScore(anyString(), anyDouble(), anyDouble())).willReturn(linkedSetOf<Any>("g1", "g2"))
+        given(gameService.checkCaptureDeadline("g1")).willThrow(IllegalStateException("livekit gone"))
+
+        assertThatCode { schedule.captureDeadlineChecker() }.doesNotThrowAnyException()
+        drain()
+
+        verify(zSet).rangeByScore(eq(GameCaptureLapses.CAPTURE_DEADLINES), anyDouble(), anyDouble())
+        verify(gameService).checkCaptureDeadline("g2")
+        assertThat(appender.list.single { it.level == Level.WARN }.formattedMessage).contains("g1").contains("livekit gone")
+    }
+
+    @Test
     fun `at boot the clock index is put back from the saved games, not from the payloads in Redis`() {
         // EG-518: the boot used to index every payload it found, over the
         // entry a move had just written on the other replica.

@@ -58,6 +58,8 @@ class GameServiceRematchTest {
 
     private val gamePresenceService = mock(GamePresenceService::class.java)
 
+    private val captureLapses = mock(GameCaptureLapses::class.java)
+
     private val service =
         GameService(
             cacheManager = cacheManager,
@@ -85,6 +87,7 @@ class GameServiceRematchTest {
             tournamentPort = mock(TournamentPort::class.java),
             gameLimits = GameLimitsProperties(),
             antiCheat = AntiCheatProperties(),
+            captureLapses = captureLapses,
         )
 
     private val white = User(id = 1L, email = "u1@example.com", nickname = "u1", roles = listOf(UserRole.USER))
@@ -169,6 +172,17 @@ class GameServiceRematchTest {
         verify(timersCache).evict("g1")
         verify(zSet).remove(GameService.TIMER_DEADLINES, "g1")
         verify(gamePresenceService).clear("g1")
+    }
+
+    @Test
+    fun `a new round starts with no capture lapse from the last one`() {
+        // A lapse is keyed by side, and the rematch swaps the seats (EG-501):
+        // one the monitor armed as round 1 ended would run on in round 2
+        // against the other player, and its wcd or bcd would show on a board
+        // nobody has lapsed on.
+        service.rematch(confirm(), black, offered())
+
+        verify(captureLapses).clear("g1")
     }
 
     @Test
