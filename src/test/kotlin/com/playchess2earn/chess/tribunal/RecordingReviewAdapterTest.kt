@@ -114,6 +114,22 @@ class RecordingReviewAdapterTest {
     }
 
     @Test
+    fun `a panelist of a case that has resolved may no longer see`() {
+        // The vote row outlives the verdict, and the case may still hold the
+        // video while it can be appealed. Neither reopens it to the panel that
+        // decided it. Every lookup that could find the resolved case answers
+        // with it, so only asking for OPEN cases keeps this reviewer out.
+        val resolved = case(1L, roundNumber = 2, status = CaseStatus.RESOLVED, verdict = Verdict.GUILTY)
+
+        openOnG1()
+        given(caseRepository.findAllByGameIdAndStatus("g1", CaseStatus.RESOLVED)).willReturn(listOf(resolved))
+        given(caseRepository.findAllByGameIdIn(listOf("g1"))).willReturn(listOf(resolved))
+        seated(1L)
+
+        assertThat(adapter.sitsOnOpenPanel("reviewer", "g1", 2)).isFalse()
+    }
+
+    @Test
     fun `an open or escalated case holds its game`() {
         // As the real policy would say of either: nothing to appeal yet. The
         // hold must come from the status itself, not from that answer.
