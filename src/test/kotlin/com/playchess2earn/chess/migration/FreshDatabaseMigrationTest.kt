@@ -71,7 +71,7 @@ class FreshDatabaseMigrationTest {
     fun `Hibernate validates the schema the migrations built`() {
         // The context booting IS the assertion: `ddl-auto=validate` fails the
         // EntityManagerFactory on the first missing table, column or sequence.
-        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..144).map { it.toString() })
+        assertThat(flyway.info().applied().map { it.version.version }).isEqualTo((1..145).map { it.toString() })
         assertThat(flyway.info().pending()).isEmpty()
     }
 
@@ -214,6 +214,24 @@ class FreshDatabaseMigrationTest {
 
         assertThat(checks.map { it["conname"] }).containsExactly("sponsor_consents_purpose_check")
         assertThat(checks.single()["definition"] as String).contains("NEWSLETTER", "WINNER_BADGE", "NAME_IN_MEDIA")
+    }
+
+    @Test
+    fun `a recording may record when the retention sweep purged it`() {
+        // V145 (EG-639). Nullable: a recording still inside its 30 days, and
+        // every one from before the sweep, was never purged. timestamptz like
+        // recording_ended_at beside it, the type the entity's Instant maps to,
+        // so Hibernate finds nothing to add at boot.
+        fun column(name: String): Map<String, Any?> =
+            jdbc.queryForMap(
+                "SELECT data_type, is_nullable FROM information_schema.columns " +
+                    "WHERE table_schema = 'public' AND table_name = 'game_recording' AND column_name = ?",
+                name,
+            )
+
+        assertThat(column("purged_at")["data_type"]).isEqualTo("timestamp with time zone")
+        assertThat(column("purged_at")["data_type"]).isEqualTo(column("recording_ended_at")["data_type"])
+        assertThat(column("purged_at")["is_nullable"]).isEqualTo("YES")
     }
 
     @Test
