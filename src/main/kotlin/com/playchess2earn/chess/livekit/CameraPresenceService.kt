@@ -9,9 +9,10 @@ import java.time.Instant
 /**
  * Records what LiveKit already tells us about each player's camera.
  *
- * The room name is the game id and the participant identity is the nickname, so
- * every event carries everything needed; the round is whichever one is current
- * when the event lands, matching how egress is started per round.
+ * The room name is the game id and the participant identity is
+ * `player-{userId}` ([playerIdentity]), so every event carries everything
+ * needed; the round is whichever one is current when the event lands, matching
+ * how egress is started per round.
  *
  * Idempotent throughout — LiveKit retries on any non-2xx, so the same event can
  * arrive more than once, and a duplicate must not read as a second camera cut.

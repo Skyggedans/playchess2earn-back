@@ -23,9 +23,11 @@ import java.time.Instant
  *
  * LiveKit already reports all of it; the events were being logged and dropped.
  *
- * Deliberately a record and not an enforcement: a dropped connection and a
- * deliberately covered camera look identical from here, so this feeds a report
- * and a moderator, never an automatic forfeit.
+ * This stays a record, feeding a report and a moderator. Enforcement belongs
+ * to the capture monitor ([CaptureMonitorService], GR-PRES-17): a required
+ * source down past its 30 s lapse loses the game. That is the product owner's
+ * decision, made knowing that a dropped connection and a deliberately covered
+ * camera look identical from here.
  */
 @Entity
 @Table(
@@ -46,13 +48,16 @@ class CameraPresence(
     val gameId: String,
     @Column(name = "round_number", nullable = false)
     val roundNumber: Int,
-    /** The LiveKit participant identity — the player's nickname on this platform. */
+    /**
+     * The LiveKit participant identity: `player-{userId}`, as
+     * [LiveKitService.createToken] mints it.
+     */
     @Column(nullable = false)
     val identity: String,
     /** False until the player publishes a camera track at all. */
     @Column(name = "published", nullable = false)
     var hasPublished: Boolean = false,
-    /** True once a published camera track was unpublished or muted mid-game. */
+    /** True once a published camera track was unpublished mid-game. */
     @Column(name = "went_dark", nullable = false)
     var hasGoneDark: Boolean = false,
     @Column(name = "first_published_at")

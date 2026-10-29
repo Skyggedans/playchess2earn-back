@@ -29,9 +29,8 @@ class LiveKitWebhookController(
     private val recordingService: RecordingService,
     private val cameraPresenceService: CameraPresenceService,
     private val recordingRepository: GameRecordingRepository,
+    private val captureMonitor: CaptureMonitorService,
 ) {
-    private val log = LoggerFactory.getLogger(LiveKitWebhookController::class.java)
-
     @PostMapping(consumes = ["application/webhook+json", "application/json"])
     fun receive(
         @RequestBody body: String,
@@ -65,16 +64,23 @@ class LiveKitWebhookController(
             // off a second screen, so whether it was actually on is evidence.
             // These events were previously logged and dropped, which is why a
             // denied camera could reach a COMPLETED recording containing no video.
+            //
+            // A player's capture track appearing or going away also has the
+            // room looked at at once (GR-PRES-17). There is no track_muted arm:
+            // LiveKit sends no webhook for a mute, so the capture monitor's poll
+            // is what sees one.
             "track_published" -> {
                 onCameraTrack(event) { gameId, round, identity ->
                     cameraPresenceService.markPublished(gameId, round, identity)
                 }
+                recheckCapture(event)
             }
 
-            "track_unpublished", "track_muted" -> {
+            "track_unpublished" -> {
                 onCameraTrack(event) { gameId, round, identity ->
                     cameraPresenceService.markDark(gameId, round, identity)
                 }
+                recheckCapture(event)
             }
 
             else -> {
@@ -109,5 +115,44 @@ class LiveKitWebhookController(
         } catch (e: Exception) {
             log.warn("Cannot record camera presence for {} in {}: {}", identity, gameId, e.message)
         }
+    }
+
+    /**
+     * Has the capture monitor look at the room now, for a track of a source
+     * the capture rule reads that a player published or unpublished
+     * (GR-PRES-17). The poll would see the same change within a few seconds;
+     * this only spares the wait.
+     *
+     * A spectator or the recorder holds no seat, so their tracks are no
+     * capture event. The look itself runs off this thread
+     * ([CaptureMonitorService.recheckSoon] is `@Async`), and a failure to
+     * hand it over is logged, not raised, so the webhook still answers 2xx
+     * and LiveKit does not retry it.
+     */
+    private fun recheckCapture(event: LivekitWebhook.WebhookEvent) {
+        if (event.track?.source !in CAPTURE_SOURCES) return
+
+        val gameId = event.room?.name?.takeIf { it.isNotBlank() } ?: return
+        val identity = event.participant?.identity ?: return
+
+        if (playerIdOf(identity) == null) return
+
+        try {
+            captureMonitor.recheckSoon(gameId)
+        } catch (e: Exception) {
+            log.warn("Cannot recheck the capture of game {}: {}", gameId, e.message)
+        }
+    }
+
+    private companion object {
+        private val log = LoggerFactory.getLogger(LiveKitWebhookController::class.java)
+
+        /** The track sources a seat can be required to keep live (GR-PRES-17). */
+        val CAPTURE_SOURCES: Set<LivekitModels.TrackSource> =
+            setOf(
+                LivekitModels.TrackSource.CAMERA,
+                LivekitModels.TrackSource.MICROPHONE,
+                LivekitModels.TrackSource.SCREEN_SHARE,
+            )
     }
 }
