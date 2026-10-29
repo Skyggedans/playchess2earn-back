@@ -9,12 +9,14 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
 import com.playchess2earn.chess.tribunal.dto.EligibilityDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
+import com.playchess2earn.chess.tribunal.dto.TribunalArchivePageDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseGameDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
 import com.playchess2earn.chess.tribunal.dto.TribunalPanelistDto
 import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
+import java.sql.Timestamp
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import java.util.Date
@@ -74,10 +76,49 @@ class TribunalQueryService(
         }
     }
 
-    fun archive(): List<TribunalResolvedCaseDto> {
-        val cases = tribunalCaseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)
+    /**
+     * One page of the public verdict archive, newest first (EG-657).
+     *
+     * [from] and [to] are epoch millis and both optional; [after] is a cursor
+     * this method issued. With none of them it answers what it always did, so
+     * a client that predates the window is unaffected — it simply asks for the
+     * first page and gets the newest [size] cases.
+     *
+     * Keyset rather than offset: a case resolved while somebody is reading
+     * would shift an offset window under them and serve a row twice (EG-633).
+     */
+    fun archive(
+        from: Long? = null,
+        to: Long? = null,
+        after: String? = null,
+        size: Int = ARCHIVE_PAGE_SIZE,
+    ): TribunalArchivePageDto {
+        val bounded = size.coerceIn(1, ARCHIVE_MAX_PAGE_SIZE)
 
-        if (cases.isEmpty()) return emptyList()
+        val cursor =
+            after?.let {
+                ArchiveCursor.decode(it)
+                    ?: throw ApiException(HttpStatus.BAD_REQUEST, "Not an archive cursor")
+            }
+
+        // One more than asked for: whether anything follows this page is a fact
+        // about the next row, and counting the whole table to learn it would
+        // undo the point of paging.
+        val found =
+            tribunalCaseRepository.findArchivePage(
+                status = CaseStatus.RESOLVED.name,
+                from = from?.let { Timestamp(it) },
+                to = to?.let { Timestamp(it) },
+                cursorAt = cursor?.let { Timestamp.from(it.resolvedAt) },
+                cursorId = cursor?.id,
+                limit = bounded + 1,
+            )
+
+        val cases = found.take(bounded)
+
+        if (cases.isEmpty()) {
+            return TribunalArchivePageDto(items = emptyList(), hasMore = false, nextCursor = null)
+        }
 
         val votesByCase =
             tribunalVoteRepository
@@ -85,7 +126,18 @@ class TribunalQueryService(
                 .groupBy { it.caseId }
         val rounds = roundsOf(cases)
 
-        return cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty(), rounds) }
+        val last = cases.last()
+
+        return TribunalArchivePageDto(
+            items = cases.map { case -> toResolvedCaseDto(case, votesByCase[case.id].orEmpty(), rounds) },
+            hasMore = found.size > bounded,
+            nextCursor =
+                if (found.size > bounded) {
+                    ArchiveCursor(last.resolvedAt!!.toInstant(), last.id!!).encode()
+                } else {
+                    null
+                },
+        )
     }
 
     /**
@@ -350,4 +402,16 @@ class TribunalQueryService(
         } else {
             "${nickname.first()}*****${nickname.takeLast(2)}"
         }
+
+    companion object {
+        /** What a client that names no page size gets. */
+        const val ARCHIVE_PAGE_SIZE = 20
+
+        /**
+         * The ceiling on one, so a caller cannot ask for the whole table back
+         * by naming a large enough number — which is the thing this ticket
+         * exists to stop.
+         */
+        const val ARCHIVE_MAX_PAGE_SIZE = 100
+    }
 }

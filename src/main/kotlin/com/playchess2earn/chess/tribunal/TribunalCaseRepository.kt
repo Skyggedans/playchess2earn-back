@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.tribunal
 
+import java.sql.Timestamp
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -40,6 +41,47 @@ interface TribunalCaseRepository :
     fun findAllByStatusOrderByClosesAtAsc(status: CaseStatus): List<TribunalCase>
 
     fun findAllByStatusOrderByResolvedAtDesc(status: CaseStatus): List<TribunalCase>
+
+    /**
+     * One keyset page of the archive: resolved cases inside the window, newest
+     * first, starting after the case the cursor names (EG-657).
+     *
+     * The tuple comparison is what makes a tie safe — two cases resolved in
+     * the same instant are ordered by id, and the cursor carries both, so a
+     * page boundary can never fall between two rows the next page then skips
+     * or repeats. `:cursorAt` is bound as a timestamp rather than an Instant,
+     * for the reason EG-633 documents.
+     *
+     * Every optional parameter is cast explicitly: `? IS NULL` over a bound
+     * null has no type Postgres can infer, and it answers "could not determine
+     * data type of parameter" rather than guessing — the same class of bug
+     * these Postgres-backed tests were written for.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT * FROM tribunal_cases c
+             WHERE c.status = :status
+               AND c.resolved_at IS NOT NULL
+               AND (cast(:from AS timestamptz) IS NULL OR c.resolved_at >= cast(:from AS timestamptz))
+               AND (cast(:to AS timestamptz) IS NULL OR c.resolved_at <= cast(:to AS timestamptz))
+               AND (
+                     cast(:cursorAt AS timestamptz) IS NULL
+                  OR c.resolved_at < cast(:cursorAt AS timestamptz)
+                  OR (c.resolved_at = cast(:cursorAt AS timestamptz) AND c.id < cast(:cursorId AS bigint))
+               )
+             ORDER BY c.resolved_at DESC, c.id DESC
+             LIMIT :limit
+        """,
+    )
+    fun findArchivePage(
+        @Param("status") status: String,
+        @Param("from") from: Timestamp?,
+        @Param("to") to: Timestamp?,
+        @Param("cursorAt") cursorAt: Timestamp?,
+        @Param("cursorId") cursorId: Long?,
+        @Param("limit") limit: Int,
+    ): List<TribunalCase>
 
     fun countByStatus(status: CaseStatus): Long
 

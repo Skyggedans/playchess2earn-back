@@ -17,7 +17,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.isNull
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.ArgumentCaptor
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
@@ -185,7 +188,7 @@ class TribunalQueryServiceTest {
                 penaltySummary = "−5 reputation · 7-day chat mute",
                 resolvedAt = Date(1_700_000_000_000),
             )
-        given(caseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)).willReturn(listOf(resolved))
+        givenArchive(listOf(resolved))
         given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(
             listOf(
                 TribunalVote(caseId = 2L, reviewerNickname = "m1", vote = VoteChoice.GUILTY, rationale = "clear", sealedAt = Date()),
@@ -194,7 +197,7 @@ class TribunalQueryServiceTest {
         )
         given(moderatorService.accuracyPct(nn(anyString()))).willReturn(90)
 
-        val dto = service.archive().single()
+        val dto = service.archive().items.single()
 
         assertThat(dto.accused).isEqualTo("vasilisa_andrevna") // revealed
         assertThat(dto.verdict).isEqualTo(Verdict.GUILTY)
@@ -636,7 +639,7 @@ class TribunalQueryServiceTest {
     )
 
     private fun givenArchive(vararg cases: TribunalCase) {
-        given(caseRepository.findAllByStatusOrderByResolvedAtDesc(CaseStatus.RESOLVED)).willReturn(cases.toList())
+        givenArchive(cases.toList())
         given(voteRepository.findAllByCaseIdIn(nn(any()))).willReturn(emptyList())
     }
 
@@ -650,7 +653,7 @@ class TribunalQueryServiceTest {
             ),
         )
 
-        assertThat(service.archive().single().game).isEqualTo(
+        assertThat(service.archive().items.single().game).isEqualTo(
             TribunalCaseGameDto(
                 gameId = "g1",
                 roundNumber = 2,
@@ -674,7 +677,7 @@ class TribunalQueryServiceTest {
             ),
         )
 
-        assertThat(service.archive().single().game?.opponentNickname).isEqualTo("kingslayer_x")
+        assertThat(service.archive().items.single().game?.opponentNickname).isEqualTo("kingslayer_x")
     }
 
     @Test
@@ -684,14 +687,14 @@ class TribunalQueryServiceTest {
             listOf(Round("g1", 1, whiteNickname = "winged004", blackNickname = "kingslayer_x")),
         )
 
-        assertThat(service.archive().map { it.game }).containsExactly(null, null)
+        assertThat(service.archive().items.map { it.game }).containsExactly(null, null)
     }
 
     @Test
     fun `an archive with no game in it asks for none`() {
         givenArchive(decidedOn(1531L, null, null))
 
-        assertThat(service.archive().single().game).isNull()
+        assertThat(service.archive().items.single().game).isNull()
         verify(gameRepository, never()).findCaseRounds(nn(any()))
     }
 
@@ -706,7 +709,7 @@ class TribunalQueryServiceTest {
             ),
         )
 
-        val archive = service.archive()
+        val archive = service.archive().items
 
         @Suppress("UNCHECKED_CAST")
         val asked = ArgumentCaptor.forClass(Collection::class.java) as ArgumentCaptor<Collection<String>>
@@ -736,5 +739,26 @@ class TribunalQueryServiceTest {
     fun `the case's game carries no engine figure`() {
         assertThat(TribunalCaseGameDto::class.java.declaredFields.filterNot { it.isSynthetic }.map { it.name })
             .containsExactlyInAnyOrder("gameId", "roundNumber", "opponentNickname", "timeBase", "timeIncrement", "stake", "playedAt")
+    }
+
+    /**
+     * The archive's one read, as the keyset query takes it (EG-657).
+     *
+     * Real nulls rather than matchers: `eq()` and `isNull()` hand Kotlin a
+     * platform type it treats as non-null, and the stub dies on the way in.
+     * These tests are about what a case says, not about paging, so this stubs
+     * the first page and lets it be the whole archive.
+     */
+    private fun givenArchive(cases: List<TribunalCase>) {
+        given(
+            caseRepository.findArchivePage(
+                status = CaseStatus.RESOLVED.name,
+                from = null,
+                to = null,
+                cursorAt = null,
+                cursorId = null,
+                limit = TribunalQueryService.ARCHIVE_PAGE_SIZE + 1,
+            ),
+        ).willReturn(cases)
     }
 }

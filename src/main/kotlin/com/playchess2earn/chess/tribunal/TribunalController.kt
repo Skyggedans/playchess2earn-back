@@ -10,6 +10,7 @@ import com.playchess2earn.chess.tribunal.dto.CalibrationStateDto
 import com.playchess2earn.chess.tribunal.dto.CastVoteRequest
 import com.playchess2earn.chess.tribunal.dto.ModeratorBondDto
 import com.playchess2earn.chess.tribunal.dto.SubmitCalibrationRequest
+import com.playchess2earn.chess.tribunal.dto.TribunalArchivePageDto
 import com.playchess2earn.chess.tribunal.dto.TribunalCaseDto
 import com.playchess2earn.chess.tribunal.dto.TribunalModeratorStatusDto
 import com.playchess2earn.chess.tribunal.dto.TribunalResolvedCaseDto
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
@@ -39,8 +41,28 @@ class TribunalController(
     @GetMapping("/cases")
     fun openCases(authentication: Authentication?): List<TribunalCaseDto> = tribunalQueryService.openCases(viewerNickname(authentication))
 
+    /**
+     * One page of the public verdict archive, newest first (EG-657).
+     *
+     * Every parameter is optional and a request with none of them answers the
+     * newest page, so a client that predates the window still works. [after]
+     * is a cursor the previous page issued; a page number is deliberately not
+     * offered, because a case resolved between two reads would shift an offset
+     * window under the reader.
+     */
     @GetMapping("/archive")
-    fun archive(): List<TribunalResolvedCaseDto> = tribunalQueryService.archive()
+    fun archive(
+        @RequestParam(required = false) from: Long?,
+        @RequestParam(required = false) to: Long?,
+        @RequestParam(required = false) after: String?,
+        @RequestParam(required = false) size: Int?,
+    ): TribunalArchivePageDto =
+        tribunalQueryService.archive(
+            from = from,
+            to = to,
+            after = after,
+            size = size ?: TribunalQueryService.ARCHIVE_PAGE_SIZE,
+        )
 
     /**
      * One resolved case (public, like the archive it comes from). Backs the

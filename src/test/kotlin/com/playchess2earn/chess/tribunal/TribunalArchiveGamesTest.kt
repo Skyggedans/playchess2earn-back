@@ -73,7 +73,7 @@ class TribunalArchiveGamesTest : PostgresRepositoryTest() {
         val roundOne = decided(SERIES, 1, accused = fixture.rook.nickname)
         val oldSeries = decided(PRE_V123, 2, accused = fixture.zoe.nickname)
 
-        val archive = service.archive().associateBy { it.id }
+        val archive = service.archive().items.associateBy { it.id }
         val four = archive.getValue(roundFour).game
 
         // Round 4: Rook white, Zoe black.
@@ -106,7 +106,7 @@ class TribunalArchiveGamesTest : PostgresRepositoryTest() {
 
         statistics.clear()
 
-        val archive = service.archive().filter { it.id in mine }
+        val archive = service.archive().items.filter { it.id in mine }
 
         assertThat(archive).hasSize(4)
         assertThat(archive.count { it.game != null }).isEqualTo(3)
