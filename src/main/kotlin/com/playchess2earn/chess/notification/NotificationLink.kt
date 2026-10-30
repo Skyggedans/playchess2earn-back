@@ -64,16 +64,23 @@ fun linkFor(notification: Notification): String {
         NotificationType.TOURNAMENT_PRIZE_WON,
         -> target?.let { "/tournament/$it" } ?: HOME
 
-        // Both tribunal types land on the reviewer's own Tribunal tab: a
-        // verdict is read there, and so is the case queue.
+        // The verdict opens the case it decided: the client parses `?case=` and
+        // expands that row in the archive, and until EG-673 nothing built the
+        // address. Without a case named — an older row — the plain tab, never
+        // an address with a hole in it.
         NotificationType.TRIBUNAL_VERDICT,
+        -> target?.let { "$MY_TRIBUNAL?case=$it" } ?: MY_TRIBUNAL
+
+        // The queue, not a case: this one is "something is waiting for you",
+        // and the case it names is the one the reviewer must not be pointed at
+        // before they have read the list.
         NotificationType.TRIBUNAL_CASE_OPENED,
         -> MY_TRIBUNAL
 
         // The archive, on the same tab, is where the overturn is published
-        // against the case (EG-571).
+        // against the case (EG-571) — and now at the case itself.
         NotificationType.FAIRPLAY_VERDICT_OVERTURNED,
-        -> MY_TRIBUNAL
+        -> target?.let { "$MY_TRIBUNAL?case=$it" } ?: MY_TRIBUNAL
 
         // The appeal screen, not the Tribunal tab: this is the one page that
         // renders the decision, and it stays reachable after the lock is lifted.

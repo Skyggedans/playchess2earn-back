@@ -1030,7 +1030,7 @@ class NotificationService(
                 ApiException(HttpStatus.NOT_FOUND, "User ${event.accusedUserId} not found")
             }
 
-        self.sendTribunalVerdict(accused, event.guilty, listOf(event.caseId))
+        self.sendTribunalVerdict(accused, event.guilty, event.caseId, listOf(event.caseId))
     }
 
     /**
@@ -1083,12 +1083,16 @@ class NotificationService(
     fun sendTribunalVerdict(
         toUser: User,
         guilty: Boolean,
+        caseId: Long,
         about: List<Any?>,
     ) {
         deliverInApp(
             Notification(
                 type = NotificationType.TRIBUNAL_VERDICT,
                 toUser = toUser,
+                // What [NotificationLink] turns into `?case=`, so the message
+                // opens the verdict it is about rather than the tab (EG-673).
+                targetId = caseId.toString(),
                 message =
                     if (guilty) {
                         "A Tribunal upheld a case about you — see your reputation."

@@ -74,12 +74,14 @@ class FairPlayVerdictOverturnedNotificationTest {
     }
 
     @Test
-    fun `the notice opens the player's Tribunal tab, filed and banded with the refund it is about`() {
+    fun `the notice opens the overturned case itself, filed and banded with the refund it is about`() {
         service.onFairPlayVerdictOverturned(FairPlayVerdictOverturnedEvent(1531L, VICTIM.id!!, BigDecimal("10.50")))
 
         val row = rows.single()
 
-        assertThat(linkFor(row)).isEqualTo("/@me/tribunal")
+        // The tab was as far as this went until EG-673; the row has always
+        // carried the case, and the archive has always been able to open it.
+        assertThat(linkFor(row)).isEqualTo("/@me/tribunal?case=1531")
         assertThat(row.type.category).isEqualTo(NotificationCategory.DEPOSITS_WITHDRAWALS)
         assertThat(row.type.priority).isEqualTo(NotificationPriority.MONEY)
     }
