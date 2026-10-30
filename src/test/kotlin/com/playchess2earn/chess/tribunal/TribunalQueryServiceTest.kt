@@ -4,6 +4,7 @@ import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.game.CaseRoundRow
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.money.FairPlayRefund
+import com.playchess2earn.chess.money.EarningsQueryService
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
@@ -18,6 +19,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.isNull
 import org.mockito.ArgumentMatchers.eq
@@ -44,6 +46,7 @@ class TribunalQueryServiceTest {
     private val calibrationService = mock(CalibrationService::class.java)
     private val refundRepository = mock(FairPlayRefundRepository::class.java)
     private val gameRepository = mock(GameRepository::class.java)
+    private val earningsQueryService = mock(EarningsQueryService::class.java)
 
     private val service =
         TribunalQueryService(
@@ -58,10 +61,28 @@ class TribunalQueryServiceTest {
             props,
             refundRepository,
             gameRepository,
+            earningsQueryService,
         )
 
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
+
+    /** Every axis met, the test and the bond done — the moderator's own snapshot. */
+    private fun eligible() =
+        EligibilitySnapshot(
+            reputationHave = 95,
+            reputationNeed = 90,
+            gamesHave = 4101,
+            gamesNeed = 500,
+            accountAgeMonthsHave = 60,
+            accountAgeMonthsNeed = 6,
+            calibrationPassed = true,
+            calibrationScore = 7,
+            calibrationPassMark = 6,
+            calibrationQuestions = 8,
+            bondHeldUsd = BigDecimal("20.00"),
+            bondRequiredUsd = BigDecimal("20.00"),
+        )
 
     private fun openCase() =
         TribunalCase(
@@ -322,6 +343,51 @@ class TribunalQueryServiceTest {
         assertThat(dto.eligibility.meetsAll).isTrue()
         assertThat(dto.eligibility.gamesHave).isEqualTo(4101)
         assertThat(dto.bond.heldUsd).isEqualByComparingTo("20.00")
+    }
+
+    @Test
+    fun `a moderator reads what the fine pool paid them this month`() {
+        val user =
+            User(
+                id = 9L,
+                email = "m@example.com",
+                nickname = "mod",
+                roles = listOf(UserRole.USER, UserRole.MODERATOR),
+                reputation = 95,
+            )
+        given(userRepository.findById(9L)).willReturn(Optional.of(user))
+        given(moderatorService.eligibility(9L)).willReturn(eligible())
+        given(moderatorService.accuracyPct("mod")).willReturn(94)
+        given(moderatorService.reviewedCount("mod")).willReturn(117)
+        given(earningsQueryService.moderatorFeesThisMonth(9L)).willReturn(BigDecimal("18.50"))
+
+        val dto = service.moderatorStatus(9L)
+
+        // The figure the mockup prints beside the accuracy, and the one the
+        // screen has promised candidates in writing all along.
+        assertThat(dto.earningsThisMonthUsd).isEqualByComparingTo("18.50")
+    }
+
+    @Test
+    fun `a candidate who is not a moderator is told nothing about moderator earnings`() {
+        val user =
+            User(
+                id = 9L,
+                email = "c@example.com",
+                nickname = "candidate",
+                roles = listOf(UserRole.USER),
+                reputation = 95,
+            )
+        given(userRepository.findById(9L)).willReturn(Optional.of(user))
+        given(moderatorService.eligibility(9L)).willReturn(eligible())
+
+        val dto = service.moderatorStatus(9L)
+
+        // Null, not zero, exactly as accuracy and the reviewed count are: the
+        // card for a candidate has no earnings line at all, and a $0.00 on it
+        // would read as a moderator who earned nothing.
+        assertThat(dto.earningsThisMonthUsd).isNull()
+        verify(earningsQueryService, never()).moderatorFeesThisMonth(anyLong())
     }
 
     @Test

@@ -3,11 +3,17 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.money.dto.UserEarningsDto
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import java.math.BigDecimal
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.util.Date
 
 /**
  * What "Total Winnings" counts, pinned one exclusion at a time.
@@ -104,6 +110,52 @@ class EarningsQueryServiceTest {
     fun `a brand's side of a sponsorship is the brand's, not the player's`() {
         assertThat(countedTypes())
             .doesNotContain(BalanceTxType.SPONSORSHIP_SPEND, BalanceTxType.SPONSORSHIP_FEE)
+    }
+
+    @Test
+    fun `a moderator's review fee is pay for work, and the fine behind it is a sanction`() {
+        // The Tribunal's fine pool moves three new ways (EG-667) and none of
+        // them is a win: the fee is earned reviewing cases, the fine is a
+        // penalty, and its return is the platform correcting itself.
+        assertThat(countedTypes()).doesNotContain(
+            BalanceTxType.MODERATOR_FEE,
+            BalanceTxType.FAIRPLAY_FINE,
+            BalanceTxType.FAIRPLAY_FINE_RETURN,
+        )
+    }
+
+    @Test
+    fun `what a moderator earned this month is the fine-pool rows since the first, UTC`() {
+        val types = ArgumentCaptor.forClass(Collection::class.java)
+        val since = ArgumentCaptor.forClass(Date::class.java)
+
+        given(balanceTransactionRepository.sumAmountSince(anyLong(), nn(any()), nn(any())))
+            .willReturn(BigDecimal("18.50"))
+
+        val earned = EarningsQueryService(balanceTransactionRepository).moderatorFeesThisMonth(7L)
+
+        assertThat(earned).isEqualByComparingTo("18.50")
+
+        verify(balanceTransactionRepository).sumAmountSince(
+            eq(7L),
+            nn(types.capture()),
+            nn(since.capture()),
+        )
+
+        assertThat(types.value).containsExactly(BalanceTxType.MODERATOR_FEE)
+
+        // The card says "this month", so the window is the calendar month and
+        // not a rolling 30 days — and it is UTC, the clock the ledger is
+        // stamped in. A moderator in Kyiv reading it at 01:00 on the 1st sees
+        // the month the rows belong to, not an hour of it.
+        val expected =
+            YearMonth
+                .now(ZoneOffset.UTC)
+                .atDay(1)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+
+        assertThat(since.value.toInstant()).isEqualTo(expected)
     }
 
     @Test

@@ -157,6 +157,19 @@ class BalanceTxTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the three fine-pool movements are the ones V150 is for`() {
+        migrate()
+
+        listOf(
+            BalanceTxType.FAIRPLAY_FINE,
+            BalanceTxType.MODERATOR_FEE,
+            BalanceTxType.FAIRPLAY_FINE_RETURN,
+        ).forEach { type ->
+            assertThat(insert(type.name).isSuccess).`as`("%s", type).isTrue()
+        }
+    }
+
+    @Test
     fun `a returned bond comes back as an ordinary release, like every other`() {
         // Same reason V90 and V97 give for their absent refund values: a
         // bespoke release type is invisible to `heldByUser`.
