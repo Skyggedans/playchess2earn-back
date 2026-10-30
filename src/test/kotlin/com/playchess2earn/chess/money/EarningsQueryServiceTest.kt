@@ -3,13 +3,10 @@ package com.playchess2earn.chess.money
 import com.playchess2earn.chess.money.dto.UserEarningsDto
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyLong
-import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
-import org.mockito.Mockito.verify
 import java.math.BigDecimal
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -126,23 +123,26 @@ class EarningsQueryServiceTest {
 
     @Test
     fun `what a moderator earned this month is the fine-pool rows since the first, UTC`() {
-        val types = ArgumentCaptor.forClass(Collection::class.java)
-        val since = ArgumentCaptor.forClass(Date::class.java)
+        val asked = mutableListOf<Pair<Collection<BalanceTxType>, Date>>()
 
+        // Recorded off the call rather than captured, for the reason
+        // [countedTypes] gives: a Mockito captor on a `Collection<*>` parameter
+        // loses the element type on the way back out.
         given(balanceTransactionRepository.sumAmountSince(anyLong(), nn(any()), nn(any())))
-            .willReturn(BigDecimal("18.50"))
+            .willAnswer { invocation ->
+                @Suppress("UNCHECKED_CAST")
+                asked += invocation.getArgument<Collection<BalanceTxType>>(1) to invocation.getArgument<Date>(2)
+
+                BigDecimal("18.50")
+            }
 
         val earned = EarningsQueryService(balanceTransactionRepository).moderatorFeesThisMonth(7L)
 
         assertThat(earned).isEqualByComparingTo("18.50")
 
-        verify(balanceTransactionRepository).sumAmountSince(
-            eq(7L),
-            nn(types.capture()),
-            nn(since.capture()),
-        )
+        val (types, since) = asked.single()
 
-        assertThat(types.value).containsExactly(BalanceTxType.MODERATOR_FEE)
+        assertThat(types).containsExactly(BalanceTxType.MODERATOR_FEE)
 
         // The card says "this month", so the window is the calendar month and
         // not a rolling 30 days — and it is UTC, the clock the ledger is
@@ -155,7 +155,7 @@ class EarningsQueryServiceTest {
                 .atStartOfDay(ZoneOffset.UTC)
                 .toInstant()
 
-        assertThat(since.value.toInstant()).isEqualTo(expected)
+        assertThat(since.toInstant()).isEqualTo(expected)
     }
 
     @Test

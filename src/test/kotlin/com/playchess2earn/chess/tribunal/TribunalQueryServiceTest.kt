@@ -67,6 +67,17 @@ class TribunalQueryServiceTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> nn(value: T?): T = value as T
 
+    /** The bond as a sitting moderator holds it; the status DTO is never built without one. */
+    private fun heldBond() =
+        ModeratorBondDto(
+            requiredUsd = BigDecimal("20.00"),
+            heldUsd = BigDecimal("20.00"),
+            state = ModeratorBondState.HELD,
+            postedAt = 1_700_000_000_000,
+            settledAt = null,
+            returnAccuracyPct = 70,
+        )
+
     /** Every axis met, the test and the bond done — the moderator's own snapshot. */
     private fun eligible() =
         EligibilitySnapshot(
@@ -359,6 +370,7 @@ class TribunalQueryServiceTest {
         given(moderatorService.eligibility(9L)).willReturn(eligible())
         given(moderatorService.accuracyPct("mod")).willReturn(94)
         given(moderatorService.reviewedCount("mod")).willReturn(117)
+        given(moderatorBondService.state(9L)).willReturn(heldBond())
         given(earningsQueryService.moderatorFeesThisMonth(9L)).willReturn(BigDecimal("18.50"))
 
         val dto = service.moderatorStatus(9L)
@@ -380,6 +392,7 @@ class TribunalQueryServiceTest {
             )
         given(userRepository.findById(9L)).willReturn(Optional.of(user))
         given(moderatorService.eligibility(9L)).willReturn(eligible())
+        given(moderatorBondService.state(9L)).willReturn(heldBond())
 
         val dto = service.moderatorStatus(9L)
 

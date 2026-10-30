@@ -159,15 +159,17 @@ class TribunalModeratorFeeTest : PostgresRepositoryTest() {
         val case = convict(dissenters = 1)
 
         // The fine is the same; it is split between the four who agreed with
-        // the verdict, and the fifth earns nothing for being wrong.
+        // the verdict, and the one who called it the other way earns nothing.
         assertThat(refunds.findByCaseId(case)!!.fineCollectedAmount).isEqualByComparingTo("2.00")
 
-        panel.take(4).forEach { reviewer ->
+        val dissenter = panel[DISSENTING_SEAT]
+
+        (panel - dissenter).forEach { reviewer ->
             assertThat(available(reviewer)).`as`("%s", reviewer.nickname).isEqualByComparingTo("0.50")
         }
 
-        assertThat(available(panel.last())).isEqualByComparingTo("0.00")
-        assertThat(ledgerOf(panel.last(), BalanceTxType.MODERATOR_FEE)).isEmpty()
+        assertThat(available(dissenter)).isEqualByComparingTo("0.00")
+        assertThat(ledgerOf(dissenter, BalanceTxType.MODERATOR_FEE)).isEmpty()
     }
 
     @Test
@@ -215,7 +217,12 @@ class TribunalModeratorFeeTest : PostgresRepositoryTest() {
                 TribunalVote(
                     caseId = case.id!!,
                     reviewerNickname = reviewer.nickname,
-                    vote = if (index >= 4 - dissenters) VoteChoice.NOT_GUILTY else VoteChoice.GUILTY,
+                    vote =
+                        if (index >= DISSENTING_SEAT && dissenters > 0) {
+                            VoteChoice.NOT_GUILTY
+                        } else {
+                            VoteChoice.GUILTY
+                        },
                     rationale = RATIONALE,
                     sealedAt = Date(),
                 ),
@@ -225,14 +232,18 @@ class TribunalModeratorFeeTest : PostgresRepositoryTest() {
         votes.save(TribunalVote(caseId = case.id!!, reviewerNickname = panel.last().nickname))
         entityManager.flush()
 
-        service.castVote(
-            panel.last().nickname,
-            case.id!!,
-            if (dissenters > 0) VoteChoice.NOT_GUILTY else VoteChoice.GUILTY,
-            RATIONALE,
-        )
+        // The fifth seat always calls it guilty: with one dissenter among the
+        // four sealed that is 4-of-5, which is what carries the accusation.
+        service.castVote(panel.last().nickname, case.id!!, VoteChoice.GUILTY, RATIONALE)
 
         assertThat(cases.findById(case.id!!).get().verdict).isEqualTo(Verdict.GUILTY)
+
+        // The verdict is committed before anything appeals it, and what the
+        // fine recorded is a conditional update the persistence context never
+        // saw. Reading it, or overturning it, from this context without
+        // clearing would be reading a row the database has moved on from.
+        entityManager.flush()
+        entityManager.clear()
 
         return case.id!!
     }
@@ -358,6 +369,8 @@ class TribunalModeratorFeeTest : PostgresRepositoryTest() {
     }
 
     private companion object {
+        /** The seat `convict(dissenters = 1)` has call it the other way: the fourth. */
+        const val DISSENTING_SEAT = 3
         const val GAME = "eg667-game"
         const val RATIONALE = "The engine lines match move for move across the game."
         val STAKE = BigDecimal("10.00")

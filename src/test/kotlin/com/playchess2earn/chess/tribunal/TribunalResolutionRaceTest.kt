@@ -334,6 +334,13 @@ class TribunalResolutionRaceTest : PostgresRepositoryTest() {
                     ),
                 roundAnnulmentService = mock(RoundAnnulmentService::class.java),
                 props = TribunalProperties(),
+                moderatorFeeService =
+                    ModeratorFeeService(
+                        moneyService = money,
+                        userRepository = users,
+                        fairPlayRefundRepository = refunds,
+                        props = TribunalModeratorProperties(),
+                    ),
             ),
             transactionManager,
         )

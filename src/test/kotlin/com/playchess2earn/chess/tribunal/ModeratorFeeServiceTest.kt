@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
@@ -50,6 +51,9 @@ class ModeratorFeeServiceTest {
             refundRepository,
             props,
         )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> nn(value: T?): T = value as T
 
     private val caseId = 1531L
 
@@ -111,9 +115,9 @@ class ModeratorFeeServiceTest {
     private fun collects(amount: String) {
         given(
             moneyService.debitUpTo(
-                any(User::class.java),
-                any(BigDecimal::class.java),
-                eq(BalanceTxType.FAIRPLAY_FINE),
+                nn(any(User::class.java)),
+                nn(any(BigDecimal::class.java)),
+                nn(eq(BalanceTxType.FAIRPLAY_FINE)),
                 anyString(),
                 anyString(),
             ),
@@ -125,9 +129,9 @@ class ModeratorFeeServiceTest {
         val much = ArgumentCaptor.forClass(BigDecimal::class.java)
 
         verify(moneyService, org.mockito.Mockito.atLeast(0)).credit(
-            who.capture(),
-            much.capture(),
-            eq(type),
+            nn(who.capture()),
+            nn(much.capture()),
+            nn(eq(type)),
             anyString(),
             anyString(),
         )
@@ -180,11 +184,11 @@ class ModeratorFeeServiceTest {
         // debitUpTo, not debit: by the time a panel decides, the money may be
         // gone — and the victim's refund has already taken what there was.
         verify(moneyService).debitUpTo(
-            eq(cheat),
-            eq(BigDecimal("2.00")),
-            eq(BalanceTxType.FAIRPLAY_FINE),
-            eq(MoneyService.REF_TRIBUNAL_CASE),
-            eq(caseId.toString()),
+            nn(eq(cheat)),
+            nn(eq(BigDecimal("2.00"))),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE)),
+            nn(eq(MoneyService.REF_TRIBUNAL_CASE)),
+            nn(eq(caseId.toString())),
         )
     }
 
@@ -239,9 +243,9 @@ class ModeratorFeeServiceTest {
 
         assertThat(collected).isEqualByComparingTo("0.00")
         verify(moneyService, never()).credit(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.MODERATOR_FEE),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.MODERATOR_FEE)),
             anyString(),
             anyString(),
         )
@@ -286,9 +290,9 @@ class ModeratorFeeServiceTest {
         // nobody would be the platform fining a player for its own benefit.
         assertThat(collected).isEqualByComparingTo("0.00")
         verify(moneyService, never()).debitUpTo(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.FAIRPLAY_FINE),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE)),
             anyString(),
             anyString(),
         )
@@ -307,9 +311,9 @@ class ModeratorFeeServiceTest {
 
         assertThat(collected).isEqualByComparingTo("0.00")
         verify(moneyService, never()).debitUpTo(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.FAIRPLAY_FINE),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE)),
             anyString(),
             anyString(),
         )
@@ -330,9 +334,9 @@ class ModeratorFeeServiceTest {
         )
 
         verify(moneyService).debitUpTo(
-            eq(cheat),
-            eq(BigDecimal("0.09")),
-            eq(BalanceTxType.FAIRPLAY_FINE),
+            nn(eq(cheat)),
+            nn(eq(BigDecimal("0.09"))),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE)),
             anyString(),
             anyString(),
         )
@@ -357,24 +361,24 @@ class ModeratorFeeServiceTest {
     @Test
     fun `an overturned verdict gives the fine back and leaves the reviewers' fees alone`() {
         given(userRepository.findById(9L)).willReturn(Optional.of(cheat))
-        given(refundRepository.markFineReturned(eq(caseId), any(Date::class.java))).willReturn(1)
+        given(refundRepository.markFineReturned(nn(eq(caseId)), nn(any(Date::class.java)))).willReturn(1)
 
         val returned = service.returnFine(refund(fineCollected = BigDecimal("2.00")), Date())
 
         assertThat(returned).isEqualByComparingTo("2.00")
         verify(moneyService).credit(
-            eq(cheat),
-            eq(BigDecimal("2.00")),
-            eq(BalanceTxType.FAIRPLAY_FINE_RETURN),
-            eq(MoneyService.REF_TRIBUNAL_CASE),
-            eq(caseId.toString()),
+            nn(eq(cheat)),
+            nn(eq(BigDecimal("2.00"))),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE_RETURN)),
+            nn(eq(MoneyService.REF_TRIBUNAL_CASE)),
+            nn(eq(caseId.toString())),
         )
         // The panel read the evidence and voted; the platform carries its own
         // mistake, exactly as EG-571 decided for the clawback.
         verify(moneyService, never()).debitUpTo(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.MODERATOR_FEE),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.MODERATOR_FEE)),
             anyString(),
             anyString(),
         )
@@ -383,15 +387,15 @@ class ModeratorFeeServiceTest {
     @Test
     fun `a fine the database says is already back is not given back twice`() {
         given(userRepository.findById(9L)).willReturn(Optional.of(cheat))
-        given(refundRepository.markFineReturned(eq(caseId), any(Date::class.java))).willReturn(0)
+        given(refundRepository.markFineReturned(nn(eq(caseId)), nn(any(Date::class.java)))).willReturn(0)
 
         val returned = service.returnFine(refund(fineCollected = BigDecimal("2.00")), Date())
 
         assertThat(returned).isEqualByComparingTo("0.00")
         verify(moneyService, never()).credit(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.FAIRPLAY_FINE_RETURN),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE_RETURN)),
             anyString(),
             anyString(),
         )
@@ -402,11 +406,11 @@ class ModeratorFeeServiceTest {
         val returned = service.returnFine(refund(), Date())
 
         assertThat(returned).isEqualByComparingTo("0.00")
-        verify(refundRepository, never()).markFineReturned(any(), any(Date::class.java))
+        verify(refundRepository, never()).markFineReturned(anyLong(), nn(any(Date::class.java)))
         verify(moneyService, never()).credit(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.FAIRPLAY_FINE_RETURN),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE_RETURN)),
             anyString(),
             anyString(),
         )
@@ -417,7 +421,7 @@ class ModeratorFeeServiceTest {
         val returned = service.returnFine(refund(fineCollected = BigDecimal("2.00"), fineReturnedAt = Date()), Date())
 
         assertThat(returned).isEqualByComparingTo("0.00")
-        verify(refundRepository, never()).markFineReturned(any(), any(Date::class.java))
+        verify(refundRepository, never()).markFineReturned(anyLong(), nn(any(Date::class.java)))
     }
 
     @Test
@@ -434,9 +438,9 @@ class ModeratorFeeServiceTest {
         service.payPanel(refund = refund(), votes = votes, verdict = Verdict.GUILTY)
 
         verify(moneyService, times(1)).debitUpTo(
-            any(User::class.java),
-            any(BigDecimal::class.java),
-            eq(BalanceTxType.FAIRPLAY_FINE),
+            nn(any(User::class.java)),
+            nn(any(BigDecimal::class.java)),
+            nn(eq(BalanceTxType.FAIRPLAY_FINE)),
             anyString(),
             anyString(),
         )

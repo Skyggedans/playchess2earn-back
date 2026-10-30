@@ -69,6 +69,7 @@ class TribunalAppealTest {
     private val chatModerationService = mock(ChatModerationService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties() // window 72h, panel 5, threshold 4, statement 40, appeal window 14d
+    private val moderatorFeeService = mock(ModeratorFeeService::class.java)
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
     private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
     private val roundAnnulmentService = mock(RoundAnnulmentService::class.java)
@@ -87,6 +88,7 @@ class TribunalAppealTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            moderatorFeeService,
             roundAnnulmentService,
             props,
         )

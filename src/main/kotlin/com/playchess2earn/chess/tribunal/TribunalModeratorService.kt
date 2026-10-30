@@ -128,7 +128,7 @@ class TribunalModeratorService(
 
         if (judged.isEmpty()) return null
 
-        val agreements = judged.count { agrees(it.vote, verdicts[it.caseId]) }
+        val agreements = judged.count { it.vote.agreesWith(verdicts[it.caseId]) }
 
         return (agreements * 100.0 / judged.size).roundToInt()
     }
@@ -156,10 +156,6 @@ class TribunalModeratorService(
             .findAllById(caseIds.distinct())
             .filter { it.status == CaseStatus.RESOLVED && it.verdict != null && !it.timedOut }
             .associate { it.id!! to it.verdict!! }
-
-    private fun agrees(vote: VoteChoice?, verdict: Verdict?): Boolean =
-        (vote == VoteChoice.GUILTY && verdict == Verdict.GUILTY) ||
-            (vote == VoteChoice.NOT_GUILTY && verdict == Verdict.NOT_GUILTY)
 
     private fun accountAgeMonths(user: User): Int {
         val created = user.createdAt?.toInstant() ?: return 0

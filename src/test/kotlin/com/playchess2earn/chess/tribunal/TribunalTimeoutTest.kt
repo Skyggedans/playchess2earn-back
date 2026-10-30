@@ -57,6 +57,7 @@ class TribunalTimeoutTest {
     private val chatModerationService = mock(ChatModerationService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties()
+    private val moderatorFeeService = mock(ModeratorFeeService::class.java)
     private val appealPolicy = TribunalAppealPolicy(caseRepository, props)
     private val fairPlayRefundService = mock(FairPlayRefundService::class.java)
     private val roundAnnulmentService = mock(RoundAnnulmentService::class.java)
@@ -75,6 +76,7 @@ class TribunalTimeoutTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            moderatorFeeService,
             roundAnnulmentService,
             props,
         )

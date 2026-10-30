@@ -6,6 +6,7 @@ import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.StakedSeriesFixture
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.PRE_V123
 import com.playchess2earn.chess.game.StakedSeriesFixture.Companion.SERIES
+import com.playchess2earn.chess.money.EarningsQueryService
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.user.UserRepository
 import jakarta.persistence.EntityManager
@@ -64,6 +65,7 @@ class TribunalArchiveGamesTest : PostgresRepositoryTest() {
                 props,
                 refunds,
                 games,
+                mock(EarningsQueryService::class.java),
             )
     }
 

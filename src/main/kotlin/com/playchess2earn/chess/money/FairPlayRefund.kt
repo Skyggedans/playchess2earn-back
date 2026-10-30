@@ -101,4 +101,23 @@ class FairPlayRefund(
      */
     @Column(name = "clawback_returned_at")
     val clawbackReturnedAt: Date? = null,
+    /**
+     * What the verdict's fine took off the convicted account for the panel that
+     * convicted them (EG-667) — zero when there was nothing left to take, and
+     * for every verdict decided before the pool existed.
+     *
+     * Here rather than summed off the ledger for the same reason
+     * [clawedBackAmount] is: the overturn has to give back exactly what was
+     * taken, and reading that off a conditional update of this row is what
+     * makes giving it back twice impossible.
+     */
+    @Column(name = "fine_collected_amount", nullable = false)
+    val fineCollectedAmount: BigDecimal = BigDecimal.ZERO,
+    /**
+     * When [fineCollectedAmount] went back to the accused, an appeal having
+     * overturned the verdict. Null while it stands, and for good when the fine
+     * took nothing. The panel's fees are never taken back.
+     */
+    @Column(name = "fine_returned_at")
+    val fineReturnedAt: Date? = null,
 ) : AbstractEntity()

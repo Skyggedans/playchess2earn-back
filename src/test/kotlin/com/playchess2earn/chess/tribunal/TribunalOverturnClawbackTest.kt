@@ -113,6 +113,16 @@ class TribunalOverturnClawbackTest : PostgresRepositoryTest() {
                 fairPlayRefundService = refundService,
                 roundAnnulmentService = mock(RoundAnnulmentService::class.java),
                 props = TribunalProperties(),
+                // The real fee service: this case's reviewers are names that
+                // belong to nobody, so no fine is charged — which is exactly
+                // what keeps the clawback arithmetic below untouched (EG-667).
+                moderatorFeeService =
+                    ModeratorFeeService(
+                        moneyService = money,
+                        userRepository = users,
+                        fairPlayRefundRepository = refunds,
+                        props = TribunalModeratorProperties(),
+                    ),
             )
 
         victim = player("vic", deposit = "5.00")

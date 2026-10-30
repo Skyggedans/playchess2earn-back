@@ -49,6 +49,7 @@ class TribunalServiceTest {
     private val chatModerationService = mock(com.playchess2earn.chess.chat.ChatModerationService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
     private val props = TribunalProperties() // window 72h, panel 5, threshold 4, rationale 20
+    private val moderatorFeeService = mock(ModeratorFeeService::class.java)
 
     // Real, not a mock: it is pure policy over the (mocked) repository and the
     // real defaulted properties, the same way `props` itself is real here.
@@ -70,6 +71,7 @@ class TribunalServiceTest {
             eventPublisher,
             appealPolicy,
             fairPlayRefundService,
+            moderatorFeeService,
             roundAnnulmentService,
             props,
         )

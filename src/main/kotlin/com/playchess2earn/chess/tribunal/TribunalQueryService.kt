@@ -4,6 +4,7 @@ import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.game.CaseRoundRow
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.money.EarningsQueryService
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.tribunal.dto.AppealStateDto
@@ -39,6 +40,7 @@ class TribunalQueryService(
     private val props: TribunalProperties,
     private val fairPlayRefundRepository: FairPlayRefundRepository,
     private val gameRepository: GameRepository,
+    private val earningsQueryService: EarningsQueryService,
 ) {
     fun openCases(viewerNickname: String?): List<TribunalCaseDto> {
         val cases = tribunalCaseRepository.findAllByStatusOrderByClosesAtAsc(CaseStatus.OPEN)
@@ -366,6 +368,7 @@ class TribunalQueryService(
             isModerator = isModerator,
             accuracyPct = if (isModerator) moderatorService.accuracyPct(user.nickname) else null,
             reviewedCount = if (isModerator) moderatorService.reviewedCount(user.nickname) else null,
+            earningsThisMonthUsd = if (isModerator) earningsQueryService.moderatorFeesThisMonth(userId) else null,
             eligibility =
                 EligibilityDto(
                     reputationHave = snapshot.reputationHave,

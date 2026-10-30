@@ -27,7 +27,8 @@ import java.sql.DriverManager
  * When a new widening lands, point [LATEST_WIDENING] at it; that is the only
  * edit this file should ever need. The chain runs only to V101: V110 alters a
  * tournament table unguarded, which this stub does not have, so the latest
- * widening runs from its own file after it (EG-528, V133; EG-571, V139).
+ * widening runs from its own file after it (EG-528, V133; EG-571, V139;
+ * EG-667, V150).
  */
 class BalanceTxTypeCheckMigrationTest {
     private lateinit var connection: Connection
@@ -196,7 +197,7 @@ class BalanceTxTypeCheckMigrationTest {
 
     companion object {
         /** The newest migration that recreates `balance_transactions_type_check`. */
-        private const val LATEST_WIDENING = "V139__fairplay_clawback_return.sql"
+        private const val LATEST_WIDENING = "V150__balance_tx_fine_pool.sql"
 
         private val postgres =
             PostgreSQLContainer("postgres:18-alpine")

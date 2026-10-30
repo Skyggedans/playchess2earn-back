@@ -97,6 +97,23 @@ data class TribunalModeratorProperties(
     val bondUsd: BigDecimal = BigDecimal("20.00"),
     /** Retire at or above this accuracy and the bond comes back in full. */
     val bondReturnAccuracyPct: Int = 70,
+    /**
+     * The fine a confirmed case charges the convicted account, as a percentage
+     * of the stake they took off their opponent — and the whole of the pool the
+     * panel is paid from (EG-667).
+     *
+     * 20% because it has to be worth a reviewer's evening without being a
+     * second punishment: on this platform's typical staked board it puts a few
+     * tens of cents in front of each of five people for reading one case, and
+     * it is charged only out of what is left after the victim has been repaid
+     * in full. Every cent of it is credited back out as `MODERATOR_FEE`; the
+     * house keeps none.
+     *
+     * Published nowhere yet, deliberately: the copy promises "a share of
+     * confirmed-case fines" without naming a number, and naming one on the
+     * screen would be a second place for this to drift from.
+     */
+    val finePct: Int = 20,
 )
 
 /**

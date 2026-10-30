@@ -3,6 +3,7 @@ package com.playchess2earn.chess.tribunal
 import com.playchess2earn.chess.fairplay.FairPlayQueryService
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.game.GameRepository
+import com.playchess2earn.chess.money.EarningsQueryService
 import com.playchess2earn.chess.money.FairPlayRefundRepository
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.user.UserRepository
@@ -44,6 +45,7 @@ class TribunalDossierTest {
             props,
             mock(FairPlayRefundRepository::class.java),
             mock(GameRepository::class.java),
+            mock(EarningsQueryService::class.java),
         )
 
     private val dossier =

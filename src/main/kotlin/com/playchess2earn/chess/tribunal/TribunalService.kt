@@ -49,6 +49,7 @@ class TribunalService(
     private val eventPublisher: ApplicationEventPublisher,
     private val appealPolicy: TribunalAppealPolicy,
     private val fairPlayRefundService: FairPlayRefundService,
+    private val moderatorFeeService: ModeratorFeeService,
     private val roundAnnulmentService: RoundAnnulmentService,
     private val props: TribunalProperties,
 ) {
@@ -593,6 +594,11 @@ class TribunalService(
         // accused's users row, then their balance, as a settlement takes them.
         val refund = fairPlayRefundService.returnClawback(originalCaseId, now)
 
+        // The fine goes back with it. The panel keeps its fees: they read the
+        // evidence and voted, and the platform carries its own mistake — the
+        // decision EG-571 recorded for the clawback (EG-667).
+        if (refund != null) moderatorFeeService.returnFine(refund, now)
+
         // The archive is where the verdict was published, so it is where the
         // correction has to appear. Leaving it out would let the original stand
         // for every reader but the appellant.
@@ -716,7 +722,13 @@ class TribunalService(
             // The other half of the sentence. Punishing the cheat and leaving the
             // person they beat out of pocket was the outcome of every guilty
             // engine verdict until this call existed.
-            fairPlayRefundService.refundFromVerdict(case, accusedUserId, now)
+            val refund = fairPlayRefundService.refundFromVerdict(case, accusedUserId, now)
+
+            // And the panel's share of the fine, out of whatever is left on the
+            // convicted account once the victim has been repaid in full
+            // (EG-667). After the refund, never before it: the promise to the
+            // person who was cheated outranks the promise to the reviewers.
+            if (refund != null) moderatorFeeService.payPanel(refund, votes, verdict)
         }
 
         // A round the cheat won counts for nobody (EG-445) — whether or not the

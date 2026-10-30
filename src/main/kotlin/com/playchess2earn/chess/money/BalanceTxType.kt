@@ -108,6 +108,56 @@ enum class BalanceTxType {
     CANCEL_PENALTY,
 
     /**
+     * The fine a confirmed Tribunal case charges the convicted account, on top
+     * of the [FAIRPLAY_CLAWBACK] — `tribunal.moderator.fine-pct` of the stake
+     * they took off somebody (EG-667).
+     *
+     * This is the "fine pool" the moderator screen has promised candidates in
+     * writing since it shipped, and the whole of it: every cent charged here is
+     * credited straight back out as [MODERATOR_FEE], so the house takes nothing
+     * from it. It is charged AFTER the clawback and on the same best-effort
+     * terms (`debitUpTo`), because the victim's refund outranks the panel's pay:
+     * a convicted account with nothing left pays no fine, and the panel earns
+     * nothing for that case rather than the platform inventing the money.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V150.
+     */
+    FAIRPLAY_FINE,
+
+    /**
+     * One reviewer's share of a [FAIRPLAY_FINE] — the Tribunal panel's pay
+     * (EG-667).
+     *
+     * Only the reviewers whose sealed vote matched the verdict are paid, the
+     * same rule reviewer accuracy is scored on; a share is floored to whole
+     * cents, and what will not divide is never charged in the first place. Its
+     * own value rather than [ADJUSTMENT] or [COMMISSION] because a moderator
+     * reading their wallet is being paid for work, and the Balance tab labels
+     * it as such.
+     *
+     * Deliberately NOT counted in `EarningsQueryService.WINNINGS`: "Total
+     * Winnings" is what a player won at the board, and this is a wage.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V150.
+     */
+    MODERATOR_FEE,
+
+    /**
+     * A [FAIRPLAY_FINE] given back to the accused once an appeal overturned the
+     * verdict that charged it (EG-667), under the original case's reference.
+     *
+     * The panel keeps its [MODERATOR_FEE]: the reviewers read the evidence and
+     * voted, and the platform carries its own mistake — the same decision
+     * [FAIRPLAY_CLAWBACK_RETURN] records for the clawback (EG-571).
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V150.
+     */
+    FAIRPLAY_FINE_RETURN,
+
+    /**
      * What a [FAIRPLAY_CLAWBACK] took, given back to the accused once an appeal
      * overturned the verdict that took it (EG-571), under the original case's
      * reference. The victim keeps the [FAIRPLAY_REFUND]: the platform carries

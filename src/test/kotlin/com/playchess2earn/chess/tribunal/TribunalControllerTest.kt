@@ -118,6 +118,7 @@ class TribunalControllerTest {
                         returnAccuracyPct = 70,
                     ),
                 calibration = null,
+                earningsThisMonthUsd = BigDecimal.ZERO,
             ),
         )
 

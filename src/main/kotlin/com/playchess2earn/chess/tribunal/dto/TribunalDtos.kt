@@ -175,6 +175,16 @@ data class TribunalModeratorStatusDto(
     val isModerator: Boolean,
     val accuracyPct: Int?,
     val reviewedCount: Int?,
+    /**
+     * What the fine pool paid this reviewer since the first of the month, UTC
+     * (EG-667) — the figure the mockup prints beside the accuracy, and the one
+     * the screen has promised candidates in writing all along.
+     *
+     * Null for anyone who is not a moderator, as [accuracyPct] and
+     * [reviewedCount] are: their card has no earnings line, and a 0.00 on it
+     * would read as a moderator who earned nothing.
+     */
+    val earningsThisMonthUsd: BigDecimal?,
     val eligibility: EligibilityDto,
     val bond: ModeratorBondDto,
     /** Null when the account has never sat the test. */
