@@ -44,9 +44,10 @@
 #   eval "$(scripts/e2e-fairplay.sh accused)"
 #   eval "$(scripts/e2e-fairplay.sh victim)"
 #   eval "$(scripts/e2e-fairplay.sh moderator)"
+#   eval "$(scripts/e2e-fairplay.sh panelist)"
 #
 # Output (stdout, `export` lines only; progress goes to stderr):
-#   E2E_FAIRPLAY_ROLE        accused | victim | moderator
+#   E2E_FAIRPLAY_ROLE        accused | victim | moderator | panelist
 #   E2E_FAIRPLAY_CASE_ID     the original (convicted) case
 #   E2E_FAIRPLAY_GAME_ID     the round's game
 #   E2E_FAIRPLAY_ACCUSED     the accused's nickname
@@ -57,7 +58,10 @@
 #                            each one's available balance once the seed is done
 #   E2E_FAIRPLAY_PANEL       the appeal panel's e-mails, comma-separated (their
 #                            password is the players' E2E_PASSWORD)
-#   E2E_FAIRPLAY_APPEAL_ID   victim only: the appeal that overturned the verdict
+#   E2E_FAIRPLAY_APPEAL_ID   victim: the appeal that overturned the verdict.
+#                            panelist: the appeal still OPEN in front of its panel
+#   E2E_FAIRPLAY_STATEMENT   panelist only: what the appellant wrote, which the
+#                            server sends to a seated reviewer and nobody else
 #   E2E_FAIRPLAY_MODERATOR   the e-mail of the moderator whose vote passed the
 #                            sentence (e2eMod1), password as E2E_FAIRPLAY_PANEL's
 #   E2E_FAIRPLAY_MODERATOR_NICKNAME  that moderator's nickname
@@ -106,8 +110,8 @@ die() { log "error: $*"; exit 1; }
 
 role="${1:-}"
 case "$role" in
-    accused | victim | moderator) ;;
-    *) die "usage: scripts/e2e-fairplay.sh accused|victim|moderator" ;;
+    accused | victim | moderator | panelist) ;;
+    *) die "usage: scripts/e2e-fairplay.sh accused|victim|moderator|panelist" ;;
 esac
 
 : "${E2E_WHITE:?E2E_WHITE is not set; eval \"\$(scripts/e2e-accounts.sh)\" first}"
@@ -304,6 +308,27 @@ fi
 panel="$(email_of e2eMod2),$(email_of e2eMod3),$(email_of e2eMod4),$(email_of e2eMod5)"
 appeal_id=""
 
+# --- panelist: the appeal filed and left open in front of its panel ----------
+#
+# Same first move as `victim`, and deliberately no votes after it: the point is
+# a reviewer opening a re-hearing nobody has decided, reading the statement the
+# server sends only to a seated panel (EG-670/EG-572).
+if [[ "$role" == panelist ]]; then
+    token="$(sign_in "$accused_entry")"
+    payload="$(jq -nc --arg s "$STATEMENT" '{statement: $s}')"
+    status="$(request POST "/tribunal/cases/$case_id/appeal" "$token" "$payload")"
+    [[ "$status" == 200 || "$status" == 201 ]] || unexpected "POST /tribunal/cases/$case_id/appeal" "$status"
+    appeal_id="$(jq -r '.appealCaseId // empty' "$BODY_FILE")"
+    [[ -n "$appeal_id" ]] || unexpected "the appeal of case #$case_id has no id" "$status"
+
+    open_votes="$(sql appeal="$appeal_id" <<'SQL'
+SELECT count(*) FROM tribunal_votes WHERE case_id = :appeal AND sealed_at IS NULL;
+SQL
+)"
+    [[ "$open_votes" == 4 ]] || die "appeal #$appeal_id seated $open_votes open seats, not 4"
+    log "appeal #$appeal_id: open, four seats unsealed (e2eMod2..5)"
+fi
+
 # --- victim: the appeal that overturns it -------------------------------------
 if [[ "$role" == victim ]]; then
     token="$(sign_in "$accused_entry")"
@@ -355,6 +380,7 @@ for pair in \
     "E2E_FAIRPLAY_MODERATOR=$(email_of e2eMod1)" \
     "E2E_FAIRPLAY_MODERATOR_NICKNAME=e2eMod1" \
     "E2E_FAIRPLAY_FINE=$fine" \
-    "E2E_FAIRPLAY_MOD_FEE=$mod_fee"; do
+    "E2E_FAIRPLAY_MOD_FEE=$mod_fee" \
+    "E2E_FAIRPLAY_STATEMENT=$STATEMENT"; do
     printf 'export %s=%q\n' "${pair%%=*}" "${pair#*=}"
 done
