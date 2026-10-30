@@ -43,9 +43,10 @@
 # without enforcement is not refundable, and the verdict would pay nothing):
 #   eval "$(scripts/e2e-fairplay.sh accused)"
 #   eval "$(scripts/e2e-fairplay.sh victim)"
+#   eval "$(scripts/e2e-fairplay.sh moderator)"
 #
 # Output (stdout, `export` lines only; progress goes to stderr):
-#   E2E_FAIRPLAY_ROLE        accused | victim
+#   E2E_FAIRPLAY_ROLE        accused | victim | moderator
 #   E2E_FAIRPLAY_CASE_ID     the original (convicted) case
 #   E2E_FAIRPLAY_GAME_ID     the round's game
 #   E2E_FAIRPLAY_ACCUSED     the accused's nickname
@@ -57,6 +58,14 @@
 #   E2E_FAIRPLAY_PANEL       the appeal panel's e-mails, comma-separated (their
 #                            password is the players' E2E_PASSWORD)
 #   E2E_FAIRPLAY_APPEAL_ID   victim only: the appeal that overturned the verdict
+#   E2E_FAIRPLAY_MODERATOR   the e-mail of the moderator whose vote passed the
+#                            sentence (e2eMod1), password as E2E_FAIRPLAY_PANEL's
+#   E2E_FAIRPLAY_MODERATOR_NICKNAME  that moderator's nickname
+#   E2E_FAIRPLAY_FINE        what the verdict's fine took off the accused for the
+#                            panel, e.g. 2.00 (EG-667)
+#   E2E_FAIRPLAY_MOD_FEE     what of it reached that moderator. The other four
+#                            seats are names that belong to nobody, so the whole
+#                            fine is theirs
 #
 # Environment:
 #   E2E_WHITE, E2E_BLACK, E2E_WHITE_NICKNAME, E2E_BLACK_NICKNAME
@@ -96,7 +105,10 @@ log() { printf '[e2e-fairplay %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
 
 role="${1:-}"
-[[ "$role" == accused || "$role" == victim ]] || die "usage: scripts/e2e-fairplay.sh accused|victim"
+case "$role" in
+    accused | victim | moderator) ;;
+    *) die "usage: scripts/e2e-fairplay.sh accused|victim|moderator" ;;
+esac
 
 : "${E2E_WHITE:?E2E_WHITE is not set; eval \"\$(scripts/e2e-accounts.sh)\" first}"
 : "${E2E_BLACK:?E2E_BLACK is not set; eval \"\$(scripts/e2e-accounts.sh)\" first}"
@@ -260,6 +272,35 @@ SQL
 [[ "$locked" == 1 ]] || die "the verdict left no lock on case #$case_id"
 log "case #$case_id: GUILTY — $accused locked, $clawback clawed back, $refund refunded to $opponent"
 
+# The fine and the panel's pay (EG-667). e2eMod1 is the only seat on this case
+# that belongs to a real account -- the other four are FAKE_REVIEWERS -- so the
+# whole fine is theirs, and asserting it here is what tells a seed that silently
+# stopped collecting from a client test that silently stopped displaying.
+fine="$(sql case="$case_id" <<'SQL'
+SELECT fine_collected_amount FROM fairplay_refunds WHERE case_id = :case;
+SQL
+)"
+mod_fee="$(sql case="$case_id" <<'SQL'
+SELECT coalesce(sum(t.amount), 0) FROM balance_transactions t
+  JOIN users u ON u.id = t.user_id
+ WHERE u.nickname = 'e2eMod1'
+   AND t.type = 'MODERATOR_FEE'
+   AND t.reference_type = 'TribunalCase'
+   AND t.reference_id = :'case';
+SQL
+)"
+[[ -n "${fine:-}" ]] || die "case #$case_id recorded no fine"
+log "case #$case_id: fine $fine collected, $mod_fee of it paid to e2eMod1"
+
+# A decimal the database printed, above zero. awk rather than bash arithmetic,
+# which cannot read "2.00", and rather than bc, which is not installed here.
+positive() { awk -v v="$1" 'BEGIN { exit !(v + 0 > 0) }'; }
+
+if [[ "$role" == moderator ]]; then
+    positive "$fine" || die "case #$case_id collected no fine, so the panel was paid nothing"
+    positive "$mod_fee" || die "case #$case_id paid e2eMod1 nothing"
+fi
+
 panel="$(email_of e2eMod2),$(email_of e2eMod3),$(email_of e2eMod4),$(email_of e2eMod5)"
 appeal_id=""
 
@@ -310,6 +351,10 @@ for pair in \
     "E2E_FAIRPLAY_ACCUSED_AVAILABLE=$accused_available" \
     "E2E_FAIRPLAY_OPPONENT_AVAILABLE=$opponent_available" \
     "E2E_FAIRPLAY_PANEL=$panel" \
-    "E2E_FAIRPLAY_APPEAL_ID=$appeal_id"; do
+    "E2E_FAIRPLAY_APPEAL_ID=$appeal_id" \
+    "E2E_FAIRPLAY_MODERATOR=$(email_of e2eMod1)" \
+    "E2E_FAIRPLAY_MODERATOR_NICKNAME=e2eMod1" \
+    "E2E_FAIRPLAY_FINE=$fine" \
+    "E2E_FAIRPLAY_MOD_FEE=$mod_fee"; do
     printf 'export %s=%q\n' "${pair%%=*}" "${pair#*=}"
 done
