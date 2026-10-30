@@ -108,7 +108,22 @@ class NotificationLinkTest {
     }
 
     @Test
+    fun `a verdict opens the case it decided, not just the tab`() {
+        // The client parses ?case= and expands that verdict in the archive, and
+        // nothing ever built such an address (EG-673). The queue has no case to
+        // name, so it stays on the tab.
+        assertThat(linkFor(notification(NotificationType.TRIBUNAL_VERDICT, targetId = "1531")))
+            .isEqualTo("/@me/tribunal?case=1531")
+        assertThat(linkFor(notification(NotificationType.FAIRPLAY_VERDICT_OVERTURNED, targetId = "1531")))
+            .isEqualTo("/@me/tribunal?case=1531")
+        assertThat(linkFor(notification(NotificationType.TRIBUNAL_CASE_OPENED, targetId = "1531")))
+            .isEqualTo("/@me/tribunal")
+    }
+
+    @Test
     fun `tribunal, wallet and settings types open their own screen`() {
+        // A row written before the case id was carried still opens the tab
+        // rather than an address with a hole in it.
         assertThat(linkFor(notification(NotificationType.TRIBUNAL_VERDICT))).isEqualTo("/@me/tribunal")
         assertThat(linkFor(notification(NotificationType.TRIBUNAL_CASE_OPENED))).isEqualTo("/@me/tribunal")
         // Where the archive shows the case overturned (EG-571).

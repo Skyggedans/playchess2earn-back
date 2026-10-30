@@ -125,6 +125,17 @@ class NotificationListenerRepeatTest {
     }
 
     @Test
+    fun `a verdict names the case it decided, so its link can open it`() {
+        // The client has parsed ?case= and expanded that verdict in the archive
+        // since the archive shipped, and nothing ever built the address. The
+        // link is derived from targetId, so the row has to carry the case
+        // (EG-673).
+        service.onTribunalVerdict(TribunalVerdictEvent(1531L, BOB.id!!, guilty = true))
+
+        assertThat(rows.single { it.type == NotificationType.TRIBUNAL_VERDICT }.targetId).isEqualTo("1531")
+    }
+
+    @Test
     fun `a message is not announced again while its thread's notice is still unread, and is once the thread was read`() {
         val sent =
             DirectMessageSentEvent(conversationId = 5, fromUserId = ALICE.id!!, toUserId = BOB.id!!, preview = "hi", isFirstUnread = true)
