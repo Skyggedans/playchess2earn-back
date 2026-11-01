@@ -2583,16 +2583,53 @@ class GameService(
     }
 
     /**
-     * Settles the Glicko-2 rating change for a finished rated round: updates both
-     * players' per-(variant, speed) ratings and accumulates the per-game deltas.
-     * Casual games (no stake) and games missing a player are left untouched.
+     * Settles a finished round: its money on every board, and on a rated one
+     * the Glicko-2 rating change, updating both players' per-(variant, speed)
+     * ratings and accumulating the per-game deltas. Games missing a player are
+     * left untouched.
+     *
+     * A casual board stakes nothing and is rated by nobody, but its creator
+     * may have boosted it, and the boost is escrowed against the game: handed
+     * back by a cancel or a void, the house's once the game is played. It used
+     * to stop at the rating guard with the rest of the board, so the boost was
+     * neither and stayed pending for good (EG-684).
      */
     private fun settleRating(game: Game): Game {
         val lobby = game.lobby
         val white = lobby.whitePlayer
         val black = lobby.blackPlayer
 
-        if (!lobby.isRated || white?.id == null || black?.id == null) {
+        if (white?.id == null || black?.id == null) {
+            return game
+        }
+
+        // The guard above proved both ids non-null (User.id has an open getter, so
+        // it cannot smart-cast).
+        val whiteId = white.id!!
+        val blackId = black.id!!
+        val winnerUserId =
+            when (game.winnerSide) {
+                GameSide.WHITE -> whiteId
+                GameSide.BLACK -> blackId
+                null -> null
+            }
+
+        if (!lobby.isRated) {
+            // At no stake the whole hold is beyond it, so a boost is all
+            // commission and no wager moves; a board nobody boosted holds
+            // nothing and writes nothing. The row stays a casual one, with no
+            // stake and no settled_at, and an empty escrow -- the usual case
+            // here -- is not worth the warning a staked board's is. Nothing
+            // after this writes a users row, so none is locked first.
+            val _ =
+                moneyService.settle(
+                    lobbyGameId = lobby.id,
+                    stake = BigDecimal.ZERO,
+                    whiteUserId = whiteId,
+                    blackUserId = blackId,
+                    winnerUserId = winnerUserId,
+                )
+
             return game
         }
 
@@ -2613,23 +2650,13 @@ class GameService(
 
         val settlement = ratingService.settle(white, black, category, scoreWhite, game.id)
 
-        // The guard above proved both ids non-null (User.id has an open getter, so
-        // it cannot smart-cast).
-        val whiteId = white.id!!
-        val blackId = black.id!!
-
         val payout =
             moneyService.settle(
                 lobbyGameId = lobby.id,
                 stake = lobby.bet,
                 whiteUserId = whiteId,
                 blackUserId = blackId,
-                winnerUserId =
-                    when (game.winnerSide) {
-                        GameSide.WHITE -> whiteId
-                        GameSide.BLACK -> blackId
-                        null -> null
-                    },
+                winnerUserId = winnerUserId,
             )
 
         // Not over an empty escrow with enforcement on: the players would be told
