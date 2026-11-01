@@ -131,6 +131,37 @@ class MoneyServiceSettleTest {
     }
 
     @Test
+    fun `a free board's boost is taken whole as a house fee, with no wager and no rake, once`() {
+        // EG-684: on a board with no stake the whole hold is the boost.
+        val white = user(1L)
+        val black = user(2L)
+        seed(white, "100")
+        seed(black, "100")
+        val service = service()
+
+        service.reserve(white, "lobby-1", BigDecimal("5"))
+
+        val summary =
+            service.settle("lobby-1", BigDecimal.ZERO, whiteUserId = 1L, blackUserId = 2L, winnerUserId = 2L)
+        val again =
+            service.settle("lobby-1", BigDecimal.ZERO, whiteUserId = 1L, blackUserId = 2L, winnerUserId = 2L)
+
+        assertThat(available(1L)).isEqualByComparingTo("95")
+        assertThat(pending(1L)).isEqualByComparingTo("0")
+        assertThat(available(2L)).isEqualByComparingTo("100")
+        assertThat(typesFor(1L)).containsExactly(
+            BalanceTxType.GAME_RESERVE,
+            BalanceTxType.GAME_RESERVE_RELEASE,
+            BalanceTxType.COMMISSION,
+        )
+        assertThat(typesFor(2L)).isEmpty()
+        assertThat(summary.rake).isEqualByComparingTo("0")
+        assertThat(summary.settled).isTrue()
+        assertThat(again.settled).isFalse()
+        assertThat(again.heldNothing).isTrue()
+    }
+
+    @Test
     fun `reports what the result settled for`() {
         val white = user(1L)
         val black = user(2L)
