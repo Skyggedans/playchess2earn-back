@@ -1,0 +1,254 @@
+# The whole backend suite (JUnit 5, Testcontainers Postgres, Modulith and
+# ArchUnit rules), then the protocol end to end, on every push to main that
+# touches what they read, and on demand (Build → Pipelines → Run pipeline).
+#
+# Runs on the self-hosted runner of deploy/gitlab-runner/README.md: one
+# machine, two runner entries — `pc2e` (bridge network, so `services:` work)
+# and `pc2e-host` (host network, so Testcontainers reaches the containers it
+# starts on localhost) — both with the Docker socket and a persistent
+# /ci-cache volume. GitHub Actions ran this until 2026-10-23, when the org's
+# billing stopped it (EG-689).
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    # `changes` lists what the jobs read, so a push of docs, deploy files or
+    # compose files alone runs nothing. docs/game-rules.md because the
+    # contract test reads it; the e2e scripts because the front's web E2E
+    # takes scripts/ and e2e/ from the newest green pipeline here, so a fix to
+    # them has to make one.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - src/**/*
+        - build.gradle.kts
+        - gradle.properties
+        - gradle/**/*
+        - gradlew
+        - scalachess-wrapper
+        - .gitmodules
+        - e2e/**/*
+        - scripts/e2e-*.sh
+        - scripts/local-crypto/**/*
+        - docs/game-rules.md
+        - ci/**/*
+        - .gitlab-ci.yml
+  # A newer push to main supersedes the pipeline in flight.
+  auto_cancel:
+    on_new_commit: interruptible
+
+stages: [image, test, e2e]
+
+variables:
+  # Built by `ci-image` from ci/Dockerfile, on the runner itself.
+  CI_IMAGE: pc2e-back-ci:latest
+  GIT_SUBMODULE_STRATEGY: none
+
+default:
+  interruptible: true
+  tags: [pc2e]
+  image:
+    name: $CI_IMAGE
+    # Local only: there is no registry to pull it from.
+    pull_policy: if-not-present
+
+ci-image:
+  stage: image
+  image: docker:29-cli
+  script:
+    - docker build --tag "$CI_IMAGE" ci/
+
+test:
+  stage: test
+  # Host network: Testcontainers starts Postgres through the Docker socket
+  # and connects to the port it published on localhost.
+  tags: [pc2e-host]
+  timeout: 45m
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    # Persistent on the runner: dependencies, the wrapper distribution and
+    # the build cache, so a push that touches only tests gets the main
+    # compile FROM-CACHE.
+    GRADLE_USER_HOME: /ci-cache/gradle
+    # Docker Hub throttles anonymous pulls by address; Google's pull-through
+    # mirror of the Hub serves the official images without that limit. Ryuk
+    # is one more pull and reaps nothing the job's teardown would not.
+    TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/library/
+    TESTCONTAINERS_RYUK_DISABLED: 'true'
+    # Inside a container Testcontainers would otherwise guess the Docker
+    # bridge's gateway; on the host network the published port is on
+    # localhost.
+    TESTCONTAINERS_HOST_OVERRIDE: localhost
+  script:
+    - ci/scalachess-m2.sh
+    # The game-rules contract on its own line: docs/game-rules.md and the
+    # tests it names, in seconds, before the whole suite. The compile is
+    # shared with `test` through the build cache; a redesign that deleted or
+    # moved a contract test fails here by the rule's id.
+    - ./gradlew gameRulesTest --build-cache --console=plain
+    # --build-cache here, not in gradle.properties: local builds keep
+    # behaving as before.
+    - ./gradlew test --build-cache --console=plain
+    # Its own line, so "the suite is red" and "the jar does not build" read
+    # differently in the log. The ls fails the job by name if the jar is not
+    # where the artifact glob looks.
+    - ./gradlew bootJar --build-cache --console=plain
+    - ls -l build/libs/playchess2earn-back-*-SNAPSHOT.jar
+    - echo "$CI_COMMIT_SHA" > build/back-commit
+  artifacts:
+    when: always
+    expire_in: 1 week
+    # The jar is what `e2e` boots. With scripts/ and e2e/ it is also what the
+    # front's web E2E downloads from the newest green pipeline on main
+    # (GitLab keeps the latest successful pipeline's artifacts past
+    # expire_in), so the two players and the server always come from one
+    # commit. The glob leaves the -plain.jar out.
+    paths:
+      - build/libs/playchess2earn-back-*-SNAPSHOT.jar
+      - build/back-commit
+      - build/reports/tests/test/
+      - scripts/
+      - e2e/
+    reports:
+      junit: build/test-results/test/TEST-*.xml
+
+# ------------------------------------------------------------------------
+# The protocol, end to end: the tested jar booted with a real Postgres and
+# Redis, two service accounts provisioned at boot, and one scripted board — a
+# resignation, a rematch, a second round, a clock running out, a third round
+# nobody plays — played over REST and raw STOMP by k6 (e2e/rematch.js), then a
+# real 44-move game to its end (e2e/long-game.js), then a staked series. What
+# `test` cannot reach: a whole application context, the WebSocket handshake,
+# the broker, the @Scheduled timer sweep, and the frames as a client receives
+# them. A red run names the step it was waiting for and tails the log.
+# ------------------------------------------------------------------------
+e2e:
+  stage: e2e
+  needs: [test]
+  # Boot is budgeted at 180 s and the scenarios at a few minutes; twenty is
+  # the wall for a bad day, not an expectation.
+  timeout: 20m
+  # Major tags, as docker-compose.yml runs them; mirror.gcr.io for the reason
+  # in `test`. Reachable as postgres:5432 and redis:6379 on the job's own
+  # network, so nothing here touches the ports of a dev stack on the host.
+  services:
+    - name: mirror.gcr.io/library/postgres:18-alpine
+      alias: postgres
+      variables:
+        POSTGRES_DB: chess
+        POSTGRES_USER: postgres
+        POSTGRES_PASSWORD: postgres
+    - name: mirror.gcr.io/library/redis:8-alpine
+      alias: redis
+  variables:
+    HTTP_URL: http://localhost:8080
+    # Not the checkout: spring.config.import loads a ./.env from the JVM's
+    # working directory, and this one must have none. Inside the project
+    # directory so after_script, which runs in a fresh container, still finds
+    # the log.
+    APP_DIR: $CI_PROJECT_DIR/build/e2e-app
+    # ServiceAccountProvisioner creates these at boot. Throwaway — the
+    # database dies with the job — so they live here, not in CI variables.
+    SERVICE_ACCOUNTS: e2e-white@ci.invalid:ci-white-9f2c1a7b,e2e-black@ci.invalid:ci-black-4d8e3f60
+    # One lobby clock governs both rounds: long enough that round 1's three
+    # moves and the resignation never come near it, short enough that round 2
+    # runs out inside the job.
+    CLOCK_MS: '4000'
+    # The window the jar is booted with below: round 3 is voided once it
+    # passes with nobody moving.
+    FIRST_MOVE_MS: '5000'
+  script:
+    - mkdir -p "$APP_DIR" && mv build/libs/playchess2earn-back-*-SNAPSHOT.jar "$APP_DIR/"
+    # The context refuses to start without a signing key and a parseable
+    # Google service-account file; both are generated here, not stored.
+    - |
+      umask 077
+      # jjwt wants 32+ bytes of key material; hex 32 is 64 ASCII bytes.
+      export JWT_SECRET_KEY="$(openssl rand -hex 32)"
+      # spring-cloud-gcp parses this at context refresh and never calls
+      # Google; genpkey emits PKCS#8, the one form the parser accepts.
+      openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$APP_DIR/gcp-key.pem" 2> /dev/null
+      jq -n --arg key "$(cat "$APP_DIR/gcp-key.pem")" '{
+          type: "service_account",
+          project_id: "pc2e-e2e",
+          private_key_id: "e2e0000000000000000000000000000000000000",
+          private_key: $key,
+          client_email: "e2e@pc2e-e2e.iam.gserviceaccount.com",
+          client_id: "000000000000000000000",
+          token_uri: "https://oauth2.googleapis.com/token"
+        }' > "$APP_DIR/gcp.json"
+      umask 022
+    - |
+      cd "$APP_DIR"
+      JAR="$(ls playchess2earn-back-*-SNAPSHOT.jar)"
+      echo "booting $JAR"
+      SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/chess \
+      SPRING_DATASOURCE_USERNAME=postgres \
+      SPRING_DATASOURCE_PASSWORD=postgres \
+      SPRING_DATA_REDIS_HOST=redis \
+      SPRING_DATA_REDIS_PORT=6379 \
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=e2e-client-id.apps.googleusercontent.com \
+      LIVEKIT_URL=http://127.0.0.1:7880 \
+      LIVEKIT_KEY=e2e \
+      LIVEKIT_SECRET=e2e \
+      GCP_CREDENTIALS_LOCATION="file:$APP_DIR/gcp.json" \
+      STOMP_RELAY_ENABLED=false \
+      ANALYSIS_ENABLED=false \
+      GEO_ENABLED=false \
+      GORUSH_URL= \
+      SPRING_MAIL_HOST= \
+      CORS_SUBDOMAINS=http://localhost:8080 \
+      MANAGEMENT_ENDPOINTS=health,info \
+      MONEY_ENFORCE=true \
+      GAME_FIRST_MOVE_TIMEOUT=PT5S \
+        nohup java -jar "$JAR" > app.log 2>&1 &
+      APP_PID=$!
+      cd "$CI_PROJECT_DIR"
+    # What each variable is for: LiveKit is never dialled (a blank URL is
+    # fatal, an unreachable one is not, and the client wants an http(s)
+    # scheme); STOMP relay, analysis, GeoIP, push and mail are off; real money
+    # for the staked series (the rematch scenario plays a free board between
+    # service accounts, which never reaches the ledger); and each side's first
+    # move gets 5 s instead of production's 30, so the rematch scenario's
+    # third round, which nobody plays, is voided inside the job.
+    - |
+      for i in $(seq 1 180); do
+        if curl -fsS -m 2 "$HTTP_URL/actuator/health/readiness" 2> /dev/null | grep -q '"status":"UP"'; then
+          echo "ready after ${i}s"
+          break
+        fi
+        if ! kill -0 "$APP_PID" 2> /dev/null; then
+          echo "the application exited before it was ready"
+          exit 1
+        fi
+        if [ "$i" -eq 180 ]; then
+          echo "not ready after 180s"
+          exit 1
+        fi
+        sleep 1
+      done
+    - k6 run --quiet e2e/rematch.js
+    # Kasparov - Topalov 1999 to the resignation, 87 plies. Every move writes
+    # the game's whole SAN list, and a column too narrow for it stopped
+    # production games around move 30 while every three-move scenario passed
+    # (EG-500). Its own clock; the job's CLOCK_MS is rematch.js's.
+    - CLOCK_MS=600000 k6 run --quiet e2e/long-game.js
+    # Two ordinary players — the service accounts play only each other and
+    # never for money — funded on the database, a $10 board for three rounds
+    # and a refused fourth, then each round's settlement and the escrow rows
+    # checked on the database (docs/e2e.md). Their own e-mails: the service
+    # accounts already hold the e2e-* ones.
+    - |
+      PSQL='psql -h postgres -U postgres -d chess -tA' \
+      PGPASSWORD=postgres \
+      E2E_WHITE_EMAIL=staked-white@ci.invalid \
+      E2E_WHITE_NICKNAME=stakedWhite \
+      E2E_BLACK_EMAIL=staked-black@ci.invalid \
+      E2E_BLACK_NICKNAME=stakedBlack \
+        scripts/e2e-staked-series.sh --no-stack
+  after_script:
+    - if [ "$CI_JOB_STATUS" != success ]; then tail -n 400 "$APP_DIR/app.log" || true; fi
+  artifacts:
+    when: on_failure
+    expire_in: 1 week
+    paths:
+      - build/e2e-app/app.log

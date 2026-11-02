@@ -1,0 +1,60 @@
+# ~/.gitlab-runner/config.toml on the CI machine (README.md beside this file).
+# One runner process, two runner entries: the `.gitlab-ci.yml` of both repos
+# pick one by tag. Tags, "protected" and "run untagged" are set where the
+# runner is created in GitLab, not here.
+
+# One job at a time. The machine is a developer's workstation whose swap sits
+# full and whose earlyoom kills the largest JVM below ~6.5 GB available; two
+# heavy jobs at once (or one beside a local suite) is how a run dies with 143.
+concurrent = 1
+check_interval = 0
+shutdown_timeout = 0
+
+[session_server]
+  session_timeout = 1800
+
+# Tag `pc2e`: everything that needs no localhost to reach the containers it
+# talks to. The default bridge network, so `services:` (the back's e2e
+# Postgres and Redis) work and never touch the host's ports.
+[[runners]]
+  name = "pc2e"
+  url = "https://gitlab.com"
+  token = "glrt-REPLACE_ME"
+  executor = "docker"
+  # KB of job log; the default 4 MB cuts the front's expanded test reporter.
+  output_limit = 16384
+  [runners.docker]
+    image = "debian:trixie-slim"
+    # The CI images (pc2e-back-ci, pc2e-front-ci) exist only in this Docker
+    # daemon: `ci-image` builds them at the start of every pipeline.
+    pull_policy = ["if-not-present"]
+    allowed_pull_policies = ["always", "if-not-present"]
+    # The socket so `ci-image` can build; /ci-cache for what outlives a job
+    # (Gradle home, pub cache, the scalachess publish, Playwright's Chromium).
+    volumes = ["/var/run/docker.sock:/var/run/docker.sock", "pc2e-ci-cache:/ci-cache", "/cache"]
+    # A runaway job is killed inside its own cgroup instead of pushing the
+    # workstation into earlyoom's arms. Swap counts against it too.
+    memory = "10g"
+    memory_swap = "10g"
+    # Chromium needs more than Docker's 64 MB default.
+    shm_size = 2147483648
+
+# Tag `pc2e-host`: jobs whose scripts start containers through the socket and
+# then reach them on localhost — the back's Testcontainers suite and the
+# front's web E2E (scripts/e2e-stack.sh publishes on 127.0.0.1).
+[[runners]]
+  name = "pc2e-host"
+  url = "https://gitlab.com"
+  token = "glrt-REPLACE_ME"
+  executor = "docker"
+  # KB of job log; the default 4 MB cuts the front's expanded test reporter.
+  output_limit = 16384
+  [runners.docker]
+    image = "debian:trixie-slim"
+    network_mode = "host"
+    pull_policy = ["if-not-present"]
+    allowed_pull_policies = ["always", "if-not-present"]
+    volumes = ["/var/run/docker.sock:/var/run/docker.sock", "pc2e-ci-cache:/ci-cache", "/cache"]
+    memory = "10g"
+    memory_swap = "10g"
+    shm_size = 2147483648
