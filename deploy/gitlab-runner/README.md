@@ -66,8 +66,14 @@ group `playchess2earn` in:
 
 - `dartchess` — the front clones it as a submodule;
 - `scalachess-wrapper` — the back clones it as a submodule;
-- `playchess2earn-back` — the front's web E2E downloads the newest green
-  `test` job's artifacts (the jar, `scripts/`, `e2e/`) from it.
+- `playchess2earn-back` — nothing reads it with a job token today; kept so a
+  future cross-project clone works without another trip to the settings.
+
+The front's web E2E does **not** download the back's artifacts: on GitLab Free
+a job token cannot read another project's artifacts (Premium only — the call
+answers 404). The back's `e2e` job instead leaves the newest green build — the
+jar with the `scripts/` and `e2e/` of its commit — in `/ci-cache/back-green`,
+and the front's `e2e-web` copies it from there.
 
 **Build → Pipeline schedules** in `playchess2earn-front`, both on `master`:
 
@@ -84,9 +90,11 @@ set pipeline variables, so the jobs tell the two schedules apart by
 
 The `pc2e-ci-cache` Docker volume, mounted at `/ci-cache` in every job: the
 Gradle home (dependencies and build cache), the pub cache, the scalachess
-publish per wrapper commit (`ci/scalachess-m2.sh` in this repo), sbt's caches
-and Playwright's Chromium. `docker volume rm pc2e-ci-cache` resets all of it;
-the next runs are cold (the back's adds ~2 min of sbt).
+publish per wrapper commit (`ci/scalachess-m2.sh` in this repo), sbt's caches,
+Playwright's Chromium, and the newest green backend (`back-green/`).
+`docker volume rm pc2e-ci-cache` resets all of it; the next runs are cold (the
+back's adds ~2 min of sbt), and the front's web E2E fails with "no green
+backend" until the back has had a green pipeline on `main` again.
 
 The CI images `pc2e-back-ci:latest` and `pc2e-front-ci:latest` live only in
 this Docker daemon. Each pipeline's first job rebuilds its repo's image from

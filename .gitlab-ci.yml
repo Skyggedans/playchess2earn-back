@@ -94,21 +94,13 @@ test:
     # where the artifact glob looks.
     - ./gradlew bootJar --build-cache --console=plain
     - ls -l build/libs/playchess2earn-back-*-SNAPSHOT.jar
-    - echo "$CI_COMMIT_SHA" > build/back-commit
   artifacts:
     when: always
     expire_in: 1 week
-    # The jar is what `e2e` boots. With scripts/ and e2e/ it is also what the
-    # front's web E2E downloads from the newest green pipeline on main
-    # (GitLab keeps the latest successful pipeline's artifacts past
-    # expire_in), so the two players and the server always come from one
-    # commit. The glob leaves the -plain.jar out.
+    # The jar is what `e2e` boots. The glob leaves the -plain.jar out.
     paths:
       - build/libs/playchess2earn-back-*-SNAPSHOT.jar
-      - build/back-commit
       - build/reports/tests/test/
-      - scripts/
-      - e2e/
     reports:
       junit: build/test-results/test/TEST-*.xml
 
@@ -246,6 +238,27 @@ e2e:
       E2E_BLACK_EMAIL=staked-black@ci.invalid \
       E2E_BLACK_NICKNAME=stakedBlack \
         scripts/e2e-staked-series.sh --no-stack
+    # Every check above passed, so this is now the newest green backend: the
+    # jar with the scripts/ and e2e/ of its own commit, which the front's web
+    # E2E plays against, so the two players and the server always speak one
+    # protocol. Handed over through the runner's /ci-cache rather than as an
+    # artifact: on GitLab Free a job token cannot download another project's
+    # artifacts (Premium only), and the two pipelines share this one machine
+    # anyway. Swapped in whole, so a reader never sees half of a build.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        green=/ci-cache/back-green
+        next="$green.next.$CI_JOB_ID"
+        mkdir -p "$next/build/libs"
+        cp "$APP_DIR"/playchess2earn-back-*-SNAPSHOT.jar "$next/build/libs/"
+        cp -a scripts e2e "$next/"
+        echo "$CI_COMMIT_SHA" > "$next/build/back-commit"
+        rm -rf "$green.prev"
+        if [ -d "$green" ]; then mv "$green" "$green.prev"; fi
+        mv "$next" "$green"
+        rm -rf "$green.prev"
+        echo "newest green backend in $green: $CI_COMMIT_SHA"
+      fi
   after_script:
     - if [ "$CI_JOB_STATUS" != success ]; then tail -n 400 "$APP_DIR/app.log" || true; fi
   artifacts:
