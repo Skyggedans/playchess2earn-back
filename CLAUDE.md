@@ -97,7 +97,7 @@ Five tickets were lost to this. In this order, every time:
   - `fix(tournament): a player withdrawing from an event that is being cancelled at that same moment gets their entry fee back exactly once — both the withdrawal and the cancellation now read the event under its row lock, so one waits for the other, and a withdrawal that finds the event already pulled is told it is over instead of refunding a fee the cancellation's settlement is refunding too (EG-625)`
   - `test(money): a brand-new player's two first writes at once must both land on one row — a welcome bonus while their first deposit is credited — and that row must be opened by the conflict-safe insert rather than by a JPA insert whose violation aborts the transaction the re-read then fails in (EG-622)`
 - **Never add a `Co-Authored-By` trailer**, or any other attribution line, to a commit message.
-- Jira project **EG**. Everything written there — summary, description, comments — is English; Russian stays in chat. File the ticket, assign it to the owner, render commit refs as GitHub links (`https://github.com/playchess2earn-com/playchess2earn-back/commit/<sha>`), and transition it to Done (transition id 41).
+- Jira project **EG**. Everything written there — summary, description, comments — is English; Russian stays in chat. File the ticket, assign it to the owner, render commit refs as GitLab links (`https://gitlab.com/playchess2earn/playchess2earn-back/-/commit/<sha>`), and transition it to Done (transition id 41).
 
 ## Two developers, one trunk
 

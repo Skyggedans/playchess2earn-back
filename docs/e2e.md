@@ -1,11 +1,11 @@
 # The e2e job: finish → rematch → round 2 → timeout → round 3 → no first move
 
-`.github/workflows/tests.yml` has two jobs. `test` runs the suite and builds
-the boot jar; `e2e` boots that jar on the runner — a real Postgres and Redis
-as service containers, two service accounts provisioned at boot — and plays
+`.gitlab-ci.yml` has two jobs. `test` runs the suite and builds the boot
+jar; `e2e` boots that jar in its job container — a real Postgres and Redis as
+job services, two service accounts provisioned at boot — and plays
 `e2e/rematch.js` against it with k6, over REST and raw STOMP, the way a client
 plays, then a whole real game (`e2e/long-game.js`, below). It runs on every
-push to `main` and every pull request, after `test`.
+push to `main` that touches what it reads, after `test`.
 
 What it reaches that the suite cannot: a whole application context (there is
 no `@SpringBootTest` in the repo), the WebSocket handshake, the broker, the
@@ -139,7 +139,7 @@ stack is kept), `down` kills the JVM it started and removes both containers
 |---|---|---|
 | `E2E_HTTP_PORT` / `E2E_PG_PORT` / `E2E_REDIS_PORT` | 18080 / 15432 / 16379 | |
 | `E2E_STATE_DIR` | `/tmp/pc2e-e2e` | `app.pid`, `app.log`, `run/` (the JVM's working directory) |
-| `E2E_CONTAINERS` | 1 | 0: use whatever listens on the two ports (Actions service containers) |
+| `E2E_CONTAINERS` | 1 | 0: use whatever listens on the two ports (CI job services) |
 | `E2E_READY_TIMEOUT` | 180 | seconds |
 | `JAR` | the one `build/libs/playchess2earn-back-*-SNAPSHOT.jar` that is not `-plain` | |
 | `CORS_SUBDOMAINS` | `http://localhost:18090` | where `patrol test --web-port 18090` serves the app |
@@ -161,7 +161,7 @@ answer fails with its status and body.
 | variable | default |
 |---|---|
 | `HTTP_URL` | `http://localhost:18080` |
-| `PSQL` | `docker exec -i pc2e-e2e-pg psql -U postgres -d chess -tA` (in Actions: `psql -h localhost -U postgres -d chess -tA` with `PGPASSWORD`) |
+| `PSQL` | `docker exec -i pc2e-e2e-pg psql -U postgres -d chess -tA` (in CI: `psql -h postgres -U postgres -d chess -tA` with `PGPASSWORD`) |
 | `E2E_WHITE_EMAIL` / `E2E_WHITE_NICKNAME` | `e2e-white@ci.invalid` / `e2eWhite` |
 | `E2E_BLACK_EMAIL` / `E2E_BLACK_NICKNAME` | `e2e-black@ci.invalid` / `e2eBlack` |
 | `E2E_PASSWORD` | `E2e-Play-9f2c1a7b` (the policy: 8+, both cases, a digit or a symbol) |

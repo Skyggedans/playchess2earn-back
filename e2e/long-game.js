@@ -7,7 +7,7 @@
 // ply here, 31...Kxa3 — failed on save, and the game could not go on. Then
 // black resigns, and the record is read back: the round's 87 moves and the
 // PGN export, whose movetext IS `game_rounds.sans`. CI boots the real jar and
-// runs this on every push, after e2e/rematch.js (.github/workflows/tests.yml,
+// runs this on every push, after e2e/rematch.js (.gitlab-ci.yml,
 // job `e2e`); by hand, against the dev stack:
 //
 //   docker run --rm -i --network host -e HTTP_URL=http://localhost:8080 \

@@ -6,7 +6,7 @@ LiveKit around it. One Boot application, 41 Modulith modules under
 `src/main/kotlin/com/playchess2earn/chess/`.
 
 The Flutter client lives in a **separate repository**,
-[`playchess2earn-front`](https://github.com/playchess2earn-com/playchess2earn-front)
+[`playchess2earn-front`](https://gitlab.com/playchess2earn/playchess2earn-front)
 (its working directory is usually called `playchess2earn`, and its default
 branch is `master`, not `main`). `playchess2earn-web` is a dead 2024
 experiment — ignore it.
@@ -16,7 +16,7 @@ Trunk-based: commit straight to `main`, no feature branches.
 ## Getting started
 
 ```bash
-git clone git@github.com:playchess2earn-com/playchess2earn-back.git
+git clone git@gitlab.com:playchess2earn/playchess2earn-back.git
 cd playchess2earn-back
 bash scripts/setup.sh
 ```

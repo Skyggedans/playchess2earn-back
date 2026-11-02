@@ -253,11 +253,11 @@ This is the server half. The Flutter client is a **separate repository**, and th
 name matters on both sides:
 
 ```bash
-cd .. && git clone git@github.com:playchess2earn-com/playchess2earn-front.git playchess2earn
+cd .. && git clone git@gitlab.com:playchess2earn/playchess2earn-front.git playchess2earn
 ```
 
 Then open Claude Code there and run its own `/onboard`. Note the folder is `playchess2earn` while
-the GitHub repo is `playchess2earn-front`; this repository's folder must be exactly
+the GitLab project is `playchess2earn-front`; this repository's folder must be exactly
 `playchess2earn-back`, because with no `settings.gradle` the folder name becomes the Gradle project
 name and the boot jar's filename, which several scripts glob for.
 
@@ -273,10 +273,10 @@ name and the boot jar's filename, which several scripts glob for.
 
 ## Before the first commit
 
-**CI does not run.** GitHub Actions has been dead in both repos since 2026-10-23 on an org billing
-failure. Pushes still create runs and every one goes red in seconds with *"The job was not started
-because recent account payments have failed…"*. It is not your code. The **only** gates are the
-local hook and `./gradlew test` run by hand, so `--no-verify` is not skipping a formality.
+**CI runs on one workstation.** GitLab CI (`.gitlab-ci.yml`) runs on a self-hosted runner
+(`deploy/gitlab-runner/README.md`), for `main` only and only while that machine is on: a pipeline
+nobody picks up within the hour is dropped. So the gates you can count on are still the local hook
+and `./gradlew test` run before the push, and `--no-verify` is not skipping a formality.
 
 **STOMP destinations are a server allow-list.** A topic the back has not allow-listed returns an
 ERROR frame that closes the whole socket, and the client then reconnect-loops. The back change — the

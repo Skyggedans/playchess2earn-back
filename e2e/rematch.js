@@ -11,7 +11,7 @@
 // `oid` it accepts). `white` and `black` below name the two players by their
 // seats in round 1: in round 2 `black` sits white and moves first. CI
 // boots the real jar and runs this on every push
-// (.github/workflows/tests.yml, job `e2e`); by hand, against the dev stack:
+// (.gitlab-ci.yml, job `e2e`); by hand, against the dev stack:
 //
 //   docker run --rm -i --network host -e HTTP_URL=http://localhost:8080 \
 //     -e SERVICE_ACCOUNTS='a@x:pw,b@x:pw' grafana/k6:1.8.1 run --quiet - < e2e/rematch.js

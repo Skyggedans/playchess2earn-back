@@ -3,7 +3,7 @@
 # A throwaway backend for end-to-end runs: Postgres and Redis in two
 # containers, the boot jar on the host, all on ports of their own so it can
 # run next to the dev stack (8080/5432/6379) without touching it. The boot is
-# the CI `e2e` job's (.github/workflows/tests.yml): the same generated secrets,
+# the CI `e2e` job's (.gitlab-ci.yml): the same generated secrets,
 # the same environment, the same readiness wait; what differs is the ports,
 # CORS for the web client and no SERVICE_ACCOUNTS (scripts/e2e-accounts.sh
 # registers ordinary players instead — service accounts only play each other).
