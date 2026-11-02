@@ -11,7 +11,8 @@
 
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
+    # "Run pipeline" in the UI, or the same through the API.
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
     # `changes` lists what the jobs read, so a push of docs, deploy files or
     # compose files alone runs nothing. docs/game-rules.md because the
     # contract test reads it; the e2e scripts because the front's web E2E

@@ -6,6 +6,11 @@
 # One job at a time. The machine is a developer's workstation whose swap sits
 # full and whose earlyoom kills the largest JVM below ~6.5 GB available; two
 # heavy jobs at once (or one beside a local suite) is how a run dies with 143.
+#
+# The runner logs a "long polling" warning at this value and suggests 3: with
+# two entries behind one job slot, a job can wait up to GitLab's long-poll
+# timeout (under a minute) before it starts. That delay is the price of never
+# running two suites at once, and it is paid on purpose.
 concurrent = 1
 check_interval = 0
 shutdown_timeout = 0
@@ -21,6 +26,9 @@ shutdown_timeout = 0
   url = "https://gitlab.com"
   token = "glrt-REPLACE_ME"
   executor = "docker"
+  # Two runner entries share one long-polling worker at concurrent = 1;
+  # without a second request slot one entry's poll holds up the other's jobs.
+  request_concurrency = 2
   # KB of job log; the default 4 MB cuts the front's expanded test reporter.
   output_limit = 16384
   [runners.docker]
@@ -47,6 +55,9 @@ shutdown_timeout = 0
   url = "https://gitlab.com"
   token = "glrt-REPLACE_ME"
   executor = "docker"
+  # Two runner entries share one long-polling worker at concurrent = 1;
+  # without a second request slot one entry's poll holds up the other's jobs.
+  request_concurrency = 2
   # KB of job log; the default 4 MB cuts the front's expanded test reporter.
   output_limit = 16384
   [runners.docker]

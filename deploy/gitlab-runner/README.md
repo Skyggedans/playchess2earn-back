@@ -71,10 +71,14 @@ group `playchess2earn` in:
 
 **Build → Pipeline schedules** in `playchess2earn-front`, both on `master`:
 
-| Description | Cron (Europe/Berlin)  | Variable                 |
-|-------------|-----------------------|--------------------------|
-| Replay      | `30 12 * * 1,4`       | `PC2E_SCHEDULE=replay`   |
-| Web E2E     | `0 13 * * 1-5`        | `PC2E_SCHEDULE=e2e-web`  |
+| Description (the job matches its start)       | Cron (Europe/Berlin) |
+|-----------------------------------------------|----------------------|
+| `Replay property test, 100 games per variant` | `30 12 * * 1,4`      |
+| `Web E2E against the newest green backend`    | `0 13 * * 1-5`       |
+
+No schedule variables: the project keeps GitLab's default that nobody may
+set pipeline variables, so the jobs tell the two schedules apart by
+`$CI_PIPELINE_SCHEDULE_DESCRIPTION`. Keep the descriptions' first words.
 
 ## What persists
 
