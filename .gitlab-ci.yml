@@ -11,8 +11,11 @@
 
 workflow:
   rules:
-    # "Run pipeline" in the UI, or the same through the API.
+    # "Run pipeline" in the UI, or the same through the API; a push to main
+    # does not cancel a run someone started on purpose.
     - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+      auto_cancel:
+        on_new_commit: none
     # `changes` lists what the jobs read, so a push of docs, deploy files or
     # compose files alone runs nothing. docs/game-rules.md because the
     # contract test reads it; the e2e scripts because the front's web E2E
@@ -33,7 +36,7 @@ workflow:
         - docs/game-rules.md
         - ci/**/*
         - .gitlab-ci.yml
-  # A newer push to main supersedes the pipeline in flight.
+  # A newer push to main supersedes the push pipeline in flight.
   auto_cancel:
     on_new_commit: interruptible
 
