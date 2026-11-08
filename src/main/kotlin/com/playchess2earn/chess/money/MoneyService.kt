@@ -163,6 +163,8 @@ class MoneyService(
     ) {
         if (!moneyProperties.enforce || amount.signum() == 0) return
 
+        requireWholeCents(amount)
+
         val balance = getOrCreate(user.id!!)
 
         if (balance.availableAmount < amount) {
@@ -558,6 +560,8 @@ class MoneyService(
         user: User,
         totalChargeUsd: BigDecimal,
     ) {
+        requireWholeCents(totalChargeUsd)
+
         val balance = getOrCreate(user.id!!)
 
         if (balance.availableAmount < totalChargeUsd) {
@@ -655,6 +659,22 @@ class MoneyService(
             .filter { it.type == BalanceTxType.GAME_RESERVE || it.type == BalanceTxType.GAME_RESERVE_RELEASE }
             .groupBy { it.user.id!! }
             .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.subtract(row.amount) } }
+
+    /**
+     * Refuses a hold of a fraction of a cent (EG-692).
+     *
+     * Balances and the ledger keep cents, and Postgres rounds what it is given:
+     * a hold of 5.005 out of 100.00 is stored as 95.00 available and 5.01
+     * pending. Its release hands back either the unrounded amount the caller
+     * kept (a withdrawal row) or the rounded one the ledger kept (an escrow),
+     * and both land on 100.01 — a cent nobody paid, on every cycle. Trailing
+     * zeros are not a fraction: 5.010 is 5.01.
+     */
+    private fun requireWholeCents(amount: BigDecimal) {
+        if (amount.stripTrailingZeros().scale() > CENT_SCALE) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "Amounts are in whole cents")
+        }
+    }
 
     private fun releaseReserve(
         userId: Long,
@@ -789,6 +809,9 @@ class MoneyService(
 
     companion object {
         private const val CURRENCY_USD = "USD"
+
+        /** The scale of `user_balances` and `balance_transactions`: cents. */
+        private const val CENT_SCALE = 2
 
         /**
          * Ledger reference types. Public so a module escrowing against one cannot

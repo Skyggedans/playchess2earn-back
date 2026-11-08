@@ -3,6 +3,7 @@ package com.playchess2earn.chess.lobby.dto
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Digits
 import java.math.BigDecimal
 
 
@@ -20,8 +21,11 @@ data class LobbyCommissionDto(
      * subtracts it — crediting the caller and lowering their own game's bid.
      * Zero is refused too: it moves no money and changes no rank, but still
      * writes the row and broadcasts a position update.
+     *
+     * Whole cents only, for the same reason as the bet (EG-692).
      */
     @param:JsonProperty("commission")
     @field:DecimalMin(value = "0.01", message = "")
+    @field:Digits(integer = 16, fraction = 2)
     val commission: BigDecimal,
 )

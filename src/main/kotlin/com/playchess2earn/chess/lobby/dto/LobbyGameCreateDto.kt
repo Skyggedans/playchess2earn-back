@@ -7,6 +7,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.Size
 import java.math.BigDecimal
@@ -20,9 +21,13 @@ data class LobbyGameCreateDto(
      * A NEGATIVE bet was accepted here and only bit one step later: `acceptGame`
      * hands it to `moneyService.reserve`, which subtracts it and so PAYS the
      * player joining. Same defect the commission floor exists to stop.
+     *
+     * Whole cents only: an escrow of 5.005 is kept as 5.01, and cancelling it
+     * handed back a cent nobody paid (EG-692).
      */
     @param:JsonProperty("bet")
     @field:DecimalMin(value = "0.0", message = "")
+    @field:Digits(integer = 16, fraction = 2)
     val bet: BigDecimal,
 
     @param:JsonProperty("time")

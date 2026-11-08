@@ -6,6 +6,7 @@ import com.playchess2earn.chess.crypto.CryptoWithdrawal
 import com.playchess2earn.chess.crypto.CryptoWithdrawalFeeMode
 import com.playchess2earn.chess.crypto.CryptoWithdrawalStatus
 import com.playchess2earn.chess.shared.kyc.KycStatus
+import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.math.BigDecimal
@@ -19,6 +20,9 @@ data class CryptoWithdrawalRequestDto(
     @field:NotBlank
     @field:Size(max = 64, message = "length")
     val toAddress: String,
+    // Whole cents, as the balance holds them: a fraction of a cent is refused
+    // by the hold anyway, but only after the e-mail code is spent (EG-692).
+    @field:Digits(integer = 16, fraction = 2)
     val amount: BigDecimal,
     /**
      * The six digits from the confirmation e-mail.

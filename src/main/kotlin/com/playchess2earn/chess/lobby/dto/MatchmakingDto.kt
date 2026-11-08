@@ -8,6 +8,7 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.user.dto.UserDto
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Digits
 import jakarta.validation.constraints.Min
 import java.math.BigDecimal
 
@@ -34,8 +35,11 @@ enum class MatchmakingPhase {
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class MatchmakingSearchDto(
+    // Whole cents: refused here rather than by the escrow at the accept, a
+    // pairing later, when the other player is already waiting (EG-692).
     @param:JsonProperty("bet")
     @field:DecimalMin("0.0")
+    @field:Digits(integer = 16, fraction = 2)
     val bet: BigDecimal,
     @param:JsonProperty("time")
     @field:Min(0)
