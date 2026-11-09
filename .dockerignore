@@ -3,3 +3,6 @@
 **/credentials.json
 client_secret_*.json
 .env
+
+# Heap dumps: ~870 MB each, never wanted in the build context.
+*.hprof
