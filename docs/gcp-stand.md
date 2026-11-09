@@ -203,6 +203,27 @@ The normal production path: pre-flight the merged config, tag for rollback,
 build, recreate, wait for both replicas' readiness, play the canary game, verify
 through the public API.
 
+### 7. Push to deploy
+
+After that, a green push deploys itself (EG-706). The `deploy-stand` job of
+both pipelines runs `scripts/deploy.sh --force` here (`--web` from the front)
+on a GitLab runner installed on the stand itself.
+
+1. In GitLab, open the `playchess2earn` group and go to **Build → Runners →
+   New group runner**. Set the tag `stand`, leave "Run untagged jobs" off, and
+   tick **Protected**, so that only `main` and `master` reach it. Copy the
+   `glrt-` token.
+2. On the stand, from the back checkout, run
+   `sudo bash deploy/gcp-stand/runner.sh glrt-…`. It installs
+   `gitlab-runner` (shell executor), adds it to `docker` and `pc2e`, gives it
+   its own copy of the deploy key, and registers it as `pc2e-stand`.
+
+The tests still run on the workstation runner of
+`deploy/gitlab-runner/README.md`. While that machine is off, a push waits for
+it, and nothing deploys. A push that the `workflow: changes` filter skips
+(compose, deploy files, docs) runs no pipeline, so it still needs a manual
+deploy.
+
 ## Day 91
 
 When the trial ends — or the $300 is spent — the billing account closes, the

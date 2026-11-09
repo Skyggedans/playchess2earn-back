@@ -40,7 +40,7 @@ workflow:
   auto_cancel:
     on_new_commit: interruptible
 
-stages: [image, test, e2e]
+stages: [image, test, e2e, deploy]
 
 variables:
   # Built by `ci-image` from ci/Dockerfile, on the runner itself.
@@ -269,3 +269,31 @@ e2e:
     expire_in: 1 week
     paths:
       - build/e2e-app/app.log
+
+# ------------------------------------------------------------------------
+# A green push to main ships itself to the stand (EG-706). Runs on the stand,
+# through the protected `stand` runner of docs/gcp-stand.md: a shell executor
+# that takes jobs from protected branches only. deploy.sh in the shared
+# /opt/pc2e checkout pulls main, dumps the database before a migration,
+# recreates, waits for both replicas and rolls back on a failed canary. Never
+# cancelled half-way by a newer push; two pipelines' deploys queue on the
+# resource group instead, and the second pulls whatever main is by then.
+# --force: the stand runs LiveKit's dev key pair until launch.
+# ------------------------------------------------------------------------
+deploy-stand:
+  stage: deploy
+  needs: [test, e2e]
+  tags: [stand]
+  interruptible: false
+  resource_group: stand
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    # deploy.sh pulls in the stand's own checkout; nothing to clone here.
+    GIT_STRATEGY: none
+  script:
+    # Group-writable, so the next deployer -- a developer or this runner --
+    # can replace what this one wrote.
+    - umask 002
+    - cd /opt/pc2e/playchess2earn-back
+    - scripts/deploy.sh --force
