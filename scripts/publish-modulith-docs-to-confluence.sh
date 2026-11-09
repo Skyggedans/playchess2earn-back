@@ -76,8 +76,8 @@ api_post_json() {
   curl --fail --silent --show-error "${AUTH_ARGS[@]}" \
     -H "Content-Type: application/json" \
     -X POST \
-    --data "$payload" \
-    "$CONFLUENCE_BASE_URL$path"
+    --data-binary @- \
+    "$CONFLUENCE_BASE_URL$path" <<<"$payload"
 }
 
 api_put_json() {
@@ -87,8 +87,8 @@ api_put_json() {
   curl --fail --silent --show-error "${AUTH_ARGS[@]}" \
     -H "Content-Type: application/json" \
     -X PUT \
-    --data "$payload" \
-    "$CONFLUENCE_BASE_URL$path"
+    --data-binary @- \
+    "$CONFLUENCE_BASE_URL$path" <<<"$payload"
 }
 
 if [[ "$SKIP_GENERATION" != "true" ]]; then
@@ -164,8 +164,13 @@ upload_attachment() {
   local filename
   local attachment_response
   local attachment_id
+  local file_part
 
   filename="$(basename "$file")"
+  # Atlassian's edge answers any image/svg+xml part with an empty 400, and curl labels .svg
+  # parts that way by default. Confluence stores the type it infers from the filename, so
+  # SVGs still land as image/svg+xml and render in <ac:image>.
+  file_part="file=@$file;filename=$filename;type=application/octet-stream"
   attachment_response="$(api_get "/rest/api/content/$page_id/child/attachment?filename=$(jq -rn --arg value "$filename" '$value|@uri')")"
   attachment_id="$(jq -r '.results[0].id // empty' <<<"$attachment_response")"
 
@@ -173,14 +178,14 @@ upload_attachment() {
     curl --fail --silent --show-error "${AUTH_ARGS[@]}" \
       -X POST \
       -H "X-Atlassian-Token: no-check" \
-      -F "file=@$file;filename=$filename" \
+      -F "$file_part" \
       -F "minorEdit=true" \
       "$CONFLUENCE_BASE_URL/rest/api/content/$page_id/child/attachment/$attachment_id/data" >/dev/null
   else
     curl --fail --silent --show-error "${AUTH_ARGS[@]}" \
       -X POST \
       -H "X-Atlassian-Token: no-check" \
-      -F "file=@$file;filename=$filename" \
+      -F "$file_part" \
       -F "minorEdit=true" \
       "$CONFLUENCE_BASE_URL/rest/api/content/$page_id/child/attachment" >/dev/null
   fi
@@ -235,7 +240,7 @@ next_version="$((current_version + 1))"
 update_payload="$(jq -n \
   --arg id "$page_id" \
   --arg title "$PAGE_TITLE" \
-  --arg body "$page_body" \
+  --rawfile body <(printf '%s' "$page_body") \
   --argjson version "$next_version" \
   '{
     id: $id,
