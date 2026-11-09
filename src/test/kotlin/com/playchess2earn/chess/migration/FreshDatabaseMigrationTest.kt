@@ -217,6 +217,21 @@ class FreshDatabaseMigrationTest {
     }
 
     @Test
+    fun `the lobby and the live games are found by status through an index`() {
+        // EG-715: the lobby list, the live feed, the stale sweep and the seat
+        // checks all filter on status, and neither table is ever pruned.
+        val indexed =
+            jdbc.queryForList(
+                "SELECT tablename || '.' || indexdef FROM pg_indexes " +
+                    "WHERE schemaname = 'public' AND tablename IN ('games', 'lobby')",
+                String::class.java,
+            )
+
+        assertThat(indexed).anyMatch { it.startsWith("games.") && it.endsWith("USING btree (status)") }
+        assertThat(indexed).anyMatch { it.startsWith("lobby.") && it.endsWith("USING btree (status)") }
+    }
+
+    @Test
     fun `a recording may record when the retention sweep purged it`() {
         // V145 (EG-639). Nullable: a recording still inside its 30 days, and
         // every one from before the sweep, was never purged. timestamptz like
