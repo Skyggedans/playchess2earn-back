@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.onboarding.dto.LichessStartResponse
 import com.playchess2earn.chess.onboarding.dto.LinkedAccountDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.security.isAllowedRedirectOrigin
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
 import org.springframework.data.redis.core.RedisTemplate
@@ -11,7 +12,6 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.util.UriComponentsBuilder
-import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
@@ -154,14 +154,9 @@ class LichessLinkService(
         return saved.toDto()
     }
 
-    private fun isAllowedRedirect(redirectUri: String): Boolean {
-        val parsed = runCatching { URI(redirectUri) }.getOrNull() ?: return false
-
-        return properties.allowedRedirectUris.any { allowed ->
-            val a = runCatching { URI(allowed) }.getOrNull() ?: return@any false
-            parsed.scheme == a.scheme && parsed.host == a.host
-        }
-    }
+    /** Port included, as for the Google callback (EG-697). */
+    private fun isAllowedRedirect(redirectUri: String): Boolean =
+        isAllowedRedirectOrigin(redirectUri, properties.allowedRedirectUris)
 
     private fun randomUrlSafe(bytes: Int): String {
         val buffer = ByteArray(bytes)

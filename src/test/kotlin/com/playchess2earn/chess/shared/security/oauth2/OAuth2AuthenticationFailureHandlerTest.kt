@@ -18,7 +18,7 @@ class OAuth2AuthenticationFailureHandlerTest {
             "desktop" to DeviceAuthProperties.RedirectUri(endpoint = "http://localhost:38321/auth"),
             "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playchess2earn.com/auth.html", isDefault = true),
         ),
-        allowedOrigins = listOf("http://localhost", "https://playchess2earn.com"),
+        allowedOrigins = listOf("http://localhost:8091", "https://playchess2earn.com"),
     )
 
     private val handler = OAuth2AuthenticationFailureHandler(OAuth2RedirectTargetResolver(deviceAuthProps))

@@ -65,3 +65,15 @@ crypto:
 gcp:
   private-bucket:
     local-dir: ${PRIVATE_FILES_LOCAL_DIR:/tmp/pc2e-private}
+
+# Local sign-in redirects (EG-697): a Flutter web run picks its own port, so
+# localhost takes any (`:*`). The base config names no local origin.
+device-auth:
+  allowed-origins:
+    - "http://localhost:*"
+    - "https://localdev.playchess2earn.com"
+
+lichess:
+  allowed-redirect-uris:
+    - "http://localhost:*"
+    - "https://localdev.playchess2earn.com"

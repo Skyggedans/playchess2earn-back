@@ -20,7 +20,7 @@ import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources
 import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.core.env.StandardEnvironment
-import org.springframework.core.io.ClassPathResource
+import org.springframework.core.io.FileSystemResource
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
 import java.net.URI
@@ -107,7 +107,9 @@ class AuthRedirectOriginTest {
         val environment = StandardEnvironment()
 
         YamlPropertySourceLoader()
-            .load("application", ClassPathResource("application.yml"))
+            // By path: src/test/resources has an application.yml of its own,
+            // which the classpath would serve instead.
+            .load("application", FileSystemResource("src/main/resources/application.yml"))
             .forEach(environment.propertySources::addLast)
 
         return Binder(ConfigurationPropertySources.get(environment))

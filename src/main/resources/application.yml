@@ -424,20 +424,21 @@ device-auth:
     web:
       endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
       is-default: true
+  # Origins -- scheme, host AND port -- a sign-in may hand its tokens to as the
+  # client's redirect_uri. No local origin here: the port used to be ignored,
+  # so `http://localhost` let a crafted link deliver a production user's
+  # tokens to any process on their machine (EG-697). Local ones live in
+  # application-dev.yml.
   allowed-origins:
-    - "http://localhost"
-    - "https://localdev.playchess2earn.com"
     - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
-# Origins (scheme+host, port ignored) the onboarding lichess-import OAuth flow may
-# use as its redirect_uri. Empty => every redirect is rejected, so the flow is off
-# until this is set. Mirrors device-auth.allowed-origins; the web client redirects
-# to "<origin>/auth.html".
+# Origins (scheme, host and port, as above) the onboarding lichess-import OAuth
+# flow may use as its redirect_uri. Empty => every redirect is rejected, so the
+# flow is off until this is set. Mirrors device-auth.allowed-origins; the web
+# client redirects to "<origin>/auth.html".
 lichess:
   allowed-redirect-uris:
-    - "http://localhost"
-    - "https://localdev.playchess2earn.com"
     - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
