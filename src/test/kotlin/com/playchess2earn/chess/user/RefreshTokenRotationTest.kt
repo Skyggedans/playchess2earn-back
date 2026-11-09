@@ -27,6 +27,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.crypto.password.PasswordEncoder
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -146,6 +147,24 @@ class RefreshTokenRotationTest {
         assertThat(refresh(first).accessToken).isNotBlank()
         assertThat(refresh(second).accessToken).isNotBlank()
         assertThat(rows.values.single().revoked).isFalse()
+    }
+
+    @Test
+    fun `the refresh token spent last is refused once its grace has run out, and the session with it`() {
+        val noGrace =
+            SessionService(
+                authSessionRepository,
+                mock(TokenDenylistService::class.java),
+                mock(RevokedSockets::class.java),
+                AccountStatusProvider { true },
+                refreshReuseGrace = Duration.ZERO,
+            )
+        val sessionId = rows.keys.single().toString()
+
+        noGrace.rotate(7L, sessionId, 0, MockHttpServletRequest())
+
+        assertThrows(ApiException::class.java) { noGrace.rotate(7L, sessionId, 0, MockHttpServletRequest()) }
+        assertThat(rows.values.single().revoked).isTrue()
     }
 
     // Launders a Mockito matcher (platform null) into a non-null type.

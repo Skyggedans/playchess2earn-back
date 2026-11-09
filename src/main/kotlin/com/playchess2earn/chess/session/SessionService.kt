@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -33,6 +34,8 @@ class SessionService(
     private val tokenDenylistService: TokenDenylistService,
     private val revokedSockets: RevokedSockets,
     private val accountStatus: AccountStatusProvider,
+    /** How long the generation just spent is still taken, for a second tab refreshing the same pair. */
+    private val refreshReuseGrace: Duration = REFRESH_REUSE_GRACE,
 ) {
     /**
      * Persist a new session for the just-authenticated user and return its id, to
@@ -60,11 +63,19 @@ class SessionService(
      * token with no `sid` (issued before sessions existed, or malformed) is
      * upgraded to a fresh session — capturing the request's device metadata so the
      * current device gets a real label — so the user gains a manageable one.
+     *
+     * [generation] is the presented refresh token's (EG-693). The current one is
+     * spent and the session moves to the next. The one spent just before is
+     * taken for [refreshReuseGrace] after that, and answered with the current
+     * generation: two tabs share the stored pair and may both refresh it at
+     * once. Any other generation is a spent token in a second pair of hands,
+     * the thief's or the owner's: the whole session is revoked, and stays
+     * revoked through the 401 that follows.
      */
-    @Transactional
-    fun rotate(userId: Long, sessionId: String?, request: HttpServletRequest): String {
+    @Transactional(noRollbackFor = [ApiException::class])
+    fun rotate(userId: Long, sessionId: String?, generation: Int, request: HttpServletRequest): RotatedSession {
         val id = sessionId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?: return create(userId, request)
+            ?: return RotatedSession(create(userId, request), generation = 0)
 
         requireOpen(userId)
 
@@ -74,10 +85,24 @@ class SessionService(
             throw ApiException(HttpStatus.UNAUTHORIZED, "Session revoked")
         }
 
-        session.lastActiveAt = Instant.now()
+        val now = Instant.now()
+        val justSpent =
+            generation == session.refreshGeneration - 1 &&
+                session.refreshedAt?.let { now.isBefore(it.plus(refreshReuseGrace)) } == true
+
+        if (generation == session.refreshGeneration) {
+            session.refreshGeneration += 1
+            session.refreshedAt = now
+        } else if (!justSpent) {
+            revokeLive(listOf(session))
+
+            throw ApiException(HttpStatus.UNAUTHORIZED, "Refresh token reused")
+        }
+
+        session.lastActiveAt = now
         authSessionRepository.save(session)
 
-        return session.id.toString()
+        return RotatedSession(session.id.toString(), session.refreshGeneration)
     }
 
     /** The user's non-revoked sessions, newest activity first; [currentSid] flags "this device". */
@@ -216,5 +241,13 @@ class SessionService(
 
         private const val MAX_DEVICE_NAME = 255
         private const val MAX_USER_AGENT = 1024
+
+        private val REFRESH_REUSE_GRACE: Duration = Duration.ofSeconds(30)
     }
 }
+
+/** What a refresh left of the session: its `sid`, and the generation the new refresh token carries. */
+data class RotatedSession(
+    val id: String,
+    val generation: Int,
+)

@@ -39,6 +39,9 @@ class JwtProvider(
         const val ACCESS_TOKEN = "access"
 
         const val REFRESH_TOKEN = "refresh"
+
+        /** JWT claim carrying a refresh token's generation within its session (EG-693). */
+        const val REFRESH_GENERATION_CLAIM = "gen"
     }
 
     fun createAccessToken(authentication: Authentication, sessionId: String): String {
@@ -58,7 +61,8 @@ class JwtProvider(
             .compact()
     }
 
-    fun createRefreshToken(sessionId: String): String {
+    /** [generation] is the session's current one; a sign-in's pair starts at zero. */
+    fun createRefreshToken(sessionId: String, generation: Int = 0): String {
         val now = Date()
         val validity = Date(now.time + jwtProps.refreshTokenExpireInHours!! * 60 * 60 * 1000)
 
@@ -67,6 +71,7 @@ class JwtProvider(
             .signWith(key, Jwts.SIG.HS512)
             .claim(SESSION_ID_CLAIM, sessionId)
             .claim(TOKEN_TYPE_CLAIM, REFRESH_TOKEN)
+            .claim(REFRESH_GENERATION_CLAIM, generation)
             .issuedAt(now)
             .expiration(validity)
             .compact()
@@ -89,6 +94,20 @@ class JwtProvider(
         e.claims[SESSION_ID_CLAIM] as? String
     } catch (_: JwtException) {
         null
+    }
+
+    /** The [REFRESH_GENERATION_CLAIM] of a signed refresh token; zero when it carries none. */
+    fun refreshGenerationOf(refreshToken: String): Int = try {
+        (
+            Jwts
+                .parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(refreshToken)
+                .payload[REFRESH_GENERATION_CLAIM] as? Number
+        )?.toInt() ?: 0
+    } catch (_: JwtException) {
+        0
     }
 
     /** A signed, unexpired access token: what the HTTP filter and the WebSocket handshake accept. */

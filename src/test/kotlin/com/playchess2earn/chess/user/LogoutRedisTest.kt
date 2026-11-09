@@ -128,7 +128,7 @@ class LogoutRedisTest : RedisTest() {
         // Without this, the checks below could pass on tokens that never worked.
         assertThat(userOnHttp(accessToken)).isEqualTo(7L)
         assertThat(userOnSocket(accessToken)).isEqualTo(7L)
-        assertThat(sessionService.rotate(7L, SESSION.toString(), MockHttpServletRequest())).isEqualTo(SESSION.toString())
+        assertThat(sessionService.rotate(7L, SESSION.toString(), 0, MockHttpServletRequest()).id).isEqualTo(SESSION.toString())
     }
 
     @Test
@@ -154,7 +154,7 @@ class LogoutRedisTest : RedisTest() {
 
         val refused =
             assertThrows(ApiException::class.java) {
-                sessionService.rotate(7L, jwtProvider.sessionIdOf(refreshToken), MockHttpServletRequest())
+                sessionService.rotate(7L, jwtProvider.sessionIdOf(refreshToken), 0, MockHttpServletRequest())
             }
 
         assertThat(refused.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
@@ -167,7 +167,7 @@ class LogoutRedisTest : RedisTest() {
 
         assertThat(userOnHttp(accessToken)).isNull()
         assertThrows(ApiException::class.java) {
-            sessionService.rotate(7L, SESSION.toString(), MockHttpServletRequest())
+            sessionService.rotate(7L, SESSION.toString(), 0, MockHttpServletRequest())
         }
     }
 

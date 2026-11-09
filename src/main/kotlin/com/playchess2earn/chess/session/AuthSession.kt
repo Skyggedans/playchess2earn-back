@@ -48,4 +48,16 @@ class AuthSession(
 
     @Column(name = "last_active_at", nullable = false)
     var lastActiveAt: Instant = Instant.now(),
+
+    /**
+     * The generation of the one refresh token this session will still take;
+     * each refresh spends it and moves it on (EG-693). Zero for the pair a
+     * sign-in hands out.
+     */
+    @Column(name = "refresh_generation", nullable = false)
+    var refreshGeneration: Int = 0,
+
+    /** When [refreshGeneration] last moved on; null until the first refresh. */
+    @Column(name = "refreshed_at")
+    var refreshedAt: Instant? = null,
 ) : AbstractEntity()

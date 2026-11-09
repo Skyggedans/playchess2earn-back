@@ -140,9 +140,10 @@ class SessionServiceTest {
 
         given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(existing)
 
-        val result = service.rotate(7, id.toString(), request)
+        val result = service.rotate(7, id.toString(), 0, request)
 
-        assertThat(result).isEqualTo(id.toString())
+        assertThat(result.id).isEqualTo(id.toString())
+        assertThat(result.generation).isEqualTo(1)
         assertThat(existing.lastActiveAt).isAfter(Instant.ofEpochMilli(1_000))
         verify(authSessionRepository).save(existing)
     }
@@ -153,7 +154,7 @@ class SessionServiceTest {
 
         given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(session(id, 7, revoked = true))
 
-        val ex = assertThrows(ApiException::class.java) { service.rotate(7, id.toString(), request) }
+        val ex = assertThrows(ApiException::class.java) { service.rotate(7, id.toString(), 0, request) }
 
         assertThat(ex.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
     }
@@ -164,21 +165,21 @@ class SessionServiceTest {
 
         given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(null)
 
-        val ex = assertThrows(ApiException::class.java) { service.rotate(7, id.toString(), request) }
+        val ex = assertThrows(ApiException::class.java) { service.rotate(7, id.toString(), 0, request) }
 
         assertThat(ex.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
     }
 
     @Test
     fun `rotate upgrades a legacy null-sid token to a fresh session`() {
-        val result = service.rotate(7, null, request)
+        val result = service.rotate(7, null, 0, request)
 
         val saved = ArgumentCaptor.forClass(AuthSession::class.java)
 
         verify(authSessionRepository).save(nn(saved.capture()))
         assertThat(saved.value.userId).isEqualTo(7)
         assertThat(saved.value.revoked).isFalse()
-        assertThat(result).isEqualTo(saved.value.id.toString())
+        assertThat(result.id).isEqualTo(saved.value.id.toString())
     }
 
     // ---- a closed account (EG-540) ----
@@ -207,7 +208,7 @@ class SessionServiceTest {
         closed += 7
         given(authSessionRepository.findByIdAndUserId(id, 7)).willReturn(session(id, userId = 7))
 
-        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, id.toString(), request) }
+        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, id.toString(), 0, request) }
 
         assertThat(ex.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
@@ -218,7 +219,7 @@ class SessionServiceTest {
     fun `a closed account's token from before sessions is not upgraded to one`() {
         closed += 7
 
-        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, null, request) }
+        val ex = assertThrows(CodedApiException::class.java) { service.rotate(7, null, 0, request) }
 
         assertThat(ex.code).isEqualTo(ApiErrorCode.ACCOUNT_DISABLED)
         verify(authSessionRepository, never()).save(nn(any(AuthSession::class.java)))

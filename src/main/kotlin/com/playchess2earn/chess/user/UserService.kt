@@ -894,10 +894,13 @@ class UserService(
         // keeping a revoked device dead past its access token's lifetime. A token
         // with no sid (pre-sessions) is upgraded to a fresh session, capturing the
         // request's device metadata so the current device gets a real label.
-        val sessionId = sessionService.rotate(userId, refreshSid, request)
+        // The presented refresh token is spent here, and one spent before
+        // revokes the session (EG-693).
+        val session =
+            sessionService.rotate(userId, refreshSid, jwtProvider.refreshGenerationOf(oldRefreshToken), request)
 
-        val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
-        val refreshToken = jwtProvider.createRefreshToken(sessionId)
+        val accessToken = jwtProvider.createAccessToken(authentication, session.id)
+        val refreshToken = jwtProvider.createRefreshToken(session.id, session.generation)
 
         return TokenDto(accessToken, refreshToken)
     }

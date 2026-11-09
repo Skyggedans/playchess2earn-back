@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
@@ -106,7 +107,7 @@ class WalletAuthServiceTest {
     private fun stubTokens() {
         given(sessionService.create(anyLong(), nn(any(HttpServletRequest::class.java)))).willReturn("session-1")
         given(jwtProvider.createAccessToken(nn(any(Authentication::class.java)), anyString())).willReturn("access")
-        given(jwtProvider.createRefreshToken(anyString())).willReturn("refresh")
+        given(jwtProvider.createRefreshToken(anyString(), anyInt())).willReturn("refresh")
     }
 
     // ---- challenge ----

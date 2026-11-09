@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user
 
 import com.playchess2earn.chess.file.FileService
 import com.playchess2earn.chess.presence.OnlinePresenceService
+import com.playchess2earn.chess.session.RotatedSession
 import com.playchess2earn.chess.session.SessionService
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
@@ -14,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
@@ -71,7 +73,7 @@ class TokenRefreshKindTest {
     @Test
     fun `a refresh token mints a new pair`() {
         given(userRepository.findByEmailIgnoringCase(user.email)).willReturn(user)
-        given(sessionService.rotate(anyLong(), anyString(), nn(any(HttpServletRequest::class.java)))).willReturn(SESSION)
+        given(sessionService.rotate(anyLong(), anyString(), anyInt(), nn(any(HttpServletRequest::class.java)))).willReturn(RotatedSession(SESSION, 1))
 
         val tokens = refresh(TokenDto(accessToken(), jwtProvider.createRefreshToken(SESSION)))
 
@@ -82,12 +84,12 @@ class TokenRefreshKindTest {
     @Test
     fun `an access token in place of the refresh token mints nothing`() {
         given(userRepository.findByEmailIgnoringCase(user.email)).willReturn(user)
-        given(sessionService.rotate(anyLong(), anyString(), nn(any(HttpServletRequest::class.java)))).willReturn(SESSION)
+        given(sessionService.rotate(anyLong(), anyString(), anyInt(), nn(any(HttpServletRequest::class.java)))).willReturn(RotatedSession(SESSION, 1))
 
         val leaked = accessToken()
 
         assertThrows(ApiException::class.java) { refresh(TokenDto(leaked, leaked)) }
-        verify(sessionService, never()).rotate(anyLong(), anyString(), nn(any(HttpServletRequest::class.java)))
+        verify(sessionService, never()).rotate(anyLong(), anyString(), anyInt(), nn(any(HttpServletRequest::class.java)))
     }
 
     // Launders a Mockito matcher (platform null) into a non-null type.
