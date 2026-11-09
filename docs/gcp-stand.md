@@ -173,6 +173,24 @@ bite if missed:
   silently when they are unset, while pc2e does not — the two sides then stop
   trusting each other with no error that says so.
 
+**Keys as files, not variables (EG-698).** The hot-wallet keys and the
+master mnemonic are better kept out of `.env`, where `docker inspect` and
+`/proc/<pid>/environ` show them. Put each one in `secrets/` beside `.env`, in a
+file named like its variable, then delete the variable from `.env`. The app
+container mounts that directory read-only at `/run/secrets` and reads it as a
+config tree:
+
+```bash
+install -d -m 0750 secrets
+install -m 0400 /dev/stdin secrets/ETH_HOT_WALLET_PRIVATE_KEY   # paste, then Ctrl-D
+# likewise TRX_HOT_WALLET_PRIVATE_KEY, CRYPTO_MASTER_MNEMONIC, CRYPTO_MNEMONIC_PASSPHRASE
+chmod 600 .env
+```
+
+While a variable is still set, it wins over the file. Once the keys have
+lived in a plaintext `.env`, rotate them before real money moves. A KMS or
+Secret Manager provider is the next step after files.
+
 Also copy `credentials.json` across (the GCP service account the app mounts at
 `/app/credentials.json`); `.dockerignore` keeps it out of the image on purpose.
 
@@ -223,6 +241,62 @@ The tests still run on the workstation runner of
 it, and nothing deploys. A push that the `workflow: changes` filter skips
 (compose, deploy files, docs) runs no pipeline, so it still needs a manual
 deploy.
+
+## Backups and restore
+
+The database is a bind mount at `<checkout>/data` on the boot disk. It is
+backed up three ways (EG-699), and each one covers a loss the others do not:
+
+- **Nightly logical dump.** `scripts/backup-db.sh` runs at 03:15 UTC from a
+  systemd timer. It writes `/var/backups/pc2e/daily/chess-<time>.dump` and
+  keeps a Sunday copy under `weekly/`. It retains 7 daily and 4 weekly copies,
+  and a dump counts only once `pg_restore` can read it back. Install it once
+  with `sudo deploy/gcp-stand/install-backup.sh`.
+- **Off the VM.** Set `BACKUP_BUCKET=gs://<bucket>` in `/etc/pc2e-backup.env`
+  (mode 0600) and every dump is also copied there. Use a bucket in another
+  region, with a lifecycle rule that deletes objects after 35 days. The VM's
+  service account needs `roles/storage.objectCreator` on it.
+- **Disk snapshots.** A daily snapshot schedule on the boot disk covers
+  everything else on it too: `.env`, `credentials.json`, the checkouts.
+
+  ```bash
+  gcloud compute resource-policies create snapshot-schedule pc2e-daily \
+      --region europe-west4 --daily-schedule --start-time 02:00 \
+      --max-retention-days 14 --on-source-disk-delete keep-auto-snapshots
+  gcloud compute disks add-resource-policies pc2e-stand \
+      --zone europe-west4-a --resource-policies pc2e-daily
+  ```
+
+The age check (`pc2e-backup-check.timer`, hourly) fails once the newest dump
+is more than 26 h old. It shows in `systemctl --failed` and
+`journalctl -u pc2e-backup-check`. It is not routed to Telegram until
+Alertmanager has its chat id.
+
+Point-in-time recovery (WAL archiving with pgBackRest or WAL-G) is not set up.
+Until it is, the most a lost disk can cost is a day of play.
+
+### Restore
+
+`scripts/restore-db.sh` only ever restores into a database that does not
+exist yet, so it cannot overwrite live data. Restore next to the live
+database, check the result, then swap:
+
+```bash
+cd /opt/pc2e/playchess2earn-back
+scripts/restore-db.sh /var/backups/pc2e/daily/chess-<time>.dump chess_restored   # prints row counts
+docker compose stop pc2e                                                      # the app lets go of chess
+docker exec playchess2earn-back-postgres-1 psql -U postgres -d postgres \
+    -c 'alter database chess rename to chess_broken' \
+    -c 'alter database chess_restored rename to chess'
+scripts/deploy.sh --force --skip-build                                        # back up, readiness, canary
+```
+
+From the bucket, first run
+`gcloud storage cp gs://<bucket>/daily/chess-<time>.dump /tmp/`.
+
+Rehearsed on 2026-11-09 against a throwaway Postgres 18: backup, read-back
+check, restore into a new name, the refusal to restore over an existing
+database, pruning, and the stale-backup check.
 
 ## Day 91
 

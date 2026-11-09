@@ -1,0 +1,12 @@
+# Every night at 03:15 UTC, the quietest hour; a missed run (VM stopped)
+# runs at the next boot.
+[Unit]
+Description=playchess2earn nightly database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

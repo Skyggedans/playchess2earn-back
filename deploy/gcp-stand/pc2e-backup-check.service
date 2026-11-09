@@ -1,0 +1,10 @@
+# Fails, and says so in the journal, when the newest backup is older than
+# 26 h (EG-699). `systemctl --failed` and `journalctl -u pc2e-backup-check`
+# show it; routing it to Telegram waits on Alertmanager's chat id.
+[Unit]
+Description=playchess2earn backup age check
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/pc2e-backup.env
+ExecStart=/opt/pc2e/playchess2earn-back/scripts/backup-db.sh --check

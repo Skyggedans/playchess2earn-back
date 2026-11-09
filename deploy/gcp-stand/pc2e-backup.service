@@ -1,0 +1,14 @@
+# The nightly database backup (EG-699); scheduled by pc2e-backup.timer.
+# Install: deploy/gcp-stand/install-backup.sh
+[Unit]
+Description=playchess2earn nightly database backup
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# BACKUP_BUCKET=gs://... and the rest of scripts/backup-db.sh's knobs.
+EnvironmentFile=-/etc/pc2e-backup.env
+ExecStart=/opt/pc2e/playchess2earn-back/scripts/backup-db.sh
+Nice=10
+IOSchedulingClass=idle
