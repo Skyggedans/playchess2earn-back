@@ -53,6 +53,7 @@ class UserServiceMuteTest {
             onlinePresenceService = mock(OnlinePresenceService::class.java),
             userOnlineVisibilityProvider = onlineVisibility,
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
+            userSeatProvider = UserSeatProvider { false },
         )
 
     @Suppress("UNCHECKED_CAST")

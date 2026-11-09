@@ -53,7 +53,7 @@ class UserService(
     private val onlinePresenceService: OnlinePresenceService,
     private val userOnlineVisibilityProvider: UserOnlineVisibilityProvider,
     private val userFriendshipProvider: UserFriendshipProvider,
-    private val userSeatProvider: UserSeatProvider = UserSeatProvider { false },
+    private val userSeatProvider: UserSeatProvider,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -525,10 +525,20 @@ class UserService(
         updateDto: UserUpdateDto,
     ): UserDto {
         val authenticatedUser = getAuthenticatedUser(authentication)
+        val nickname = updateDto.nickname ?: authenticatedUser.nickname
+
+        // A board names its players by the nickname they sat down with, and
+        // every check of who may move, resign, chat or boost compares against
+        // it: renamed at the board, the owner lost the seat and whoever took
+        // the freed name next got it, with the stake still on this account
+        // (EG-696). Exact match on purpose -- a change of case is a change too.
+        if (nickname != authenticatedUser.nickname && userSeatProvider.isSeated(authenticatedUser.id!!)) {
+            throw ApiException(HttpStatus.CONFLICT, "Finish or cancel your games before changing your nickname")
+        }
 
         return authenticatedUser
             .copy(
-                nickname = updateDto.nickname!!,
+                nickname = nickname,
                 country = updateDto.country,
                 bio = updateDto.bio,
                 firstName = updateDto.firstName,

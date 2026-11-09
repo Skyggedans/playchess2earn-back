@@ -59,6 +59,7 @@ class UserAvatarValidationTest {
             onlinePresenceService = mock(OnlinePresenceService::class.java),
             userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
+            userSeatProvider = UserSeatProvider { false },
         )
 
     private val user =

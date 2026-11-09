@@ -52,6 +52,7 @@ class UserServiceTitleTest {
             onlinePresenceService = mock(OnlinePresenceService::class.java),
             userOnlineVisibilityProvider = onlineVisibility,
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
+            userSeatProvider = UserSeatProvider { false },
         )
 
     private fun titleFor(

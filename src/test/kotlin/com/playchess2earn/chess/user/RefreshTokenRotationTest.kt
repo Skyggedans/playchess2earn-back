@@ -84,6 +84,7 @@ class RefreshTokenRotationTest {
             onlinePresenceService = mock(OnlinePresenceService::class.java),
             userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
+            userSeatProvider = UserSeatProvider { false },
         )
 
     private lateinit var signedIn: TokenDto

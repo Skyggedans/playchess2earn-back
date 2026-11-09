@@ -563,6 +563,34 @@ interface GameRepository : JpaRepository<Game, String> {
     ): Boolean
 
     /**
+     * Whether [userId] holds a seat at any board (EG-696): a board of theirs
+     * still waiting for an opponent, one accepted at or after [since] that has
+     * no game yet, or one whose game is in one of [statuses] (passed as status
+     * names). A cancelled board holds nothing, and neither does one whose game
+     * has ended.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            select exists (
+                select 1 from lobby l left join games g on g.id = l.id
+                where l.status <> 'CANCELED'
+                  and (l.creator_id = :userId or l.white_player_id = :userId or l.black_player_id = :userId)
+                  and (
+                      l.status = 'WAIT'
+                      or g.status in (:statuses)
+                      or (g.id is null and l.updated_at >= :since)
+                  )
+            )
+        """,
+    )
+    fun existsOpenSeat(
+        userId: Long,
+        statuses: Collection<String>,
+        since: Date,
+    ): Boolean
+
+    /**
      * Every recorded board outside [excluded] whose round is in one of
      * [statuses]: the boards the capture monitor watches (GR-PRES-17).
      *
