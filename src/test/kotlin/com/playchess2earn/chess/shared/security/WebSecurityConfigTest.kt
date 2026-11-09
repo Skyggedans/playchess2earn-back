@@ -90,6 +90,22 @@ class WebSecurityConfigTest {
         assertThat(statusAs("/admin/sponsors/pending", "USER", role)).isEqualTo(if (open) 404 else 403)
     }
 
+    /** Test money for the stand (EG-709): a player crediting themselves would make every stake meaningless. */
+    @ParameterizedTest(name = "{0} may credit test money: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin credits test money`(
+        role: String,
+        open: Boolean,
+    ) {
+        val status =
+            mvc
+                .perform(request(HttpMethod.POST, "/admin/test-money/credit").signedInAs("USER", role))
+                .andReturn()
+                .response.status
+
+        assertThat(status).isEqualTo(if (open) 404 else 403)
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =
