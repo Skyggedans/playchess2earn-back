@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.email
 
+import com.playchess2earn.chess.shared.config.AsyncConfig
 import com.playchess2earn.chess.shared.exception.ApiException
 import jakarta.mail.MessagingException
 import org.springframework.context.i18n.LocaleContextHolder
@@ -18,7 +19,7 @@ class EmailService(
     private val javaMailSender: JavaMailSender,
     private val htmlTemplateEngine: TemplateEngine
 )  {
-    @Async
+    @Async(AsyncConfig.MAIL_EXECUTOR)
     fun sendHtml(email: EmailDto) {
         val mimeMessage = javaMailSender.createMimeMessage()
         val mimeMessageHelper: MimeMessageHelper

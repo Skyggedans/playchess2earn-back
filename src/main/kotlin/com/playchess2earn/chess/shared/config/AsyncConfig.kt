@@ -162,6 +162,31 @@ class AsyncConfig(
      * the publisher. The call's event publication stays incomplete, for the
      * resubmission job (EG-510).
      */
+    /**
+     * The pool mail is sent on (EG-716). It ran on [asyncExecutor] with every
+     * module listener, and JavaMail waits forever by default: a server that
+     * accepted and stalled pinned one shared thread per mail. Its own two
+     * threads, and the SMTP timeouts in `spring.mail`, keep a slow mail server
+     * to delaying mail. Full, it refuses a mail with a count and a WARN.
+     */
+    @Bean(name = [MAIL_EXECUTOR])
+    fun mailExecutor(
+        @Value("\${mail.executor.queue-capacity:500}") queue: Int,
+    ): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+
+        with(executor) {
+            corePoolSize = 2
+            maxPoolSize = 2
+            queueCapacity = queue
+            setThreadNamePrefix("mail-")
+            setRejectedExecutionHandler(CountedRefusal(MAIL_EXECUTOR, registry))
+            initialize()
+        }
+
+        return executor
+    }
+
     @Bean(name = [LIVEKIT_EXECUTOR])
     fun livekitExecutor(
         @Value("\${livekit.executor.queue-capacity:100}") queue: Int,
