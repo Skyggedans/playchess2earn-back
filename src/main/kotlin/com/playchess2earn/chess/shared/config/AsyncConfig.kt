@@ -229,6 +229,9 @@ class AsyncConfig(
         /** The pool the LiveKit listeners name in `@Async` (EG-524). */
         const val LIVEKIT_EXECUTOR = "livekitExecutor"
 
+        /** Mail only, so a stalled SMTP server can only delay mail (EG-716). */
+        const val MAIL_EXECUTOR = "mailExecutor"
+
         /** The pool the game start names in `@Async` (EG-525). */
         const val GAME_START_EXECUTOR = "gameStartExecutor"
     }
