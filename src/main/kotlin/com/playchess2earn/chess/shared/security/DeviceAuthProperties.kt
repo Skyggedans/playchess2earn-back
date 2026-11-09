@@ -18,5 +18,11 @@ data class DeviceAuthProperties(
     data class RedirectUri(
         val endpoint: String,
         val isDefault: Boolean = false,
+        /**
+         * Hand the tokens over in the query rather than the fragment (EG-694):
+         * only for an endpoint whose listener never sees a fragment, as the
+         * desktop app's loopback server does not.
+         */
+        val tokensInQuery: Boolean = false,
     )
 }

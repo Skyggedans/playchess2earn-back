@@ -28,6 +28,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     private val deviceAuthProps = DeviceAuthProperties(
         redirectUris = mapOf(
             "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playchess2earn.com/auth.html", isDefault = true),
+            "desktop" to DeviceAuthProperties.RedirectUri(endpoint = "http://localhost:38321/auth", tokensInQuery = true),
         ),
         allowedOrigins = listOf("http://localhost:8091", "https://playchess2earn.com"),
     )
@@ -74,7 +75,41 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
         assertThat(response.status).isEqualTo(302)
         assertThat(response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html?accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
+    }
+
+    /**
+     * In the fragment (EG-694): a fragment never reaches a server, so the
+     * tokens stay out of the app host's access log and out of any Referer the
+     * callback page sends.
+     */
+    @Test
+    fun `the tokens travel in the fragment, never in the query`() {
+        val request = callback("web")
+        val response = MockHttpServletResponse()
+
+        given(sessionService.create(7, request)).willReturn("session-1")
+        given(jwtProvider.createAccessToken(authentication, "session-1")).willReturn("access")
+        given(jwtProvider.createRefreshToken("session-1")).willReturn("refresh")
+
+        handler.onAuthenticationSuccess(request, response, authentication)
+
+        assertThat(java.net.URI(response.redirectedUrl!!).rawQuery).isNull()
+    }
+
+    /** The desktop app listens on loopback, and its listener never sees a fragment. */
+    @Test
+    fun `a device whose listener cannot see a fragment still gets the query`() {
+        val request = callback("desktop")
+        val response = MockHttpServletResponse()
+
+        given(sessionService.create(7, request)).willReturn("session-1")
+        given(jwtProvider.createAccessToken(authentication, "session-1")).willReturn("access")
+        given(jwtProvider.createRefreshToken("session-1")).willReturn("refresh")
+
+        handler.onAuthenticationSuccess(request, response, authentication)
+
+        assertThat(response.redirectedUrl).isEqualTo("http://localhost:38321/auth?accessToken=access&refreshToken=refresh")
     }
 
     /**

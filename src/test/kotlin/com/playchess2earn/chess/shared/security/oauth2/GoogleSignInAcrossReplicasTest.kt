@@ -211,7 +211,7 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val finish = callbackOnB(browser, stateOf(start.response.redirectedUrl!!))
 
         assertThat(finish.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html?accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
     }
 
     @Test
@@ -222,7 +222,7 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val finish = callbackOnB(browser, stateOf(start.response.redirectedUrl!!))
 
         assertThat(finish.response.redirectedUrl)
-            .isEqualTo("http://localhost:8091/auth.html?accessToken=access&refreshToken=refresh")
+            .isEqualTo("http://localhost:8091/auth.html#accessToken=access&refreshToken=refresh")
         assertThat(
             exchanges
                 .single()
@@ -263,7 +263,7 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val own = callbackOnB(victim, stateOf(victimsStart.response.redirectedUrl!!))
 
         assertThat(own.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html?accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
     }
 
     @Test
