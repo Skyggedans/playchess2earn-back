@@ -94,7 +94,7 @@ class AuthController(
     ) {
         val named =
             listOfNotNull(logout?.accessToken, logout?.refreshToken)
-                .filter { it.isNotBlank() && jwtProvider.validateToken(it) }
+                .filter { it.isNotBlank() && jwtProvider.isLive(it) }
                 .mapNotNull(jwtProvider::sessionIdOf)
 
         sessionService.end((listOfNotNull(currentSid) + named).toSet())

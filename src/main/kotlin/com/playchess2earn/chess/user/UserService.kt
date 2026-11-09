@@ -871,7 +871,9 @@ class UserService(
         val oldAccessToken = tokenDto.accessToken
         val oldRefreshToken = tokenDto.refreshToken
 
-        if (!jwtProvider.validateToken(oldRefreshToken)) {
+        // A refresh token, not merely a live one: an access token passed this
+        // check too and came back with a seven-day refresh token (EG-693).
+        if (!jwtProvider.validateRefreshToken(oldRefreshToken)) {
             throw ApiException(HttpStatus.BAD_REQUEST, "Invalid refresh token")
         }
 

@@ -143,6 +143,7 @@ class WebSocketHandshakeHandlerTest {
             .builder()
             .signWith(jwtProvider.key, Jwts.SIG.HS512)
             .subject(user.email)
+            .claim(JwtProvider.TOKEN_TYPE_CLAIM, JwtProvider.ACCESS_TOKEN)
             .expiration(Date(System.currentTimeMillis() + 60_000))
             .compact()
 

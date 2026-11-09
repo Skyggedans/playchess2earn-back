@@ -28,6 +28,17 @@ class JwtProvider(
     companion object {
         /** JWT claim carrying the auth-session id, shared by a session's access + refresh tokens. */
         const val SESSION_ID_CLAIM = "sid"
+
+        /**
+         * JWT claim naming the token's kind, [ACCESS_TOKEN] or [REFRESH_TOKEN].
+         * Both kinds are signed with one key, so without it a signed, unexpired
+         * access token passed for a refresh token too (EG-693).
+         */
+        const val TOKEN_TYPE_CLAIM = "typ"
+
+        const val ACCESS_TOKEN = "access"
+
+        const val REFRESH_TOKEN = "refresh"
     }
 
     fun createAccessToken(authentication: Authentication, sessionId: String): String {
@@ -41,6 +52,7 @@ class JwtProvider(
             .subject(user.getName())
             .claim("role", user.authorities)
             .claim(SESSION_ID_CLAIM, sessionId)
+            .claim(TOKEN_TYPE_CLAIM, ACCESS_TOKEN)
             .issuedAt(now)
             .expiration(validity)
             .compact()
@@ -54,6 +66,7 @@ class JwtProvider(
             .builder()
             .signWith(key, Jwts.SIG.HS512)
             .claim(SESSION_ID_CLAIM, sessionId)
+            .claim(TOKEN_TYPE_CLAIM, REFRESH_TOKEN)
             .issuedAt(now)
             .expiration(validity)
             .compact()
@@ -78,19 +91,35 @@ class JwtProvider(
         null
     }
 
-    fun validateToken(accessToken: String): Boolean = try {
-        !Jwts
-            .parser()
-            .verifyWith(key)
-            .build()
-            .parseSignedClaims(accessToken)
-            .payload
-            .expiration
-            .before(Date())
+    /** A signed, unexpired access token: what the HTTP filter and the WebSocket handshake accept. */
+    fun validateToken(accessToken: String): Boolean = typeOfLive(accessToken) == ACCESS_TOKEN
+
+    /** A signed, unexpired refresh token: what `/auth/token` accepts, and nothing else does (EG-693). */
+    fun validateRefreshToken(refreshToken: String): Boolean = typeOfLive(refreshToken) == REFRESH_TOKEN
+
+    /** A signed, unexpired token of either kind: enough to name a session for sign-out. */
+    fun isLive(token: String): Boolean = typeOfLive(token) != null
+
+    /**
+     * The [TOKEN_TYPE_CLAIM] of a signed, unexpired token, or null for any other
+     * token. One minted before the claim existed reads as empty: live, so it
+     * still names its session for sign-out, but refused as either kind, so its
+     * holder signs in again.
+     */
+    private fun typeOfLive(token: String): String? = try {
+        val claims =
+            Jwts
+                .parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(token)
+                .payload
+
+        if (claims.expiration.before(Date())) null else claims[TOKEN_TYPE_CLAIM] as? String ?: ""
     } catch (_: JwtException) {
         // Malformed / expired / bad signature — treat as "not a valid token";
         // the filter then leaves the request anonymous instead of 500-ing the thread.
-        false
+        null
     }
 
     fun getAuthenticationExpiredToken(accessToken: String): Authentication {
