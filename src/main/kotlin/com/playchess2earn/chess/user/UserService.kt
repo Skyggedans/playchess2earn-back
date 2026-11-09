@@ -53,6 +53,7 @@ class UserService(
     private val onlinePresenceService: OnlinePresenceService,
     private val userOnlineVisibilityProvider: UserOnlineVisibilityProvider,
     private val userFriendshipProvider: UserFriendshipProvider,
+    private val userSeatProvider: UserSeatProvider = UserSeatProvider { false },
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
