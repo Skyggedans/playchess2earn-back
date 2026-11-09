@@ -4,6 +4,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.ApiExceptionDto
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.exception.RateLimitedException
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import jakarta.persistence.OptimisticLockException
 import org.slf4j.LoggerFactory
@@ -72,7 +73,10 @@ class ControllerAdvice(
         return ResponseEntity
             .status(exception.statusCode)
             .contentType(MediaType.APPLICATION_JSON)
-            .body(apiExceptionDto)
+            .apply {
+                // A 429 says when to come back (EG-695).
+                if (exception is RateLimitedException) header(HttpHeaders.RETRY_AFTER, exception.retryAfter.seconds.toString())
+            }.body(apiExceptionDto)
     }
 
     /**

@@ -6,6 +6,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.security.jwt.JwtAuthenticationFilter
 import com.playchess2earn.chess.shared.security.jwt.JwtProvider
+import com.playchess2earn.chess.shared.util.ClientIpUtil
 import com.playchess2earn.chess.user.dto.LoginDto
 import com.playchess2earn.chess.user.dto.LogoutDto
 import com.playchess2earn.chess.user.dto.TokenDto
@@ -15,6 +16,7 @@ import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.AuthenticationManager
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.AuthenticationException
 import org.springframework.web.bind.annotation.*
 
 
@@ -25,11 +27,25 @@ class AuthController(
     private val userService: UserService,
     private val jwtProvider: JwtProvider,
     private val sessionService: SessionService,
+    private val authRateLimiter: AuthRateLimiter,
 ) {
     @PostMapping("/login")
     fun login(@RequestBody login: LoginDto, request: HttpServletRequest): TokenDto {
+        // Before the password is looked at: an account that has failed too
+        // often lately is refused whatever is sent this time (EG-695).
+        authRateLimiter.checkLogin(clientIp(request), login.username)
+
         val authentication =
-            authenticationManager.authenticate(UsernamePasswordAuthenticationToken(login.username, login.password))
+            try {
+                authenticationManager.authenticate(UsernamePasswordAuthenticationToken(login.username, login.password))
+            } catch (refused: AuthenticationException) {
+                authRateLimiter.recordLoginFailure(login.username)
+
+                throw refused
+            }
+
+        authRateLimiter.clearLoginFailures(login.username)
+
         val user = userService.getAuthenticatedUser(authentication)
 
         // After authentication on purpose. Answering "confirm your e-mail" to
@@ -57,7 +73,9 @@ class AuthController(
     @PostMapping("/signup")
     fun signup(
         @Valid @RequestBody createDto: UserCreateDto,
+        request: HttpServletRequest,
     ) {
+        authRateLimiter.checkSignup(clientIp(request))
         userService.create(createDto)
     }
 
@@ -99,4 +117,6 @@ class AuthController(
 
         sessionService.end((listOfNotNull(currentSid) + named).toSet())
     }
+
+    private fun clientIp(request: HttpServletRequest): String = ClientIpUtil.resolve(request) ?: "unknown"
 }

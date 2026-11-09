@@ -53,6 +53,7 @@ class AuthControllerLogoutTest {
                     mock(UserService::class.java),
                     jwtProvider,
                     sessionService,
+                    mock(AuthRateLimiter::class.java),
                 ),
             ).build()
 

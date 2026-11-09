@@ -80,7 +80,7 @@ class LogoutRedisTest : RedisTest() {
     private val mvc: MockMvc =
         MockMvcBuilders
             .standaloneSetup(
-                AuthController(mock(AuthenticationManager::class.java), mock(UserService::class.java), jwtProvider, sessionService),
+                AuthController(mock(AuthenticationManager::class.java), mock(UserService::class.java), jwtProvider, sessionService, mock(AuthRateLimiter::class.java)),
             ).addFilters<StandaloneMockMvcBuilder>(filter)
             .build()
 

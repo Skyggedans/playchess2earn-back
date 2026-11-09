@@ -345,11 +345,11 @@ crypto:
     min-amount-usd: ${CRYPTO_WITHDRAWAL_MIN_USD:5.00}
     # How long a manual review usually takes, as the status screen tells the owner.
     review-eta-hours: ${CRYPTO_WITHDRAWAL_REVIEW_ETA_HOURS:2}
-    # OFF: the deploy that lands the endpoint must not simultaneously start
-    # 400-ing every client in the field. Flip it once the confirmation step is
-    # live in the app. Independent of KYC — it applies to everybody.
+    # ON (EG-695): with it off, a guessed password was enough to file a
+    # withdrawal to any address. The app has the confirmation step; only the
+    # E2E stacks turn it off. Independent of KYC — it applies to everybody.
     confirmation:
-      enabled: ${CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED:false}
+      enabled: ${CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED:true}
       ttl: ${CRYPTO_WITHDRAWAL_CONFIRMATION_TTL:PT10M}
       code-length: ${CRYPTO_WITHDRAWAL_CONFIRMATION_CODE_LENGTH:6}
       max-attempts: ${CRYPTO_WITHDRAWAL_CONFIRMATION_MAX_ATTEMPTS:5}
@@ -416,6 +416,13 @@ wallet-auth:
   # never collide with or leak to a real inbox.
   synthetic-email-domain: ${WALLET_AUTH_EMAIL_DOMAIN:wallet.playchess2earn.invalid}
   nonce-rate-limit: ${WALLET_AUTH_NONCE_RATE_LIMIT:30}
+
+auth:
+  # Budgets for sign-in, sign-up and the reset / confirmation mails, counted in
+  # Redis across replicas (EG-695). Off only in the E2E stacks, which sign
+  # dozens of accounts in from one address.
+  rate-limit:
+    enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
 
 device-auth:
   redirect-uris:

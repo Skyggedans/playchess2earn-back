@@ -352,6 +352,7 @@ boot_jar() {
             LIVEKIT_SECRET=e2e \
             GCP_CREDENTIALS_LOCATION="file:$RUN_DIR/gcp.json" \
             STOMP_RELAY_ENABLED=false \
+            AUTH_RATE_LIMIT_ENABLED=false \
             ANALYSIS_ENABLED=false \
             GEO_ENABLED=false \
             GORUSH_URL= \

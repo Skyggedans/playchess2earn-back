@@ -5,6 +5,8 @@ import com.playchess2earn.chess.user.dto.UserChangePasswordDto
 import com.playchess2earn.chess.user.dto.UserDto
 import com.playchess2earn.chess.user.dto.UserUpdateDto
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.util.ClientIpUtil
+import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
@@ -15,7 +17,8 @@ import org.springframework.web.multipart.MultipartFile
 @RestController
 @RequestMapping("/user")
 class UserController(
-    private val userService: UserService
+    private val userService: UserService,
+    private val authRateLimiter: AuthRateLimiter,
 ) {
     // Public, so `authentication` is null for a signed-out visitor. It decides
     // one thing only: whether this profile's presence is visible to the caller.
@@ -52,13 +55,23 @@ class UserController(
         userService.confirm(token)
     }
 
+    // Both mail whatever address they are given: budgeted per mailbox and per
+    // caller, or they are a mail bomb (EG-695).
     @GetMapping("/confirm/resend")
-    fun resendConfirmation(@RequestParam email: String) {
+    fun resendConfirmation(
+        @RequestParam email: String,
+        request: HttpServletRequest,
+    ) {
+        authRateLimiter.checkMail(ClientIpUtil.resolve(request) ?: "unknown", email)
         userService.resendConfirmation(email)
     }
 
     @GetMapping("/password/reset")
-    fun resetPassword(@RequestParam email: String) {
+    fun resetPassword(
+        @RequestParam email: String,
+        request: HttpServletRequest,
+    ) {
+        authRateLimiter.checkMail(ClientIpUtil.resolve(request) ?: "unknown", email)
         userService.resetPassword(email)
     }
 
