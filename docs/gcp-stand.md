@@ -1,0 +1,218 @@
+# The Google Cloud trial stand
+
+A full copy of the production stack on one Compute Engine VM, paid for out of
+Google Cloud's $300 / 90-day free trial. It exists to run the platform
+somewhere public without a hosting bill — a soak stand, a demo host, and a
+rehearsal of the production topology.
+
+It was built as a stand, not as production. **Since the Hetzner host was
+retired on 2026-10-18 it serves the live site:** `playchess2earn.com`,
+`api.playchess2earn.com` and `livekit.playchess2earn.com` all resolve to it, and
+it runs on the restored production data. Treat it as production until a real
+host exists. The trial's billing account still closes on day 91 and takes the
+VM and its disk with it — see [Day 91](#day-91). The DNS and TLS steps below
+record the original `stand.*` bring-up.
+
+## Why one VM, and why nothing managed
+
+The production overlay keeps Postgres, Redis and the Artemis HA pair in Docker,
+and the stand keeps them there too:
+
+- **Artemis has no managed equivalent anywhere.** Amazon MQ runs ActiveMQ
+  Classic 5.x, not Artemis; Google Cloud has no JMS/STOMP broker at all. The
+  replication pair and its ZooKeeper arbiter stay self-hosted whatever the
+  provider — so "move it to managed services" is not on the table for the piece
+  that matters most.
+- **Cloud SQL would cost about a quarter of the credit** (~$50/month for 1 vCPU
+  / 3.75 GB) and buy the stand nothing a container does not already do, while
+  making it a worse rehearsal of production.
+- **Recordings are off.** Egress and MinIO sit behind the `recordings` and
+  `minio` profiles and the platform does not use them yet, so there is no object
+  store to replace and no bucket to provision.
+
+What is left is the prod compose set, unchanged, driven by `scripts/deploy.sh`.
+The stand's whole configuration is a `.env` delta
+(`deploy/gcp-stand/env.gcp.example`), a host nginx config
+(`deploy/gcp-stand/nginx.conf`) and the firewall.
+
+## The machine
+
+**e2-standard-8 — 8 vCPU, 32 GB.** Both the right size and the ceiling:
+
+- The stack needs roughly 15 GB at rest (two pc2e replicas at 3 GB, Postgres,
+  Redis, three Artemis/ZooKeeper JVMs, the analysis engine, LiveKit, Traefik,
+  the two nginx load balancers, Prometheus and Grafana), and `gradle bootJar`
+  with the Kotlin daemon wants several GB more on top. 16 GB does not fit both.
+- **A trial project is capped at 8 vCPU per region and will not be granted an
+  increase** — trial accounts cannot request quota changes. e2-standard-8 spends
+  that cap exactly, so there is no second VM: the engine pool shares this host.
+  Spot VMs count against the same quota, so they are not a way around it.
+
+## Cost, and the one decision that matters
+
+List prices, europe-west4, October 2026 — check the
+[pricing calculator](https://cloud.google.com/products/calculator) before
+committing, and note that spot rates move daily and vary several-fold by region.
+
+| | Compute | Disk 100 GB | Static IP | Egress (budget) | **90 days** |
+|---|---|---|---|---|---|
+| On-demand, 24/7 (2160 h) | ~$583 | $30 | $15 | $50 | **~$678** |
+| On-demand, 10 h × 5 days/week (~650 h) | ~$176 | $30 | $15 | $50 | **~$271** |
+| Spot, 24/7 | ~$216 (seen $86–346) | $30 | $15 | $50 | **~$311** |
+
+**Run it on-demand and stop it when it is idle.** That is the only scenario that
+comfortably fits $300 for the whole 90 days, and it costs nothing in
+reliability. Left up 24/7 on-demand, the credit runs out around day 40.
+
+Spot at 24/7 also roughly fits, but it buys that with preemption — Google takes
+the capacity back whenever it wants — and its price range is wide enough that
+the plan can slip. Use it for a stretch when the stand genuinely has to stay up
+unattended (a weekend load test), not as the default.
+
+Stopping the VM still bills the boot disk and the reserved address, about
+$17/month together. That is the floor.
+
+```bash
+scripts/gcp-stand.sh stop     # end of the day
+scripts/gcp-stand.sh start    # next morning
+```
+
+## Bringing it up
+
+### 1. The VM
+
+```bash
+gcloud auth login
+gcloud config set project <your-trial-project>
+scripts/gcp-stand.sh create            # add --spot only if you accept preemption
+scripts/gcp-stand.sh ip                # the address the DNS records need
+```
+
+`create` reserves a static address, opens two firewall rules scoped to the
+stand's network tag — 80/443 for nginx, 7881/TCP and the UDP media range for
+LiveKit — and boots Ubuntu 24.04 with `deploy/gcp-stand/startup.sh` as its
+startup script. That script installs Docker from Docker's own repository (the
+compose files use the `!reset` and `!override` merge tags, which need Compose
+v2.24+; Ubuntu's package is older and cannot parse `docker-compose.prod.yml`),
+creates the `pc2e_edge` network both compose projects attach to, adds a 4 GB
+swap file as build headroom, and installs nginx and certbot.
+
+The default UDP range is only 20 ports — that is 20 concurrent media sessions.
+Widening it is two matching changes: `LIVEKIT_RTC_PORT_RANGE_END` in the
+stand's `.env` (what LiveKit binds) and the firewall rule (what reaches it).
+`create` runs from your workstation, where the local `.env` is the dev one, so
+pass the range explicitly and let it rebuild the rule:
+
+```bash
+gcloud compute firewall-rules delete pc2e-stand-livekit
+STAND_RTC_END=50199 scripts/gcp-stand.sh create
+```
+
+`create` is safe to re-run — it leaves whatever already exists alone.
+
+### 2. DNS
+
+Point three names at the address:
+
+```
+stand.playchess2earn.com            A   <ip>
+api.stand.playchess2earn.com        A   <ip>
+livekit.stand.playchess2earn.com    A   <ip>
+```
+
+Wait for them to resolve before running certbot — the http-01 challenge needs
+them live.
+
+### 3. The checkouts
+
+The startup script stops short of cloning: that needs a GitLab credential —
+your SSH key or a read-only deploy key on both projects.
+
+```bash
+scripts/gcp-stand.sh ssh
+cloud-init status --wait && docker compose version   # 2.24 or newer
+
+# Side by side — deploy.sh defaults WEB_CHECKOUT to ../playchess2earn
+git clone git@gitlab.com:playchess2earn/playchess2earn-back.git
+git clone git@gitlab.com:playchess2earn/playchess2earn-front.git playchess2earn
+cd playchess2earn-back
+git submodule update --init --recursive              # scalachess-wrapper
+```
+
+### 4. The environment
+
+```bash
+cp .env.example .env
+# then apply every key from deploy/gcp-stand/env.gcp.example on top
+```
+
+Generate every secret fresh — this host is on the public internet. Two that
+bite if missed:
+
+- **`LIVEKIT_NODE_IP` must be the VM's external address.** On GCE that address
+  is 1:1 NAT and never appears on the NIC, so it cannot be discovered; the
+  overlay advertises it explicitly and leaves `use_external_ip: false`. Wrong
+  value and ICE completes while media stalls.
+- **`LIVEKIT_KEY` / `LIVEKIT_SECRET`.** The SFU falls back to the `devkey` pair
+  silently when they are unset, while pc2e does not — the two sides then stop
+  trusting each other with no error that says so.
+
+Also copy `credentials.json` across (the GCP service account the app mounts at
+`/app/credentials.json`); `.dockerignore` keeps it out of the image on purpose.
+
+### 5. TLS
+
+```bash
+sudo cp deploy/gcp-stand/nginx.conf /etc/nginx/sites-available/pc2e-stand
+sudo sed -i 's/stand\.playchess2earn\.com/<your domain>/g' /etc/nginx/sites-available/pc2e-stand
+sudo ln -sf /etc/nginx/sites-available/pc2e-stand /etc/nginx/sites-enabled/pc2e-stand
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d stand.playchess2earn.com \
+                     -d api.stand.playchess2earn.com \
+                     -d livekit.stand.playchess2earn.com
+```
+
+Host nginx owns :80 and :443, so Traefik takes a loopback port —
+`TRAEFIK_HTTP_PORT=127.0.0.1:8081` — and nginx proxies to it, passing the
+original `Host` through. Traefik routes on `Host(${API_DOMAIN})`; a rewritten
+Host matches no router and the whole API answers 404.
+
+### 6. Up
+
+```bash
+scripts/deploy.sh --web
+```
+
+The normal production path: pre-flight the merged config, tag for rollback,
+build, recreate, wait for both replicas' readiness, play the canary game, verify
+through the public API.
+
+## Day 91
+
+When the trial ends — or the $300 is spent — the billing account closes, the
+project's resources stop and are then deleted. **The database is a bind mount at
+`<checkout>/data` on the boot disk and goes with it.**
+
+Before then, either upgrade the billing account to paid (unused credit stays
+usable until it expires 90 days after signup), or take the data out:
+
+```bash
+scripts/gcp-stand.sh ssh
+cd playchess2earn-back
+docker compose exec -T postgres pg_dump -U postgres chess | zstd > /tmp/stand.sql.zst
+# then, locally:
+gcloud compute scp pc2e-stand:/tmp/stand.sql.zst . --zone=europe-west4-a
+```
+
+Do not spend this trial on the account you intend to take into the Google for
+Startups Cloud Program — confirm with them that the trial does not affect
+eligibility before burning it.
+
+## Teardown
+
+```bash
+scripts/gcp-stand.sh destroy
+```
+
+Deletes the VM and its boot disk, both firewall rules and the reserved address.
+It asks for the stand's name first, because the disk holds the database.
