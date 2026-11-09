@@ -428,6 +428,8 @@ device-auth:
   redirect-uris:
     desktop:
       endpoint: http://localhost:38321/auth
+      # Its loopback listener never sees a fragment (EG-694).
+      tokens-in-query: true
     web:
       endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
       is-default: true

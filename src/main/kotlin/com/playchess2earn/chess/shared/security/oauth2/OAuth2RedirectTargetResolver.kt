@@ -41,6 +41,13 @@ class OAuth2RedirectTargetResolver(
         return decoded.takeIf { deviceAuthProps.isAllowedRedirectUri(it) }
     }
 
+    /**
+     * Whether [endpoint] takes the tokens in its query: only a configured
+     * device marked so, whose listener never sees a fragment (EG-694).
+     */
+    fun tokensInQuery(endpoint: String): Boolean =
+        deviceAuthProps.redirectUris.values.any { it.tokensInQuery && it.endpoint == endpoint }
+
     companion object {
         /** What the caller says on the 400 when [resolve] answers null. */
         const val NOT_ALLOWED = "OAuth2 state does not name an allowed redirect target"

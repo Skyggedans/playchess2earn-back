@@ -14,8 +14,8 @@ import org.springframework.web.util.UriComponentsBuilder
 
 
 /**
- * Hands a signed-in user back to the app with a fresh token pair on the
- * query string of the endpoint its `state` names.
+ * Hands a signed-in user back to the app with a fresh token pair in the
+ * fragment of the endpoint its `state` names.
  *
  * Runs inside the security filter chain, so nothing here throws for a bad
  * request: a state that resolves to nowhere safe is answered with a 400 on
@@ -75,11 +75,22 @@ class OAuth2AuthenticationSuccessHandler(
         val accessToken = jwtProvider.createAccessToken(authentication, sessionId)
         val refreshToken = jwtProvider.createRefreshToken(sessionId)
 
-        val targetUrl = UriComponentsBuilder.fromUriString(endpoint)
-            .queryParam("accessToken", accessToken)
-            .queryParam("refreshToken", refreshToken)
-            .build()
-            .toUriString()
+        // In the fragment (EG-694): it never reaches a server, so the tokens
+        // stay out of the app host's access log and out of any Referer the
+        // callback page sends. The query only for a device whose listener
+        // cannot see a fragment.
+        val tokens = "accessToken=$accessToken&refreshToken=$refreshToken"
+        val targetUrl =
+            if (redirectTargetResolver.tokensInQuery(endpoint)) {
+                UriComponentsBuilder
+                    .fromUriString(endpoint)
+                    .queryParam("accessToken", accessToken)
+                    .queryParam("refreshToken", refreshToken)
+                    .build()
+                    .toUriString()
+            } else {
+                UriComponentsBuilder.fromUriString(endpoint).fragment(tokens).build().toUriString()
+            }
 
         clearAuthenticationAttributes(request)
         redirectStrategy.sendRedirect(request, response, targetUrl)
