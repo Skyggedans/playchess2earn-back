@@ -205,6 +205,10 @@ services:
       #
       # Setup procedure: Confluence, "Crypto & Wallet — Production Setup".
       - MONEY_ENFORCE
+      # Test money from /admin/test-money on the stand (EG-709); off before launch.
+      - MONEY_TEST_CREDITS_ENABLED
+      # Sign-in and account-mail budgets (EG-695); on unless switched off.
+      - AUTH_RATE_LIMIT_ENABLED
       - MONEY_CANCEL_PENALTY
       - MONEY_SETTLEMENT_RAKE
       - PUZZLE_PAID_MODES

@@ -89,7 +89,7 @@ class AdminTestMoneyControllerTest {
     }
 
     private fun credit(body: String) =
-        mvc.perform(post("/admin/test-money/credit").contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/admin/test-money/credit").contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON).content(body))
 
     // Launders a Mockito matcher (platform null) into a non-null type.
     @Suppress("UNCHECKED_CAST")

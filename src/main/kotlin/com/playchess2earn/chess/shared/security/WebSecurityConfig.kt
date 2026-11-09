@@ -313,6 +313,12 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/sponsors/{slug}/reject"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Test money for the stand (EG-709); the route exists only behind
+                // money.test-credits-enabled.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/test-money/credit"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 // The admin page's queue of brands waiting for a person (EG-608).
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/sponsors/pending"),

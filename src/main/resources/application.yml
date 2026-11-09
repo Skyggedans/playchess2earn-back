@@ -163,6 +163,9 @@ money:
   # would reject every paid game (nobody has a funded balance yet). Flip it
   # only when nothing is escrowed — see docs/money-enforcement.md.
   enforce: ${MONEY_ENFORCE:false}
+  # Lets an admin credit test money from /admin/test-money (EG-709). On for the
+  # stand while deposits are not live; OFF before launch.
+  test-credits-enabled: ${MONEY_TEST_CREDITS_ENABLED:false}
   cancel-penalty: ${MONEY_CANCEL_PENALTY:1.00}
   settlement-rake: ${MONEY_SETTLEMENT_RAKE:0.05}
 
