@@ -99,6 +99,14 @@ class WebSocketHandshakeHandlerTest {
         assertThat(userIdOf(SecurityContextHolder.getContext().authentication)).isNull()
     }
 
+    /** As on HTTP: a refresh token is for `/auth/token` alone (EG-693). */
+    @Test
+    fun `a refresh token opens a guest socket`() {
+        given(tokenDenylistService.isRevoked(SESSION)).willReturn(false)
+
+        assertThat(handler.userFor(jwtProvider.createRefreshToken(SESSION))).isSameAs(guest)
+    }
+
     @Test
     fun `a token from before sessions still opens a socket as its user, as on HTTP`() {
         assertThat(userIdOf(handler.userFor(sessionlessToken()))).isEqualTo(7L)

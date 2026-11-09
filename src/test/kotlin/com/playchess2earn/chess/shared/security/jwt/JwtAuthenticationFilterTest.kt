@@ -64,6 +64,18 @@ class JwtAuthenticationFilterTest {
         assertThat(seen.sessionId).isNull()
     }
 
+    /** A refresh token proves nothing about who is calling; only `/auth/token` takes one (EG-693). */
+    @Test
+    fun `a refresh token as the Bearer leaves the request anonymous, and the chain still runs`() {
+        given(userRepository.findByEmailIgnoringCase(user.email)).willReturn(user)
+
+        val seen = through(jwtProvider.createRefreshToken(SESSION))
+
+        assertThat(seen.reached).isTrue()
+        assertThat(seen.userId).isNull()
+        assertThat(seen.sessionId).isNull()
+    }
+
     private fun accessToken(): String {
         val principal = UserPrincipal(user)
 
