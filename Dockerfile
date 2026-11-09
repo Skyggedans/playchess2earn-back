@@ -29,7 +29,11 @@ RUN unzip gradle-${GRADLE_VERSION}-bin.zip && \
 ENV PATH="${PATH}:/opt/gradle/gradle-${GRADLE_VERSION}/bin"
 
 # Copying sources
-COPY ./.git /app/.git
+# Only the submodule's git dir: scalachess-wrapper/.git is a gitfile pointing
+# here, and its sbt-git plugin wants a repository. The checkout's own
+# .git/config carries the remote's credentials, which have no place in a build
+# layer (EG-700).
+COPY ./.git/modules/scalachess-wrapper /app/.git/modules/scalachess-wrapper
 COPY ./build.gradle.kts /app/build.gradle.kts
 # Carries kotlin.daemon.jvmargs. Without it the builder's Kotlin daemon
 # takes its default heap and the compile dies with "Not enough memory" —
