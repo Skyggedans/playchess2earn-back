@@ -1,6 +1,8 @@
 package com.playchess2earn.chess.shared.security.jwt
 
 import com.playchess2earn.chess.shared.security.JwtProperties
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataAccessException
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
 import java.time.Duration
@@ -27,6 +29,8 @@ class TokenDenylistService(
     private val redisTemplate: RedisTemplate<String, Any>,
     private val jwtProps: JwtProperties,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     fun revoke(sessionId: String) {
         redisTemplate
             .opsForValue()
@@ -39,7 +43,21 @@ class TokenDenylistService(
      * rule for the HTTP filter and the WebSocket handshake alike, so the two
      * cannot drift apart.
      */
-    fun isRevoked(sessionId: String?): Boolean = sessionId != null && redisTemplate.hasKey(key(sessionId))
+    fun isRevoked(sessionId: String?): Boolean {
+        if (sessionId == null) return false
+
+        // Fails open (EG-714): asked on every signed-in request, so a Redis
+        // that cannot answer would otherwise take the whole API down. The
+        // session row's revoked flag still stops the device at its next
+        // refresh, so an outage costs one access token's lifetime at most.
+        return try {
+            redisTemplate.hasKey(key(sessionId))
+        } catch (e: DataAccessException) {
+            log.warn("Token denylist unavailable; letting session {} through", sessionId, e)
+
+            false
+        }
+    }
 
     /**
      * Which of [sessionIds] are revoked, by the same rule as [isRevoked]: the
