@@ -126,18 +126,34 @@ them live.
 ### 3. The checkouts
 
 The startup script stops short of cloning: that needs a GitLab credential —
-your SSH key or a read-only deploy key on both projects.
+a read-only deploy key enabled on back, front and `scalachess-wrapper`, kept
+in each deployer's `~/.ssh/gitlab_deploy` with a `Host gitlab.com` entry in
+`~/.ssh/config`.
+
+The checkouts live in `/opt/pc2e`, owned by the `pc2e` group, so every
+developer deploys as themselves (EG-700). Not in a personal home: the database
+is a bind mount inside the checkout, and a second deployer could not reach it.
 
 ```bash
 scripts/gcp-stand.sh ssh
 cloud-init status --wait && docker compose version   # 2.24 or newer
 
+sudo groupadd -f pc2e && sudo usermod -aG pc2e "$USER"   # each deployer; log in again
+sudo install -d -o root -g pc2e -m 2775 /opt/pc2e /var/backups/pc2e
+cd /opt/pc2e
+
 # Side by side — deploy.sh defaults WEB_CHECKOUT to ../playchess2earn
-git clone git@gitlab.com:playchess2earn/playchess2earn-back.git
-git clone git@gitlab.com:playchess2earn/playchess2earn-front.git playchess2earn
+git clone --config core.sharedRepository=group git@gitlab.com:playchess2earn/playchess2earn-back.git
+git clone --config core.sharedRepository=group git@gitlab.com:playchess2earn/playchess2earn-front.git playchess2earn
 cd playchess2earn-back
 git submodule update --init --recursive              # scalachess-wrapper
+for d in /opt/pc2e/playchess2earn-back /opt/pc2e/playchess2earn-back/scalachess-wrapper /opt/pc2e/playchess2earn; do
+    sudo git config --system --add safe.directory "$d"
+done
 ```
+
+On the current stand the front checkout is `playchess2earn-front`, and the
+back's `.env` points `WEB_CHECKOUT` at it.
 
 ### 4. The environment
 
