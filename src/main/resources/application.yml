@@ -1,6 +1,13 @@
 spring:
   config:
-    import: optional:file:./.env[.properties]
+    import:
+      - optional:file:./.env[.properties]
+      # Secrets as files (EG-698): a file named like a variable -- say
+      # /run/secrets/ETH_HOT_WALLET_PRIVATE_KEY, mode 0400 -- fills that
+      # variable's ${...} placeholder below, so a key need not sit in the
+      # environment, where docker inspect and /proc show it. A variable still
+      # set wins over the file.
+      - optional:configtree:/run/secrets/
   servlet:
     multipart:
       # An identity document does not fit in Boot's 1 MB default. This also

@@ -110,6 +110,8 @@ services:
     # Mount a credentials file only when GCP features need it.
     volumes:
       - ./credentials.json:/app/credentials.json:ro
+      # Secrets as files, one per variable name (EG-698; docs/gcp-stand.md).
+      - ./secrets:/run/secrets:ro
       # Read-only: the sidecar owns this file, the app only reads it.
       - geoip:/app/geoip:ro
     environment:

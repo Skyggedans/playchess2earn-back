@@ -85,3 +85,7 @@ claude-session_*.txt
 CLAUDE.local.md
 /.remember/
 /.superpowers/
+
+# Secrets as files for the app container (EG-698), and crash dumps of .env.
+/secrets/
+_env*

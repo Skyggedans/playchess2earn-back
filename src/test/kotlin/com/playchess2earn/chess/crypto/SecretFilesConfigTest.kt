@@ -27,7 +27,7 @@ class SecretFilesConfigTest {
             File("src/main/resources/application.yml")
                 .readLines()
                 .dropWhile { !it.trimStart().startsWith("import:") }
-                .take(3)
+                .takeWhile { it.startsWith("    ") || it.trimStart().startsWith("import:") }
                 .joinToString("\n")
 
         assertThat(imports).contains("optional:configtree:/run/secrets/")
