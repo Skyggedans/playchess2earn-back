@@ -343,4 +343,9 @@ fi
 
 $DRY_RUN || verify_release
 
+# After the release is verified, never before: the cleanup removes old
+# rollback tags, and a deploy that failed must still find the one it needs.
+log "Clean up what deploys leave behind (build cache, old rollback tags)"
+run "$CHECKOUT/scripts/docker-cleanup.sh" "$IMAGE_APP" "$IMAGE_ENGINE"
+
 log "Deployed $NEW_SHA (was $OLD_SHA). Rollback: $0 --rollback $OLD_SHA"
