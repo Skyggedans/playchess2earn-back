@@ -721,7 +721,7 @@ class TournamentQueryService(
         val tournament = require(tournamentId)
         val playerCount = tournamentPlayerRepository.countByTournamentId(tournamentId)
         val pool = TournamentPrizes.poolFor(tournament, playerCount)
-        val places = TournamentPrizes.placesFor(tournament, pool)
+        val places = TournamentPrizes.placesFor(tournament, pool, playerCount)
         val pageable = PageRequest.of(page, size)
         val trimmed = query?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -840,7 +840,7 @@ class TournamentQueryService(
         me: TournamentPlayer,
         playerCount: Long,
     ): PrizeStanding {
-        val places = TournamentPrizes.placesFor(tournament, TournamentPrizes.poolFor(tournament, playerCount)).size
+        val places = TournamentPrizes.placesFor(tournament, TournamentPrizes.poolFor(tournament, playerCount), playerCount).size
 
         if (places == 0) return PrizeStanding(null, null)
 

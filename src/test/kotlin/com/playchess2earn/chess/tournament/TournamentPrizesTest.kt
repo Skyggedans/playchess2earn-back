@@ -19,7 +19,7 @@ class TournamentPrizesTest {
         val free = tournament()
 
         assertThat(TournamentPrizes.poolFor(free, entries = 254)).isEqualByComparingTo("0")
-        assertThat(TournamentPrizes.placesFor(free, BigDecimal.ZERO)).isEmpty()
+        assertThat(TournamentPrizes.placesFor(free, BigDecimal.ZERO, entries = 10)).isEmpty()
     }
 
     @Test
@@ -33,7 +33,7 @@ class TournamentPrizesTest {
         val pool = TournamentPrizes.poolFor(funded, entries = 3)
 
         assertThat(pool).isEqualByComparingTo("850")
-        assertThat(TournamentPrizes.placesFor(funded, pool).map { it.amount })
+        assertThat(TournamentPrizes.placesFor(funded, pool, entries = 10).map { it.amount })
             .containsExactly(BigDecimal("500.00"), BigDecimal("250.00"), BigDecimal("100.00"))
     }
 
@@ -89,7 +89,7 @@ class TournamentPrizesTest {
             )
         val pool = TournamentPrizes.poolFor(paid, entries = 10)
 
-        assertThat(TournamentPrizes.placesFor(paid, pool).map { it.amount })
+        assertThat(TournamentPrizes.placesFor(paid, pool, entries = 10).map { it.amount })
             .containsExactly(BigDecimal("50.00"), BigDecimal("30.00"), BigDecimal("20.00"))
     }
 
@@ -127,7 +127,7 @@ class TournamentPrizesTest {
         // 10 x 10 = 100 gross, less 12% = 88, plus the sponsor's untaxed 500.
         assertThat(pool).isEqualByComparingTo("588.00")
 
-        val places = TournamentPrizes.placesFor(sponsored, pool)
+        val places = TournamentPrizes.placesFor(sponsored, pool, entries = 10)
 
         assertThat(places.map { it.amount })
             .containsExactly(BigDecimal("294.00"), BigDecimal("176.40"), BigDecimal("117.60"))
@@ -149,7 +149,7 @@ class TournamentPrizesTest {
         val pool = TournamentPrizes.poolFor(funded, entries = 20)
 
         assertThat(pool).isEqualByComparingTo("1500")
-        assertThat(TournamentPrizes.placesFor(funded, pool).map { it.amount })
+        assertThat(TournamentPrizes.placesFor(funded, pool, entries = 10).map { it.amount })
             .containsExactly(BigDecimal("750.00"), BigDecimal("450.00"), BigDecimal("300.00"))
     }
 
@@ -162,7 +162,7 @@ class TournamentPrizesTest {
                 prizeFundSplit = "500,250,0",
             )
 
-        assertThat(TournamentPrizes.placesFor(funded, BigDecimal("750")).map { it.place })
+        assertThat(TournamentPrizes.placesFor(funded, BigDecimal("750"), entries = 10).map { it.place })
             .containsExactly(1, 2)
     }
 
@@ -172,7 +172,7 @@ class TournamentPrizesTest {
         val pool = TournamentPrizes.poolFor(paid, entries = 0)
 
         assertThat(pool).isEqualByComparingTo("0")
-        assertThat(TournamentPrizes.placesFor(paid, pool)).isEmpty()
+        assertThat(TournamentPrizes.placesFor(paid, pool, entries = 10)).isEmpty()
     }
 
     @Test

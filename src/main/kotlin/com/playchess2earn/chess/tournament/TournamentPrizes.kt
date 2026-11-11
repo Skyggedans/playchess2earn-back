@@ -79,10 +79,18 @@ object TournamentPrizes {
      * [pool] must already include the sponsor contribution — this splits the
      * entries part and layers the sponsor's per-place boost on top, so the two
      * are never mixed into one rounding.
+     *
+     * [entries] is how many players there are to pay. A paid-entry pool is
+     * split among the places that exist, in the ladder's own proportions: two
+     * players on 50 / 30 / 20 are paid 62.5 / 37.5. Splitting it three ways
+     * regardless left the third share with the house, which kept 29.6% of an
+     * event advertised at 12% (EG-728). A funded ladder and a sponsor's boost
+     * are fixed amounts somebody else put up, and are not re-divided.
      */
     fun placesFor(
         tournament: Tournament,
         pool: BigDecimal,
+        entries: Long,
     ): List<TournamentPrizePlace> {
         val boosts = tournament.sponsorAmounts
 
@@ -97,7 +105,10 @@ object TournamentPrizes {
                 }
 
                 TournamentPrizeModel.PAID_ENTRY -> {
-                    splitByBps(pool.subtract(tournament.sponsorAmount), tournament.splitBps)
+                    splitByBps(
+                        pool.subtract(tournament.sponsorAmount),
+                        tournament.splitBps.take(entries.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()),
+                    )
                 }
             }
 
@@ -120,6 +131,9 @@ object TournamentPrizes {
      * Divides [pool] by [splitBps], best place first, rounding each share down
      * and handing the leftover cents to first place. Rounding down first is what
      * guarantees the shares never sum to more than the pool.
+     *
+     * The shares are weights, taken against their own sum: a ladder cut short
+     * to the places that exist still pays out the whole pool.
      */
     fun splitByBps(
         pool: BigDecimal,
@@ -127,9 +141,13 @@ object TournamentPrizes {
     ): List<BigDecimal> {
         if (pool <= BigDecimal.ZERO || splitBps.isEmpty()) return emptyList()
 
+        val weight = BigDecimal(splitBps.sum())
+
+        if (weight <= BigDecimal.ZERO) return emptyList()
+
         val shares =
             splitBps.map { bps ->
-                pool.multiply(BigDecimal(bps)).divide(BPS, 2, RoundingMode.DOWN)
+                pool.multiply(BigDecimal(bps)).divide(weight, 2, RoundingMode.DOWN)
             }
         val remainder = pool.subtract(shares.fold(BigDecimal.ZERO, BigDecimal::add))
 

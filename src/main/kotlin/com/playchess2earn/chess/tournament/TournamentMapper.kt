@@ -54,7 +54,7 @@ class TournamentMapper {
             prizeModel = tournament.prizeModel,
             entryFee = tournament.entryFee,
             prizePool = pool,
-            prizes = TournamentPrizes.placesFor(tournament, pool).map { it.amount },
+            prizes = TournamentPrizes.placesFor(tournament, pool, playerCount).map { it.amount },
             ratingMin = tournament.ratingMin,
             ratingMax = tournament.ratingMax,
             minReputation = tournament.minReputation,
@@ -128,7 +128,7 @@ class TournamentMapper {
             minReputation = tournament.minReputation,
             ratingMin = tournament.ratingMin,
             ratingMax = tournament.ratingMax,
-            prize = toPrizeDto(tournament, pool, winnersByPlace),
+            prize = toPrizeDto(tournament, pool, playerCount, winnersByPlace),
             sponsorName = tournament.sponsorName,
             sponsorLogoUrl = tournament.sponsorLogoUrl,
             sponsorAccent = tournament.sponsorAccent,
@@ -144,6 +144,7 @@ class TournamentMapper {
     fun toPrizeDto(
         tournament: Tournament,
         pool: BigDecimal,
+        playerCount: Long,
         winnersByPlace: Map<Int, TournamentWinner>,
     ): TournamentPrizeDto {
         val paidOut = tournament.settledAt != null
@@ -154,7 +155,7 @@ class TournamentMapper {
             entryFee = tournament.entryFee,
             rakeBps = tournament.rakeBps,
             places =
-                TournamentPrizes.placesFor(tournament, pool).map { place ->
+                TournamentPrizes.placesFor(tournament, pool, playerCount).map { place ->
                     TournamentPrizePlaceDto(
                         place = place.place,
                         amount = place.amount,

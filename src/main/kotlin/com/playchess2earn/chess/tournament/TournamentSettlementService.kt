@@ -74,7 +74,7 @@ class TournamentSettlementService(
         ranked: List<TournamentPlayer>,
     ): List<TournamentPayout> {
         val pool = TournamentPrizes.poolFor(tournament, ranked.size.toLong())
-        val places = TournamentPrizes.placesFor(tournament, pool)
+        val places = TournamentPrizes.placesFor(tournament, pool, ranked.size.toLong())
 
         return places
             .zip(ranked)
@@ -105,7 +105,7 @@ class TournamentSettlementService(
         val pool = TournamentPrizes.poolFor(tournament, ranked.size.toLong())
 
         return TournamentPrizes
-            .placesFor(tournament, pool)
+            .placesFor(tournament, pool, ranked.size.toLong())
             .zip(ranked)
             .filter { (place, _) -> place.amount > BigDecimal.ZERO }
             .fold(BigDecimal.ZERO) { sum, (place, _) -> sum.add(place.sponsorBoost) }
