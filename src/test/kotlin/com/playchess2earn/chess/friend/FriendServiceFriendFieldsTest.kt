@@ -40,6 +40,7 @@ class FriendServiceFriendFieldsTest {
             onlinePresenceService = onlinePresenceService,
             userSettingsRepository = userSettingsRepository,
             eventPublisher = mock(ApplicationEventPublisher::class.java),
+            userBlockRepository = mock(UserBlockRepository::class.java),
         )
 
     private val owner = user(1L, "owner", title = null)

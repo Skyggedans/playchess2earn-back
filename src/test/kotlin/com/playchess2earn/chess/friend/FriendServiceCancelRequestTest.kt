@@ -32,6 +32,7 @@ class FriendServiceCancelRequestTest {
 
     private val friendRepository = mock(FriendRepository::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+    private val blocks = mock(UserBlockRepository::class.java)
 
     private val service = FriendService(
         friendRepository = friendRepository,
@@ -40,6 +41,7 @@ class FriendServiceCancelRequestTest {
         onlinePresenceService = mock(OnlinePresenceService::class.java),
         userSettingsRepository = mock(UserSettingsRepository::class.java),
         eventPublisher = eventPublisher,
+        userBlockRepository = blocks,
     )
 
     private val viewer = user(1L, "viewer")
