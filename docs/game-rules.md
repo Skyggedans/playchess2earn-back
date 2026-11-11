@@ -73,6 +73,7 @@ frozen client, not a rule of the game).
 | GR-ROUND-09 | An arena board is not rematched: the arena pairs the players again, and a pairing is counted once. | GameServiceRematchTest#an arena board is not replayed | — |
 | GR-ROUND-10 | On an arena board a player who does not make their first move in time, or is gone before both sides have moved, loses the pairing — unrated, with no cancel penalty. | GameServiceFirstMoveTest#on an arena board the player who did not move loses the pairing | — |
 | GR-ROUND-11 | Colours alternate: round 1 is played as the lobby seated it and every rematch swaps the seats — the new white moves first, on the first-move deadline and the clock, and each player's score goes with them. | GameServiceSeatSwapTest#a rematch swaps the seats, and the player who sat black moves first | seat_swap_test.dart · `when a rematch swaps the seats, the player who was black plays white` |
+| GR-ROUND-12 | An arena player who loses a pairing for want of a first move (GR-ROUND-10) is taken out of the pairing pool until they say they are back; the points they have stay on the board. | TournamentNoShowPauseTest#a player who made no first move is paused, and keeps the points they had | arena_no_show_test.dart · `a player paused for not showing up is told so and can say they are back` |
 
 ## Score and money
 

@@ -1932,10 +1932,20 @@ class GameService(
                 null -> null
             }
 
+        // The side that never made its first move: the one the win went
+        // against. Any other ending names nobody.
+        val absentUserId =
+            when (game.winnerSide.takeIf { game.conclusionReason == GameConclusionReason.NO_FIRST_MOVE }) {
+                GameSide.WHITE -> game.lobby.blackPlayer?.id
+                GameSide.BLACK -> game.lobby.whitePlayer?.id
+                null -> null
+            }
+
         tournamentPort.recordGameFinished(
             gameId = game.id,
             winnerUserId = winnerUserId,
             isVoid = game.status !in GameStatus.FINISHED,
+            absentUserId = absentUserId,
         )
     }
 

@@ -24,9 +24,10 @@ class TournamentGameAdapter(
         gameId: String,
         winnerUserId: Long?,
         isVoid: Boolean,
+        absentUserId: Long?,
     ) {
         try {
-            resultService.record(gameId, winnerUserId, isVoid)
+            resultService.record(gameId, winnerUserId, isVoid, absentUserId)
         } catch (e: Exception) {
             log.warn("Failed to score tournament game {}: {}", gameId, e.message)
         }

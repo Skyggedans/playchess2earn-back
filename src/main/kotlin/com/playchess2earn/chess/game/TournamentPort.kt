@@ -20,10 +20,15 @@ interface TournamentPort {
      * [winnerUserId] null with [isVoid] false is a draw. [isVoid] is a game that
      * produced no result the arena can score — aborted, or abandoned before
      * either side could be credited.
+     *
+     * [absentUserId] is the player who lost the pairing for want of a first
+     * move (GR-ROUND-10), null for every other ending. The arena takes them
+     * out of its pairing pool until they say they are back (GR-ROUND-12).
      */
     fun recordGameFinished(
         gameId: String,
         winnerUserId: Long?,
         isVoid: Boolean,
+        absentUserId: Long? = null,
     )
 }

@@ -42,6 +42,7 @@ class TournamentResultService(
         gameId: String,
         winnerUserId: Long?,
         isVoid: Boolean,
+        absentUserId: Long? = null,
     ) {
         val pairing = pairingRepository.findByGameId(gameId) ?: return
 
@@ -87,6 +88,15 @@ class TournamentResultService(
 
         val whiteAward = whiteApplied.award
         val blackAward = blackApplied.award
+
+        // A player who did not come to the board is taken out of the pool
+        // (GR-ROUND-12). Left in it they were paired again within the second
+        // and forfeited again, for as long as the arena ran: 17 of 18 games of
+        // a ten-minute arena of two (EG-727). Their points stay; `resume` puts
+        // them back.
+        listOf(whiteApplied.player, blackApplied.player)
+            .filter { it.user.id == absentUserId && it.status == TournamentPlayerStatus.REGISTERED }
+            .forEach { playerRepository.save(it.copy(status = TournamentPlayerStatus.PAUSED)) }
 
         pairingRepository.save(
             pairing.copy(
