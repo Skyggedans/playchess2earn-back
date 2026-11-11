@@ -2478,6 +2478,16 @@ class GameService(
             )
         }
 
+        // A staked board takes no gift (GR-INTER-22): the clock is part of
+        // what the two players put their money on.
+        if (game.lobby.bet > BigDecimal.ZERO) {
+            throw GameException(
+                StompErrorCode.UNABLE_TO_ADD_TIME,
+                "A staked game takes no gift of time",
+                game.id,
+            )
+        }
+
         val giver = getSideByNickname(game, user)
 
         if (!claimAddTime(game, giver)) return game
@@ -3198,6 +3208,25 @@ class GameService(
      * written from the row once the takeback commits, as [move] does.
      */
     private fun revertMove(
+        interaction: StompGameInteractionDto,
+        user: User,
+        game: Game,
+    ): Game {
+        // A staked board has no takeback to ask for (GR-INTER-22). Only the
+        // asking is refused: no request can be standing on such a board, so
+        // there is nothing to answer.
+        if (interaction.action == GameAction.OFFER && game.lobby.bet > BigDecimal.ZERO) {
+            throw GameException(
+                StompErrorCode.UNABLE_TO_REVERT_MOVE,
+                "A staked game has no takeback",
+                game.id,
+            )
+        }
+
+        return revertMoveOn(interaction, user, game)
+    }
+
+    private fun revertMoveOn(
         interaction: StompGameInteractionDto,
         user: User,
         game: Game,

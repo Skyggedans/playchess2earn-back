@@ -137,6 +137,7 @@ frozen client, not a rule of the game).
 | GR-INTER-19 | A granted takeback takes back exactly the last ply — in the record, on the board and on the clocks — however soon it comes after that ply. | GameServiceTakebackTest#a takeback granted right after the requester's move takes back exactly that move | — |
 | GR-INTER-20 | A move is judged on the saved game's position: a cached board that lags behind it or runs ahead of it is rebuilt from the game's moves, and the move is played on that. | GameServiceBoardFromRowTest#a board cache behind the row or ahead of it does not decide the move | — |
 | GR-INTER-21 | On an untimed board, a move has nudged the player now on move by the time the move is accepted: the nudge commits with the move, never left for a resubmission minutes later. | YourMoveNudgeLiveTest#a move on a correspondence board has nudged the player now on move by the time it returns | — |
+| GR-INTER-22 | A board with money on it takes no gift of time and no takeback: asking for either is refused before anything is written, and the client offers neither. | GameServiceAddTimeTest#a board with money on it takes no gift of time and no takeback | game_controls_staked_test.dart · `a staked game offers no takeback and no gift of time` |
 
 ## Presence
 
