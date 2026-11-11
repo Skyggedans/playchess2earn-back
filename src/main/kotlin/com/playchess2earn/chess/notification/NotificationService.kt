@@ -471,7 +471,7 @@ class NotificationService(
         notificationRepository
             .findAllByLobbyGameIdAndType(lobbyGame.id, NotificationType.YOUR_MOVE)
             .filter { it.toUser.id == user.id }
-            .forEach(notificationRepository::delete)
+            .let(::retract)
 
         deliverInApp(
             Notification(
@@ -783,7 +783,7 @@ class NotificationService(
                 event.readerUserId,
                 NotificationType.DIRECT_MESSAGE,
                 event.conversationId.toString(),
-            ).forEach(notificationRepository::delete)
+            ).let(::retract)
     }
 
     /**
@@ -940,7 +940,7 @@ class NotificationService(
     ) {
         notificationRepository
             .findAllByToUserIdAndFromUserIdAndType(toUserId, fromUserId, NotificationType.FRIENDSHIP_REQUESTED)
-            .forEach(notificationRepository::delete)
+            .let(::retract)
     }
 
     @Transactional
@@ -1199,11 +1199,38 @@ class NotificationService(
      * already started or no longer exists. A no-op when the bell path already
      * deleted it.
      */
+    /**
+     * Deletes [rows] and takes them off their owners' open pages (EG-736).
+     *
+     * For a row the server removes of its own accord — an invite whose
+     * challenge was withdrawn, a request answered from another screen, a nudge
+     * superseded by the next. The live topic only ever added rows, so a page
+     * left open kept showing one that no longer existed, with an Accept that
+     * could only fail. The ids go out on the owner's own
+     * `/notifications/removed`; a client that does not listen there is no
+     * worse off than before.
+     */
+    private fun retract(rows: List<Notification>) {
+        if (rows.isEmpty()) return
+
+        rows.forEach(notificationRepository::delete)
+
+        rows
+            .groupBy({ it.toUser.id }, { it.id })
+            .forEach { (userId, ids) ->
+                val removed = ids.filterNotNull()
+
+                if (userId != null && removed.isNotEmpty()) {
+                    eventPublisher.publishEvent(StompSendToUserEvent(userId.toString(), USER_NOTIFICATIONS_REMOVED, removed))
+                }
+            }
+    }
+
     @Transactional
     fun deleteInviteNotifications(lobbyGameId: String) {
         notificationRepository
             .findAllByLobbyGameIdAndType(lobbyGameId, NotificationType.INVITE_TO_GAME)
-            .forEach(notificationRepository::delete)
+            .let(::retract)
     }
 
     @Transactional
@@ -1841,5 +1868,8 @@ class NotificationService(
 
     companion object {
         private const val USER_NOTIFICATIONS = "/notifications"
+
+        /** Ids the server took back; under the owner's own topic, so the same subscribe rule covers it. */
+        private const val USER_NOTIFICATIONS_REMOVED = "/notifications/removed"
     }
 }
