@@ -394,6 +394,10 @@ class LobbyService(
 
         requireServicePairing(user, lobby)
 
+        // GR-PRES-19: the range its creator set is the board's rule, checked
+        // before any money moves.
+        LobbyRatingBand(lobby).requireAdmits(user.rating)
+
         // The one that gets forgotten. Joining somebody else's staked board is the
         // same act as posting one, and it is the path a blocked visitor reaches
         // from a shared lobby link.

@@ -311,4 +311,14 @@ enum class ApiErrorCode {
      * capture its click asked for.
      */
     FULL_TABLE_HELD,
+
+    /**
+     * A join was refused because the joiner's rating is outside the range the
+     * board's creator set (GR-PRES-19). Carried on a 403.
+     *
+     * The client shows such a board as closed to the viewer; this is what a
+     * press that got through anyway — a stale page, a rating that moved —
+     * is answered with.
+     */
+    RATING_OUT_OF_RANGE,
 }
