@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component
 import java.time.Clock
 
 /**
- * Periodically cancels the boards that have waited too long for an opponent
+ * Periodically cancels the boards abandoned for longer than `lobby.stale.expire-after`
  * (EG-721). ShedLock so it runs once per interval cluster-wide, not once per
  * node. On the shared pool: it reads rows and moves money, and no clock waits
  * on it.
