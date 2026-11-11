@@ -212,6 +212,10 @@ class TournamentController(
 
         tournamentService.join(user, tournamentId, dto?.inviteToken)
 
+        // After the service has returned, so after its transaction: the frame
+        // counts the new entrant, and a page left open sees the field change.
+        tournamentQueryService.publishSnapshot(tournamentId)
+
         return tournamentQueryService.getTournament(tournamentId, user)
     }
 
@@ -223,6 +227,8 @@ class TournamentController(
         val user = userService.getAuthenticatedUser(authentication)
 
         tournamentService.leave(user, tournamentId)
+
+        tournamentQueryService.publishSnapshot(tournamentId)
 
         return tournamentQueryService.getTournament(tournamentId, user)
     }
