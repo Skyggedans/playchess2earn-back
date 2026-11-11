@@ -1,5 +1,9 @@
 # The CI runner
 
+> Since EG-729 the same two runners can live on the stand VM instead, which is
+> always on: `docs/gcp-stand.md`, "The tests run here too". Only one machine
+> may serve the `pc2e` and `pc2e-host` tags at a time; pause the other's.
+
 Both repos' pipelines (`.gitlab-ci.yml` here and in `playchess2earn-front`) run
 on one self-hosted runner: a developer's workstation with Docker, not GitLab's
 shared runners. The group is on the Free plan, whose ~400 compute minutes a

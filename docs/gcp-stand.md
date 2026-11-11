@@ -236,11 +236,36 @@ on a GitLab runner installed on the stand itself.
    `gitlab-runner` (shell executor), adds it to `docker` and `pc2e`, gives it
    its own copy of the deploy key, and registers it as `pc2e-stand`.
 
-The tests still run on the workstation runner of
-`deploy/gitlab-runner/README.md`. While that machine is off, a push waits for
-it, and nothing deploys. A push that the `workflow: changes` filter skips
-(compose, deploy files, docs) runs no pipeline, so it still needs a manual
-deploy.
+A push that the `workflow: changes` filter skips (compose, deploy files, docs)
+runs no pipeline, so it still needs a manual deploy.
+
+### 8. The tests run here too
+
+The `ci-image`, `test` and `e2e` jobs are tagged `pc2e` and `pc2e-host`. They
+used to run only on a developer's workstation
+(`deploy/gitlab-runner/README.md`), and with that machine off every pipeline
+waited an hour and was cancelled, so nothing deployed. The stand is always on,
+and it takes those jobs as well (EG-729).
+
+1. In GitLab, in the same **Build → Runners**, create two more group runners:
+   tag `pc2e` and tag `pc2e-host`, both **Protected**, "Run untagged jobs" off.
+   Each shows its `glrt-` token once.
+2. **Pause the workstation's `pc2e` and `pc2e-host` runners** in that list.
+   Two machines must not serve the same tags at once: the CI images and
+   `/ci-cache/back-green` live in one Docker daemon, and a pipeline whose jobs
+   land on two of them fails. To hand CI back to the workstation, pause the
+   stand's two and resume its own.
+3. On the stand, from the back checkout, run
+   `sudo bash deploy/gcp-stand/ci-runner.sh` and paste the two tokens when it
+   asks. It adds two docker-executor runners, `pc2e-ci` and `pc2e-ci-host`, to
+   `/etc/gitlab-runner/config.toml`, with the settings of
+   `deploy/gitlab-runner/config.toml.example`, and keeps a copy of the file as
+   it was.
+
+A test job may use up to 10 GB and several cores while it runs; the site stays
+up but is slower for those minutes. The first pipelines are cold: they build
+the two CI images and fill the Gradle and pub caches. The front's scheduled web
+E2E needs a green back pipeline to have run here first.
 
 ## Backups and restore
 
