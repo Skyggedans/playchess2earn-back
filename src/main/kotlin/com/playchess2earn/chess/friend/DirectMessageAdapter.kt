@@ -20,10 +20,19 @@ import org.springframework.stereotype.Component
 class DirectMessageAdapter(
     private val userSettingsRepository: UserSettingsRepository,
     private val friendRepository: FriendRepository,
+    private val userBlockRepository: UserBlockRepository,
 ) : DirectMessagePort {
     override fun messageRefusal(fromUserId: Long, toUserId: Long): DirectMessageRefusal? {
         if (fromUserId == toUserId) {
             return DirectMessageRefusal(ApiErrorCode.DM_NOT_ALLOWED, "You cannot message yourself")
+        }
+
+        // A block closes the thread both ways, before any policy is read: the
+        // blocker cannot open one the other side could not answer (EG-734).
+        // The same code and words as the policy's refusal, so nobody is told
+        // they were blocked.
+        if (userBlockRepository.existsEitherWay(fromUserId, toUserId)) {
+            return DirectMessageRefusal(ApiErrorCode.DM_NOT_ALLOWED, "This player does not accept messages from you")
         }
 
         // FRIENDS when the row is missing, matching the entity default — not

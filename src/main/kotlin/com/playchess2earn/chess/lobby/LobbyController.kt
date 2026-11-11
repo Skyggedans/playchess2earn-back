@@ -17,7 +17,8 @@ import java.math.BigDecimal
 @RequestMapping("/lobby")
 class LobbyController(
     private val userService: UserService,
-    private val lobbyService: LobbyService
+    private val lobbyService: LobbyService,
+    private val challengeBlockGuard: ChallengeBlockGuard,
 ) {
     @GetMapping
     fun getGames(
@@ -68,6 +69,8 @@ class LobbyController(
         @Valid @RequestBody createDto: LobbyGameCreateDto,
     ): LobbyGameDto {
         val authenticatedUser = userService.getAuthenticatedUser(authentication)
+
+        challengeBlockGuard.requireMayChallenge(authenticatedUser, createDto.nicknameToChallenge)
 
         return lobbyService.createGame(authenticatedUser, createDto)
     }

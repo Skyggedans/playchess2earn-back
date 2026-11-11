@@ -29,6 +29,7 @@ class FriendService(
     private val onlinePresenceService: OnlinePresenceService,
     private val userSettingsRepository: UserSettingsRepository,
     private val eventPublisher: ApplicationEventPublisher,
+    private val userBlockRepository: UserBlockRepository,
 ) {
     private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
 
@@ -123,6 +124,13 @@ class FriendService(
 
         val target = userRepository.findById(targetId).orElseThrow {
             ApiException(HttpStatus.NOT_FOUND, "User not found")
+        }
+
+        // Across a block there is no request, whichever of the two did the
+        // blocking (EG-734). It does not say "blocked": the refusal is the one
+        // a player who takes no requests would give.
+        if (userBlockRepository.existsEitherWay(viewer.id!!, targetId)) {
+            throw ApiException(HttpStatus.FORBIDDEN, "This player does not accept friend requests from you")
         }
 
         if (friendRepository.findEdge(viewer.id!!, targetId) != null) {
