@@ -35,6 +35,9 @@
 #   E2E_TOURNAMENT_PAID  true offers money tournaments (TOURNAMENT_PAID), ANDed
 #                   with E2E_MONEY_ENFORCE as in production: an entry fee is
 #                   escrowed and the prizes are paid; default false
+#   (the house schedule of arenas, TOURNAMENT_PLATFORM_ENABLED, is always off
+#   here: its organiser would be a third account in a database the seeds
+#   expect to hold the two players, and its arenas rows no test asked for)
 #   E2E_EMAIL_CONFIRMATION_REQUIRED  false lets an account be used straight
 #                   after sign-up, with no confirmation link
 #                   (EMAIL_CONFIRMATION_REQUIRED); default true as in
@@ -369,6 +372,7 @@ boot_jar() {
             MONEY_ENFORCE="${E2E_MONEY_ENFORCE:-false}" \
             SPONSOR_ENFORCE="${E2E_SPONSOR_ENFORCE:-false}" \
             TOURNAMENT_PAID="${E2E_TOURNAMENT_PAID:-false}" \
+            TOURNAMENT_PLATFORM_ENABLED=false \
             EMAIL_CONFIRMATION_REQUIRED="${E2E_EMAIL_CONFIRMATION_REQUIRED:-true}" \
             GAME_FIRST_MOVE_TIMEOUT="${E2E_FIRST_MOVE_TIMEOUT:-PT30S}" \
             "${chain_env[@]}" \

@@ -287,6 +287,13 @@ tournament:
   # quietly downgraded to free rather than refused — the client already hides the
   # paid options in that configuration, and a stale tab must not become an error.
   paid-enabled: ${TOURNAMENT_PAID:false}
+  # The house schedule (EG-737): the platform's own free arenas — hourly, a
+  # daily blitz, a daily variant, two weekly events — kept created for the
+  # hours ahead so the tournaments page is never empty. See PlatformArenaPlan.
+  platform:
+    enabled: ${TOURNAMENT_PLATFORM_ENABLED:true}
+    horizon: ${TOURNAMENT_PLATFORM_HORIZON:PT36H}
+    check-rate: ${TOURNAMENT_PLATFORM_CHECK_RATE:PT10M}
   # House cut of the entries, in basis points. Never applied to a guaranteed
   # prize fund or to sponsor money — both are advertised numbers.
   default-rake-bps: ${TOURNAMENT_RAKE_BPS:1200}

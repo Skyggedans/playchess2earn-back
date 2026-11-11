@@ -52,6 +52,10 @@ interface TournamentRepository :
      * Private tournaments never appear here — they are reachable only by their
      * invite link.
      *
+     * Nor does a house arena that was cancelled for want of players (EG-737):
+     * the platform makes one every hour, and a quiet day would otherwise list
+     * a column of "Canceled" over the events still to come.
+     *
      * `joinedOnly` is checked before the viewer, not after. A guest has joined
      * nothing, so asking for their registrations must return nothing; letting a
      * missing viewer wave the filter through would hand them the whole schedule
@@ -63,6 +67,10 @@ interface TournamentRepository :
         where t.visibility = com.playchess2earn.chess.tournament.TournamentVisibility.PUBLIC
           and t.startsAt < :to
           and t.endsAt > :from
+          and not (
+                t.source = com.playchess2earn.chess.tournament.TournamentSource.PLATFORM
+                and t.status = com.playchess2earn.chess.tournament.TournamentStatus.CANCELED
+              )
           and (:variant is null or t.variant = :variant)
           and (:speed is null or t.speed = :speed)
           and (:source is null or t.source = :source)
@@ -340,6 +348,16 @@ interface TournamentRepository :
         organizerId: Long,
         since: java.util.Date,
     ): Long
+
+    /**
+     * Whether the house schedule already has this arena (EG-737): an arena of
+     * the platform's is its name and its start.
+     */
+    fun existsBySourceAndNameAndStartsAt(
+        source: TournamentSource,
+        name: String,
+        startsAt: Instant,
+    ): Boolean
 }
 
 /** One row of [TournamentRepository.findSponsorLedgerLegs]. */
