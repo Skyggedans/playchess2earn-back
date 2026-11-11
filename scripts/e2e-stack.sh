@@ -32,6 +32,9 @@
 #                   holds its fee and missions, a mission pays from that hold —
 #                   for scripts/e2e-sponsor.sh's missions, owner and campaign
 #                   roles; default false
+#   E2E_TOURNAMENT_PAID  true offers money tournaments (TOURNAMENT_PAID), ANDed
+#                   with E2E_MONEY_ENFORCE as in production: an entry fee is
+#                   escrowed and the prizes are paid; default false
 #   E2E_FIRST_MOVE_TIMEOUT  each side's time for its first move
 #                   (GAME_FIRST_MOVE_TIMEOUT), default PT30S as in production; the
 #                   CI job boots with PT5S for e2e/rematch.js's third round
@@ -361,6 +364,7 @@ boot_jar() {
             MANAGEMENT_ENDPOINTS=health,info \
             MONEY_ENFORCE="${E2E_MONEY_ENFORCE:-false}" \
             SPONSOR_ENFORCE="${E2E_SPONSOR_ENFORCE:-false}" \
+            TOURNAMENT_PAID="${E2E_TOURNAMENT_PAID:-false}" \
             GAME_FIRST_MOVE_TIMEOUT="${E2E_FIRST_MOVE_TIMEOUT:-PT30S}" \
             "${chain_env[@]}" \
             "$java" -jar "$jar" > "$LOG_FILE" 2>&1 < /dev/null
