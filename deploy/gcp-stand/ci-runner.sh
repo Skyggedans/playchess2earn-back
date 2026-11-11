@@ -55,9 +55,10 @@ echo "18080 18090 15432 16379 18545 are free"
 log "Add the runners to $CONFIG"
 cp -a "$CONFIG" "$CONFIG.before-ci-runner"
 
-# A deploy and one test job may overlap; two suites at once may not, so each
-# docker runner takes one job at a time.
-sed -i 's/^concurrent = .*/concurrent = 2/' "$CONFIG"
+# One job at a time, as on the workstation. With two, the front's suite and
+# the back's ran side by side on the first day and a clock-reading front test
+# missed its half second.
+sed -i 's/^concurrent = .*/concurrent = 1/' "$CONFIG"
 
 cat >> "$CONFIG" <<TOML
 
