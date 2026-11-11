@@ -18,6 +18,7 @@ import com.playchess2earn.chess.game.GameTimeoutProperties
 import com.playchess2earn.chess.game.StaleGameProperties
 import com.playchess2earn.chess.livekit.LiveKitProperties
 import com.playchess2earn.chess.lobby.LobbyLimitsProperties
+import com.playchess2earn.chess.lobby.LobbyStaleProperties
 import com.playchess2earn.chess.lobby.MatchmakingProperties
 import com.playchess2earn.chess.lobby.RecordingProperties
 import com.playchess2earn.chess.money.MoneyProperties
@@ -82,6 +83,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     GameLimitsProperties::class,
     GameTimeoutProperties::class,
     LobbyLimitsProperties::class,
+    LobbyStaleProperties::class,
     GeminiProperties::class,
     GeoProperties::class,
     JwtProperties::class,

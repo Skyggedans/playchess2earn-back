@@ -209,4 +209,22 @@ interface LobbyRepository :
         value = "select count(*) from (select pg_advisory_xact_lock(hashtext('full-seat'), hashtext(cast(:userId as text)))) as claimed",
     )
     fun lockFullSeat(@Param("userId") userId: Long): Long
+
+    /**
+     * The open boards created before [before], oldest first — what the stale
+     * sweep cancels (EG-721). Ids only, and a page of them: each is then
+     * locked and re-read in a transaction of its own.
+     */
+    @Query(
+        """
+        select l.id from LobbyGame l
+        where l.status = com.playchess2earn.chess.lobby.LobbyGameStatus.WAIT
+          and l.createdAt < :before
+        order by l.createdAt
+        """,
+    )
+    fun findWaitingIdsCreatedBefore(
+        @Param("before") before: Date,
+        pageable: Pageable,
+    ): List<String>
 }

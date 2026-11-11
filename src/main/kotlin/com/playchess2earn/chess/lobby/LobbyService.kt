@@ -1,5 +1,8 @@
 package com.playchess2earn.chess.lobby
 
+import org.slf4j.LoggerFactory
+import org.springframework.data.domain.PageRequest
+import java.util.Date
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -685,6 +688,61 @@ class LobbyService(
             }
     }
 
+    /**
+     * Cancels the open boards created before [cutoff], and answers how many.
+     *
+     * A board nobody came to used to wait for ever, its creator's stake frozen
+     * with it (EG-721). Each board goes in a transaction of its own, through
+     * [self]: one that fails — or is joined while the sweep runs — costs that
+     * board and no other. A page at a time, so a backlog drains over a few
+     * runs instead of holding one long transaction.
+     */
+    fun expireStaleGames(cutoff: Instant): Int =
+        lobbyRepository
+            .findWaitingIdsCreatedBefore(Date.from(cutoff), PageRequest.of(0, STALE_SWEEP_PAGE))
+            .count { id ->
+                runCatching { self.expireGame(id, cutoff) }
+                    .onFailure { log.warn("Could not expire lobby board {}: {}", id, it.message) }
+                    .getOrDefault(false)
+            }
+
+    /**
+     * Cancels one board that has waited since before [cutoff], the way its
+     * creator would: the stake comes back and the row leaves the lobby.
+     *
+     * Re-read under the row lock, because the sweep read its id a moment ago:
+     * a board joined or cancelled since, or one that is not old after all, is
+     * left alone and answers false.
+     */
+    @Transactional
+    fun expireGame(
+        id: String,
+        cutoff: Instant,
+    ): Boolean {
+        val lobby = lobbyRepository.findByIdForUpdate(id) ?: return false
+
+        if (lobby.status != LobbyGameStatus.WAIT) return false
+
+        if (lobby.createdAt?.toInstant()?.isBefore(cutoff) != true) return false
+
+        // Whether the escrow moved is only for callers that show a balance.
+        val _ = moneyService.cancelReserve(id)
+
+        val cancelled = lobbyRepository.saveAndFlush(lobby.copy(status = LobbyGameStatus.CANCELED))
+
+        if (cancelled.type == GameType.PUBLIC) {
+            eventPublisher.publishEvent(StompSendEvent(TOPIC_LOBBY, lobbyMapper.mapToStompDto(cancelled)))
+        }
+
+        // In the creator's name: it is their board that closed, and whoever
+        // was challenged to it is told the same thing a manual cancel says.
+        userRepository.findByNickname(cancelled.creatorNickname)?.id?.let {
+            eventPublisher.publishEvent(LobbyGameCanceledEvent(it, cancelled.id))
+        }
+
+        return true
+    }
+
     @Transactional
     fun cancelAllChallenges(user: User) {
         val lobbyGames =
@@ -834,6 +892,11 @@ class LobbyService(
     }
 
     companion object {
+        private val log = LoggerFactory.getLogger(LobbyService::class.java)
+
+        /** Boards one run of the stale sweep cancels; a backlog drains over several. */
+        private const val STALE_SWEEP_PAGE = 200
+
         const val SERVICE_ACCOUNTS_ONLY = "Service accounts play only each other"
         private const val TOPIC_LOBBY = "/topic/lobby"
         private const val TOPIC_LOBBY_FILTER_ID = "/topic/lobby/filter/%s"
