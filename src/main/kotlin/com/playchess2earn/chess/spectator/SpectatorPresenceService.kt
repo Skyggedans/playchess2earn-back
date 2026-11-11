@@ -2,6 +2,7 @@ package com.playchess2earn.chess.spectator
 
 import com.playchess2earn.chess.game.GameTableService
 import com.playchess2earn.chess.game.GameViewerCountService
+import com.playchess2earn.chess.game.TableSeats
 import com.playchess2earn.chess.shared.event.StompSendEvent
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.dto.StompGameAudienceDto
@@ -60,8 +61,7 @@ class SpectatorPresenceService(
         // Still has to be right, not merely present: `snapshot` and `watchersOf`
         // both filter players out, so a seated player mistaken for a spectator
         // would count himself among the people watching him.
-        val isPlayer = principal.user.nickname == seats.whiteNickname ||
-            principal.user.nickname == seats.blackNickname
+        val isPlayer = seats.seats(principal)
 
         val field = field(sessionId, subscriptionId)
         val gameKey = gameKey(gameId)
@@ -82,6 +82,19 @@ class SpectatorPresenceService(
 
         broadcast(gameId)
     }
+
+    /**
+     * Whether [principal] sits at [gameId]'s board rather than watching it.
+     *
+     * Asked before the headcount is written: the board page subscribes to the
+     * audience topic for everyone who opens it, so without this a game nobody
+     * came to watch reported its own two players as its audience (EG-721).
+     */
+    fun isSeated(gameId: String, principal: UserPrincipal): Boolean =
+        gameTableService.seatsOf(gameId)?.seats(principal) ?: false
+
+    private fun TableSeats.seats(principal: UserPrincipal): Boolean =
+        principal.user.nickname == whiteNickname || principal.user.nickname == blackNickname
 
     /** Drop a single subscription (a tab left the game page) and re-broadcast. */
     fun leaveSubscription(sessionId: String?, subscriptionId: String?) {

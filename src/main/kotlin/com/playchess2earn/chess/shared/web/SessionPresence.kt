@@ -280,7 +280,13 @@ class SessionPresence(
         BOARD_AUDIENCE.matchEntire(destination)?.let { match ->
             val gameId = match.groupValues[1]
 
-            gameViewerCountService.join(GameViewerCountService.gameRoom(gameId), session.sessionId, subscriptionId)
+            // A player is at the board, not watching it: the page subscribes
+            // for everybody, and counting him made every game its own audience.
+            val isSeated = session.principal?.let { spectatorPresenceService.isSeated(gameId, it) } ?: false
+
+            if (!isSeated) {
+                gameViewerCountService.join(GameViewerCountService.gameRoom(gameId), session.sessionId, subscriptionId)
+            }
 
             // A guest arriving moves the headcount without touching the named
             // list, so nothing else would say so -- and the board they joined
