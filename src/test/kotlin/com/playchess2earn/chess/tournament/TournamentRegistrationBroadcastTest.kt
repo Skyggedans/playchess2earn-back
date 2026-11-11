@@ -53,7 +53,7 @@ class TournamentRegistrationBroadcastTest {
         given(userService.getAuthenticatedUser(authentication)).willReturn(anna)
         given(queryService.snapshotOf(TOURNAMENT_ID)).willReturn(frame)
 
-        val _ = runCatching { controller.join(authentication, TOURNAMENT_ID, null) }
+        runCatching { controller.join(authentication, TOURNAMENT_ID, null) }
 
         val order = inOrder(tournamentService, queryService, broadcaster)
         order.verify(tournamentService).join(anna, TOURNAMENT_ID, null)
@@ -68,7 +68,7 @@ class TournamentRegistrationBroadcastTest {
         given(userService.getAuthenticatedUser(authentication)).willReturn(anna)
         given(queryService.snapshotOf(TOURNAMENT_ID)).willReturn(frame)
 
-        val _ = runCatching { controller.leave(authentication, TOURNAMENT_ID) }
+        runCatching { controller.leave(authentication, TOURNAMENT_ID) }
 
         val order = inOrder(tournamentService, queryService, broadcaster)
         order.verify(tournamentService).leave(anna, TOURNAMENT_ID)
@@ -83,7 +83,7 @@ class TournamentRegistrationBroadcastTest {
         given(userService.getAuthenticatedUser(authentication)).willReturn(anna)
         given(queryService.snapshotOf(TOURNAMENT_ID)).willReturn(null)
 
-        val _ = runCatching { controller.leave(authentication, TOURNAMENT_ID) }
+        runCatching { controller.leave(authentication, TOURNAMENT_ID) }
 
         verifyNoInteractions(broadcaster)
     }

@@ -50,6 +50,7 @@ class TournamentController(
     private val tournamentQueryService: TournamentQueryService,
     private val userService: UserService,
     private val visitService: TournamentVisitService,
+    private val tournamentBroadcaster: TournamentBroadcaster,
 ) {
     @GetMapping
     fun schedule(
@@ -214,7 +215,7 @@ class TournamentController(
 
         // After the service has returned, so after its transaction: the frame
         // counts the new entrant, and a page left open sees the field change.
-        tournamentQueryService.publishSnapshot(tournamentId)
+        publishStandings(tournamentId)
 
         return tournamentQueryService.getTournament(tournamentId, user)
     }
@@ -228,9 +229,24 @@ class TournamentController(
 
         tournamentService.leave(user, tournamentId)
 
-        tournamentQueryService.publishSnapshot(tournamentId)
+        publishStandings(tournamentId)
 
         return tournamentQueryService.getTournament(tournamentId, user)
+    }
+
+    /**
+     * Sends the scoreboard as it now stands to everyone watching.
+     *
+     * Read by the query service, published from here: that service is
+     * read-only as a class and this method has no transaction of its own, so
+     * `publishSnapshot` would publish inside a read-only one — and the event
+     * publication's own row is an INSERT Postgres then refuses, which turned a
+     * committed join into a 500 (EG-735). With no transaction around it the
+     * after-commit listener's fallback sends the frame at once, which is right:
+     * what it describes is already committed.
+     */
+    private fun publishStandings(tournamentId: String) {
+        tournamentQueryService.snapshotOf(tournamentId)?.let(tournamentBroadcaster::publishStandings)
     }
 
     /**
