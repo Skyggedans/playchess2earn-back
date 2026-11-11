@@ -60,6 +60,12 @@ cp -a "$CONFIG" "$CONFIG.before-ci-runner"
 # missed its half second.
 sed -i 's/^concurrent = .*/concurrent = 1/' "$CONFIG"
 
+# Three runner entries share that one job slot, and with it one long-polling
+# worker. Without a second request slot each, a job waits out the other
+# entries' polls: the first retried job here sat pending for three minutes.
+grep -q 'request_concurrency' "$CONFIG" ||
+    sed -i '/^  executor = "shell"/a\  request_concurrency = 2' "$CONFIG"
+
 cat >> "$CONFIG" <<TOML
 
 # Tag \`pc2e\`: jobs on the default bridge network (EG-729). The settings are
@@ -70,6 +76,7 @@ cat >> "$CONFIG" <<TOML
   token = "$TOKEN_BRIDGE"
   executor = "docker"
   limit = 1
+  request_concurrency = 2
   output_limit = 16384
   [runners.docker]
     image = "debian:trixie-slim"
@@ -88,6 +95,7 @@ cat >> "$CONFIG" <<TOML
   token = "$TOKEN_HOST"
   executor = "docker"
   limit = 1
+  request_concurrency = 2
   output_limit = 16384
   [runners.docker]
     image = "debian:trixie-slim"
