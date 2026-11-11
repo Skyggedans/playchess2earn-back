@@ -209,6 +209,7 @@ services:
       - MONEY_TEST_CREDITS_ENABLED
       # Sign-in and account-mail budgets (EG-695); on unless switched off.
       - AUTH_RATE_LIMIT_ENABLED
+      - EMAIL_CONFIRMATION_REQUIRED
       - MONEY_CANCEL_PENALTY
       - MONEY_SETTLEMENT_RAKE
       - PUZZLE_PAID_MODES

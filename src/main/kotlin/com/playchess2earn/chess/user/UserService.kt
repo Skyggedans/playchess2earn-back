@@ -54,6 +54,7 @@ class UserService(
     private val userOnlineVisibilityProvider: UserOnlineVisibilityProvider,
     private val userFriendshipProvider: UserFriendshipProvider,
     private val userSeatProvider: UserSeatProvider,
+    private val signupProperties: SignupProperties = SignupProperties(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -494,13 +495,16 @@ class UserService(
                 provider = AuthProvider.LOCAL,
                 roles = listOf(UserRole.USER),
                 // Open, but NOT confirmed: `emailConfirmedAt` stays null until the
-                // link below is followed, and sign-in refuses until it is.
+                // link below is followed, and sign-in refuses until it is. With
+                // the confirmation switched off (EG-726) the account is stamped
+                // here instead, and there is no link to send.
                 enabled = true,
+                emailConfirmedAt = if (signupProperties.emailConfirmationRequired) null else Date(),
             ).let {
                 userRepository.save(it)
             }
 
-        sendConfirmationEmail(user)
+        if (signupProperties.emailConfirmationRequired) sendConfirmationEmail(user)
     }
 
     /** Mints a fresh confirmation token, retiring any earlier one, and mails it. */

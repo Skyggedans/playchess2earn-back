@@ -38,6 +38,7 @@ import com.playchess2earn.chess.shared.web.CorsProperties
 import com.playchess2earn.chess.shared.web.StompRelayProperties
 import com.playchess2earn.chess.sponsor.SponsorProperties
 import com.playchess2earn.chess.user.AuthRateLimitProperties
+import com.playchess2earn.chess.user.SignupProperties
 import com.playchess2earn.chess.user.ServiceAccountsProperties
 import com.playchess2earn.chess.tournament.TournamentProperties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
@@ -65,6 +66,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     AnalysisProperties::class,
     AntiCheatProperties::class,
     AuthRateLimitProperties::class,
+    SignupProperties::class,
     BackfillProperties::class,
     ChatLimitsProperties::class,
     ClientErrorProperties::class,

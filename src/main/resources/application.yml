@@ -442,6 +442,10 @@ auth:
   # dozens of accounts in from one address.
   rate-limit:
     enabled: ${AUTH_RATE_LIMIT_ENABLED:true}
+  # Whether a new account must follow the link in its mail before it can sign
+  # in. Off only on a stand being tested by hand (EG-726): the account is
+  # confirmed as it is created and no link is sent.
+  email-confirmation-required: ${EMAIL_CONFIRMATION_REQUIRED:true}
 
 device-auth:
   redirect-uris:
