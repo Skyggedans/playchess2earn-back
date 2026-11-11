@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.lobby.copy
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.anticheat.AntiCheatProperties
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -42,6 +43,8 @@ class GameServiceConcludedEventTest {
     private fun <T> nn(value: T?): T = value as T
 
     private fun user(id: Long) = User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER))
+
+    private val tournamentPort = mock(TournamentPort::class.java)
 
     private fun game(
         status: GameStatus,
@@ -101,7 +104,7 @@ class GameServiceConcludedEventTest {
             reputationPort = mock(ReputationPort::class.java),
             referralPort = referralPort,
             trophyPort = mock(TrophyPort::class.java),
-            tournamentPort = mock(TournamentPort::class.java),
+            tournamentPort = tournamentPort,
             gameLimits = GameLimitsProperties(),
             antiCheat = AntiCheatProperties(),
         )
@@ -129,6 +132,50 @@ class GameServiceConcludedEventTest {
                 .describedAs("status %s", status)
                 .hasSize(1)
         }
+    }
+
+    @Test
+    fun `an arena pairing lost for want of a first move tells the arena who did not come`() {
+        // The arena pauses that player (GR-ROUND-12), and it can only pause
+        // whom it is told about: the win alone does not say why it was won.
+        val forfeit = game(GameStatus.FORFEIT)
+
+        val noShow =
+            forfeit.copy(
+                lobby = forfeit.lobby.copy(type = GameType.TOURNAMENT),
+                winnerSide = GameSide.BLACK,
+                conclusionReason = GameConclusionReason.NO_FIRST_MOVE,
+            )
+
+        announcementsFor(noShow)
+
+        verify(tournamentPort).recordGameFinished(
+            gameId = noShow.id,
+            winnerUserId = 2L,
+            isVoid = false,
+            absentUserId = 1L,
+        )
+    }
+
+    @Test
+    fun `an arena pairing lost over the board names nobody as absent`() {
+        val resigned = game(GameStatus.RESIGN)
+
+        val played =
+            resigned.copy(
+                lobby = resigned.lobby.copy(type = GameType.TOURNAMENT),
+                winnerSide = GameSide.BLACK,
+                conclusionReason = null,
+            )
+
+        announcementsFor(played)
+
+        verify(tournamentPort).recordGameFinished(
+            gameId = played.id,
+            winnerUserId = 2L,
+            isVoid = false,
+            absentUserId = null,
+        )
     }
 
     @Test
