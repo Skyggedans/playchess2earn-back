@@ -34,6 +34,39 @@ class TournamentSettlementServiceTest {
     }
 
     @Test
+    fun aPaidEntryFieldSmallerThanTheLadderIsPaidTheWholePool() {
+        // Two players at 5.00, 12% rake: a pool of 8.80 on a 50 / 30 / 20
+        // ladder. There is no third place to pay, and its 1.76 used to stay
+        // with the house -- 29.6% kept of an event advertised at 12% (EG-728).
+        // The pool is split among the places that exist, in the same
+        // proportions, so everything after the rake is paid.
+        val paid =
+            tournament(
+                prizeModel = TournamentPrizeModel.PAID_ENTRY,
+                entryFee = BigDecimal("5"),
+                rakeBps = 1200,
+            )
+
+        val payouts = service.payoutsFor(paid, field(2))
+
+        assertThat(payouts.map { it.amount }).containsExactly(BigDecimal("5.50"), BigDecimal("3.30"))
+        assertThat(payouts.fold(BigDecimal.ZERO) { sum, payout -> sum.add(payout.amount) })
+            .isEqualByComparingTo(TournamentPrizes.poolFor(paid, entries = 2))
+    }
+
+    @Test
+    fun aLonePaidEntrantIsPaidTheWholePool() {
+        val paid =
+            tournament(
+                prizeModel = TournamentPrizeModel.PAID_ENTRY,
+                entryFee = BigDecimal("5"),
+                rakeBps = 1200,
+            )
+
+        assertThat(service.payoutsFor(paid, field(1)).map { it.amount }).containsExactly(BigDecimal("4.40"))
+    }
+
+    @Test
     fun aFundedTournamentPaysTheExactAmountsTheOrganizerAdvertised() {
         val funded =
             tournament(
