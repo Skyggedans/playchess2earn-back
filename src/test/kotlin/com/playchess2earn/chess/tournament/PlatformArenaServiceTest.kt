@@ -89,10 +89,10 @@ class PlatformArenaServiceTest {
     @Test
     fun `the account the arenas are run under is made the first time, and cannot sign in`() {
         given(users.findByEmailIgnoringCase("arenas@playchess2earn.com")).willReturn(null)
-        given(users.save(nn(any(User::class.java)))).willAnswer { (it.arguments[0] as User).copy(id = 99L) }
+        given(users.save(nn(any(User::class.java)))).willAnswer { it.arguments[0] }
         given(tournaments.save(nn(any(Tournament::class.java)))).willAnswer { it.arguments[0] }
 
-        val _unused = service().ensureSchedule(now)
+        service().ensureSchedule(now)
 
         val captor = ArgumentCaptor.forClass(User::class.java)
         verify(users).save(captor.capture())

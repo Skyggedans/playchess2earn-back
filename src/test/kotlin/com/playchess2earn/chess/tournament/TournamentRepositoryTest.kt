@@ -110,6 +110,24 @@ class TournamentRepositoryTest : PostgresRepositoryTest() {
         assertThat(schedule().content).isEmpty()
     }
 
+    /**
+     * EG-737. The platform makes an arena every hour, and one nobody joined
+     * is cancelled at its start. Listed, a quiet day would be a column of
+     * "Canceled" — the schedule's own events burying the ones still to come.
+     * A player's cancelled event stays: its entrants need to see what became
+     * of it.
+     */
+    @Test
+    fun `a house arena cancelled for want of players leaves the schedule, a player's cancelled event stays`() {
+        save(tournament(name = "Hourly Blitz Arena", slug = "house", source = TournamentSource.PLATFORM, status = TournamentStatus.CANCELED))
+        save(tournament(name = "Club Night", slug = "club", status = TournamentStatus.CANCELED))
+        save(tournament(name = "Hourly Rapid Arena", slug = "next", source = TournamentSource.PLATFORM))
+
+        assertThat(schedule().content.map { it.name }).containsExactlyInAnyOrder("Club Night", "Hourly Rapid Arena")
+        assertThat(tournaments.existsBySourceAndNameAndStartsAt(TournamentSource.PLATFORM, "Hourly Blitz Arena", noon)).isTrue()
+        assertThat(tournaments.existsBySourceAndNameAndStartsAt(TournamentSource.PLATFORM, "Club Night", noon)).isFalse()
+    }
+
     @Test
     fun `a private tournament never appears in the lobby`() {
         // Its whole security is that it is unlisted; the invite link is the only
