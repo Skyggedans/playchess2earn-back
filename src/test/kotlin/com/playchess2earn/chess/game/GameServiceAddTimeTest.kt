@@ -100,10 +100,14 @@ class GameServiceAddTimeTest {
             given(it.nickname).willReturn("alice")
         }
 
-    private fun lobby(timeLimit: GameTimeLimit = GameTimeLimit.LIMITED) =
-        LobbyGame(
+    private fun lobby(
+        timeLimit: GameTimeLimit = GameTimeLimit.LIMITED,
+        bet: BigDecimal = BigDecimal.ZERO,
+    ) = LobbyGame(
             id = "g1",
-            bet = BigDecimal("10"),
+            // Free unless a test stakes it: a gift of time is a casual
+            // board's gesture (GR-INTER-22).
+            bet = bet,
             timeLimit = timeLimit,
             variant = GameVariant.CLASSIC,
             recordable = true,
@@ -116,9 +120,10 @@ class GameServiceAddTimeTest {
     private fun game(
         status: GameStatus = GameStatus.PROGRESS,
         timeLimit: GameTimeLimit = GameTimeLimit.LIMITED,
+        bet: BigDecimal = BigDecimal.ZERO,
     ) = Game(
         id = "g1",
-        lobby = lobby(timeLimit),
+        lobby = lobby(timeLimit, bet),
         allMoves = emptyList(),
         timeLimit = timeLimit,
         status = status,
@@ -133,9 +138,10 @@ class GameServiceAddTimeTest {
         timeLimit: GameTimeLimit = GameTimeLimit.LIMITED,
         runningSide: GameSide? = GameSide.BLACK,
         used: Long = 1L,
+        bet: BigDecimal = BigDecimal.ZERO,
     ) {
         given(userService.getAuthenticatedUser(authentication)).willReturn(alice)
-        given(gameRepository.findById("g1")).willReturn(Optional.of(game(status, timeLimit)))
+        given(gameRepository.findById("g1")).willReturn(Optional.of(game(status, timeLimit, bet)))
         given(cacheManager.getCache(anyString())).willReturn(gameTimersCache)
         given(gameTimersCache.get(nn(any()), nn(eq(GameTimers::class.java))))
             .willReturn(runningSide?.let { GameTimers(it, DEADLINE) })
@@ -171,6 +177,31 @@ class GameServiceAddTimeTest {
         val saved = savedGame()
         assertThat(saved.blackPlayerTime).isEqualTo(215_000)
         assertThat(saved.whitePlayerTime).isEqualTo(300_000)
+    }
+
+    @Test
+    @GameRule("GR-INTER-22")
+    fun `a board with money on it takes no gift of time and no takeback`() {
+        // Either one changes what a staked game is worth to the two who put
+        // money on it, and each is a lever to lean on an opponent with. The
+        // refusal is the server's: a client that still shows the button is
+        // told no before anything is written.
+        stubInfrastructure(bet = BigDecimal("10"))
+
+        assertThatThrownBy { addTime() }
+            .isInstanceOf(GameException::class.java)
+            .hasMessageContaining("staked")
+
+        assertThatThrownBy {
+            service.persistInteraction(
+                authentication,
+                "g1",
+                StompGameInteractionDto(action = GameAction.OFFER, interaction = GameInteraction.REVERT_MOVE),
+            )
+        }.isInstanceOf(GameException::class.java)
+            .hasMessageContaining("staked")
+
+        verify(self, never()).saveGame(nn(any(Game::class.java)))
     }
 
     @Test
