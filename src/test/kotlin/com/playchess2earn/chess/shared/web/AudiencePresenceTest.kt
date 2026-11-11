@@ -83,6 +83,9 @@ class AudiencePresenceTest : RedisTest() {
     private fun principal(id: Long) =
         UserPrincipal(User(id = id, email = "u$id@example.com", nickname = "u$id", roles = listOf(UserRole.USER)))
 
+    private fun seated(nickname: String) =
+        UserPrincipal(User(id = nickname.hashCode().toLong(), email = "$nickname@example.com", nickname = nickname, roles = listOf(UserRole.USER)))
+
     /** What the watch-mission sampler, the headcount and the arena's reach read. */
     private fun watchers(node: Node) = node.spectators.watchersOf(listOf(GAME))
 
@@ -104,6 +107,28 @@ class AudiencePresenceTest : RedisTest() {
         assertThat(watchers(b)).containsExactly(8L)
         assertThat(boardCount(b)).isEqualTo(1)
         assertThat(b.spectators.snapshot(GAME).map { it.userId }).containsExactly(8L)
+    }
+
+    @Test
+    fun `the two players at a board are not among the people watching it`() {
+        // The board page subscribes to the audience topic for everybody who
+        // opens it, the players included, so a game nobody had come to watch
+        // read "2 watching" -- on the board, and on the watch hub (EG-721).
+        val b = Node()
+
+        b.watch("white", seated("w"))
+        b.watch("black", seated("b"))
+
+        assertThat(boardCount(b)).isZero()
+
+        b.watch("guest", null)
+        b.watch("fan", principal(9L))
+
+        assertThat(boardCount(b)).isEqualTo(2)
+
+        b.presence.disconnected("white")
+
+        assertThat(boardCount(b)).isEqualTo(2)
     }
 
     @Test
