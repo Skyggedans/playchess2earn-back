@@ -99,7 +99,10 @@ class TournamentLifecycleService(
 
         val registered = playerRepository.countByTournamentId(tournamentId)
 
-        if (registered < tournament.minPlayers) {
+        // A house arena waits for its players (EG-739): with few people about,
+        // cancelling at the start cancels nearly every one of them. It runs
+        // open to late entries instead, and is judged at its end.
+        if (registered < tournament.minPlayers && !tournament.isHouseArena()) {
             cancelUnderfilled(tournament)
 
             return
@@ -190,6 +193,17 @@ class TournamentLifecycleService(
                 .onFailure { log.warn("Failed to void tournament pairing {}: {}", pairing.gameId, it.message) }
         }
 
+        val players = playerRepository.findAllByTournamentId(tournamentId)
+
+        // The other half of the house arena's rule: one nobody played a game in
+        // was never an event, so it closes as cancelled and leaves the schedule
+        // rather than standing there as a result with no results.
+        if (tournament.isHouseArena() && players.none { it.gamesPlayed > 0 }) {
+            closeUnplayed(tournament, now)
+
+            return
+        }
+
         if (tournamentRepository.transition(
                 tournamentId,
                 TournamentStatus.FINISHING,
@@ -214,8 +228,7 @@ class TournamentLifecycleService(
         eventPublisher.publishEvent(
             TournamentCompletedEvent(
                 tournamentId = tournamentId,
-                finishers = playerRepository
-                    .findAllByTournamentId(tournamentId)
+                finishers = players
                     .filter { it.status != TournamentPlayerStatus.WITHDRAWN && it.gamesPlayed > 0 }
                     .associate { it.user.id!! to it.gamesPlayed },
                 occurredAt = now.toEpochMilli(),
@@ -235,6 +248,35 @@ class TournamentLifecycleService(
     fun arm(tournament: Tournament) {
         guard.scheduleLifecycle(tournament.id, tournament.startsAt)
     }
+
+    private fun closeUnplayed(
+        tournament: Tournament,
+        now: Instant,
+    ) {
+        if (tournamentRepository.transition(
+                tournament.id,
+                TournamentStatus.FINISHING,
+                TournamentStatus.CANCELED,
+            ) == 0
+        ) {
+            return
+        }
+
+        tournamentRepository.save(tournament.copy(status = TournamentStatus.CANCELED, canceledAt = now))
+
+        settlementService.settle(tournament.id)
+
+        guard.clearTick(tournament.id)
+        guard.clearLifecycle(tournament.id)
+
+        queryService.publishSnapshot(tournament.id)
+
+        log.info("Closed house arena {} — no game was played in it", tournament.id)
+    }
+
+    /** The platform's own free arena, from the house schedule (EG-737). */
+    private fun Tournament.isHouseArena(): Boolean =
+        source == TournamentSource.PLATFORM && prizeModel == TournamentPrizeModel.FREE
 
     private fun cancelUnderfilled(tournament: Tournament) {
         if (tournamentRepository.transition(
