@@ -122,7 +122,7 @@ data class SponsorCompanyDto(
     @param:JsonProperty("headquarters") val headquarters: String?,
     @param:JsonProperty("website") val website: String?,
     /** True only for a hand-verified brand. The badge says "Verified by
-     *  PlayChess2Earn" — there is no KYB provider behind it. */
+     *  PlayInChess" — there is no KYB provider behind it. */
     @param:JsonProperty("verified") val verified: Boolean,
 )
 

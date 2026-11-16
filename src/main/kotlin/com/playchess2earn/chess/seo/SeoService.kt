@@ -686,7 +686,7 @@ class SeoService(
     )
 
     private companion object {
-        const val SITE_NAME = "PlayChess2Earn"
+        const val SITE_NAME = "PlayInChess"
 
         const val SR_ONLY =
             "position:absolute;width:1px;height:1px;overflow:hidden;" +

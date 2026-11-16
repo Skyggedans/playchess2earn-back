@@ -1595,9 +1595,9 @@ class NotificationService(
         return when (notification.type) {
             NotificationType.INVITE_TO_GAME -> {
                 NotificationEmail(
-                    subject = "New challenge on PlayChess2earn",
+                    subject = "New challenge on PlayInChess",
                     title = "You've been challenged",
-                    body = "$from invited you to play. Open PlayChess2earn to accept or decline.",
+                    body = "$from invited you to play. Open PlayInChess to accept or decline.",
                     ctaLabel = "View challenge",
                     ctaPath = "/",
                 )
@@ -1682,7 +1682,7 @@ class NotificationService(
 
             NotificationType.TOURNAMENT_PRIZE_WON -> {
                 NotificationEmail(
-                    subject = "You won a prize on PlayChess2earn",
+                    subject = "You won a prize on PlayInChess",
                     title = "You finished in the money",
                     body = "${notification.message.orEmpty()} — the prize is on your balance.",
                     ctaLabel = "View balance",
@@ -1692,7 +1692,7 @@ class NotificationService(
 
             NotificationType.AUTO_WITHDRAWAL_FILED -> {
                 NotificationEmail(
-                    subject = "Auto-withdrawal requested on PlayChess2earn",
+                    subject = "Auto-withdrawal requested on PlayInChess",
                     title = "Auto-withdrawal requested",
                     body =
                         "Your standing instruction requested a withdrawal of " +
@@ -1704,7 +1704,7 @@ class NotificationService(
 
             NotificationType.AUTO_WITHDRAWAL_APPROVED -> {
                 NotificationEmail(
-                    subject = "Auto-withdrawal approved on PlayChess2earn",
+                    subject = "Auto-withdrawal approved on PlayInChess",
                     title = "Auto-withdrawal approved",
                     body =
                         "Your standing instruction's withdrawal of ${notification.message.orEmpty()} " +
@@ -1716,7 +1716,7 @@ class NotificationService(
 
             NotificationType.AUTO_WITHDRAWAL_PAUSED -> {
                 NotificationEmail(
-                    subject = "Auto-withdrawal paused on PlayChess2earn",
+                    subject = "Auto-withdrawal paused on PlayInChess",
                     title = "Auto-withdrawal paused",
                     body =
                         "Your standing auto-withdrawal instruction was switched off because " +
@@ -1728,7 +1728,7 @@ class NotificationService(
 
             NotificationType.FRIENDSHIP_REQUESTED -> {
                 NotificationEmail(
-                    subject = "New friend request on PlayChess2earn",
+                    subject = "New friend request on PlayInChess",
                     title = "New friend request",
                     body = "$from sent you a friend request.",
                     ctaLabel = "View request",
@@ -1738,7 +1738,7 @@ class NotificationService(
 
             NotificationType.FRIENDSHIP_ACCEPTED -> {
                 NotificationEmail(
-                    subject = "Friend request accepted on PlayChess2earn",
+                    subject = "Friend request accepted on PlayInChess",
                     title = "Friend request accepted",
                     body = "$from accepted your friend request.",
                     ctaLabel = "View profile",
@@ -1748,27 +1748,27 @@ class NotificationService(
 
             NotificationType.FRIENDSHIP_DECLINED -> {
                 NotificationEmail(
-                    subject = "Friend request declined on PlayChess2earn",
+                    subject = "Friend request declined on PlayInChess",
                     title = "Friend request declined",
                     body = "$from declined your friend request.",
-                    ctaLabel = "Open PlayChess2earn",
+                    ctaLabel = "Open PlayInChess",
                     ctaPath = "/",
                 )
             }
 
             NotificationType.FRIENDSHIP_REMOVED -> {
                 NotificationEmail(
-                    subject = "A friend was removed on PlayChess2earn",
+                    subject = "A friend was removed on PlayInChess",
                     title = "Friend removed",
                     body = "$from is no longer in your friends.",
-                    ctaLabel = "Open PlayChess2earn",
+                    ctaLabel = "Open PlayInChess",
                     ctaPath = "/",
                 )
             }
 
             NotificationType.FOLLOWED -> {
                 NotificationEmail(
-                    subject = "You have a new follower on PlayChess2earn",
+                    subject = "You have a new follower on PlayInChess",
                     title = "New follower",
                     body = "$from started following you.",
                     ctaLabel = "View profile",
@@ -1778,7 +1778,7 @@ class NotificationService(
 
             NotificationType.TOURNAMENT_STARTING -> {
                 NotificationEmail(
-                    subject = "Your tournament starts soon on PlayChess2earn",
+                    subject = "Your tournament starts soon on PlayInChess",
                     title = "Your tournament starts soon",
                     body = "${notification.message.orEmpty()} — take your seat before the first pairing.",
                     ctaLabel = "Go to the lobby",
@@ -1788,7 +1788,7 @@ class NotificationService(
 
             NotificationType.GAME_STAKE_WON -> {
                 NotificationEmail(
-                    subject = "You won the pot on PlayChess2earn",
+                    subject = "You won the pot on PlayInChess",
                     title = "You won the pot",
                     body = "${notification.message.orEmpty()} is on your balance, after the house rake.",
                     ctaLabel = "View the game",
@@ -1803,7 +1803,7 @@ class NotificationService(
             // reason to bring them back.
             NotificationType.TRIBUNAL_APPEAL_DECIDED -> {
                 NotificationEmail(
-                    subject = "Your appeal was decided on PlayChess2earn",
+                    subject = "Your appeal was decided on PlayInChess",
                     title = "Your appeal was decided",
                     body = notification.message.orEmpty(),
                     ctaLabel = "Read the decision",
@@ -1817,7 +1817,7 @@ class NotificationService(
             // one carries an amount.
             NotificationType.FAIRPLAY_REFUND_PAID -> {
                 NotificationEmail(
-                    subject = "Fair play — your stake is back on PlayChess2earn",
+                    subject = "Fair play — your stake is back on PlayInChess",
                     title = "A game you lost was found unfair",
                     body = notification.message.orEmpty(),
                     ctaLabel = "View the game",
@@ -1827,7 +1827,7 @@ class NotificationService(
 
             NotificationType.DEPOSIT_CREDITED -> {
                 NotificationEmail(
-                    subject = "Deposit credited on PlayChess2earn",
+                    subject = "Deposit credited on PlayInChess",
                     title = "Your deposit arrived",
                     body = "${notification.message.orEmpty()} was credited and is available to stake.",
                     ctaLabel = "View balance",

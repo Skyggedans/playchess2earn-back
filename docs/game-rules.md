@@ -1,6 +1,6 @@
 # The game-rules contract
 
-The rules of a game of PlayChess2Earn that a redesign of a screen or a
+The rules of a game of PlayInChess that a redesign of a screen or a
 refactoring of a service must not change by accident. Each was found the hard
 way — most in the September 2026 post-game incidents (9je9uqI5 and the rematch
 batch) — and each is pinned by a test in this repository, in the Flutter

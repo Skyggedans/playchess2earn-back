@@ -5,7 +5,7 @@ package com.playchess2earn.chess.sponsor
  *
  * There is no KYC/KYB identity provider in this stack (player KYC is a person
  * reading photos, and brands get no such check) — [ApiErrorCode][com.playchess2earn.chess.shared.exception.ApiErrorCode]'s
- * own doc says as much. [VERIFIED] therefore means "a human at PlayChess2Earn
+ * own doc says as much. [VERIFIED] therefore means "a human at PlayInChess
  * looked at this brand and said yes", and the badge on the public page is
  * worded that way. Calling it KYB would be borrowing a word for an assurance
  * nobody performed.

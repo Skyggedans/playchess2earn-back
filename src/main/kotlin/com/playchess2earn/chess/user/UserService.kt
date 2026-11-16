@@ -515,7 +515,7 @@ class UserService(
 
         EmailDto(
             recipient = user.email,
-            subject = "Confirm your account on PlayChess2earn",
+            subject = "Confirm your account on PlayInChess",
             url = "/emailconfirm/" + token.token,
             templateName = "registration",
         ).also {
@@ -668,7 +668,7 @@ class UserService(
 
         EmailDto(
             recipient = user.email,
-            subject = "Change password your account on PlayChess2earn",
+            subject = "Change password your account on PlayInChess",
             // The APP's route, not the API's. This used to point at
             // `/user/password/change?token=`, which is a POST endpoint -- so the
             // link in the e-mail could not possibly complete a reset, and the

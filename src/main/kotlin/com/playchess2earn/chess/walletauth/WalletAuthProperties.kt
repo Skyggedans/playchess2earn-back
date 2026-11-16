@@ -20,7 +20,7 @@ data class WalletAuthProperties(
     val chainId: Long = 1,
     val nonceTtl: Duration = Duration.ofMinutes(5),
     val statement: String =
-        "Sign in to PlayChess2Earn. This request will not trigger a blockchain " +
+        "Sign in to PlayInChess. This request will not trigger a blockchain " +
             "transaction or cost any gas.",
     /**
      * The mailbox domain a wallet-created account gets a synthetic address at.

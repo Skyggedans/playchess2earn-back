@@ -328,19 +328,19 @@ class SponsorConsentService(
      */
     private fun textFor(sponsorName: String, purpose: SponsorConsentPurpose): String = when (purpose) {
         SponsorConsentPurpose.NEWSLETTER ->
-            "You agree that PlayChess2Earn may give $sponsorName your ${purpose.shares.replace(",", " and ")} " +
+            "You agree that PlayInChess may give $sponsorName your ${purpose.shares.replace(",", " and ")} " +
                 "so it can e-mail you about its own products. This is a paid mission: the reward is yours to " +
                 "keep, and withdrawing later does not take it back. You can withdraw at any time from your " +
                 "consents, and you drop off $sponsorName's list of who agreed at once."
 
         SponsorConsentPurpose.WINNER_BADGE ->
             "You agree that $sponsorName may show your nickname, avatar and placing on a winner badge for events " +
-                "it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your " +
+                "it sponsors on PlayInChess. Nothing is paid for this. You can withdraw at any time from your " +
                 "consents, and you drop off $sponsorName's list of who agreed at once."
 
         SponsorConsentPurpose.NAME_IN_MEDIA ->
             "You agree that $sponsorName may name you, with your nickname and placing, in its own posts and press " +
-                "about events it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any " +
+                "about events it sponsors on PlayInChess. Nothing is paid for this. You can withdraw at any " +
                 "time from your consents, and you drop off $sponsorName's list of who agreed at once."
     }
 

@@ -38,7 +38,7 @@ object PgnWriter {
         val playedAt = round.endedAt?.let { Date.from(it) } ?: game.createdAt
         val tags = linkedMapOf<String, String>()
 
-        tags["Event"] = "PlayChess2Earn ${speed.name.lowercase().replaceFirstChar { it.uppercase() }} game"
+        tags["Event"] = "PlayInChess ${speed.name.lowercase().replaceFirstChar { it.uppercase() }} game"
         tags["Site"] = "$SITE/${game.id}"
         tags["Date"] = playedAt?.let { format(it, "yyyy.MM.dd") } ?: "????.??.??"
         tags["Round"] = round.number.toString()

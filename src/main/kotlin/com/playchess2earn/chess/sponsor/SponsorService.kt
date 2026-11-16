@@ -194,7 +194,7 @@ class SponsorService(
     }
 
     /**
-     * A human at PlayChess2Earn says yes. Not a KYB check — the badge on the
+     * A human at PlayInChess says yes. Not a KYB check — the badge on the
      * public page is worded to match what actually happened.
      */
     @Transactional

@@ -14,7 +14,7 @@ data class PlatformArenaProperties(
     val checkRate: Duration = Duration.ofMinutes(10),
     /** The account the arenas are organised under; made on first use. */
     val organizerEmail: String = "arenas@playchess2earn.com",
-    val organizerNickname: String = "PlayChess2Earn",
+    val organizerNickname: String = "PlayInChess",
     /** Seats in a house arena. */
     val maxPlayers: Int = 500,
 )

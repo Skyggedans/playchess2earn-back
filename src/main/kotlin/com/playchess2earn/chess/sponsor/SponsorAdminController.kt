@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController
  *
  * There is no KYB provider in this stack, so verification is a person reading
  * an application and deciding. The badge the public page then shows says
- * "Verified by PlayChess2Earn" rather than borrowing a word for an assurance
+ * "Verified by PlayInChess" rather than borrowing a word for an assurance
  * nobody performed.
  *
  * `/admin` has **no blanket rule** in `WebSecurityConfig` — each admin path

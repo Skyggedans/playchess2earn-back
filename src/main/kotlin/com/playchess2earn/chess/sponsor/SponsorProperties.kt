@@ -95,7 +95,7 @@ data class SponsorProperties(
     val consentMissionsEnabled: Boolean = false,
 
     /** The wording players agree to, and the version stamped on the record. */
-    val consentTextVersion: String = "2026-10-17",
+    val consentTextVersion: String = "2026-11-16",
 
     /**
      * The version stamped on a prize winner's consent to be named by a brand
@@ -103,7 +103,7 @@ data class SponsorProperties(
      * from [consentTextVersion], because those two sentences and the paid
      * newsletter one change on their own schedules.
      */
-    val mediaConsentTextVersion: String = "2026-10-17",
+    val mediaConsentTextVersion: String = "2026-11-16",
 
     /**
      * Salts the visitor hash so a stored key cannot be reversed to an IP by
@@ -130,7 +130,7 @@ data class SponsorProperties(
 
     /** Slugs that would collide with a route or read as official. */
     val slugReserved: List<String> = listOf(
-        "admin", "api", "brand", "brands", "new", "packages", "placements", "playchess2earn",
+        "admin", "api", "brand", "brands", "new", "packages", "placements", "playchess2earn", "playinchess",
         "pc2e", "official", "sponsor", "sponsors", "support", "system", "mission-templates",
     ),
 

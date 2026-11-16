@@ -1,6 +1,6 @@
 # playchess2earn-back
 
-The PlayChess2Earn server: Kotlin 2.3.21 / Spring Boot 3.5.13 / Spring Modulith
+The PlayInChess server: Kotlin 2.3.21 / Spring Boot 3.5.13 / Spring Modulith
 1.4.11 on JDK 21, Gradle 9.5 through the wrapper, Postgres + Redis + Artemis +
 LiveKit around it. One Boot application, 41 Modulith modules under
 `src/main/kotlin/com/playchess2earn/chess/`.

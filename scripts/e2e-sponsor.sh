@@ -310,7 +310,7 @@ status="$(request PUT "/brands/$slug" "$token" "$payload")"
 brand_id="$(jq -r '.id' "$BODY_FILE")"
 log "$slug: perk $PERK_CODE until $(date -d "@$((perk_until / 1000))" +%F)"
 
-# Verified by hand, as a human at PlayChess2Earn would: only a VERIFIED brand
+# Verified by hand, as a human at PlayInChess would: only a VERIFIED brand
 # renders publicly and may put its name on a tournament — so before the events.
 verified="$(sql slug="$slug" <<'SQL'
 UPDATE sponsors

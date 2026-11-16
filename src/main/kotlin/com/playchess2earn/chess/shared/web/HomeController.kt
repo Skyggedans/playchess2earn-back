@@ -22,7 +22,7 @@ class HomeController(
 
     @GetMapping
     fun home(): Map<String, Any?> = mapOf(
-        "app" to "Playchess2Earn Server",
+        "app" to "PlayInChess Server",
         "version" to (buildProperties?.version ?: "dev"),
         "buildTime" to buildProperties?.time?.toString(),
         "startedAt" to startedAt.toString(),

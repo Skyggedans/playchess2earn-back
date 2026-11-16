@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties(prefix = "lichess")
 data class LichessProperties(
     val enabled: Boolean = false,
-    val clientId: String = "playchess2earn",
+    val clientId: String = "playinchess",
     val authorizeUrl: String = "https://lichess.org/oauth",
     val tokenUrl: String = "https://lichess.org/api/token",
     val accountUrl: String = "https://lichess.org/api/account",
