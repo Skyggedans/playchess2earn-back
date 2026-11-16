@@ -30,7 +30,7 @@ class PlatformArenaServiceTest {
     private val users = mock(UserRepository::class.java)
 
     private val house =
-        User(id = 99L, email = "arenas@playchess2earn.com", nickname = "PlayChess2Earn", roles = listOf(UserRole.USER, UserRole.SERVICE))
+        User(id = 99L, email = "arenas@playchess2earn.com", nickname = "PlayInChess", roles = listOf(UserRole.USER, UserRole.SERVICE))
 
     private val now = Instant.parse("2026-11-11T09:20:00Z")
 
@@ -97,7 +97,7 @@ class PlatformArenaServiceTest {
         val captor = ArgumentCaptor.forClass(User::class.java)
         verify(users).save(captor.capture())
 
-        assertThat(captor.value.nickname).isEqualTo("PlayChess2Earn")
+        assertThat(captor.value.nickname).isEqualTo("PlayInChess")
         assertThat(captor.value.roles).containsExactlyInAnyOrder(UserRole.USER, UserRole.SERVICE)
         assertThat(captor.value.password).isNull()
         assertThat(captor.value.enabled).isTrue()

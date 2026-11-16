@@ -160,7 +160,7 @@ class SponsorConsentServiceTest {
         val offer = service().offer(player.id!!, missionId)
 
         assertThat(offer.text).isEqualTo(
-            "You agree that PlayChess2Earn may give NORDWING your email and nickname so it can e-mail you about " +
+            "You agree that PlayInChess may give NORDWING your email and nickname so it can e-mail you about " +
                 "its own products. This is a paid mission: the reward is yours to keep, and withdrawing later does " +
                 "not take it back. You can withdraw at any time from your consents, and you drop off NORDWING's " +
                 "list of who agreed at once.",
@@ -302,12 +302,12 @@ class SponsorConsentServiceTest {
 
         assertThat(offers[0].text).isEqualTo(
             "You agree that NORDWING may show your nickname, avatar and placing on a winner badge for events it " +
-                "sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from your " +
+                "sponsors on PlayInChess. Nothing is paid for this. You can withdraw at any time from your " +
                 "consents, and you drop off NORDWING's list of who agreed at once.",
         )
         assertThat(offers[1].text).isEqualTo(
             "You agree that NORDWING may name you, with your nickname and placing, in its own posts and press about " +
-                "events it sponsors on PlayChess2Earn. Nothing is paid for this. You can withdraw at any time from " +
+                "events it sponsors on PlayInChess. Nothing is paid for this. You can withdraw at any time from " +
                 "your consents, and you drop off NORDWING's list of who agreed at once.",
         )
     }
@@ -650,12 +650,12 @@ class SponsorConsentServiceTest {
         .map { it.arguments[0] as MissionSignal }
 
     private companion object {
-        const val NEWSLETTER_TEXT_VERSION = "2026-10-17"
-        const val MEDIA_TEXT_VERSION = "2026-10-17"
+        const val NEWSLETTER_TEXT_VERSION = "2026-11-16"
+        const val MEDIA_TEXT_VERSION = "2026-11-16"
 
         /** The newsletter sentence before EG-604 reworded it, as a stored row still carries it. */
         const val EARLIER_NEWSLETTER_TEXT =
-            "You agree that PlayChess2Earn may give NORDWING your email and nickname so it can e-mail you about " +
+            "You agree that PlayInChess may give NORDWING your email and nickname so it can e-mail you about " +
                 "its own products. This is a paid mission: the reward is yours to keep, and withdrawing later does " +
                 "not take it back. You can withdraw at any time from your consents, and NORDWING is told when you do."
 
