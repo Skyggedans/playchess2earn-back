@@ -79,6 +79,13 @@ data class OnboardingStateDto(
     val completed: Boolean,
     @param:JsonProperty("links")
     val links: List<LinkedAccountDto>,
+    /**
+     * The platform's cut of a decisive staked game, in basis points — what the
+     * wizard's money step computes its example fee and payout from. Nullable so
+     * the field stays additive; the service always fills it.
+     */
+    @param:JsonProperty("settlementRakeBps")
+    val settlementRakeBps: Int? = null,
 )
 
 /**

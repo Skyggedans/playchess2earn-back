@@ -28,4 +28,13 @@ data class MoneyProperties(
 
     /** House cut taken from the pot on settlement, as a fraction (0.05 = 5%). */
     val settlementRake: BigDecimal = BigDecimal("0.05"),
-)
+) {
+    /** [settlementRake] in basis points, the unit every client reads it in. */
+    val settlementRakeBps: Int
+        get() = settlementRake.multiply(BigDecimal(BPS_SCALE)).toInt()
+
+    private companion object {
+        /** A rate of 1 == 10 000 basis points. */
+        const val BPS_SCALE = 10_000
+    }
+}

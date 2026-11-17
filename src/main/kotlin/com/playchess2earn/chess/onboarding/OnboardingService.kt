@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.onboarding
 
+import com.playchess2earn.chess.money.MoneyProperties
+import com.playchess2earn.chess.onboarding.dto.LinkedAccountDto
 import com.playchess2earn.chess.onboarding.dto.OnboardingCompleteRequest
 import com.playchess2earn.chess.onboarding.dto.OnboardingStateDto
 import com.playchess2earn.chess.rating.RatingService
@@ -24,9 +26,12 @@ class OnboardingService(
     private val ratingService: RatingService,
     private val userSettingsService: UserSettingsService,
     private val userService: UserService,
+    // Defaulted so the fixture tests that build this by hand need not know
+    // about it; Spring injects the bean, which is always there.
+    private val moneyProperties: MoneyProperties = MoneyProperties(),
 ) {
     fun getState(user: User): OnboardingStateDto {
-        val userId = user.id ?: return OnboardingStateDto(completed = false, links = emptyList())
+        val userId = user.id ?: return state(completed = false, links = emptyList())
 
         val links =
             linkedAccountRepository
@@ -34,7 +39,7 @@ class OnboardingService(
                 .filter { it.status == LinkStatus.VERIFIED }
                 .map { it.toDto() }
 
-        return OnboardingStateDto(completed = user.onboardingCompletedAt != null, links = links)
+        return state(completed = user.onboardingCompletedAt != null, links = links)
     }
 
     @Transactional
@@ -43,7 +48,7 @@ class OnboardingService(
         request: OnboardingCompleteRequest,
     ): OnboardingStateDto {
         val user = userService.getAuthenticatedUser(authentication)
-        val userId = user.id ?: return OnboardingStateDto(completed = false, links = emptyList())
+        val userId = user.id ?: return state(completed = false, links = emptyList())
 
         val verifiedLinks =
             linkedAccountRepository
@@ -78,11 +83,21 @@ class OnboardingService(
             val _ = userService.markOnboarded(seeded, Date())
         }
 
-        return OnboardingStateDto(
+        return state(
             completed = true,
             links = verifiedLinks.map { it.toDto() },
         )
     }
+
+    private fun state(
+        completed: Boolean,
+        links: List<LinkedAccountDto>,
+    ): OnboardingStateDto =
+        OnboardingStateDto(
+            completed = completed,
+            links = links,
+            settlementRakeBps = moneyProperties.settlementRakeBps,
+        )
 
     companion object {
         /** The standard-variant speed ladders a seed is written across. */
