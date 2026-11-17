@@ -57,6 +57,7 @@ class UserSponsorTest {
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { false },
             userSponsorProvider = UserSponsorProvider { sponsors[it] },
+            userWinnerBadgeProvider = UserWinnerBadgeProvider { emptyList() },
         )
 
     @BeforeEach

@@ -59,6 +59,7 @@ class UserNicknameChangeTest {
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { it == 7L && seated },
             userSponsorProvider = UserSponsorProvider { null },
+            userWinnerBadgeProvider = UserWinnerBadgeProvider { emptyList() },
         )
 
     @Test

@@ -54,6 +54,7 @@ class UserServiceTitleTest {
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { false },
             userSponsorProvider = UserSponsorProvider { null },
+            userWinnerBadgeProvider = UserWinnerBadgeProvider { emptyList() },
         )
 
     private fun titleFor(

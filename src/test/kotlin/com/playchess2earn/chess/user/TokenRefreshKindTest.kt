@@ -70,6 +70,7 @@ class TokenRefreshKindTest {
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { false },
             userSponsorProvider = UserSponsorProvider { null },
+            userWinnerBadgeProvider = UserWinnerBadgeProvider { emptyList() },
         )
 
     @Test

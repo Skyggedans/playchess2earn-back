@@ -65,6 +65,7 @@ class UserPresenceVisibilityTest {
             userFriendshipProvider = friendship,
             userSeatProvider = UserSeatProvider { false },
             userSponsorProvider = UserSponsorProvider { null },
+            userWinnerBadgeProvider = UserWinnerBadgeProvider { emptyList() },
         )
 
     private fun arrange(

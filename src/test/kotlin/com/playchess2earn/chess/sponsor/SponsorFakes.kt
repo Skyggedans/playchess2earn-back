@@ -261,6 +261,9 @@ class FakeSponsorCampaignEventRepository :
     override fun findByTournamentId(tournamentId: String): SponsorCampaignEvent? =
         rows.values.firstOrNull { it.tournamentId == tournamentId }
 
+    override fun findAllByCampaignSponsorId(sponsorId: Long): List<SponsorCampaignEvent> =
+        rows.values.filter { it.campaign.sponsor.id == sponsorId }.sortedBy { it.id }
+
     override fun delete(entity: SponsorCampaignEvent) {
         rows.remove(entity.id)
     }
@@ -481,6 +484,12 @@ class FakeSponsorConsentRepository :
 
     override fun findAllBySponsorIdAndWithdrawnAtIsNull(sponsorId: Long): List<SponsorConsent> =
         rows.values.filter { it.sponsorId == sponsorId && it.withdrawnAt == null }.sortedBy { it.id }
+
+    override fun findAllByUserIdAndPurposeAndWithdrawnAtIsNull(
+        userId: Long,
+        purpose: SponsorConsentPurpose,
+    ): List<SponsorConsent> =
+        rows.values.filter { it.userId == userId && it.purpose == purpose && it.withdrawnAt == null }.sortedBy { it.id }
 
     override fun <S : SponsorConsent> save(entity: S): S {
         // One person agrees to one thing for one brand once. A second row would
