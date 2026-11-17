@@ -388,6 +388,15 @@ crypto:
   auto-withdrawal:
     enabled: ${CRYPTO_AUTO_WITHDRAWAL_ENABLED:true}
 
+# The weekly digest e-mail (EG-765). Spring's six-field cron, in `zone`; the
+# job reports the ISO week before the one it runs in, once per player per week.
+digest:
+  weekly:
+    enabled: ${WEEKLY_DIGEST_ENABLED:true}
+    cron: ${WEEKLY_DIGEST_CRON:0 0 8 * * MON}
+    zone: UTC
+    max-tournaments: 5
+
 maintenance:
   # Off by default, like every other wall here: a deployment that has not decided
   # to go down must not start refusing people because a default said so.

@@ -392,6 +392,9 @@ services:
       # Cron strings (UTC — the image has no TZ) and the one-off puzzle import.
       - PLAYER_STATS_RECOMPUTE_CRON
       - KYC_PURGE_CRON
+      # The weekly digest e-mail (EG-765): its cron and its kill switch.
+      - WEEKLY_DIGEST_CRON
+      - WEEKLY_DIGEST_ENABLED
       - PUZZLE_IMPORT_ENABLED
       - PUZZLE_IMPORT_SOURCE
       # Boot-time repairs: APPLY (default), DRY_RUN or OFF, for all or for one

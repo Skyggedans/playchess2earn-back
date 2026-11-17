@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <title th:remove="all">Weekly digest</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+    <style type="text/css">
+        body {
+            font-family: calibri, 'DejaVu Sans', Arial, Helvetica, sans-serif;
+        }
+
+        table.stats td {
+            padding: 4px 16px 4px 0;
+        }
+
+        a.link {
+            border: solid 1px #000;
+            background-color: #000;
+            text-decoration: none;
+            color: #fff;
+            font-weight: bold;
+            display: block;
+            width: 360px;
+            text-align: center;
+            padding: 10px 0;
+        }
+
+        p.small {
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+<h1>Your week on PlayInChess</h1>
+<p>Hi <span th:text="${nickname}">player</span>, here is how <span th:text="${weekLabel}">last week</span> went.</p>
+
+<th:block th:if="${played > 0}">
+    <table class="stats">
+        <tr>
+            <td>Games played</td>
+            <td><strong th:text="${played}">0</strong></td>
+        </tr>
+        <tr>
+            <td>Results</td>
+            <td><strong th:text="|${wins}W · ${losses}L · ${draws}D|">0W · 0L · 0D</strong></td>
+        </tr>
+        <tr>
+            <td>Rating</td>
+            <td><strong th:text="${rating}">1500</strong> (<span th:text="${ratingChange}">0</span> this week)</td>
+        </tr>
+        <tr th:if="${net != null}">
+            <td>Net winnings</td>
+            <td><strong th:text="${net}">$0</strong></td>
+        </tr>
+    </table>
+</th:block>
+<p th:unless="${played > 0}">You did not play last week. The board is waiting.</p>
+
+<th:block th:unless="${#lists.isEmpty(tournaments)}">
+    <h2>Coming up</h2>
+    <ul>
+        <li th:each="t : ${tournaments}">
+            <a href="#" th:href="${t.url}" th:text="${t.name}">Tournament</a>
+            — <span th:text="${t.startsAt}">soon</span>
+            <span th:if="${t.prizeFund != null}"> · <span th:text="${t.prizeFund}">prize fund</span></span>
+        </li>
+    </ul>
+</th:block>
+
+<p style="text-align: left;">
+    <a class="link" href="#" th:href="${ctaUrl}">Play on PlayInChess</a>
+</p>
+<p class="small">
+    You get this because the weekly digest is on in your settings.
+    <a href="#" th:href="${settingsUrl}">Turn it off</a>.
+</p>
+</body>
+</html>

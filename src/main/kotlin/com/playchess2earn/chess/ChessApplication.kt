@@ -8,6 +8,7 @@ import com.playchess2earn.chess.chat.ChatLimitsProperties
 import com.playchess2earn.chess.clienterror.ClientErrorProperties
 import com.playchess2earn.chess.collusion.CollusionProperties
 import com.playchess2earn.chess.crypto.CryptoProperties
+import com.playchess2earn.chess.digest.WeeklyDigestProperties
 import com.playchess2earn.chess.email.MailProperties
 import com.playchess2earn.chess.fairplay.FairPlayProperties
 import com.playchess2earn.chess.game.GameCaptureProperties
@@ -115,6 +116,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     TribunalAutoDetectProperties::class,
     TrophyProperties::class,
     WalletAuthProperties::class,
+    WeeklyDigestProperties::class,
 )
 class ChessApplication
 

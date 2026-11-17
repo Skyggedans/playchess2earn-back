@@ -11,6 +11,10 @@ interface UserSettingsRepository : JpaRepository<UserSettings, Long> {
     /** Settings rows for a batch of users (leaderboard rows); missing users use defaults. */
     fun findByUserIdIn(userIds: Collection<Long>): List<UserSettings>
 
+    /** The players who turned the weekly digest on, in id order (EG-765). */
+    @Query("select s.userId from UserSettings s where s.weeklyDigest = true order by s.userId")
+    fun findWeeklyDigestUserIds(): List<Long>
+
     /**
      * Targeted update of just the onboarding recording defaults, so the caller
      * doesn't have to rebuild the whole (immutable) settings entity. The row is

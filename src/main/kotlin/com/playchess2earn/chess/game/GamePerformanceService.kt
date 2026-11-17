@@ -95,6 +95,37 @@ class GamePerformanceService(
     }
 
     /**
+     * One player's games over `[from, to)`, counted the way [performance]
+     * counts them: the weekly digest's figures (EG-765).
+     *
+     * An annulled round is a game played and no result; a casual round moves
+     * no money and, unrated, no rating.
+     */
+    @Transactional(readOnly = true)
+    fun summaryBetween(
+        userId: Long,
+        from: Instant,
+        to: Instant,
+    ): GamePeriodSummary {
+        val rows =
+            gamePerformanceRepository.findUserGamesBetween(
+                userId = userId,
+                finishedStatuses = GameStatus.FINISHED.map { it.name },
+                from = Date.from(from),
+                to = Date.from(to),
+            )
+
+        return GamePeriodSummary(
+            played = rows.size,
+            wins = rows.count { it.won == true },
+            losses = rows.count { it.won == false },
+            draws = rows.count { it.won == null && !it.annulled },
+            ratingDelta = rows.sumOf { it.ratingDelta ?: 0 },
+            net = rows.sumOf { it.delta },
+        )
+    }
+
+    /**
      * Percentage change against the previous window, or null when there is
      * nothing to compare against.
      *

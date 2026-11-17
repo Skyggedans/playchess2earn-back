@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
+import java.time.Instant
 
 interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
     fun findByTournamentIdAndUserId(
@@ -33,6 +34,28 @@ interface TournamentPlayerRepository : JpaRepository<TournamentPlayer, Long> {
         """,
     )
     fun countsByTournamentIds(tournamentIds: Collection<String>): List<TournamentPlayerCountRow>
+
+    /**
+     * The scheduled events [userId] is still entered in that start in
+     * `[from, to)`, soonest first — the weekly digest's "coming up" (EG-765).
+     * A withdrawn entry is not one; a paused player is still entered.
+     */
+    @Query(
+        """
+        select p.tournament from TournamentPlayer p
+        where p.user.id = :userId
+          and p.status <> com.playchess2earn.chess.tournament.TournamentPlayerStatus.WITHDRAWN
+          and p.tournament.status = com.playchess2earn.chess.tournament.TournamentStatus.SCHEDULED
+          and p.tournament.startsAt >= :from and p.tournament.startsAt < :to
+        order by p.tournament.startsAt, p.tournament.id
+        """,
+    )
+    fun findUpcomingOfPlayer(
+        userId: Long,
+        from: Instant,
+        to: Instant,
+        pageable: Pageable,
+    ): List<Tournament>
 
     /** Which of [tournamentIds] the viewer is registered for — the lobby's crown marker. */
     @Query(
