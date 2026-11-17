@@ -54,6 +54,7 @@ class UserServiceMuteTest {
             userOnlineVisibilityProvider = onlineVisibility,
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { false },
+            userSponsorProvider = UserSponsorProvider { null },
         )
 
     @Suppress("UNCHECKED_CAST")

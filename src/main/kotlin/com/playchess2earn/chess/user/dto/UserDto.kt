@@ -154,4 +154,15 @@ data class UserDto(
      */
     @param:JsonProperty("reputationBand")
     val reputationBand: ReputationBand? = null,
+    /**
+     * The brand this player acts for, when its page is public — what a
+     * visitor's sponsor card on the profile draws (EG-756). Null, and absent
+     * from the payload, for everybody else.
+     *
+     * Derived like [presence]: no `@Mapping`, nullable, filled in by
+     * [com.playchess2earn.chess.user.UserService.getUser] only, so the players
+     * nested on a lobby row never carry it.
+     */
+    @param:JsonProperty("sponsor")
+    val sponsor: UserSponsorDto? = null,
 )

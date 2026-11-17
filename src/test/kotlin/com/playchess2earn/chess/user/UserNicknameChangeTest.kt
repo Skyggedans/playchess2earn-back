@@ -58,6 +58,7 @@ class UserNicknameChangeTest {
             userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { it == 7L && seated },
+            userSponsorProvider = UserSponsorProvider { null },
         )
 
     @Test

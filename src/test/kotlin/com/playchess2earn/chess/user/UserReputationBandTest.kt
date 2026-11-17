@@ -57,6 +57,7 @@ class UserReputationBandTest {
             userOnlineVisibilityProvider = onlineVisibility,
             userFriendshipProvider = mock(UserFriendshipProvider::class.java),
             userSeatProvider = UserSeatProvider { false },
+            userSponsorProvider = UserSponsorProvider { null },
         )
 
     private fun bandFor(score: Int): ReputationBand? {

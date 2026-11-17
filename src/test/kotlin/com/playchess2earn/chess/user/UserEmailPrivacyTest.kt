@@ -123,6 +123,7 @@ class UserEmailPrivacyTest {
                 userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
                 userFriendshipProvider = mock(UserFriendshipProvider::class.java),
                 userSeatProvider = UserSeatProvider { false },
+                userSponsorProvider = UserSponsorProvider { null },
             )
 
         val authentication =

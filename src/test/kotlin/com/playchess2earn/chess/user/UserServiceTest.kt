@@ -58,6 +58,7 @@ class UserServiceTest {
         userOnlineVisibilityProvider = mock(UserOnlineVisibilityProvider::class.java),
         userFriendshipProvider = mock(UserFriendshipProvider::class.java),
         userSeatProvider = UserSeatProvider { false },
+        userSponsorProvider = UserSponsorProvider { null },
     )
 
     // Launders a Mockito matcher/captor (platform null) into a non-null type.

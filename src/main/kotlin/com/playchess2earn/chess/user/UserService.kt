@@ -54,6 +54,7 @@ class UserService(
     private val userOnlineVisibilityProvider: UserOnlineVisibilityProvider,
     private val userFriendshipProvider: UserFriendshipProvider,
     private val userSeatProvider: UserSeatProvider,
+    private val userSponsorProvider: UserSponsorProvider,
     private val signupProperties: SignupProperties = SignupProperties(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -261,7 +262,18 @@ class UserService(
 
         val dto = userMapper.mapToDto(user).copy(challengePolicy = challengePolicy)
 
-        return withPresence(withReputationBand(withTitle(withGameStats(dto))), viewerId)
+        return withSponsor(withPresence(withReputationBand(withTitle(withGameStats(dto))), viewerId))
+    }
+
+    /**
+     * Overlays the brand this player acts for, when its page is public — the
+     * sponsor card a visitor sees on the profile (EG-756). Public profile
+     * only: a lobby row's players are mapped elsewhere and never carry it.
+     */
+    private fun withSponsor(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        return dto.copy(sponsor = userSponsorProvider.sponsorFor(userId))
     }
 
     fun getCurrentUser(authentication: Authentication): UserDto {

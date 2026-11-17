@@ -64,6 +64,7 @@ class UserPresenceVisibilityTest {
             userOnlineVisibilityProvider = visibility,
             userFriendshipProvider = friendship,
             userSeatProvider = UserSeatProvider { false },
+            userSponsorProvider = UserSponsorProvider { null },
         )
 
     private fun arrange(
