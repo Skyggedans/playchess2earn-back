@@ -60,12 +60,8 @@ class TournamentLifecycleService(
         tournament: Tournament,
         now: Instant,
     ) {
-        val audience =
-            (
-                playerRepository
-                    .findAllByTournamentId(tournament.id)
-                    .mapNotNull { it.user.id } + reminderRepository.subscriberIds(tournament.id)
-            ).distinct()
+        val entrants = playerRepository.findAllByTournamentId(tournament.id)
+        val audience = (entrants.mapNotNull { it.user.id } + reminderRepository.subscriberIds(tournament.id)).distinct()
 
         tournamentRepository.save(tournament.copy(startingNotifiedAt = now))
 
@@ -79,6 +75,8 @@ class TournamentLifecycleService(
                 tournamentId = tournament.id,
                 tournamentName = tournament.name,
                 startsInMinutes = minutes,
+                startsAt = tournament.startsAt.toEpochMilli(),
+                prizeFund = TournamentPrizes.poolFor(tournament, entrants.size.toLong()),
             ),
         )
     }

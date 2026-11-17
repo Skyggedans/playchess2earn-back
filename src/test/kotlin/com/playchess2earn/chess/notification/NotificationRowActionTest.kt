@@ -1,6 +1,6 @@
 package com.playchess2earn.chess.notification
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.lobby.LobbyMapperImpl
 import com.playchess2earn.chess.shared.chess.GameSideSelection
@@ -31,7 +31,7 @@ class NotificationRowActionTest {
             ),
         )
 
-    private val json = ObjectMapper()
+    private val json = jacksonObjectMapper()
 
     @Test
     fun `a your-move row offers to make the move on its board`() {

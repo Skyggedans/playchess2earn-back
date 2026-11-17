@@ -26,8 +26,10 @@ class NotificationMapper(
     private val userMapper: UserMapper,
     private val lobbyMapper: LobbyMapper,
 ) {
-    fun mapToStompDto(notification: Notification): StompNotificationDto =
-        StompNotificationDto(
+    fun mapToStompDto(notification: Notification): StompNotificationDto {
+        val link = linkFor(notification)
+
+        return StompNotificationDto(
             id = notification.id!!,
             type = notification.type,
             createdAt = notification.createdAt!!,
@@ -37,6 +39,10 @@ class NotificationMapper(
             toUser = userMapper.mapToStompDto(notification.toUser),
             read = notification.read,
             priority = notification.type.priority,
-            link = linkFor(notification),
+            link = link,
+            meta = notification.meta,
+            deadline = notification.deadlineAt?.toEpochMilli(),
+            cta = ctaFor(notification.type, link),
         )
+    }
 }

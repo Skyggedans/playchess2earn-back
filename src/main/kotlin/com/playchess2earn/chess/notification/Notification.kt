@@ -4,6 +4,7 @@ import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.*
+import java.time.Instant
 
 
 @Entity
@@ -55,4 +56,20 @@ class Notification(
 
     @Column
     val read: Boolean = false,
+
+    /**
+     * The row's second line — what is at stake, under the headline (mockup
+     * `.nf-meta`): a tournament's prize fund. Composed where the type is
+     * created, like [message]; null for a type with nothing to add, and on
+     * every row written before the column existed (EG-761).
+     */
+    @Column(length = 255)
+    val meta: String? = null,
+
+    /**
+     * When the thing the row offers runs out — a tournament's start — which
+     * the client counts down to. Null when nothing expires.
+     */
+    @Column(name = "deadline_at")
+    val deadlineAt: Instant? = null,
 ) : AbstractEntity()

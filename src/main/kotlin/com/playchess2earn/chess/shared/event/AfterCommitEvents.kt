@@ -368,6 +368,14 @@ data class TournamentStartingEvent(
     val tournamentId: String,
     val tournamentName: String,
     val startsInMinutes: Long,
+    /**
+     * When it starts, in epoch milliseconds — what the row counts down to
+     * (EG-761). Null only in a publication stored before the field existed;
+     * the row then counts down from [startsInMinutes].
+     */
+    val startsAt: Long? = null,
+    /** The pool it advertises, rake taken; null in an older publication. */
+    val prizeFund: BigDecimal? = null,
 )
 
 /**

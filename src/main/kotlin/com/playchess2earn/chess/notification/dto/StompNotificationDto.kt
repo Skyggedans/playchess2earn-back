@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonTypeName
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.playchess2earn.chess.notification.NotificationCta
 import com.playchess2earn.chess.notification.NotificationPriority
 import com.playchess2earn.chess.notification.NotificationType
 import com.playchess2earn.chess.lobby.dto.StompLobbyGameDto
@@ -56,4 +57,19 @@ data class StompNotificationDto(
      */
     @param:JsonProperty("u")
     val link: String,
+
+    /** The row's second line ([com.playchess2earn.chess.notification.Notification.meta]). */
+    @param:JsonProperty("mt")
+    val meta: String? = null,
+
+    /**
+     * When the row's offer runs out, in epoch milliseconds — the client counts
+     * down to it. A `Long`, not an `Instant`: there is no jsr310 module.
+     */
+    @param:JsonProperty("dl")
+    val deadline: Long? = null,
+
+    /** The button the row offers; it follows [link]. See [NotificationCta]. */
+    @param:JsonProperty("c")
+    val cta: NotificationCta? = null,
 )

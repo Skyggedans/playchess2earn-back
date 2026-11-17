@@ -37,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
 
 @Service
 class NotificationService(
@@ -383,10 +385,18 @@ class NotificationService(
                 event.tournamentName,
                 event.startsInMinutes,
                 listOf(event.tournamentId, event.startsInMinutes),
+                startsAt = event.startsAt?.let(Instant::ofEpochMilli),
+                prizeFund = event.prizeFund,
             )
         }
     }
 
+    /**
+     * The reminder counts down to [startsAt] (EG-761). A publication stored
+     * before the event carried it counts down from [startsInMinutes] instead —
+     * a minute out at worst, which is the resolution the copy names anyway.
+     * The meta line names the prize fund, and is left off when there is none.
+     */
     @Transactional
     fun deliverTournamentStarting(
         user: User,
@@ -394,6 +404,8 @@ class NotificationService(
         tournamentName: String,
         startsInMinutes: Long,
         about: List<Any?>,
+        startsAt: Instant? = null,
+        prizeFund: BigDecimal? = null,
     ) {
         deliverInApp(
             Notification(
@@ -401,9 +413,19 @@ class NotificationService(
                 toUser = user,
                 targetId = tournamentId,
                 message = "$tournamentName starts in $startsInMinutes min",
+                meta = prizeFund?.takeIf { it.signum() > 0 }?.let { "${formatUsd(it)} prize fund" },
+                deadlineAt = startsAt ?: Instant.now().plus(Duration.ofMinutes(startsInMinutes)),
             ),
             about,
         )
+    }
+
+    /** `$250`, or `$12.50` when there are cents to show. */
+    private fun formatUsd(amount: BigDecimal): String {
+        val scaled = amount.setScale(2, java.math.RoundingMode.HALF_UP)
+        val whole = scaled.stripTrailingZeros()
+
+        return if (whole.scale() <= 0) "$${whole.toPlainString()}" else "$$scaled"
     }
 
     @ApplicationModuleListener
