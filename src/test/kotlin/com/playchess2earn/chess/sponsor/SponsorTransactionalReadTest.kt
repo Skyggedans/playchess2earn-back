@@ -31,6 +31,7 @@ class SponsorTransactionalReadTest {
         SponsorCampaignService::class.java,
         MissionService::class.java,
         SponsorStatementService::class.java,
+        UserSponsorAdapter::class.java,
     )
 
     @Test
