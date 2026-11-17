@@ -40,6 +40,7 @@ class TournamentReminderTest {
     private fun <T> nn(value: T?): T = value as T
 
     private val scheduled = tournament(TournamentStatus.SCHEDULED)
+    private val funded = tournament(TournamentStatus.SCHEDULED).copy(prizeModel = TournamentPrizeModel.FUNDED, prizeFund = BigDecimal("250"))
 
     private fun service() =
         TournamentService(
@@ -135,6 +136,18 @@ class TournamentReminderTest {
         lifecycle().remindStartingSoon(scheduled, Instant.now())
 
         assertThat(published().userIds).containsExactly(ENTRANT_ID)
+    }
+
+    @Test
+    fun `the nudge carries the start time and the prize fund, so the row can count down to the start and name what is at stake`() {
+        given(playerRepository.findAllByTournamentId(anyString()))
+            .willReturn(listOf(seat(ENTRANT_ID)))
+        given(reminderRepository.subscriberIds(anyString())).willReturn(emptyList())
+
+        lifecycle().remindStartingSoon(funded, Instant.now())
+
+        assertThat(published().startsAt).isEqualTo(funded.startsAt.toEpochMilli())
+        assertThat(published().prizeFund).isEqualByComparingTo("250")
     }
 
     @Test

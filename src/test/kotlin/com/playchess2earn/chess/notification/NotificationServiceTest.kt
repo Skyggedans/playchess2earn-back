@@ -49,6 +49,7 @@ import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.security.core.Authentication
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.Optional
 
 /**
@@ -408,6 +409,40 @@ class NotificationServiceTest {
         assertThat(saved.targetId).isEqualTo("t9")
         assertThat(linkFor(saved)).isEqualTo("/tournament/t9")
         assertThat(saved.message).isEqualTo("Saturday Blitz Arena starts in 10 min")
+    }
+
+    @Test
+    fun `a tournament reminder counts down to the start and names the prize fund on its meta line`() {
+        given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
+        val startsAt = Instant.parse("2026-11-21T18:00:00Z")
+
+        service.deliverTournamentStarting(
+            user(7, "bob"),
+            "t9",
+            "Saturday Blitz Arena",
+            10,
+            listOf("t9", 10L),
+            startsAt = startsAt,
+            prizeFund = BigDecimal("250.00"),
+        )
+
+        val saved = savedNotification()
+
+        assertThat(saved.deadlineAt).isEqualTo(startsAt)
+        assertThat(saved.meta).isEqualTo("$250 prize fund")
+    }
+
+    @Test
+    fun `a tournament reminder published before it carried the start still counts down, from the minutes it named`() {
+        given(userSettingsRepository.findByUserId(7)).willReturn(UserSettings(userId = 7))
+        val before = Instant.now()
+
+        service.deliverTournamentStarting(user(7, "bob"), "t9", "Saturday Blitz Arena", 10, listOf("t9", 10L))
+
+        val saved = savedNotification()
+
+        assertThat(saved.deadlineAt).isBetween(before.plusSeconds(600), Instant.now().plusSeconds(600))
+        assertThat(saved.meta).isNull()
     }
 
     @Test
