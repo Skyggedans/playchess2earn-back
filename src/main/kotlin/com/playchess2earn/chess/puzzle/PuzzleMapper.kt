@@ -76,6 +76,7 @@ class PuzzleMapper(
             players = players.map { toPlayerDto(it, viewer, ratings[it.user.id]) },
             current = current?.let { toServeDto(it, session) },
             ratingDelta = players.firstOrNull { it.user.id == viewer.id }?.let(::ratingDelta),
+            splitBps = splitBps(session.mode),
         )
     }
 
@@ -155,8 +156,16 @@ class PuzzleMapper(
             multiplierBps = terms?.multiplierBps,
             available = terms != null && (!mode.isPaid || isPaidEnabled),
             popular = mode in popular,
+            splitBps = splitBps(mode),
         )
     }
+
+    /**
+     * The split `PuzzleSettlementService` pays a ranked field by, read from the
+     * same configured terms so what the rail prints is what the podium is paid.
+     * An empty split is no split: the mode does not rank a field.
+     */
+    private fun splitBps(mode: PuzzleMode): List<Int>? = properties.modeOrNull(mode)?.splitBps?.takeIf { it.isNotEmpty() }
 
     private fun ratingDelta(player: PuzzleSessionPlayer): Int? {
         val before = player.ratingBefore ?: return null

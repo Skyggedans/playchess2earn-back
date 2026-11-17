@@ -54,6 +54,12 @@ data class PuzzleModeDto(
      * a newer payload, or the reverse, sees no badge rather than an error.
      */
     val popular: Boolean = false,
+    /**
+     * How a ranked field's pot is split, in basis points per paid place, best
+     * rank first — the terms settlement pays by. Null for a mode that does not
+     * rank a field (free, rush, duel).
+     */
+    val splitBps: List<Int>? = null,
 )
 
 /** A participant's live scoreboard within a session. */
@@ -105,6 +111,8 @@ data class PuzzleSessionDto(
     /** The puzzle to solve now; null once the session is over. */
     val current: PuzzleServeDto?,
     val ratingDelta: Int?,
+    /** As [PuzzleModeDto.splitBps]: the shares this session's podium is paid. */
+    val splitBps: List<Int>? = null,
 )
 
 /** Request body for starting a staked session. */
