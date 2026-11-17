@@ -458,7 +458,7 @@ class PuzzleQueryServiceOpenSeatsTest {
         broadcaster = broadcaster,
         ratingService = ratingService,
         statsService = statsService,
-        mapper = PuzzleMapper(properties),
+        mapper = PuzzleMapper(properties, mock(PuzzleRatingService::class.java)),
         properties = properties,
         moneyProperties = moneyProperties,
     )

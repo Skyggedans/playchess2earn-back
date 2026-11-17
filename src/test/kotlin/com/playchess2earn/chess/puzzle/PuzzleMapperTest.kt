@@ -2,6 +2,7 @@ package com.playchess2earn.chess.puzzle
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.mock
 
 /**
  * The mode card's DTO.
@@ -12,7 +13,7 @@ import org.junit.jupiter.api.Test
  * pinned against the input that drives it.
  */
 class PuzzleMapperTest {
-    private val mapper = PuzzleMapper(PuzzleProperties())
+    private val mapper = PuzzleMapper(PuzzleProperties(), mock(PuzzleRatingService::class.java))
 
     @Test
     fun `a mode in the popular set wears the badge`() {

@@ -21,6 +21,7 @@ import java.time.Instant
 @Component
 class PuzzleMapper(
     private val properties: PuzzleProperties,
+    private val ratingService: PuzzleRatingService,
 ) {
     /**
      * One puzzle as the solver sees it.
@@ -48,13 +49,19 @@ class PuzzleMapper(
         )
     }
 
+    /**
+     * Every player's puzzle rating is read in one query for the whole field,
+     * so a race of eight costs the same as a duel.
+     */
     fun toSessionDto(
         session: PuzzleSession,
         players: List<PuzzleSessionPlayer>,
         viewer: User,
         current: PuzzleAttempt?,
-    ): PuzzleSessionDto =
-        PuzzleSessionDto(
+    ): PuzzleSessionDto {
+        val ratings = ratingService.ratingsOf(players.mapNotNull { it.user.id })
+
+        return PuzzleSessionDto(
             id = session.id,
             mode = session.mode,
             status = session.status,
@@ -66,14 +73,16 @@ class PuzzleMapper(
             deadlineAt = session.deadlineAt?.toEpochMilli(),
             startsAt = session.startedAt?.toEpochMilli(),
             serverNow = Instant.now().toEpochMilli(),
-            players = players.map { toPlayerDto(it, viewer) },
+            players = players.map { toPlayerDto(it, viewer, ratings[it.user.id]) },
             current = current?.let { toServeDto(it, session) },
             ratingDelta = players.firstOrNull { it.user.id == viewer.id }?.let(::ratingDelta),
         )
+    }
 
-    fun toPlayerDto(
+    private fun toPlayerDto(
         player: PuzzleSessionPlayer,
         viewer: User,
+        rating: Int?,
     ): PuzzlePlayerDto =
         PuzzlePlayerDto(
             nickname = player.user.nickname,
@@ -86,6 +95,8 @@ class PuzzleMapper(
             outcome = player.outcome,
             payout = player.payout,
             isYou = player.user.id == viewer.id,
+            rating = rating,
+            title = player.user.verifiedTitle(),
         )
 
     fun toMoveResult(
@@ -157,3 +168,9 @@ class PuzzleMapper(
     /** The FEN's active-colour field, as the client's board orientation needs it. */
     private fun sideToMove(fen: String): String = if (fen.split(' ').getOrNull(1) == "b") "black" else "white"
 }
+
+/**
+ * The title a puzzle card may print beside a puzzle rating: the verified one,
+ * never the tier a chess rating earns, and nothing for a blank column.
+ */
+internal fun User.verifiedTitle(): String? = title?.takeIf { it.isNotBlank() }

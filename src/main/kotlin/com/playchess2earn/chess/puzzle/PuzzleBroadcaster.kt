@@ -26,6 +26,7 @@ import java.time.Instant
 @Component
 class PuzzleBroadcaster(
     private val eventPublisher: ApplicationEventPublisher,
+    private val ratingService: PuzzleRatingService,
 ) {
     /** Tells every participant where the session now stands. */
     fun publishSession(
@@ -61,30 +62,41 @@ class PuzzleBroadcaster(
         )
     }
 
+    /**
+     * Carries each player's puzzle rating and verified title, the same as the
+     * REST session: the client folds this frame over that one, and a field
+     * missing here would blank the duel card's badge on the first broadcast.
+     */
     fun toStompDto(
         session: PuzzleSession,
         players: List<PuzzleSessionPlayer>,
-    ) = PuzzleSessionStompDto(
-        id = session.id,
-        mode = session.mode,
-        status = session.status,
-        seats = session.seats,
-        seatsTaken = players.size,
-        startsAt = session.startedAt?.toEpochMilli(),
-        deadlineAt = session.deadlineAt?.toEpochMilli(),
-        serverNow = Instant.now().toEpochMilli(),
-        players =
-            players.map {
-                PuzzleSessionStompDto.Player(
-                    nickname = it.user.nickname,
-                    avatarUrl = it.user.avatarUrl,
-                    score = it.score,
-                    solved = it.solved,
-                    misses = it.misses,
-                    isDone = it.finishedAt != null,
-                )
-            },
-    )
+    ): PuzzleSessionStompDto {
+        val ratings = ratingService.ratingsOf(players.mapNotNull { it.user.id })
+
+        return PuzzleSessionStompDto(
+            id = session.id,
+            mode = session.mode,
+            status = session.status,
+            seats = session.seats,
+            seatsTaken = players.size,
+            startsAt = session.startedAt?.toEpochMilli(),
+            deadlineAt = session.deadlineAt?.toEpochMilli(),
+            serverNow = Instant.now().toEpochMilli(),
+            players =
+                players.map {
+                    PuzzleSessionStompDto.Player(
+                        nickname = it.user.nickname,
+                        avatarUrl = it.user.avatarUrl,
+                        score = it.score,
+                        solved = it.solved,
+                        misses = it.misses,
+                        isDone = it.finishedAt != null,
+                        rating = ratings[it.user.id],
+                        title = it.user.verifiedTitle(),
+                    )
+                },
+        )
+    }
 
     companion object {
         const val TOPIC_SESSION = "/topic/puzzle/session/%s"

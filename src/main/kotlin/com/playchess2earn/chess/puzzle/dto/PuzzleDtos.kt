@@ -68,6 +68,14 @@ data class PuzzlePlayerDto(
     val outcome: PuzzlePlayerOutcome,
     val payout: BigDecimal,
     val isYou: Boolean,
+    /**
+     * The player's puzzle rating, as the open-seat card shows it. Nullable so
+     * a client reading an older payload, or a server that cannot say, shows no
+     * number rather than a wrong one.
+     */
+    val rating: Int? = null,
+    /** The verified title only; a chess-rating tier would contradict [rating]. */
+    val title: String? = null,
 )
 
 /**
@@ -216,6 +224,10 @@ data class PuzzleSessionStompDto(
         val solved: Int,
         val misses: Int,
         val isDone: Boolean,
+        /** As [PuzzlePlayerDto.rating]: the client folds this over the REST one. */
+        val rating: Int? = null,
+        /** As [PuzzlePlayerDto.title]. */
+        val title: String? = null,
     )
 }
 

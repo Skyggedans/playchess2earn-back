@@ -67,7 +67,7 @@ class PuzzleStartSessionDispatchTest {
             moneyService = moneyService,
             responsibleGuard = mock(ResponsibleGuard::class.java),
             accountLockProvider = accountLockProvider,
-            mapper = PuzzleMapper(properties),
+            mapper = PuzzleMapper(properties, mock(PuzzleRatingService::class.java)),
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
         )

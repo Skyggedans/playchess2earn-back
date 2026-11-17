@@ -37,7 +37,7 @@ class PuzzleServiceMoveTest {
     private val accountLockProvider = mock(AccountLockProvider::class.java)
 
     private val properties = PuzzleProperties()
-    private val mapper = PuzzleMapper(properties)
+    private val mapper = PuzzleMapper(properties, mock(PuzzleRatingService::class.java))
 
     // Named rather than positional: this constructor grows with every mode, and
     // a silent reorder would be a test that passes while wiring the wrong thing.

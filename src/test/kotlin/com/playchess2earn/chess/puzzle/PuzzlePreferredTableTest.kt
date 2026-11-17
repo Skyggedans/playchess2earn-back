@@ -73,7 +73,7 @@ class PuzzlePreferredTableTest {
             moneyService = moneyService,
             responsibleGuard = mock(ResponsibleGuard::class.java),
             accountLockProvider = mock(AccountLockProvider::class.java),
-            mapper = PuzzleMapper(properties),
+            mapper = PuzzleMapper(properties, mock(PuzzleRatingService::class.java)),
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
         )
