@@ -55,6 +55,7 @@ class UserService(
     private val userFriendshipProvider: UserFriendshipProvider,
     private val userSeatProvider: UserSeatProvider,
     private val userSponsorProvider: UserSponsorProvider,
+    private val userWinnerBadgeProvider: UserWinnerBadgeProvider,
     private val signupProperties: SignupProperties = SignupProperties(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -262,7 +263,7 @@ class UserService(
 
         val dto = userMapper.mapToDto(user).copy(challengePolicy = challengePolicy)
 
-        return withSponsor(withPresence(withReputationBand(withTitle(withGameStats(dto))), viewerId))
+        return withWinnerBadges(withSponsor(withPresence(withReputationBand(withTitle(withGameStats(dto))), viewerId)))
     }
 
     /**
@@ -274,6 +275,17 @@ class UserService(
         val userId = dto.id ?: return dto
 
         return dto.copy(sponsor = userSponsorProvider.sponsorFor(userId))
+    }
+
+    /**
+     * Overlays the winner badges this player carries (EG-763), left null when
+     * there are none so the key is absent. Public profile only, like
+     * [withSponsor].
+     */
+    private fun withWinnerBadges(dto: UserDto): UserDto {
+        val userId = dto.id ?: return dto
+
+        return dto.copy(winnerBadges = userWinnerBadgeProvider.winnerBadgesFor(userId).takeIf { it.isNotEmpty() })
     }
 
     fun getCurrentUser(authentication: Authentication): UserDto {

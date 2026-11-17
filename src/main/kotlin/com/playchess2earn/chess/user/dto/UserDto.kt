@@ -165,4 +165,14 @@ data class UserDto(
      */
     @param:JsonProperty("sponsor")
     val sponsor: UserSponsorDto? = null,
+    /**
+     * The winner badges this player carries: a paid place on a brand's
+     * sponsored event, for a brand they let show it (EG-763). Null, and absent
+     * from the payload, for a player with none.
+     *
+     * Derived like [sponsor]: no `@Mapping`, nullable, filled in by
+     * [com.playchess2earn.chess.user.UserService.getUser] only.
+     */
+    @param:JsonProperty("winnerBadges")
+    val winnerBadges: List<UserWinnerBadgeDto>? = null,
 )

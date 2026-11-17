@@ -18,4 +18,13 @@ interface SponsorConsentRepository : JpaRepository<SponsorConsent, Long> {
 
     /** What a brand may actually act on: granted, and not taken back. */
     fun findAllBySponsorIdAndWithdrawnAtIsNull(sponsorId: Long): List<SponsorConsent>
+
+    /**
+     * What [userId] has agreed to for [purpose] and not taken back, one row
+     * per brand: the winner badges a profile may show (EG-763).
+     */
+    fun findAllByUserIdAndPurposeAndWithdrawnAtIsNull(
+        userId: Long,
+        purpose: SponsorConsentPurpose,
+    ): List<SponsorConsent>
 }
