@@ -219,7 +219,7 @@ class AppealAttachmentServiceTest {
     @Test
     fun `the appellant and an admin read the list, with the limits the attach control enforces`() {
         givenAppeal()
-        given(attachmentRepository.findAllByAppealCaseIdOrderByIdAsc(APPEAL_ID)).willReturn(
+        given(attachmentRepository.findAllByAppealCaseIdOrderByCreatedAtAscIdAsc(APPEAL_ID)).willReturn(
             listOf(AppealAttachment(id = 31L, appealCaseId = APPEAL_ID, objectKey = "k", fileName = "a.png", contentType = "image/png", sizeBytes = 12)),
         )
 

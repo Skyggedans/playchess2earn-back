@@ -115,7 +115,7 @@ class AppealAttachmentService(
         }
 
         return AppealAttachmentsDto(
-            attachments = attachmentRepository.findAllByAppealCaseIdOrderByIdAsc(appealCaseId).map { it.toDto() },
+            attachments = attachmentRepository.findAllByAppealCaseIdOrderByCreatedAtAscIdAsc(appealCaseId).map { it.toDto() },
             maxFiles = MAX_FILES,
             maxFileBytes = MAX_FILE_BYTES,
             acceptedContentTypes = ACCEPTED_CONTENT_TYPES,
