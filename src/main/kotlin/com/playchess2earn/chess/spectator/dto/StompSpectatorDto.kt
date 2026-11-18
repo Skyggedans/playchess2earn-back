@@ -24,4 +24,13 @@ data class StompSpectatorDto(
 
     @param:JsonProperty("a")
     val avatarUrl: String? = null,
+
+    /**
+     * The badge shown beside [rating]: the verified playing title, else the
+     * tier the rating earns, else null below CM -- the same
+     * [com.playchess2earn.chess.shared.rating.playerTitleLabel] `UserDto`
+     * ships. Nullable, so a client older than EG-775 ignores it.
+     */
+    @param:JsonProperty("t")
+    val title: String? = null,
 )

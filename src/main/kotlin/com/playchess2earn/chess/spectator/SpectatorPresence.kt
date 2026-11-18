@@ -17,4 +17,9 @@ data class SpectatorPresence(
     val rating: Int,
     val avatarUrl: String?,
     val isPlayer: Boolean,
+    /**
+     * The account's verified playing title, as stored. Defaulted, so an entry
+     * written to Redis before EG-775 still reads back.
+     */
+    val title: String? = null,
 )

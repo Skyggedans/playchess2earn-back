@@ -4,6 +4,7 @@ import com.playchess2earn.chess.game.GameTableService
 import com.playchess2earn.chess.game.GameViewerCountService
 import com.playchess2earn.chess.game.TableSeats
 import com.playchess2earn.chess.shared.event.StompSendEvent
+import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.shared.security.UserPrincipal
 import com.playchess2earn.chess.spectator.dto.StompGameAudienceDto
 import com.playchess2earn.chess.spectator.dto.StompSpectatorDto
@@ -76,6 +77,7 @@ class SpectatorPresenceService(
                 rating = principal.user.rating,
                 avatarUrl = principal.user.avatarUrl,
                 isPlayer = isPlayer,
+                title = principal.user.title,
             ),
         )
         redisTemplate.opsForSet().add(sessionKey, sessionMember(gameId, field))
@@ -181,7 +183,17 @@ class SpectatorPresenceService(
             .filterNot { it.isPlayer }
             .distinctBy { it.userId }
             .sortedByDescending { it.rating }
-            .map { StompSpectatorDto(it.userId, it.nickname, it.rating, it.avatarUrl) }
+            .map {
+                StompSpectatorDto(
+                    userId = it.userId,
+                    nickname = it.nickname,
+                    rating = it.rating,
+                    avatarUrl = it.avatarUrl,
+                    // Derived here rather than stored: an entry written before
+                    // titles were carried still earns its rating's tier.
+                    title = playerTitleLabel(it.title, it.rating),
+                )
+            }
 
     /**
      * Everyone watching [gameId]: the headcount, and the named rows within it.
