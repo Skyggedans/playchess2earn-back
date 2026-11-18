@@ -60,11 +60,12 @@ class AccountLock(
 
     /**
      * Whether the player keeps their wallet history and may withdraw (EG-782).
-     * Every lock written before the kind existed is a BAN (V156).
+     * Every lock written before the kind existed is a FREEZE (V156); a BAN is
+     * only ever an admin's explicit decision.
      */
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, length = 16)
-    val kind: AccountLockKind = AccountLockKind.BAN,
+    val kind: AccountLockKind = AccountLockKind.FREEZE,
 ) : AbstractEntity() {
     /**
      * In force at [now]: never lifted, and not past its term (a null term is

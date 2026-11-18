@@ -12,11 +12,12 @@ enum class AccountLockKind {
     /**
      * An investigation or fair-play review. The player still reads their wallet
      * history and may withdraw what is left: a review must never become a way
-     * of keeping somebody's money.
+     * of keeping somebody's money. Every lock before EG-782 is one (V156):
+     * those players kept their wallet, and still do.
      */
     FREEZE,
 
-    /** Fraud. No wallet history and no withdrawal. Every lock before EG-782 is one. */
+    /** Fraud. No wallet history and no withdrawal. Only an admin sets it. */
     BAN,
     ;
 

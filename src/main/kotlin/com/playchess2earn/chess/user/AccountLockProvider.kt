@@ -10,8 +10,8 @@ data class AccountLockSnapshot(
     val lockedAt: Date,
     /** Null = permanent — liftable only by a successful appeal. */
     val lockedUntil: Date?,
-    /** What the lock leaves the player; BAN, the stricter, when unsaid. */
-    val kind: AccountLockKind = AccountLockKind.BAN,
+    /** What the lock leaves the player; FREEZE, as every lock before V156, when unsaid. */
+    val kind: AccountLockKind = AccountLockKind.FREEZE,
 )
 
 /**
