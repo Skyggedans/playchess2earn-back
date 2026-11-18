@@ -58,4 +58,7 @@ interface PuzzleSessionPlayerRepository : JpaRepository<PuzzleSessionPlayer, Lon
     ): PuzzleSessionPlayer?
 
     fun countBySessionId(sessionId: String): Int
+
+    /** How many seats are still playing — zero closes a finished-early field. */
+    fun countBySessionIdAndFinishedAtIsNull(sessionId: String): Long
 }

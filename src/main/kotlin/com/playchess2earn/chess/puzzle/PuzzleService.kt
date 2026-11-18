@@ -368,6 +368,66 @@ class PuzzleService(
         return reload(session.id, user)
     }
 
+    /**
+     * Ends the caller's own run in a tournament while the rest of the field
+     * plays on (EG-778): their score is frozen where it stands, and every move
+     * and hint from them is refused from here on.
+     *
+     * The session itself closes and settles only once nobody is left playing,
+     * or when its clock runs out — one player stopping must never end the
+     * tournament for the others, which is what [cashOut] would do. Idempotent:
+     * a repeat finish, or one after the session has closed, changes nothing.
+     *
+     * The caller's escrow and their one-live-session claim stay with the
+     * session until it settles; settlement pays them by their frozen score.
+     */
+    @Transactional
+    fun finish(
+        user: User,
+        sessionId: String,
+    ): PuzzleSessionDto {
+        val userId = requireUserId(user)
+        val session = loadSession(sessionId)
+
+        if (session.mode != PuzzleMode.TOURNAMENT) {
+            throw ApiException(HttpStatus.CONFLICT, "Only a tournament can be finished early")
+        }
+
+        // Before the participant read, so a move racing this finish has
+        // either landed already or reads the finished row after it.
+        sessionRepository.lockSeat(sessionId, userId)
+
+        val player = participantOrThrow(sessionId, userId)
+
+        if (player.finishedAt != null) return reload(sessionId, user)
+
+        if (session.status != PuzzleSessionStatus.RUNNING) {
+            throw ApiException(HttpStatus.CONFLICT, "Session is not running")
+        }
+
+        val now = Instant.now()
+
+        if (isPastDeadline(session, now)) {
+            // Time is up for everybody, so there is nobody left to wait for.
+            expire(sessionId)
+
+            return reload(sessionId, user)
+        }
+
+        sessionRepository.lockFieldFinish(sessionId)
+        playerRepository.save(player.copy(finishedAt = now))
+
+        // The current puzzle stays PENDING, so the frozen board still shows
+        // it; the closing sweep times it out with everybody else's.
+        if (playerRepository.countBySessionIdAndFinishedAtIsNull(sessionId) == 0L) {
+            expire(sessionId)
+        } else {
+            publishScoreboard(session)
+        }
+
+        return reload(sessionId, user)
+    }
+
     /** Expires a session whose clock has run out. Called by the sweeper. */
     @Transactional
     fun expire(sessionId: String) {
@@ -456,12 +516,16 @@ class PuzzleService(
     ): PuzzleMoveResultDto {
         val userId = requireUserId(user)
         val session = loadSession(sessionId)
+
+        lockSeatIfFinishable(session, userId)
+
         val player = participantOrThrow(sessionId, userId)
 
         if (session.status != PuzzleSessionStatus.RUNNING) {
             throw ApiException(HttpStatus.CONFLICT, "Session is not running")
         }
 
+        requireStillPlaying(player)
         guard.requireSubmitAllowance(sessionId, userId)
 
         val now = Instant.now()
@@ -523,7 +587,12 @@ class PuzzleService(
             throw ApiException(HttpStatus.CONFLICT, "Session is not running")
         }
 
+        lockSeatIfFinishable(session, userId)
+
         val player = participantOrThrow(sessionId, userId)
+
+        requireStillPlaying(player)
+
         val attempt =
             attemptRepository.findByPlayerIdAndOrdinal(requireId(player.id), ordinal)
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "No such puzzle in this session")
@@ -553,6 +622,13 @@ class PuzzleService(
         val session = loadSession(sessionId)
         val player = participantOrThrow(sessionId, userId)
         val now = Instant.now()
+
+        // A tournament player who finished early is waiting on the field, not
+        // walking out of it: leaving then must not abandon everybody else's
+        // session. Their result arrives when the field settles.
+        if (session.mode == PuzzleMode.TOURNAMENT && player.finishedAt != null && session.status.isLive) {
+            return reload(session.id, user)
+        }
 
         // A table that never filled is withdrawn rather than left for the
         // sweeper: the next arrival must not be seated at a session whose only
@@ -971,6 +1047,26 @@ class PuzzleService(
                 stake.multiply(BigDecimal(terms.seats))
             }
         }
+
+    /**
+     * Takes [PuzzleSessionRepository.lockSeat] where a player can finish
+     * before the session does — a tournament, and only a tournament, so every
+     * other mode's move path is exactly as it was.
+     */
+    private fun lockSeatIfFinishable(
+        session: PuzzleSession,
+        userId: Long,
+    ) {
+        if (session.mode == PuzzleMode.TOURNAMENT) {
+            sessionRepository.lockSeat(session.id, userId)
+        }
+    }
+
+    private fun requireStillPlaying(player: PuzzleSessionPlayer) {
+        if (player.finishedAt != null) {
+            throw ApiException(HttpStatus.CONFLICT, "You have already finished this session")
+        }
+    }
 
     private fun loadSession(sessionId: String): PuzzleSession =
         sessionRepository.findById(sessionId).orElseThrow {

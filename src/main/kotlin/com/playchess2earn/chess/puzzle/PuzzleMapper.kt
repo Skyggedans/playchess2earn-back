@@ -98,6 +98,7 @@ class PuzzleMapper(
             isYou = player.user.id == viewer.id,
             rating = rating,
             title = player.user.verifiedTitle(),
+            finished = player.finishedAt != null,
         )
 
     fun toMoveResult(

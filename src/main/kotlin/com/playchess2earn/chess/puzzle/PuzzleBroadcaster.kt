@@ -93,6 +93,7 @@ class PuzzleBroadcaster(
                         isDone = it.finishedAt != null,
                         rating = ratings[it.user.id],
                         title = it.user.verifiedTitle(),
+                        finished = it.finishedAt != null,
                     )
                 },
         )

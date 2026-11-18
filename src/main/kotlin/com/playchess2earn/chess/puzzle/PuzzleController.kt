@@ -82,6 +82,16 @@ class PuzzleController(
         @PathVariable sessionId: String,
     ): PuzzleSessionDto = puzzleService.cashOut(userService.getAuthenticatedUser(authentication), sessionId)
 
+    /**
+     * Finish early: ends the caller's run in a tournament while the field plays
+     * on. Idempotent, so a double tap or a retry after a lost response is safe.
+     */
+    @PostMapping("/sessions/{sessionId}/finish")
+    fun finish(
+        authentication: Authentication,
+        @PathVariable sessionId: String,
+    ): PuzzleSessionDto = puzzleService.finish(userService.getAuthenticatedUser(authentication), sessionId)
+
     @PostMapping("/free")
     fun startFree(authentication: Authentication): PuzzleSessionDto =
         puzzleService.startFree(userService.getAuthenticatedUser(authentication))

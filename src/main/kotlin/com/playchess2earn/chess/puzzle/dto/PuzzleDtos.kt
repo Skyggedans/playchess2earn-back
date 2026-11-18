@@ -82,6 +82,13 @@ data class PuzzlePlayerDto(
     val rating: Int? = null,
     /** The verified title only; a chess-rating tier would contradict [rating]. */
     val title: String? = null,
+    /**
+     * Whether this player's run is over while the session may still be on —
+     * a tournament player who finished early (EG-778) has a frozen score and
+     * no more moves. Every player reads true once the session has closed.
+     * Nullable so an older client, and an older server, simply have no flag.
+     */
+    val finished: Boolean? = null,
 )
 
 /**
@@ -236,6 +243,8 @@ data class PuzzleSessionStompDto(
         val rating: Int? = null,
         /** As [PuzzlePlayerDto.title]. */
         val title: String? = null,
+        /** As [PuzzlePlayerDto.finished]: the rest of the field sees a finish land. */
+        val finished: Boolean? = null,
     )
 }
 
