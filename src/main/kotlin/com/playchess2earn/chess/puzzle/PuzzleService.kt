@@ -351,6 +351,13 @@ class PuzzleService(
     ): PuzzleSessionDto {
         val userId = requireUserId(user)
         val session = loadSession(sessionId)
+
+        // One player cashing out would close and settle the whole field
+        // (EG-781); a tournament player stops through [finish] instead.
+        if (session.mode == PuzzleMode.TOURNAMENT) {
+            throw ApiException(HttpStatus.CONFLICT, "A tournament cannot be cashed out; finish your own run instead")
+        }
+
         val player = participantOrThrow(sessionId, userId)
 
         if (session.status != PuzzleSessionStatus.RUNNING) {
@@ -620,6 +627,14 @@ class PuzzleService(
     ): PuzzleSessionDto {
         val userId = requireUserId(user)
         val session = loadSession(sessionId)
+
+        // Walking out of a running tournament ends the leaver's run alone
+        // (EG-781): their score freezes and the field plays on, settling when
+        // the last player has finished or the clock runs out.
+        if (session.mode == PuzzleMode.TOURNAMENT && session.status == PuzzleSessionStatus.RUNNING) {
+            return finish(user, sessionId)
+        }
+
         val player = participantOrThrow(sessionId, userId)
         val now = Instant.now()
 
