@@ -14,8 +14,9 @@ spring:
       # raises the ceiling for the avatar and brand-logo endpoints, both of
       # which enforce their own smaller cap in service code AFTER Spring has
       # accepted the part — so the cost is temp disk per request, not a bypass.
-      max-file-size: ${MULTIPART_MAX_FILE_SIZE:6MB}
-      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:8MB}
+      # 10 MB is an appeal attachment's cap (EG-783), one file per request.
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:10MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:11MB}
   cache:
     type: redis
   data:

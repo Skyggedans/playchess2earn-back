@@ -93,6 +93,31 @@ class PrivateFileService(
     }
 
     /**
+     * Like [signedUrl], but the link downloads the object instead of opening it.
+     *
+     * For a file a stranger chose — a PDF can carry script — the reader's
+     * browser saves it rather than rendering it in a tab. The disposition is
+     * part of the signature, so the link cannot be edited back to inline.
+     */
+    fun signedDownloadUrl(
+        key: String,
+        ttl: Duration,
+    ): String {
+        if (localRoot != null) {
+            throw ApiException(HttpStatus.NOT_IMPLEMENTED, "Signed links are not available on local storage")
+        }
+
+        return storage
+            .signUrl(
+                BlobInfo.newBuilder(BlobId.of(requireBucket(), key)).build(),
+                ttl.seconds,
+                TimeUnit.SECONDS,
+                Storage.SignUrlOption.withV4Signature(),
+                Storage.SignUrlOption.withQueryParams(mapOf("response-content-disposition" to "attachment")),
+            ).toString()
+    }
+
+    /**
      * Removes one object; false when there was nothing there.
      *
      * Not [FileService.deleteFile]'s shape, which resolves the blob and calls

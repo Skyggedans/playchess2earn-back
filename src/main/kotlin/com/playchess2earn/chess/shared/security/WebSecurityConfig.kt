@@ -289,6 +289,12 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/kyc/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // An appellant's evidence files (EG-783): a wildcard for the
+                // same reason as KYC's above. Never the Tribunal panel.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/tribunal/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/withdrawals"),
                     hasAuthority(UserRole.ADMIN.name),
