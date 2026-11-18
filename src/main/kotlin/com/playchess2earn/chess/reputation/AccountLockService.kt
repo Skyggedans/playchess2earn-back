@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.reputation
 
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -22,11 +23,15 @@ class AccountLockService(
     private val userRepository: UserRepository,
 ) {
     /**
-     * Locks [userId] until [until] (null = permanent). Idempotent twice over: an
-     * account that already stands locked keeps its existing lock, and
-     * `uq_account_locks_case` makes re-resolving one case a no-op at the DB
-     * level. Returns the lock in force — new or pre-existing — or null when
-     * [userId] does not resolve.
+     * Locks [userId] until [until] (null = permanent), as a [kind] lock.
+     * Idempotent twice over: an account that already stands locked keeps its
+     * existing lock, and `uq_account_locks_case` makes re-resolving one case a
+     * no-op at the DB level. Returns the lock in force — new or pre-existing —
+     * or null when [userId] does not resolve.
+     *
+     * The one exception to "the standing lock stays" is a BAN over a FREEZE: a
+     * review that turns up fraud must be able to close the wallet, so the ban
+     * is written beside the freeze and [activeLock] lets it govern (EG-782).
      *
      * Deliberately never throws: this runs inside `TribunalService.resolve`'s
      * transaction, so an exception would roll back the case status, the
@@ -34,10 +39,16 @@ class AccountLockService(
      */
     @IgnorableReturnValue
     @Transactional
-    fun lock(userId: Long, reason: String, caseId: Long?, until: Date?): AccountLock? {
+    fun lock(
+        userId: Long,
+        reason: String,
+        caseId: Long?,
+        until: Date?,
+        kind: AccountLockKind,
+    ): AccountLock? {
         val standing = activeLock(userId)
 
-        if (standing != null) return standing
+        if (standing != null && (standing.kind == AccountLockKind.BAN || kind == AccountLockKind.FREEZE)) return standing
 
         if (caseId != null && accountLockRepository.existsByCaseId(caseId)) return null
 
@@ -50,6 +61,7 @@ class AccountLockService(
                 caseId = caseId,
                 lockedAt = Date(),
                 lockedUntil = until,
+                kind = kind,
             ),
         )
     }
@@ -82,8 +94,10 @@ class AccountLockService(
      *
      * Expiry is COMPUTED, never swept: no scheduler, no window in which a
      * run-out term still blocks, and no write on a read path. When more than one
-     * unlifted lock exists (only reachable by a concurrent double verdict), the
-     * one that ends LAST governs — a permanent lock always wins.
+     * unlifted lock is in force, a BAN governs over a FREEZE (a ban written over
+     * a review, see [lock]); among locks of one kind (only reachable by a
+     * concurrent double verdict) the one that ends LAST governs — a permanent
+     * lock always wins.
      */
     fun activeLock(userId: Long): AccountLock? {
         val now = Date()
@@ -91,6 +105,9 @@ class AccountLockService(
         return accountLockRepository
             .findAllByUserIdAndLiftedAtIsNull(userId)
             .filter { it.isInForce(now) }
-            .maxByOrNull { it.lockedUntil?.time ?: Long.MAX_VALUE }
+            .maxWithOrNull(
+                compareBy<AccountLock> { it.kind == AccountLockKind.BAN }
+                    .thenBy { it.lockedUntil?.time ?: Long.MAX_VALUE },
+            )
     }
 }

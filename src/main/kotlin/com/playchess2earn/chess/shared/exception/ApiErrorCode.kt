@@ -321,4 +321,11 @@ enum class ApiErrorCode {
      * is answered with.
      */
     RATING_OUT_OF_RANGE,
+
+    /**
+     * The caller's account stands under a BAN, so its wallet history and its
+     * withdrawals are closed (EG-782). Carried on a 403. A FREEZE never draws
+     * it: a frozen account keeps both.
+     */
+    ACCOUNT_BANNED,
 }

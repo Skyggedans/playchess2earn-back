@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.reputation
 
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.shared.reputation.ReputationBand
 import jakarta.persistence.*
@@ -56,6 +57,14 @@ class AccountLock(
 
     @Column(name = "lift_reason")
     val liftReason: String? = null,
+
+    /**
+     * Whether the player keeps their wallet history and may withdraw (EG-782).
+     * Every lock written before the kind existed is a BAN (V156).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kind", nullable = false, length = 16)
+    val kind: AccountLockKind = AccountLockKind.BAN,
 ) : AbstractEntity() {
     /**
      * In force at [now]: never lifted, and not past its term (a null term is
@@ -87,6 +96,7 @@ fun AccountLock.copyLifted(liftedAt: Date, liftReason: String): AccountLock =
         lockedUntil = lockedUntil,
         liftedAt = liftedAt,
         liftReason = liftReason,
+        kind = kind,
     ).apply {
         this.createdAt = this@copyLifted.createdAt
         this.updatedAt = this@copyLifted.updatedAt

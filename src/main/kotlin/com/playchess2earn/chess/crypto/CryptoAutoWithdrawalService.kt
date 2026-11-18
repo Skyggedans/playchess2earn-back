@@ -28,6 +28,7 @@ class CryptoAutoWithdrawalService(
     private val cryptoWithdrawalService: CryptoWithdrawalService,
     private val moneyService: MoneyService,
     private val eventPublisher: ApplicationEventPublisher,
+    private val walletLockGuard: CryptoWalletLockGuard,
 ) {
     /** Destinations this user has already been paid out to, deduplicated. */
     @Transactional(readOnly = true)
@@ -134,10 +135,16 @@ class CryptoAutoWithdrawalService(
      * A successful filing publishes [AutoWithdrawalFiledEvent] so the owner is
      * told — money that moves on a schedule with nobody watching must still say
      * so.
+     *
+     * A BANNED owner's instruction files nothing (EG-782): a ban closes the
+     * wallet's way out, and a schedule must not reopen it. The instruction is
+     * kept, so lifting the ban brings it back as it was.
      */
     @Transactional
     fun runFor(instruction: CryptoAutoWithdrawal): CryptoWithdrawal? {
         if (!instruction.enabled) return null
+
+        if (!walletLockGuard.keepsWallet(instruction.user)) return null
 
         val available = moneyService.findBalance(instruction.user)?.availableAmount ?: return null
         val excess = available.subtract(instruction.thresholdUsd)

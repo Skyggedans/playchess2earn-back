@@ -319,6 +319,13 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/test-money/credit"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Locking an account by hand, as a FREEZE or a BAN (EG-782). A
+                // wildcard, as /admin/kyc/** is: a route added here later is
+                // closed until somebody opens it.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/account-locks/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 // The admin page's queue of brands waiting for a person (EG-608).
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/sponsors/pending"),

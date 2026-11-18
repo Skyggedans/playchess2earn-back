@@ -22,6 +22,7 @@ class AccountLockAdapter(
             caseId = lock.caseId,
             lockedAt = lock.lockedAt,
             lockedUntil = lock.lockedUntil,
+            kind = lock.kind,
         )
     }
 }

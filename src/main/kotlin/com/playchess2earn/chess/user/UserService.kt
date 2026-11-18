@@ -90,6 +90,7 @@ class UserService(
                     lockedAt = lock.lockedAt.time,
                     lockedUntil = lock.lockedUntil?.time,
                     caseId = lock.caseId,
+                    kind = lock.kind,
                 ),
         )
     }

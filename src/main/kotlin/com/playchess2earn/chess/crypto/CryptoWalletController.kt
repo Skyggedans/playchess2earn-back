@@ -40,6 +40,12 @@ import java.math.BigDecimal
  * User-facing wallet endpoints. Both require authentication (covered by the
  * catch-all `authenticated` rule in WebSecurityConfig) and resolve the caller
  * through Spring Security, the same as every other authenticated controller.
+ *
+ * An account lock is answered here by its kind (EG-782, [CryptoWalletLockGuard]):
+ * the history and the withdrawal endpoints refuse a BAN and serve a FREEZE,
+ * and the deposit endpoints refuse both. The balance and the cancel of a
+ * filed withdrawal stay open under either — one only shows the money, the
+ * other only keeps it where it already is.
  */
 @RestController
 @RequestMapping("/wallet")
@@ -55,6 +61,7 @@ class CryptoWalletController(
     private val cryptoAutoWithdrawalService: CryptoAutoWithdrawalService,
     private val geoGuard: GeoGuard,
     private val responsiblePlayPort: ResponsiblePlayPort,
+    private val walletLockGuard: CryptoWalletLockGuard,
 ) {
     /**
      * The caller's off-chain USD balance, split into what they can spend, what
@@ -88,6 +95,8 @@ class CryptoWalletController(
     fun transactions(authentication: Authentication): List<CryptoTransactionDto> {
         val user = userService.getAuthenticatedUser(authentication)
 
+        walletLockGuard.requireWalletOpen(user)
+
         return moneyService.recentTransactions(user).map { it.toWalletDto() }
     }
 
@@ -95,6 +104,8 @@ class CryptoWalletController(
     @GetMapping("/deposits")
     fun deposits(authentication: Authentication): List<CryptoDepositDto> {
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireWalletOpen(user)
 
         return cryptoDepositRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!).map { it.toWalletDto() }
     }
@@ -138,6 +149,8 @@ class CryptoWalletController(
     ): CryptoWithdrawalQuoteDto {
         val user = userService.getAuthenticatedUser(authentication)
 
+        walletLockGuard.requireWalletOpen(user)
+
         return cryptoWithdrawalService.quote(user, network, amount)
     }
 
@@ -150,6 +163,8 @@ class CryptoWalletController(
         geoGuard.requireRealMoneyAllowed()
 
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireDepositsOpen(user)
 
         // The caller's own deposit cap rides along, so the amount step can draw
         // its usage bar and refuse over-cap amounts without a second request.
@@ -190,6 +205,8 @@ class CryptoWalletController(
         geoGuard.requireRealMoneyAllowed()
 
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireDepositsOpen(user)
 
         return cryptoDepositIntentService.create(user, dto.network, dto.token, dto.expectedAmountUsd)
     }
@@ -260,6 +277,9 @@ class CryptoWalletController(
         }
 
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireWalletOpen(user)
+
         val quote = cryptoWithdrawalService.quote(user, dto.network, dto.amount)
 
         if (!quote.withdrawalsEnabled) {
@@ -286,6 +306,8 @@ class CryptoWalletController(
         @Valid @RequestBody dto: CryptoWithdrawalRequestDto,
     ): CryptoWithdrawalDto {
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireWalletOpen(user)
 
         return cryptoWithdrawalService.view(cryptoWithdrawalService.create(user, dto))
     }
@@ -314,6 +336,8 @@ class CryptoWalletController(
     fun withdrawals(authentication: Authentication): List<CryptoWithdrawalDto> {
         val user = userService.getAuthenticatedUser(authentication)
 
+        walletLockGuard.requireWalletOpen(user)
+
         return cryptoWithdrawalService.views(cryptoWithdrawalService.history(user))
     }
 
@@ -321,6 +345,9 @@ class CryptoWalletController(
     @GetMapping("/auto-withdrawal")
     fun autoWithdrawal(authentication: Authentication): CryptoAutoWithdrawalDto {
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireWalletOpen(user)
+
         val instruction = cryptoAutoWithdrawalService.find(user)
 
         // Filtered against the currently-enabled networks: an address the user was
@@ -350,6 +377,8 @@ class CryptoWalletController(
         @Valid @RequestBody dto: CryptoAutoWithdrawalRequestDto,
     ): CryptoAutoWithdrawalDto {
         val user = userService.getAuthenticatedUser(authentication)
+
+        walletLockGuard.requireWalletOpen(user)
 
         cryptoAutoWithdrawalService.save(
             user = user,

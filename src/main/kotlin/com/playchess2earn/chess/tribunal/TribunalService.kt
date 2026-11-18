@@ -17,6 +17,7 @@ import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.tribunal.dto.AppealBlockReason
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.UserRepository
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
@@ -776,11 +777,15 @@ class TribunalService(
                 }
             }
 
+        // A verdict is a fair-play sanction, not a finding of fraud: the player
+        // keeps their wallet history and may withdraw what is left. Closing the
+        // wallet is an admin's BAN, decided case by case (EG-782).
         accountLockService.lock(
             userId = accusedUserId,
             reason = case.type.verdictReason,
             caseId = case.id,
             until = until,
+            kind = AccountLockKind.FREEZE,
         )
     }
 
