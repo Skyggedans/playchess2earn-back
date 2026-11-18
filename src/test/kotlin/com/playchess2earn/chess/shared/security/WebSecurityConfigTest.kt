@@ -122,6 +122,21 @@ class WebSecurityConfigTest {
         assertThat(status).isEqualTo(if (open) 404 else 403)
     }
 
+    /**
+     * An appellant's evidence files (EG-783) are a stranger's uploads about a
+     * live case: an admin downloads them, never a player and never the
+     * Tribunal panel, which is made of players.
+     */
+    @ParameterizedTest(name = "{0} may open an appeal's files: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin opens the files attached to an appeal`(
+        role: String,
+        open: Boolean,
+    ) {
+        assertThat(statusAs("/admin/tribunal/appeals/2/attachments/31/url", "USER", role)).isEqualTo(if (open) 404 else 403)
+        assertThat(statusAs("/admin/tribunal/appeals/2/attachments", "USER", role)).isEqualTo(if (open) 404 else 403)
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =
@@ -179,6 +194,8 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/brands/nordwing-aviation/consents"),
                 Arguments.of("GET", "/game/g1/recording"),
                 Arguments.of("GET", "/game/g1/rounds/2/recording"),
+                Arguments.of("GET", "/tribunal/appeals/2/attachments"),
+                Arguments.of("POST", "/tribunal/appeals/2/attachments"),
             )
     }
 }
