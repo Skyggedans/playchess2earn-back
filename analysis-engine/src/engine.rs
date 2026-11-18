@@ -216,7 +216,7 @@ fn token_after<'a>(tokens: &'a [&str], needle: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_score;
+    use super::{parse_score, principal_variation};
 
     #[test]
     fn parses_cp_score_with_depth() {
@@ -234,6 +234,32 @@ mod tests {
         assert_eq!(score.depth, Some(8));
         assert_eq!(score.cp, None);
         assert_eq!(score.mate, Some(-2));
+    }
+
+    #[test]
+    fn keeps_the_first_six_plies_of_the_pv() {
+        let score = parse_score(
+            "info depth 20 score cp 31 nodes 9 pv g8e7 g2g3 c7c6 f1g2 d7d5 e1g1 b8d7 c2c4",
+        )
+        .unwrap();
+
+        assert_eq!(score.pv, ["g8e7", "g2g3", "c7c6", "f1g2", "d7d5", "e1g1"]);
+    }
+
+    #[test]
+    fn a_score_without_pv_has_an_empty_line() {
+        let score = parse_score("info depth 14 score cp 37 nodes 123").unwrap();
+
+        assert!(score.pv.is_empty());
+    }
+
+    #[test]
+    fn the_line_starts_with_the_best_move_or_is_just_the_best_move() {
+        let line = vec!["e2e4".to_string(), "e7e5".to_string()];
+
+        assert_eq!(principal_variation(line.clone(), Some("e2e4")), ["e2e4", "e7e5"]);
+        assert_eq!(principal_variation(line.clone(), Some("d2d4")), ["d2d4"]);
+        assert!(principal_variation(line, None).is_empty());
     }
 
     #[test]

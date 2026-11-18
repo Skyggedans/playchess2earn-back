@@ -227,6 +227,7 @@ mod tests {
             mate: None,
             depth: Some(20),
             best_move: Some("e2e4".to_string()),
+            pv: vec!["e2e4".to_string(), "e7e5".to_string()],
         }
     }
 
@@ -266,6 +267,7 @@ mod tests {
             mate: None,
             depth: Some(18),
             best_move: None,
+            pv: Vec::new(),
         }];
         let (moves, _, _, depth) = analyze(&evals, &[], &[]);
 
@@ -286,6 +288,23 @@ mod tests {
         // Best move for ply 2 comes from the position before it (eval[0]).
         assert_eq!(moves[1].best_move.as_deref(), Some("e2e4"));
         assert!(moves[0].best_move.is_none());
+    }
+
+    #[test]
+    fn a_move_carries_the_line_of_the_position_before_it() {
+        let evals = vec![cp(20), cp(-15)];
+        let (moves, _, _, _) = analyze(&evals, &[], &[]);
+
+        assert!(moves[0].pv.is_none());
+        assert_eq!(moves[1].pv.as_deref(), Some(&["e2e4".to_string(), "e7e5".to_string()][..]));
+    }
+
+    #[test]
+    fn a_position_without_a_line_leaves_the_move_without_one() {
+        let evals = vec![RawEval::default(), cp(-15)];
+        let (moves, _, _, _) = analyze(&evals, &[], &[]);
+
+        assert!(moves[1].pv.is_none());
     }
 
     #[test]
