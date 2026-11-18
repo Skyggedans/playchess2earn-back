@@ -205,6 +205,61 @@ class PuzzleTournamentFinishTest {
     }
 
     @Test
+    fun `one of three players leaving a running tournament keeps the other two playing`() {
+        val dto = service.leave(you, "t1")
+
+        assertThat(dto.status).isEqualTo(PuzzleSessionStatus.RUNNING)
+        assertThat(stored.status).isEqualTo(PuzzleSessionStatus.RUNNING)
+        assertThat(seats.getValue(1L).finishedAt).isNotNull()
+        assertThat(seats.getValue(1L).score).isEqualTo(30)
+        assertThat(seats.getValue(2L).finishedAt).isNull()
+        assertThat(seats.getValue(3L).finishedAt).isNull()
+        verify(settlementService, never()).settle(anyString())
+        verify(guard, never()).clearDeadline(anyString())
+    }
+
+    @Test
+    fun `the last player to leave a running tournament closes and settles it`() {
+        service.leave(you, "t1")
+        service.finish(rival, "t1")
+
+        verify(settlementService, never()).settle(anyString())
+
+        val dto = service.leave(third, "t1")
+
+        assertThat(dto.status).isEqualTo(PuzzleSessionStatus.FINISHED)
+        verify(settlementService).settle("t1")
+    }
+
+    @Test
+    fun `a tournament cannot be cashed out for the whole field`() {
+        assertThatThrownBy { service.cashOut(you, "t1") }
+            .isInstanceOf(ResponseStatusException::class.java)
+            .hasMessageContaining("A tournament cannot be cashed out")
+        assertThat(stored.status).isEqualTo(PuzzleSessionStatus.RUNNING)
+        assertThat(seats.values.map { it.finishedAt }).containsOnlyNulls()
+        verify(settlementService, never()).settle(anyString())
+    }
+
+    @Test
+    fun `a single-player rush can still be cashed out`() {
+        stored =
+            PuzzleSession(
+                id = "t1",
+                mode = PuzzleMode.RUSH,
+                status = PuzzleSessionStatus.RUNNING,
+                stake = BigDecimal("5"),
+                startedAt = Instant.now().minusSeconds(30),
+                deadlineAt = Instant.now().plusSeconds(150),
+            )
+
+        val dto = service.cashOut(you, "t1")
+
+        assertThat(dto.status).isEqualTo(PuzzleSessionStatus.FINISHED)
+        verify(settlementService).settle("t1")
+    }
+
+    @Test
     fun `the last player to finish closes and settles the session`() {
         service.finish(you, "t1")
         service.finish(rival, "t1")
