@@ -716,18 +716,34 @@ class LobbyService(
      *
      * Re-read under the row lock, because the sweep read its id a moment ago:
      * a board joined or cancelled since, or one that is not old after all, is
-     * left alone and answers false.
+     * left alone and answers false. See [expireGameIf].
      */
     @Transactional
     fun expireGame(
         id: String,
         cutoff: Instant,
+    ): Boolean = expireGameIf(id) { it.createdAt?.toInstant()?.isBefore(cutoff) == true }
+
+    /**
+     * Cancels one open board the way its creator would, when [isExpired] says
+     * so of the row read under its lock: the stake comes back and the row
+     * leaves the lobby, with the same lobby frame a manual cancel sends.
+     *
+     * The one cancellation every sweep goes through — the stale one (EG-721)
+     * and the one for boards whose creator has gone (EG-780) — so none of them
+     * has a money path of its own. A board joined or cancelled since its id
+     * was read, or one [isExpired] no longer holds for, answers false.
+     */
+    @Transactional
+    fun expireGameIf(
+        id: String,
+        isExpired: (LobbyGame) -> Boolean,
     ): Boolean {
         val lobby = lobbyRepository.findByIdForUpdate(id) ?: return false
 
         if (lobby.status != LobbyGameStatus.WAIT) return false
 
-        if (lobby.createdAt?.toInstant()?.isBefore(cutoff) != true) return false
+        if (!isExpired(lobby)) return false
 
         // Whether the escrow moved is only for callers that show a balance.
         val _ = moneyService.cancelReserve(id)

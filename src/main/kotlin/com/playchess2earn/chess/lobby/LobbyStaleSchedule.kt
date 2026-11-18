@@ -8,13 +8,15 @@ import java.time.Clock
 
 /**
  * Periodically cancels the boards abandoned for longer than `lobby.stale.expire-after`
- * (EG-721). ShedLock so it runs once per interval cluster-wide, not once per
- * node. On the shared pool: it reads rows and moves money, and no clock waits
- * on it.
+ * (EG-721), and the boards whose creator has had no live session for
+ * `lobby.stale.creator-away-after` (EG-780). ShedLock so each runs once per
+ * interval cluster-wide, not once per node. On the shared pool: they read rows
+ * and move money, and no clock waits on them.
  */
 @Component
 class LobbyStaleSchedule(
     private val lobbyService: LobbyService,
+    private val awayCreators: LobbyAwayCreatorSweep,
     private val props: LobbyStaleProperties,
     private val clock: Clock,
 ) {
@@ -30,6 +32,20 @@ class LobbyStaleSchedule(
         val expired = lobbyService.expireStaleGames(clock.instant().minus(props.expireAfter))
 
         if (expired > 0) log.info("Cancelled {} lobby board(s) that waited longer than {}", expired, props.expireAfter)
+    }
+
+    @Scheduled(fixedRateString = "\${lobby.stale.creator-away-check-rate:PT15S}", initialDelayString = "PT1M")
+    @SchedulerLock(
+        name = "lobbyAwayCreatorBoards",
+        lockAtLeastFor = "#{@lockWindows.atLeast('\${lobby.stale.creator-away-check-rate:PT15S}')}",
+        lockAtMostFor = "#{@lockWindows.atMost('\${lobby.stale.creator-away-check-rate:PT15S}', 'PT1M')}",
+    )
+    fun expireAwayCreatorBoards() {
+        if (!props.enabled || !props.creatorAwayEnabled) return
+
+        val expired = awayCreators.expireAwayCreatorGames(clock.instant(), props.creatorAwayAfter)
+
+        if (expired > 0) log.info("Cancelled {} lobby board(s) whose creator was away for {}", expired, props.creatorAwayAfter)
     }
 
     companion object {
