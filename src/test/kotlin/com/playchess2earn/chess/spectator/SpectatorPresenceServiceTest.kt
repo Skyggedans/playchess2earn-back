@@ -65,10 +65,21 @@ class SpectatorPresenceServiceTest {
         return SpectatorPresenceService(gameTableService, viewerCounts, eventPublisher, redisTemplate)
     }
 
-    private fun principal(nickname: String, id: Long) =
-        UserPrincipal(
-            User(id = id, email = "$nickname@x", nickname = nickname, roles = listOf(UserRole.USER)),
-        )
+    private fun principal(
+        nickname: String,
+        id: Long,
+        rating: Int = 1500,
+        title: String? = null,
+    ) = UserPrincipal(
+        User(
+            id = id,
+            email = "$nickname@x",
+            nickname = nickname,
+            roles = listOf(UserRole.USER),
+            rating = rating,
+            title = title,
+        ),
+    )
 
     private fun openTable() = TableSeats(
         gameId = "g1",
@@ -162,5 +173,39 @@ class SpectatorPresenceServiceTest {
         val frame = event.payload as StompGameAudienceDto
         assertThat(frame.viewers).isEqualTo(3)
         assertThat(frame.spectators).isEmpty()
+    }
+
+    @Test
+    fun `each spectator carries the badge the rest of the app shows beside his rating`() {
+        given(gameTableService.seatsOf("g1")).willReturn(openTable())
+
+        val service = service()
+
+        service.join("g1", "s1", "sub1", principal("verified", 2L, rating = 1600, title = "WFM"))
+        service.join("g1", "s2", "sub2", principal("strong", 3L, rating = 2350))
+        service.join("g1", "s3", "sub3", principal("casual", 4L, rating = 1400))
+
+        val titles = service.snapshot("g1").associate { it.nickname to it.title }
+
+        // A verified title wins, the rating tier stands in for an account
+        // without one, and below CM there is no badge at all.
+        assertThat(titles).containsExactlyInAnyOrderEntriesOf(
+            mapOf("verified" to "WFM", "strong" to "IM", "casual" to null),
+        )
+    }
+
+    @Test
+    fun `a presence stored before titles existed still earns the tier its rating does`() {
+        hashes["spectators:game:g1"] = mutableMapOf(
+            "s1:sub1" to SpectatorPresence(
+                userId = 5L,
+                nickname = "old",
+                rating = 2550,
+                avatarUrl = null,
+                isPlayer = false,
+            ),
+        )
+
+        assertThat(service().snapshot("g1").single().title).isEqualTo("GM")
     }
 }
