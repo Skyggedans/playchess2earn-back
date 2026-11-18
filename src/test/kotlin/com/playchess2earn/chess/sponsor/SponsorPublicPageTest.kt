@@ -48,6 +48,7 @@ class SponsorPublicPageTest {
                 moneyProperties = MoneyProperties(),
                 analyticsService = mock(SponsorAnalyticsService::class.java),
                 userSettingsRepository = settings,
+                beaconService = mock(SponsorBeaconService::class.java),
             )
     }
 

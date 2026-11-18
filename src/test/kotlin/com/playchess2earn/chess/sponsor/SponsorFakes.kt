@@ -855,3 +855,40 @@ private fun SponsorConsent.withId(id: Long): SponsorConsent = SponsorConsent(
     withdrawnAt = withdrawnAt,
     evidence = evidence,
 )
+
+/**
+ * The daily aggregate, modelled as the upsert does it: one row per brand,
+ * placement, kind and day, bumped in place.
+ */
+class FakeSponsorPlacementStatRepository :
+    SponsorPlacementStatRepository by mock(SponsorPlacementStatRepository::class.java) {
+    private val rows = mutableMapOf<List<Any>, SponsorPlacementStat>()
+
+    fun all(): List<SponsorPlacementStat> = rows.values.toList()
+
+    override fun increment(
+        sponsorId: Long,
+        placement: String,
+        kind: String,
+        day: java.time.LocalDate,
+    ): Int {
+        val key = listOf(sponsorId, placement, kind, day)
+        val total = (rows[key]?.total ?: 0L) + 1
+
+        rows[key] =
+            SponsorPlacementStat(
+                sponsorId = sponsorId,
+                placement = SponsorBeaconPlacement.valueOf(placement),
+                kind = SponsorBeaconKind.valueOf(kind),
+                day = day,
+                total = total,
+            )
+
+        return 1
+    }
+
+    override fun totalOf(
+        sponsorId: Long,
+        kind: SponsorBeaconKind,
+    ): Long = rows.values.filter { it.sponsorId == sponsorId && it.kind == kind }.sumOf { it.total }
+}

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.sponsor
 import com.playchess2earn.chess.shared.config.JacksonMapper
 import com.playchess2earn.chess.shared.security.WebSecurityTestContext
 import com.playchess2earn.chess.shared.security.securedMvc
+import com.playchess2earn.chess.sponsor.dto.SponsorBeaconEventDto
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -18,6 +19,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.context.WebApplicationContext
 
@@ -45,6 +47,9 @@ class SponsorControllerTest {
         fun sponsorAnalyticsService(): SponsorAnalyticsService = mock(SponsorAnalyticsService::class.java)
 
         @Bean
+        fun sponsorBeaconService(): SponsorBeaconService = mock(SponsorBeaconService::class.java)
+
+        @Bean
         fun missionCatalog() = MissionCatalog(SponsorProperties())
     }
 
@@ -54,13 +59,16 @@ class SponsorControllerTest {
     @Autowired
     private lateinit var sponsorQueryService: SponsorQueryService
 
+    @Autowired
+    private lateinit var beaconService: SponsorBeaconService
+
     private lateinit var mvc: MockMvc
 
     private val wire = JacksonMapper().mapper()
 
     @BeforeEach
     fun setUp() {
-        reset(sponsorQueryService)
+        reset(sponsorQueryService, beaconService)
         mvc = securedMvc(context)
     }
 
@@ -100,5 +108,23 @@ class SponsorControllerTest {
             .andExpect(status().isOk)
 
         verify(sponsorQueryService).publicPage("nordwing-aviation")
+    }
+
+    @Test
+    fun `a signed-out visitor's beacon batch is answered 204 and handed over with the caller's address and agent`() {
+        mvc
+            .perform(
+                post("/sponsors/beacon")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("User-Agent", "Firefox")
+                    .header("X-Forwarded-For", "203.0.113.7")
+                    .content("""{"events":[{"brand":"nordwing","placement":"tournamentHero","kind":"impression"}]}"""),
+            ).andExpect(status().isNoContent)
+
+        verify(beaconService).record(
+            listOf(SponsorBeaconEventDto(brand = "nordwing", placement = "tournamentHero", kind = "impression")),
+            "203.0.113.7",
+            "Firefox",
+        )
     }
 }

@@ -164,6 +164,7 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/sponsors/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation/visit"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation/perk/copy"),
+                Arguments.of("POST", "/sponsors/beacon"),
                 Arguments.of("GET", "/game/g1/recording/token"),
             )
 
