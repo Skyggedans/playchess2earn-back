@@ -123,6 +123,7 @@ impl EnginePool {
                         mate: response.mate,
                         depth: response.depth,
                         best_move: response.best_move,
+                        pv: response.pv,
                     }
                 }
                 Ok(Err(error)) => {

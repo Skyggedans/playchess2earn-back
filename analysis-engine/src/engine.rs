@@ -120,6 +120,7 @@ impl UciEngine {
         let mut cp = None;
         let mut mate = None;
         let mut depth = None;
+        let mut pv = Vec::new();
 
         let best_move = loop {
             let line = self.readline().await?;
@@ -128,6 +129,7 @@ impl UciEngine {
                 depth = score.depth;
                 cp = score.cp;
                 mate = score.mate;
+                pv = score.pv;
             }
 
             if let Some(rest) = line.strip_prefix("bestmove ") {
@@ -138,11 +140,14 @@ impl UciEngine {
             }
         };
 
+        let pv = principal_variation(pv, best_move.as_deref());
+
         Ok(AnalyzePositionResponse {
             cp,
             mate,
             depth,
             best_move,
+            pv,
             engine: self.engine_name.clone(),
             engine_version: self.engine_version.clone(),
         })
@@ -180,10 +185,15 @@ impl UciEngine {
     }
 }
 
+/// How many plies of the engine's principal variation are kept: enough to
+/// show the idea behind the best move, short enough to stay one line.
+pub const PV_PLIES: usize = 6;
+
 struct ParsedScore {
     depth: Option<i32>,
     cp: Option<i32>,
     mate: Option<i32>,
+    pv: Vec<String>,
 }
 
 fn parse_score(line: &str) -> Option<ParsedScore> {
@@ -192,19 +202,47 @@ fn parse_score(line: &str) -> Option<ParsedScore> {
     let score_index = tokens.iter().position(|token| *token == "score")?;
     let score_type = *tokens.get(score_index + 1)?;
     let score_value = tokens.get(score_index + 2)?.parse::<i32>().ok()?;
+    let pv = tokens
+        .iter()
+        .position(|token| *token == "pv")
+        .map(|index| {
+            tokens[index + 1..]
+                .iter()
+                .take(PV_PLIES)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
 
     match score_type {
         "cp" => Some(ParsedScore {
             depth,
             cp: Some(score_value),
             mate: None,
+            pv,
         }),
         "mate" => Some(ParsedScore {
             depth,
             cp: None,
             mate: Some(score_value),
+            pv,
         }),
         _ => None,
+    }
+}
+
+/// The line the engine settled on, starting with the move it played. A last
+/// `info` line whose PV does not start with `bestmove` (a search cut short by
+/// the clock) is not that line, so only the best move itself is kept.
+fn principal_variation(pv: Vec<String>, best_move: Option<&str>) -> Vec<String> {
+    let Some(best_move) = best_move else {
+        return Vec::new();
+    };
+
+    if pv.first().map(String::as_str) == Some(best_move) {
+        pv
+    } else {
+        vec![best_move.to_string()]
     }
 }
 

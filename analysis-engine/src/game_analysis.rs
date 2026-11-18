@@ -11,6 +11,7 @@ pub struct RawEval {
     pub mate: Option<i32>,
     pub depth: Option<i32>,
     pub best_move: Option<String>,
+    pub pv: Vec<String>,
 }
 
 /// Centipawn value a forced mate is treated as for accuracy/ACPL maths.
@@ -138,11 +139,11 @@ pub fn analyze(
         // Report the resulting eval in White's frame, and the engine's preferred
         // move in the position the mover faced (the previous position's PV).
         let (cp, mate) = white_pov_report(eval, !mover_white);
-        let best_move = if zero_based == 0 {
-            None
-        } else {
-            evals[zero_based - 1].best_move.clone()
-        };
+        let before = zero_based.checked_sub(1).map(|index| &evals[index]);
+        let best_move = before.and_then(|eval| eval.best_move.clone());
+        let pv = before
+            .map(|eval| eval.pv.clone())
+            .filter(|line| !line.is_empty());
 
         moves.push(MoveAnalysis {
             ply,
@@ -152,6 +153,7 @@ pub fn analyze(
             cp,
             mate,
             best_move,
+            pv,
             cp_loss,
             judgment,
         });

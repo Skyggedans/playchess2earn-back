@@ -40,6 +40,10 @@ data class GameMoveAnalysis(
     val cp: Int? = null,
     val mate: Int? = null,
     val bestMove: String? = null,
+    /** The engine's line in the position before this ply — UCI, starting with
+     * [bestMove], at most six plies — or null from an engine or a stored round
+     * that has none. */
+    val pv: List<String>? = null,
     val cpLoss: Int = 0,
     val judgment: String? = null,
     /** Position FEN after this ply — zipped in server-side (the engine doesn't

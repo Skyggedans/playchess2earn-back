@@ -20,6 +20,10 @@ pub struct AnalyzePositionResponse {
     pub mate: Option<i32>,
     pub depth: Option<i32>,
     pub best_move: Option<String>,
+    /// The engine's principal variation from this position, UCI, at most
+    /// `PV_PLIES` long and starting with `best_move`; empty without one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pv: Vec<String>,
     pub engine: String,
     pub engine_version: Option<String>,
 }
@@ -58,6 +62,9 @@ pub struct MoveAnalysis {
     pub mate: Option<i32>,
     /// Engine's preferred move in the position *before* this ply.
     pub best_move: Option<String>,
+    /// The engine's line in the position *before* this ply (UCI, starting with
+    /// `best_move`, at most `PV_PLIES` long), or absent without one.
+    pub pv: Option<Vec<String>>,
     /// Centipawns lost by this move versus the engine's best, from the mover's
     /// point of view (>= 0).
     pub cp_loss: i32,
