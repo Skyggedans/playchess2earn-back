@@ -217,16 +217,18 @@ data class SponsorProperties(
          *
          * `promoCodes` is live on the strength of what exists: a copy-counted
          * code on the brand page and a per-player pool paid by the quiz
-         * mission. Board watermark, winner badge, puzzle and broadcast are not
-         * built, and saying so is the point of the flag.
+         * mission. `winnerBadge` is live since the profile carries a sponsor's
+         * winner badge (EG-763), so it sits with the built ones (EG-779).
+         * Board watermark, puzzle and broadcast are not built, and saying so is
+         * the point of the flag.
          */
         fun defaultPlacements(): List<SponsorPlacement> = listOf(
             SponsorPlacement(id = "tournamentBranding", live = true),
             SponsorPlacement(id = "tournamentSidebar", live = true),
             SponsorPlacement(id = "sponsorPage", live = true),
             SponsorPlacement(id = "promoCodes", live = true),
+            SponsorPlacement(id = "winnerBadge", live = true),
             SponsorPlacement(id = "boardWatermark"),
-            SponsorPlacement(id = "winnerBadge"),
             SponsorPlacement(id = "puzzle"),
             SponsorPlacement(id = "broadcast"),
             SponsorPlacement(id = "dashboard", live = true),
