@@ -13,7 +13,8 @@ import java.sql.SQLException
 
 /**
  * V156, run against a real Postgres: an account lock gets a kind, and every
- * lock that stood before it is a BAN (EG-782).
+ * lock that stood before it is a FREEZE (EG-782) — before the kind existed a
+ * locked player kept their wallet, so that is what those locks keep.
  *
  * Its own container rather than `PostgresRepositoryTest`, for the reason
  * `AuthHygieneMigrationTest` gives.
@@ -77,12 +78,12 @@ class AccountLockKindMigrationTest {
     private fun kindOf(id: Long): String = query("SELECT kind FROM account_locks WHERE id = $id") { it.getString(1) }
 
     @Test
-    fun `every lock that stood before the kind existed is a ban`() {
+    fun `every lock that stood before the kind existed is a freeze`() {
         createTable()
 
         migrate()
 
-        assertThat(kindOf(1)).isEqualTo("BAN")
+        assertThat(kindOf(1)).isEqualTo("FREEZE")
 
         val nullable =
             query(
@@ -95,15 +96,17 @@ class AccountLockKindMigrationTest {
     }
 
     @Test
-    fun `a new lock may be a freeze, and nothing else beside a ban`() {
+    fun `a new lock may be a ban, defaults to a freeze, and may be nothing else`() {
         createTable()
 
         migrate()
 
         connection.createStatement().use {
-            it.execute("INSERT INTO account_locks (id, user_id, reason, locked_at, kind) VALUES (2, 22, 'Review', now(), 'FREEZE')")
+            it.execute("INSERT INTO account_locks (id, user_id, reason, locked_at, kind) VALUES (2, 22, 'Fraud', now(), 'BAN')")
+            it.execute("INSERT INTO account_locks (id, user_id, reason, locked_at) VALUES (4, 44, 'Review', now())")
         }
-        assertThat(kindOf(2)).isEqualTo("FREEZE")
+        assertThat(kindOf(2)).isEqualTo("BAN")
+        assertThat(kindOf(4)).isEqualTo("FREEZE")
 
         assertThatThrownBy {
             connection.createStatement().use {
