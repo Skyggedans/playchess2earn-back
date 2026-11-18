@@ -364,6 +364,8 @@ class TournamentQueryService(
         rating = player.seedRating,
         rank = ranks[player.user.id],
         points = player.points,
+        title = player.user.title,
+        reputation = player.user.reputation,
     )
 
     /** One ordered pass over the field, rather than a rank query per board. */

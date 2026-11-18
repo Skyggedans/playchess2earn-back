@@ -334,6 +334,18 @@ data class TournamentBoardDto(
         /** Where they stand in this tournament, which is why anyone is watching. */
         val rank: Int?,
         val points: Int,
+        /**
+         * GM / IM / FM … from a proven lichess or chess.com link, as the
+         * standings carry it. Null for an untitled player — and on a server
+         * older than EG-776, which a client reads the same way.
+         */
+        val title: String? = null,
+        /**
+         * The public 0–100 trust score the standings and the lobby draw as a
+         * pill. Nullable on the wire only so an older server, which never sent
+         * it, still parses.
+         */
+        val reputation: Int? = null,
     )
 }
 
