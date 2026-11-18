@@ -392,11 +392,13 @@ class SponsorServiceTest {
         val placements = service.placements()
 
         assertThat(placements.map { it.id }).containsExactly(
-            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes",
-            "boardWatermark", "winnerBadge", "puzzle", "broadcast", "dashboard",
+            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes", "winnerBadge",
+            "boardWatermark", "puzzle", "broadcast", "dashboard",
         )
+        // The winner badge is built (EG-763), so it is live and sits with the
+        // built placements (EG-779).
         assertThat(placements.filter { it.live }.map { it.id }).containsExactly(
-            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes", "dashboard",
+            "tournamentBranding", "tournamentSidebar", "sponsorPage", "promoCodes", "winnerBadge", "dashboard",
         )
         assertThat(placements.map { it.id }).doesNotHaveDuplicates()
     }
@@ -410,14 +412,14 @@ class SponsorServiceTest {
         assertThat(json).isEqualTo(
             """[{"id":"tournamentBranding","live":true},{"id":"tournamentSidebar","live":true},""" +
                 """{"id":"sponsorPage","live":true},{"id":"promoCodes","live":true},""" +
-                """{"id":"boardWatermark","live":false},{"id":"winnerBadge","live":false},""" +
+                """{"id":"winnerBadge","live":true},{"id":"boardWatermark","live":false},""" +
                 """{"id":"puzzle","live":false},{"id":"broadcast","live":false},""" +
                 """{"id":"dashboard","live":true}]""",
         )
     }
 
     private companion object {
-        /** Words naming the placements that are planned, not built: board watermark, "Presented by", winner badge, brand puzzle. */
-        val PLANNED = listOf("watermark", "Presented by", "Winner profile badge", "Branded Puzzle")
+        /** Words naming the placements that are planned, not built: board watermark, "Presented by", brand puzzle. */
+        val PLANNED = listOf("watermark", "Presented by", "Branded Puzzle")
     }
 }
