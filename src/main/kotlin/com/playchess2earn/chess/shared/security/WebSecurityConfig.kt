@@ -250,6 +250,9 @@ class WebSecurityConfig(
                 // neither can be used to probe which brands exist.
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/sponsors/{slug}/visit"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/sponsors/{slug}/perk/copy"), permitAll)
+                // The sponsor beacon (EG-785): impressions and clicks, 204 for
+                // any batch, rate-limited and deduplicated in the service.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/sponsors/beacon"), permitAll)
                 // Above the permitAll rules for /tribunal/**: the dossier is the
                 // detector's full working, and the public case text is kept free
                 // of numbers precisely so this can carry them.

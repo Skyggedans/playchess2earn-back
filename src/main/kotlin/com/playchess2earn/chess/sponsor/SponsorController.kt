@@ -1,19 +1,23 @@
 package com.playchess2earn.chess.sponsor
 
+import com.playchess2earn.chess.shared.util.ClientIpUtil
+import com.playchess2earn.chess.sponsor.dto.SponsorBeaconBatchDto
 import com.playchess2earn.chess.sponsor.dto.SponsorDirectoryEntryDto
 import com.playchess2earn.chess.sponsor.dto.SponsorMissionTemplateDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPackageDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPlacementDto
 import com.playchess2earn.chess.sponsor.dto.SponsorPublicDto
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
+import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.ResponseStatus
-import org.springframework.data.domain.PageRequest
-import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 /**
@@ -35,6 +39,7 @@ class SponsorController(
     private val sponsorService: SponsorService,
     private val sponsorQueryService: SponsorQueryService,
     private val analyticsService: SponsorAnalyticsService,
+    private val beaconService: SponsorBeaconService,
     private val missionCatalog: MissionCatalog,
 ) {
     @GetMapping
@@ -78,6 +83,20 @@ class SponsorController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun perkCopy(@PathVariable slug: String, request: HttpServletRequest) {
         analyticsService.record(slug, SponsorVisitKind.PERK_COPY, request)
+    }
+
+    /**
+     * A batch of impressions and clicks from the client's sponsor beacon
+     * (EG-785). 204 whatever is in it, for the reason [visit] gives; what is
+     * dropped and why is [SponsorBeaconService.record]'s.
+     */
+    @PostMapping("/beacon")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun beacon(
+        @Valid @RequestBody body: SponsorBeaconBatchDto,
+        request: HttpServletRequest,
+    ) {
+        beaconService.record(body.events, ClientIpUtil.resolve(request), request.getHeader("User-Agent"))
     }
 
     private companion object {

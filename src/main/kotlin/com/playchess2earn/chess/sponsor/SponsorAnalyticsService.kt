@@ -10,9 +10,8 @@ import java.time.LocalDate
 /**
  * Counts the two things about a brand page that genuinely happened.
  *
- * Not impressions and not a click-through rate: nothing here counts a render,
- * so a rate would have no denominator. Every figure this produces is a count of
- * a discrete event, deduplicated per device per day.
+ * Every figure this produces is a count of a discrete event, deduplicated per
+ * device per day. Impressions and clicks are [SponsorBeaconService]'s.
  */
 @Service
 class SponsorAnalyticsService(
@@ -33,7 +32,7 @@ class SponsorAnalyticsService(
         request: HttpServletRequest,
     ) {
         val sponsor = sponsorRepository.findBySlug(slug)?.takeIf { it.status.isPublic } ?: return
-        val key = visitorKey(ClientIpUtil.resolve(request), request.getHeader("User-Agent"))
+        val key = sponsorVisitorKey(properties.visitorKeySalt, ClientIpUtil.resolve(request), request.getHeader("User-Agent"))
 
         // Two tabs can race the insert; the unique constraint settles it and a
         // lost race is a visit that was already counted, so the Result is dropped.
@@ -75,24 +74,26 @@ class SponsorAnalyticsService(
         return (0 until DAYS).map { counted[from.plusDays(it.toLong())] ?: 0L }
     }
 
-    /**
-     * Salted SHA-256 of IP + User-Agent — enough to collapse one device without
-     * keeping either at rest. Not an identity: two people behind one NAT share
-     * a key, which is the intended trade for a counter that gates nothing.
-     */
-    private fun visitorKey(
-        ip: String?,
-        userAgent: String?,
-    ): String {
-        val raw = "${properties.visitorKeySalt}|${ip.orEmpty()}|${userAgent.orEmpty()}"
-
-        return MessageDigest
-            .getInstance("SHA-256")
-            .digest(raw.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-    }
-
     private companion object {
         const val DAYS = 7
     }
+}
+
+/**
+ * Salted SHA-256 of IP + User-Agent — enough to collapse one device without
+ * keeping either at rest. Not an identity: two people behind one NAT share a
+ * key, which is the intended trade for a counter that gates nothing. The page
+ * opens store it; the beacon only keys its Redis repeat filter on it.
+ */
+internal fun sponsorVisitorKey(
+    salt: String,
+    ip: String?,
+    userAgent: String?,
+): String {
+    val raw = "$salt|${ip.orEmpty()}|${userAgent.orEmpty()}"
+
+    return MessageDigest
+        .getInstance("SHA-256")
+        .digest(raw.toByteArray())
+        .joinToString("") { "%02x".format(it) }
 }

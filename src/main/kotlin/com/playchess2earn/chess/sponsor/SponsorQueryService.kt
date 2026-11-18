@@ -40,20 +40,23 @@ class SponsorQueryService(
     private val moneyProperties: MoneyProperties,
     private val analyticsService: SponsorAnalyticsService,
     private val userSettingsRepository: UserSettingsRepository,
+    private val beaconService: SponsorBeaconService,
 ) {
     /**
      * The brand's dashboard.
      *
-     * Every field is a count of a discrete event. The design's impressions cell
-     * and its click-through rate are absent, and [SponsorDashboardDto.reasonNoRate]
-     * says why in the payload — so the absence is explained on the card where a
-     * brand notices it, not in a changelog nobody reads.
+     * Every field is a count of a discrete event. Impressions and clicks are
+     * the beacon's (EG-785); until the first impression there is no rate, and
+     * [SponsorDashboardDto.reasonNoRate] says why in the payload — so the
+     * absence is explained on the card where a brand notices it.
      */
     fun dashboard(slug: String, userId: Long): SponsorDashboardDto {
         val access = guard.require(slug, userId, SponsorCapability.VIEW)
         val sponsorId = access.sponsor.id!!
         val spent = settlementRepository.totalPaidBySponsor(sponsorId) ?: BigDecimal.ZERO
         val reached = tournamentQueryService.sponsorPlayersReached(sponsorId)
+        val beacons = beaconService.totals(sponsorId)
+        val rate = beacons.clickThroughRate
 
         return SponsorDashboardDto(
             pageOpens = analyticsService.pageOpens(sponsorId),
@@ -71,8 +74,14 @@ class SponsorQueryService(
             },
             dailyOpens = analyticsService.dailyOpens(sponsorId),
             reasonNoRate =
-                "We do not count impressions, so we do not publish a click-through " +
-                    "rate. Everything here is a count of something that happened.",
+                if (rate == null) {
+                    "Nothing of yours has been shown yet, so there is no click-through rate to publish."
+                } else {
+                    null
+                },
+            impressions = beacons.impressions,
+            clicks = beacons.clicks,
+            clickThroughRate = rate,
         )
     }
     /**

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.sponsor.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.tournament.EventClass
+import jakarta.validation.Valid
 import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
@@ -276,11 +277,10 @@ data class SponsorBudgetDto(
  * The brand's dashboard, and every figure on it a count of something that
  * happened.
  *
- * There is no impressions field and no click-through rate. Nothing on the
- * platform counts a render, so the denominator for a rate does not exist, and a
- * paid dashboard inventing one is the failure this whole shape exists to avoid.
- * [reasonNoRate] carries that sentence to the client so the absence is
- * explained where it is noticed rather than buried in a changelog.
+ * Impressions and clicks are counted since EG-785 by the client's beacon, one
+ * per viewer per placement per repeat window, so a rate now has a real
+ * denominator. Until the first impression lands there is still none, and
+ * [reasonNoRate] says so on the card rather than publishing a 0%.
  */
 data class SponsorDashboardDto(
     /** Deduplicated per device per day. Inflatable, and gates nothing. */
@@ -297,7 +297,46 @@ data class SponsorDashboardDto(
     @param:JsonProperty("costPerPlayer") val costPerPlayer: BigDecimal?,
     /** Page opens per day for the last seven days, oldest first, zeroes filled. */
     @param:JsonProperty("dailyOpens") val dailyOpens: List<Long>,
-    @param:JsonProperty("reasonNoRate") val reasonNoRate: String,
+    /**
+     * Why there is no [clickThroughRate], or null when there is one. Nullable
+     * since EG-785: an older client reads a missing sentence as an empty one.
+     */
+    @param:JsonProperty("reasonNoRate") val reasonNoRate: String? = null,
+    /**
+     * Times one of the brand's placements was drawn for a viewer, one per
+     * viewer per placement per repeat window (EG-785). Null from a server that
+     * does not count them.
+     */
+    @param:JsonProperty("impressions") val impressions: Long? = null,
+    /** Times a viewer followed one of those placements to the brand, deduplicated the same way. */
+    @param:JsonProperty("clicks") val clicks: Long? = null,
+    /** [clicks] over [impressions] as a fraction (0.031 is 3.1%), or null before the first impression. */
+    @param:JsonProperty("clickThroughRate") val clickThroughRate: BigDecimal? = null,
+)
+
+/**
+ * One batch from the client's sponsor beacon (EG-785): what it drew and what
+ * was followed since its last flush. Twenty at most — the client flushes
+ * well before that.
+ */
+data class SponsorBeaconBatchDto(
+    @param:JsonProperty("events")
+    @field:Size(max = 20, message = "length")
+    @field:Valid
+    val events: List<SponsorBeaconEventDto> = emptyList(),
+)
+
+/** One impression or click: the brand's slug, the placement's wire id and the kind. */
+data class SponsorBeaconEventDto(
+    @param:JsonProperty("brand")
+    @field:Size(max = 80, message = "length")
+    val brand: String,
+    @param:JsonProperty("placement")
+    @field:Size(max = 32, message = "length")
+    val placement: String,
+    @param:JsonProperty("kind")
+    @field:Size(max = 16, message = "length")
+    val kind: String,
 )
 
 /** Registering a brand. The slug is derived, never chosen — see [SponsorSlugGenerator]. */

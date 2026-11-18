@@ -111,6 +111,16 @@ data class SponsorProperties(
      * `referral.visitor-key-salt`.
      */
     val visitorKeySalt: String = "pc2e-sponsor-visits",
+    /**
+     * How long one viewer's impression, or click, of one brand's placement
+     * stays counted once (EG-785). A reload inside it is not a second
+     * impression; the same viewer half an hour later is.
+     */
+    val beaconRepeatWindowMinutes: Long = 30,
+    /** Beacons one viewer may send a minute before the rest are dropped. */
+    val beaconMaxPerMinute: Long = 120,
+    /** Beacons the whole platform takes a minute: the ceiling against rotated addresses. */
+    val beaconGlobalMaxPerMinute: Long = 30_000,
 
     /** 512 KiB. Sits inside Boot's 1 MB multipart default, so no config change. */
     val logoMaxBytes: Long = 524_288,
