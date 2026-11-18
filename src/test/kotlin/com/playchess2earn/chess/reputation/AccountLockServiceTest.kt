@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.reputation
 
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -33,8 +34,13 @@ class AccountLockServiceTest {
     private fun user() =
         User(id = 7L, email = "a@example.com", nickname = "accused", roles = listOf(UserRole.USER))
 
-    private fun lock(lockedUntil: Date? = null, liftedAt: Date? = null) = AccountLock(
+    private fun lock(
+        lockedUntil: Date? = null,
+        liftedAt: Date? = null,
+        kind: AccountLockKind = AccountLockKind.FREEZE,
+    ) = AccountLock(
         id = 1L,
+        kind = kind,
         user = user(),
         reason = "Engine assistance confirmed by Tribunal",
         caseId = 1531L,
@@ -53,7 +59,7 @@ class AccountLockServiceTest {
         given(userRepository.findById(7L)).willReturn(Optional.of(user()))
         given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
 
-        service.lock(userId = 7L, reason = "Engine assistance confirmed by Tribunal", caseId = 1531L, until = null)
+        service.lock(userId = 7L, reason = "Engine assistance confirmed by Tribunal", caseId = 1531L, until = null, kind = AccountLockKind.FREEZE)
 
         val captor = ArgumentCaptor.forClass(AccountLock::class.java)
 
@@ -69,7 +75,7 @@ class AccountLockServiceTest {
         given(userRepository.findById(7L)).willReturn(Optional.of(user()))
         given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
 
-        service.lock(userId = 7L, reason = "Multi-accounting confirmed by Tribunal", caseId = 9L, until = in30Days)
+        service.lock(userId = 7L, reason = "Multi-accounting confirmed by Tribunal", caseId = 9L, until = in30Days, kind = AccountLockKind.FREEZE)
 
         val captor = ArgumentCaptor.forClass(AccountLock::class.java)
 
@@ -120,7 +126,7 @@ class AccountLockServiceTest {
 
         given(accountLockRepository.findAllByUserIdAndLiftedAtIsNull(7L)).willReturn(listOf(standing))
 
-        assertThat(service.lock(userId = 7L, reason = "again", caseId = 2L, until = null)).isSameAs(standing)
+        assertThat(service.lock(userId = 7L, reason = "again", caseId = 2L, until = null, kind = AccountLockKind.FREEZE)).isSameAs(standing)
 
         verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
     }
@@ -130,7 +136,7 @@ class AccountLockServiceTest {
         noStandingLock()
         given(accountLockRepository.existsByCaseId(1531L)).willReturn(true)
 
-        service.lock(userId = 7L, reason = "Engine assistance confirmed by Tribunal", caseId = 1531L, until = null)
+        service.lock(userId = 7L, reason = "Engine assistance confirmed by Tribunal", caseId = 1531L, until = null, kind = AccountLockKind.FREEZE)
 
         verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
     }
@@ -144,8 +150,54 @@ class AccountLockServiceTest {
         noStandingLock()
         given(userRepository.findById(7L)).willReturn(Optional.empty())
 
-        assertThat(service.lock(userId = 7L, reason = "whatever", caseId = null, until = null)).isNull()
+        assertThat(service.lock(userId = 7L, reason = "whatever", caseId = null, until = null, kind = AccountLockKind.FREEZE)).isNull()
 
+        verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
+    }
+
+    // ------------------------------------------------------------------ kind
+
+    @Test
+    fun `lock persists the kind it was asked for`() {
+        noStandingLock()
+        given(userRepository.findById(7L)).willReturn(Optional.of(user()))
+        given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
+
+        service.lock(userId = 7L, reason = "Fraud", caseId = null, until = null, kind = AccountLockKind.BAN)
+
+        val captor = ArgumentCaptor.forClass(AccountLock::class.java)
+
+        verify(accountLockRepository).save(nn(captor.capture()))
+        assertThat(captor.value.kind).isEqualTo(AccountLockKind.BAN)
+    }
+
+    @Test
+    fun `a ban over a standing freeze is written, and then governs`() {
+        val freeze = lock(lockedUntil = null, kind = AccountLockKind.FREEZE)
+
+        given(accountLockRepository.findAllByUserIdAndLiftedAtIsNull(7L)).willReturn(listOf(freeze))
+        given(userRepository.findById(7L)).willReturn(Optional.of(user()))
+        given(accountLockRepository.save(nn(any(AccountLock::class.java)))).willAnswer { it.arguments[0] }
+
+        val ban = service.lock(userId = 7L, reason = "Fraud", caseId = null, until = in30Days, kind = AccountLockKind.BAN)
+
+        assertThat(ban?.kind).isEqualTo(AccountLockKind.BAN)
+
+        // A permanent freeze ends later than a 30-day ban, and still the ban
+        // is the one in force while it stands.
+        given(accountLockRepository.findAllByUserIdAndLiftedAtIsNull(7L)).willReturn(listOf(freeze, ban!!))
+
+        assertThat(service.activeLock(7L)).isSameAs(ban)
+    }
+
+    @Test
+    fun `a freeze over a standing ban keeps the ban`() {
+        val ban = lock(lockedUntil = null, kind = AccountLockKind.BAN)
+
+        given(accountLockRepository.findAllByUserIdAndLiftedAtIsNull(7L)).willReturn(listOf(ban))
+
+        assertThat(service.lock(userId = 7L, reason = "Review", caseId = null, until = null, kind = AccountLockKind.FREEZE))
+            .isSameAs(ban)
         verify(accountLockRepository, never()).save(nn(any(AccountLock::class.java)))
     }
 

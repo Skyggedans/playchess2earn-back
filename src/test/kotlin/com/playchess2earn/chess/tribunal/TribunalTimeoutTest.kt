@@ -9,6 +9,7 @@ import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.event.TribunalAppealDecidedEvent
 import com.playchess2earn.chess.shared.event.TribunalVerdictEvent
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -205,7 +206,7 @@ class TribunalTimeoutTest {
 
         assertThat(saved.status).isEqualTo(CaseStatus.RESOLVED)
         assertThat(saved.verdict).isEqualTo(Verdict.NOT_GUILTY)
-        verify(accountLockService, never()).lock(anyLong(), nn(anyString()), anyLong(), nn(any(Date::class.java)))
+        verify(accountLockService, never()).lock(anyLong(), nn(anyString()), anyLong(), nn(any(Date::class.java)), nn(any(AccountLockKind::class.java)))
     }
 
     @Test
@@ -252,7 +253,7 @@ class TribunalTimeoutTest {
         service.resolveOnTimeout(1L)
 
         // The panel DID carry the accusation; only the fifth reviewer is missing.
-        verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null)
+        verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null, AccountLockKind.FREEZE)
         verify(reputationService).applyEvent(
             7L,
             -40,
@@ -317,7 +318,7 @@ class TribunalTimeoutTest {
 
         service.resolveOnTimeout(1L)
 
-        verify(accountLockService, never()).lock(anyLong(), nn(anyString()), anyLong(), nn(any(Date::class.java)))
+        verify(accountLockService, never()).lock(anyLong(), nn(anyString()), anyLong(), nn(any(Date::class.java)), nn(any(AccountLockKind::class.java)))
         verify(accountLockService, never()).lift(anyLong(), nn(anyString()))
         verify(reputationService, never()).applyEvent(
             anyLong(),

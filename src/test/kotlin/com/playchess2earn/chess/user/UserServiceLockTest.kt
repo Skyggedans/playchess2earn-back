@@ -72,6 +72,7 @@ class UserServiceLockTest {
         caseId = 1531L,
         lockedAt = lockedAt,
         lockedUntil = null,
+        kind = AccountLockKind.FREEZE,
     )
 
     private fun authenticationFor(user: User): Authentication {
@@ -111,6 +112,8 @@ class UserServiceLockTest {
         assertThat(result.lock?.lockedAt).isEqualTo(lockedAt.time)
         // Null term = permanent; the one semantic that must survive the mapping.
         assertThat(result.lock?.lockedUntil).isNull()
+        // What the lockout screen branches on: history and withdrawal, or not.
+        assertThat(result.lock?.kind).isEqualTo(AccountLockKind.FREEZE)
     }
 
     @Test

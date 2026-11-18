@@ -6,6 +6,9 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.event.AutoWithdrawalFiledEvent
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.AccountLockKind
+import com.playchess2earn.chess.user.AccountLockProvider
+import com.playchess2earn.chess.user.AccountLockSnapshot
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -22,6 +25,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
 import java.math.BigDecimal
+import java.util.Date
 
 class CryptoAutoWithdrawalServiceTest {
     private val autoWithdrawalRepository = mock(CryptoAutoWithdrawalRepository::class.java)
@@ -29,6 +33,7 @@ class CryptoAutoWithdrawalServiceTest {
     private val withdrawalService = mock(CryptoWithdrawalService::class.java)
     private val moneyService = mock(MoneyService::class.java)
     private val eventPublisher = mock(ApplicationEventPublisher::class.java)
+    private val accountLockProvider = mock(AccountLockProvider::class.java)
 
     // Networks default to disabled and every Withdrawal field has a default, so
     // a bare CryptoProperties() would refuse every save with "Network ETH is
@@ -62,6 +67,7 @@ class CryptoAutoWithdrawalServiceTest {
             cryptoWithdrawalService = withdrawalService,
             moneyService = moneyService,
             eventPublisher = eventPublisher,
+            walletLockGuard = CryptoWalletLockGuard(accountLockProvider),
         )
 
     private fun completed(
@@ -427,6 +433,30 @@ class CryptoAutoWithdrawalServiceTest {
 
         verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
     }
+
+    @Test
+    fun `a banned owner's instruction files nothing, while a frozen owner's still drains the excess`() {
+        balance("180")
+        allowance("1000")
+        given(withdrawalService.create(nn(eq(user)), nn(any()), nn(eq(CryptoWithdrawalOrigin.AUTO_INSTRUCTION)))).willReturn(completed("0xa"))
+        given(accountLockProvider.lockFor(1L)).willReturn(lock(AccountLockKind.BAN))
+
+        assertThat(service.runFor(instruction(threshold = "50"))).isNull()
+        verify(withdrawalService, never()).create(nn(any()), nn(any()), nn(any()))
+
+        given(accountLockProvider.lockFor(1L)).willReturn(lock(AccountLockKind.FREEZE))
+
+        assertThat(service.runFor(instruction(threshold = "50"))).isNotNull()
+    }
+
+    private fun lock(kind: AccountLockKind) =
+        AccountLockSnapshot(
+            reason = "r",
+            caseId = null,
+            lockedAt = Date(),
+            lockedUntil = null,
+            kind = kind,
+        )
 
     @Test
     fun `a disabled instruction is never acted on`() {

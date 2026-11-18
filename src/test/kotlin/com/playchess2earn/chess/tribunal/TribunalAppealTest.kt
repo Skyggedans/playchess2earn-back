@@ -18,6 +18,7 @@ import com.playchess2earn.chess.shared.event.TribunalVerdictEvent
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -488,6 +489,7 @@ class TribunalAppealTest {
             nn(anyString()),
             org.mockito.ArgumentMatchers.anyLong(),
             org.mockito.ArgumentMatchers.any(Date::class.java),
+            nn(org.mockito.ArgumentMatchers.any(AccountLockKind::class.java)),
         )
         verify(chatMuteService, never()).mute(
             nn(org.mockito.ArgumentMatchers.anyLong()),

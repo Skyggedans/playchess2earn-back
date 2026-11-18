@@ -12,6 +12,7 @@ import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import com.playchess2earn.chess.user.UserService
@@ -60,6 +61,7 @@ class CryptoWalletControllerTest {
             mock(CryptoAutoWithdrawalService::class.java),
             mock(GeoGuard::class.java),
             mock(ResponsiblePlayPort::class.java),
+            CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
         )
 
     @Test
@@ -186,6 +188,7 @@ class CryptoWalletControllerTest {
                 mock(CryptoAutoWithdrawalService::class.java),
                 mock(GeoGuard::class.java),
                 mock(ResponsiblePlayPort::class.java),
+                CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
             )
 
         val quote = controller.withdrawalQuote(mock(Authentication::class.java), CryptoNetwork.ETH, null)
@@ -244,6 +247,7 @@ class CryptoWalletControllerTest {
                 mock(CryptoAutoWithdrawalService::class.java),
                 mock(GeoGuard::class.java),
                 mock(ResponsiblePlayPort::class.java),
+                CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
             )
 
         assertThat(controller.depositAddresses(mock(Authentication::class.java)))
@@ -286,6 +290,7 @@ class CryptoWalletControllerTest {
                 autoWithdrawalService,
                 mock(GeoGuard::class.java),
                 mock(ResponsiblePlayPort::class.java),
+                CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
             )
 
         assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(
@@ -334,6 +339,7 @@ class CryptoWalletControllerTest {
                 autoWithdrawalService,
                 mock(GeoGuard::class.java),
                 mock(ResponsiblePlayPort::class.java),
+                CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
             )
 
         assertThat(controller.autoWithdrawal(mock(Authentication::class.java)).availableAddresses).containsExactly(
@@ -639,6 +645,7 @@ class CryptoWalletControllerTest {
             mock(CryptoAutoWithdrawalService::class.java),
             mock(GeoGuard::class.java),
             mock(ResponsiblePlayPort::class.java),
+            CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
         )
     }
 
@@ -673,6 +680,7 @@ class CryptoWalletControllerTest {
             mock(CryptoAutoWithdrawalService::class.java),
             mock(GeoGuard::class.java),
             mock(ResponsiblePlayPort::class.java),
+            CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
         )
     }
 
@@ -711,6 +719,7 @@ class CryptoWalletControllerTest {
         mock(CryptoAutoWithdrawalService::class.java),
         mock(GeoGuard::class.java),
         mock(ResponsiblePlayPort::class.java),
+        CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
     )
 
     private fun <T> nn(value: T?): T = value as T

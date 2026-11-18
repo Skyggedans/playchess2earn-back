@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.reputation
 
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRole
 import org.assertj.core.api.Assertions.assertThat
@@ -30,6 +31,7 @@ class AccountLockAdapterTest {
                 caseId = 1531L,
                 lockedAt = lockedAt,
                 lockedUntil = until,
+                kind = AccountLockKind.FREEZE,
             ),
         )
 
@@ -39,6 +41,7 @@ class AccountLockAdapterTest {
         assertThat(snapshot?.caseId).isEqualTo(1531L)
         assertThat(snapshot?.lockedAt).isEqualTo(lockedAt)
         assertThat(snapshot?.lockedUntil).isEqualTo(until)
+        assertThat(snapshot?.kind).isEqualTo(AccountLockKind.FREEZE)
     }
 
     @Test

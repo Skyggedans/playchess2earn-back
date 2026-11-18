@@ -4,6 +4,7 @@ import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.money.BalanceTransactionRepository
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
+import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.kyc.KycStandingPort
 import com.playchess2earn.chess.shared.kyc.KycStanding
@@ -75,6 +76,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
             cryptoWithdrawalService = withdrawalService(payoutHoldPort),
             moneyService = moneyService(),
             eventPublisher = mock(ApplicationEventPublisher::class.java),
+            walletLockGuard = CryptoWalletLockGuard(mock(AccountLockProvider::class.java)),
         )
 
     private val noHold =

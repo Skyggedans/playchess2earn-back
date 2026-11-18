@@ -7,6 +7,7 @@ import com.playchess2earn.chess.reputation.ChatMuteService
 import com.playchess2earn.chess.reputation.ReputationService
 import com.playchess2earn.chess.reputation.ReputationSource
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserRole
@@ -158,7 +159,7 @@ class TribunalServiceTest {
 
         service.castVote("m5", 1L, VoteChoice.NOT_GUILTY, validRationale)
 
-        verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null)
+        verify(accountLockService).lock(7L, "Engine assistance confirmed by Tribunal", 1L, null, AccountLockKind.FREEZE)
     }
 
     /** EG-445: the round a cheat won counts nowhere — a verdict takes it out of the score. */
@@ -208,6 +209,7 @@ class TribunalServiceTest {
             nn(eq("Multi-accounting confirmed by Tribunal")),
             eq(1L),
             until.capture(),
+            nn(eq(AccountLockKind.FREEZE)),
         )
 
         // A tolerance, never an exact Date: `now` is stamped inside resolve().

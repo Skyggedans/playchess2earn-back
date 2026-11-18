@@ -106,6 +106,22 @@ class WebSecurityConfigTest {
         assertThat(status).isEqualTo(if (open) 404 else 403)
     }
 
+    /** Locking an account by hand, as a FREEZE or a BAN (EG-782): a player locking a rival would be a weapon. */
+    @ParameterizedTest(name = "{0} may lock an account: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin locks an account`(
+        role: String,
+        open: Boolean,
+    ) {
+        val status =
+            mvc
+                .perform(request(HttpMethod.POST, "/admin/account-locks").signedInAs("USER", role))
+                .andReturn()
+                .response.status
+
+        assertThat(status).isEqualTo(if (open) 404 else 403)
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =
