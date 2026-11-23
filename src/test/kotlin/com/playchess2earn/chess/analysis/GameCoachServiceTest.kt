@@ -67,7 +67,8 @@ class GameCoachServiceTest {
         text: String = "Why did I lose?",
         history: List<CoachTurnDto> = emptyList(),
         round: Int? = null,
-    ) = CoachQuestionDto(round = round, lang = "ru", question = text, history = history)
+        lang: String? = "ru",
+    ) = CoachQuestionDto(round = round, lang = lang, question = text, history = history)
 
     private class RecordingSink : CoachSink {
         val deltas = mutableListOf<String>()
@@ -226,6 +227,20 @@ class GameCoachServiceTest {
         assertThat(request.turns.last().text)
             .contains("Language: ru")
             .endsWith("Question: What should I have played?")
+    }
+
+    @Test
+    fun `a question in a language the site does not offer is answered in English`() {
+        val request = service().open("g1", 7L, question(lang = "tlh")).request
+
+        assertThat(request.turns.last().text).contains("Language: en")
+    }
+
+    @Test
+    fun `a regional language tag is answered in the site language it belongs to`() {
+        val request = service().open("g1", 7L, question(lang = "pt-BR")).request
+
+        assertThat(request.turns.last().text).contains("Language: pt").doesNotContain("pt-BR")
     }
 
     @Test
