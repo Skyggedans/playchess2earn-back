@@ -73,6 +73,11 @@ class GameHistoryService(
                 fairPlayCaseId = refund?.caseId,
                 fairPlayRatingRestored = refund?.ratingRestored,
                 fairPlayRefundPaidAt = refund?.paidAt?.time,
+                opponentTitle = row.opponentTitle,
+                finalFen = row.finalFen,
+                lastMove = row.lastMove,
+                moveCount = (row.plyCount + 1) / 2,
+                conclusionReason = row.conclusionReason?.let(GameConclusionReason::valueOf),
             )
         }
     }

@@ -26,6 +26,11 @@ interface HistoryRoundRow {
     val settled: Boolean?
     val playedAt: Long
     val tournamentName: String?
+    val opponentTitle: String?
+    val finalFen: String?
+    val lastMove: String?
+    val plyCount: Int
+    val conclusionReason: String?
 }
 
 /**
@@ -59,7 +64,12 @@ interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
                    m.delta                                      AS "money",
                    m.settled                                    AS "settled",
                    cast(extract(epoch FROM m.played_at) * 1000 AS bigint) AS "playedAt",
-                   t.name                                       AS "tournamentName"
+                   t.name                                       AS "tournamentName",
+                   u.title                                      AS "opponentTitle",
+                   gr.fen                                       AS "finalFen",
+                   mv.last_uci                                  AS "lastMove",
+                   cast(mv.plies AS int)                        AS "plyCount",
+                   gr.conclusion_reason                         AS "conclusionReason"
               FROM money m
               LEFT JOIN users u ON u.id = m.opponent_id
               -- The lobby again, for the one column the seat CTE does not
@@ -67,6 +77,17 @@ interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
               -- share them, so the join belongs to the reader that wants it.
               LEFT JOIN lobby lb ON lb.id = m.game_id
               LEFT JOIN tournaments t ON t.id = lb.tournament_id
+              -- How the board ended (EG-814), for the mini board the profile
+              -- draws on hover: the round's own position and reason, and its
+              -- moves counted and the last one read off the moves' key.
+              LEFT JOIN game_rounds gr ON gr.game_id = m.game_id AND gr.number = m.round_number
+              CROSS JOIN LATERAL (
+                   SELECT count(*)                                        AS plies,
+                          (array_agg(x.uci ORDER BY x.number DESC))[1]   AS last_uci
+                     FROM moves x
+                    WHERE x.game_id = m.game_id
+                      AND x.round_number = m.round_number
+              ) mv
              ORDER BY m.played_at DESC, m.game_id DESC, m.round_number DESC
         """,
     )

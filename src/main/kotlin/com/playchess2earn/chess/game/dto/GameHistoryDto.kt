@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.game.dto
 
+import com.playchess2earn.chess.game.GameConclusionReason
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
@@ -80,4 +81,17 @@ data class GameHistoryDto(
     val fairPlayRatingRestored: Int? = null,
     /** When [fairPlayRefund] was paid, epoch millis (EG-578); null with it. */
     val fairPlayRefundPaidAt: Long? = null,
+    /** The opponent's playing title (GM, IM, FM…), or null for most players. */
+    val opponentTitle: String? = null,
+    /**
+     * The round's last position, as FEN (EG-814) — the mini board the profile
+     * draws for the row. Null for a round with nothing on record.
+     */
+    val finalFen: String? = null,
+    /** The move that led to [finalFen], as UCI (`e2e4`, `P@e4`); null with no moves. */
+    val lastMove: String? = null,
+    /** Full moves played: plies rounded up, so a mate on White's fourth is 4. */
+    val moveCount: Int = 0,
+    /** How the round ended — `Game.conclusionReason` as this round recorded it. */
+    val conclusionReason: GameConclusionReason? = null,
 )
