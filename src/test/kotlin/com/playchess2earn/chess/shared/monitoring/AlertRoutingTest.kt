@@ -89,4 +89,30 @@ class AlertRoutingTest {
                 .hasSizeGreaterThan(40)
         }
     }
+
+    @Test
+    fun `a warning posts once, while a critical alert also says when it resolved`() {
+        // A one-off warning such as GameFrozenClient read as two events when
+        // its resolved message followed five minutes later (EG-811).
+        val config = load("monitoring/alertmanager.yml")
+        val route = config["route"] as Map<*, *>
+        val receivers = config["receivers"] as List<*>
+
+        fun sendsResolved(receiver: String): Boolean =
+            receivers
+                .map { it as Map<*, *> }
+                .single { it["name"] == receiver }
+                .let { it["telegram_configs"] as List<*> }
+                .map { (it as Map<*, *>)["send_resolved"] }
+                .single() == true
+
+        val warning = (route["routes"] as List<*>?)
+            ?.map { it as Map<*, *> }
+            ?.singleOrNull { (it["matchers"] as List<*>?).orEmpty().contains("severity=\"warning\"") }
+
+        assertThat(warning).describedAs("a route for severity=warning").isNotNull()
+        assertThat(sendsResolved(warning!!["receiver"].toString())).isFalse()
+        assertThat(sendsResolved(route["receiver"].toString())).describedAs("the default (critical) receiver").isTrue()
+    }
 }
+
