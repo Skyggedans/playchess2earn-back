@@ -12,6 +12,7 @@ import com.playchess2earn.chess.money.UserBalanceRepository
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.shared.responsible.ResponsibleRefusal
 import com.playchess2earn.chess.user.AccountLockProvider
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
+import org.mockito.BDDMockito.willThrow
 import org.mockito.Mockito.mock
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
@@ -72,6 +74,7 @@ class AnalysisCreditServiceTest : PostgresRepositoryTest() {
     private val responsible = mock(ResponsiblePlayPort::class.java)
     private val games = mock(GameRepository::class.java)
     private val analyses = mock(GameAnalysisRepository::class.java)
+    private val geo = mock(GeoGuard::class.java)
     private val executor = Executors.newFixedThreadPool(2)
 
     private lateinit var player: User
@@ -97,6 +100,7 @@ class AnalysisCreditServiceTest : PostgresRepositoryTest() {
         gameRepository = games,
         gameAnalysisRepository = analyses,
         anthropic = anthropic,
+        geoGuard = geo,
     )
 
     @BeforeEach
@@ -321,6 +325,31 @@ class AnalysisCreditServiceTest : PostgresRepositoryTest() {
 
         assertThat(available()).isEqualByComparingTo("5.00")
         assertThat(purchases()).isEmpty()
+    }
+
+    @Test
+    fun `a region where real money is not offered cannot buy credits, as it cannot deposit or stake`() {
+        fund("5.00")
+        willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.GEO_FREE_PLAY_ONLY, "Not here"))
+            .given(geo)
+            .requireRealMoneyAllowed()
+
+        val refusal = refusal { service().purchase(player.id!!, "credits-10", "key-geo") }
+
+        assertThat(refusal.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat((refusal as CodedApiException).code).isEqualTo(ApiErrorCode.GEO_FREE_PLAY_ONLY)
+        assertThat(available()).isEqualByComparingTo("5.00")
+        assertThat(purchases()).isEmpty()
+        assertThat(entryKinds()).isEmpty()
+    }
+
+    @Test
+    fun `spending a credit already held is no money movement, so the region does not stop an unlock`() {
+        willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.GEO_BLOCKED, "Not here"))
+            .given(geo)
+            .requireRealMoneyAllowed()
+
+        assertThat(tx { service().unlock(player.id!!, "g1", 1) }.unlocked).isTrue()
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.playchess2earn.chess.analysis
 import com.playchess2earn.chess.game.Game
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameRoundRepository
+import com.playchess2earn.chess.game.GameStatus
 import com.playchess2earn.chess.shared.chess.GameVariant
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -364,6 +365,24 @@ class GameNarrativeServiceTest {
 
         assertThat(narrative.status).isEqualTo("LOCKED")
         assertThat(narrative.text).isNull()
+    }
+
+    @Test
+    fun `an earlier round of a series still being played reads LOCKED until the series ends, for everybody`() {
+        val live = CoachFakes.game(status = GameStatus.PROGRESS, currentRound = 2)
+
+        given(games.findById("g1")).willReturn(Optional.of(live))
+        given(credits.isUnlocked(VIEWER, "g1", 1)).willReturn(true)
+
+        listOf(null, VIEWER, 8L).forEach { viewer ->
+            val narrative = service().getNarrative("g1", 1, "en", viewer)
+
+            assertThat(narrative.status).isEqualTo("LOCKED")
+            assertThat(narrative.reason).isEqualTo("GAME_NOT_FINISHED")
+        }
+
+        assertThat(narratives.languages()).isEmpty()
+        verifyNoInteractions(client)
     }
 
     @Test
