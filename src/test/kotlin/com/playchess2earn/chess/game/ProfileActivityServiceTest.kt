@@ -96,6 +96,16 @@ class ProfileActivityServiceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a variant alone counts every clock it was played on`() {
+        board("zh-blitz", variant = GameVariant.CRAZY_HOUSE, at = "2026-11-20T09:00:00Z")
+        board("zh-rapid", variant = GameVariant.CRAZY_HOUSE, timeBase = 600_000, at = "2026-11-20T10:00:00Z")
+        board("classic", at = "2026-11-20T11:00:00Z")
+
+        assertThat(service.daily(zoe.id!!, days = 30, variant = GameVariant.CRAZY_HOUSE, speed = null))
+            .containsExactly(ProfileActivityDayDto(date = "2026-11-20", staked = 0, rated = 0, casual = 2))
+    }
+
+    @Test
     fun `only the player's own finished rounds count`() {
         val other = users.save(user("bystander"))
 

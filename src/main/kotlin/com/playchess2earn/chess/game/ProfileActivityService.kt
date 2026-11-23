@@ -33,7 +33,8 @@ class ProfileActivityService(
     /**
      * The last [days] UTC days, today included, oldest first; a day with no
      * round is left out. [days] is clamped to `1..366`. [variant] and [speed]
-     * are given together or not at all, as on `/stats`.
+     * each narrow it on their own: the profile's variant tabs span every clock
+     * the variant was played on, and a classic tab is one speed.
      */
     @Transactional(readOnly = true)
     fun daily(
