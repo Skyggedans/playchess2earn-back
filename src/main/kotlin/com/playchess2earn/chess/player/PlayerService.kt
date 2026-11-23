@@ -151,19 +151,19 @@ class PlayerService(
      * Headline counts for the players header and the lobby's live strip.
      *
      * `online` is counted by the Online filter's own query over the presence
-     * sets this [viewerId] may see, less the viewer — so it cannot drift from
-     * the list that filter shows, disabled and service accounts included. It
-     * costs what a page of the board costs: one presence resolution and one
+     * sets this [viewerId] may see, the viewer included — so it cannot drift
+     * from the list that filter shows, disabled and service accounts included.
+     * It costs what a page of the board costs: one presence resolution and one
      * `count` over an id list no longer than the connected players. Not cached,
      * because it is per viewer.
      */
     fun getStats(viewerId: Long?): PlayersStatsDto {
         val presence = resolvePresence(viewerId)
-        val others = (presence.visibleOnline + presence.visibleIdle) - setOfNotNull(viewerId)
-        val online = if (others.isEmpty()) {
+        val onSite = presence.visibleOnline + presence.visibleIdle
+        val online = if (onSite.isEmpty()) {
             0
         } else {
-            userRepository.count(PlayerSpecifications.matching(ON_SITE, emptySet(), others, emptySet())).toInt()
+            userRepository.count(PlayerSpecifications.matching(ON_SITE, emptySet(), onSite, emptySet())).toInt()
         }
 
         return PlayersStatsDto(

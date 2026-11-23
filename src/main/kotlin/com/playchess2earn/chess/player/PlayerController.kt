@@ -64,8 +64,8 @@ class PlayerController(
 
     /**
      * Headline counts for the players header and the lobby's live strip
-     * (public). `online` is what the Online filter lists for this viewer, less
-     * the viewer; a guest gets the publicly visible set.
+     * (public). `online` is what the Online filter lists for this viewer, the
+     * viewer included; a guest gets the publicly visible set.
      */
     @GetMapping("/stats")
     fun stats(authentication: Authentication?): PlayersStatsDto = playerService.getStats(viewerId(authentication))
