@@ -197,6 +197,10 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/game/g1/rounds/2/recording"),
                 Arguments.of("GET", "/tribunal/appeals/2/attachments"),
                 Arguments.of("POST", "/tribunal/appeals/2/attachments"),
+                // A player's own challenges, either way (EG-800). Neither is
+                // caught by the open `/lobby/{id}` rule: it is one segment.
+                Arguments.of("GET", "/lobby/challenges/incoming"),
+                Arguments.of("GET", "/lobby/challenges/outgoing"),
             )
     }
 }
