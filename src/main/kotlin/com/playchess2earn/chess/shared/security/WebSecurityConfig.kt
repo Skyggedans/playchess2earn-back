@@ -185,6 +185,9 @@ class WebSecurityConfig(
                 // on a stranger's profile, and every figure in it is derived
                 // from games that are already public.
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/stats"), permitAll)
+                // The days strip under the rating chart (EG-812): counts of
+                // those same public games per day, nothing more.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/daily-activity"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/reputation/events"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/user/{userId}/trophies"), permitAll)
