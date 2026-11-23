@@ -40,8 +40,10 @@ import java.math.BigDecimal
  * nobody: the count was every live socket — idle players, players hiding their
  * presence, the viewer — while the filter was strictly the active, visible
  * ones. Both now mean "on the site and not at a board, as this viewer may see
- * it", and the count leaves the viewer out of it. Run against Postgres because
- * the count is the filter's own query, and only a real one proves they agree.
+ * it". The count first left the viewer out, so a lone viewer read "0 online"
+ * over a list holding themself; it is now the list's own size, viewer
+ * included. Run against Postgres because the count is the filter's own query,
+ * and only a real one proves they agree.
  */
 class PlayersStatsTest : PostgresRepositoryTest() {
     @Autowired private lateinit var users: UserRepository
@@ -106,16 +108,25 @@ class PlayersStatsTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `the online count leaves the viewer out of what the Online filter lists for them`() {
+    fun `the online count is exactly what the Online filter lists for a signed-in viewer, the viewer included`() {
         assertThat(onlineList(viewerId = me.id)).contains("me")
-        assertThat(service().getStats(me.id).online).isEqualTo(onlineList(viewerId = me.id).size - 1).isEqualTo(2)
+        assertThat(service().getStats(me.id).online).isEqualTo(onlineList(viewerId = me.id).size).isEqualTo(3)
+    }
+
+    @Test
+    fun `a viewer alone on the site counts one online, themself, as the Online filter lists them`() {
+        given(presence.onlineUserIds()).willReturn(setOf(me.id!!))
+        given(presence.activeUserIds(nn(any()))).willReturn(setOf(me.id!!))
+
+        assertThat(onlineList(viewerId = me.id)).containsExactly("me")
+        assertThat(service().getStats(me.id).online).isEqualTo(1)
     }
 
     @Test
     fun `a friends-only player is counted for their friend and for nobody else`() {
         given(friends.findAcceptedFriendIds(me.id!!)).willReturn(listOf(hidden.id!!))
 
-        assertThat(service().getStats(me.id).online).isEqualTo(3)
+        assertThat(service().getStats(me.id).online).isEqualTo(onlineList(viewerId = me.id).size).isEqualTo(4)
         assertThat(service().getStats(null).online).isEqualTo(3)
         assertThat(onlineList(viewerId = me.id)).contains("hidden_hal")
         assertThat(onlineList(viewerId = null)).doesNotContain("hidden_hal")
