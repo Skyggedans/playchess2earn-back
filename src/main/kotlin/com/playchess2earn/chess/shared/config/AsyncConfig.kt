@@ -85,6 +85,31 @@ class AsyncConfig(
     }
 
     /**
+     * The post-game coach's streamed answers (EG-794): one thread per answer
+     * being written, for up to a few minutes each, kept off [asyncExecutor]
+     * for the reason [analysisExecutor] is. A full pool refuses at once, and
+     * the player is told the coach is busy, with the question given back.
+     */
+    @Bean(name = ["coachExecutor"])
+    fun coachExecutor(
+        @Value("\${coach.executor.core-pool-size:4}") corePool: Int,
+        @Value("\${coach.executor.max-pool-size:16}") maxPool: Int,
+        @Value("\${coach.executor.queue-capacity:16}") queue: Int,
+    ): ThreadPoolTaskExecutor {
+        val executor = ThreadPoolTaskExecutor()
+
+        with(executor) {
+            corePoolSize = corePool
+            maxPoolSize = maxPool
+            queueCapacity = queue
+            setThreadNamePrefix("coach-")
+            initialize()
+        }
+
+        return executor
+    }
+
+    /**
      * Dedicated pool for per-move live position evaluation (the eval bar). Kept
      * separate from both [asyncExecutor] (so frequent ~second-long engine calls
      * don't starve realtime work) and [analysisExecutor] (so a burst of finished

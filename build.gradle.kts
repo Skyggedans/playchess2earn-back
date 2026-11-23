@@ -97,6 +97,8 @@ dependencies {
     // NOT bundled: a geoipupdate sidecar keeps it fresh on a shared volume, so
     // the MaxMind licence key never enters the application.
     implementation("com.maxmind.geoip2:geoip2:4.2.1")
+    // The post-game recap and coach (EG-794): the official Anthropic SDK.
+    implementation("com.anthropic:anthropic-java:3.12.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
@@ -179,7 +181,11 @@ tasks.withType<Test> {
     // a handful of context-load failures that are collateral, not
     // assertions. Same reason and the same shape as kotlin.daemon.jvmargs in
     // gradle.properties; only this fork is sized, the Gradle daemon is not.
-    maxHeapSize = "2g"
+    // 3g since EG-794: every ArchUnit guard imports com.playchess2earn.chess
+    // and resolves what it references from the classpath, which now includes
+    // the Anthropic SDK's generated model classes; at 2g the worker died with
+    // "Java heap space" two thirds of the way through.
+    maxHeapSize = "3g"
 }
 
 tasks.register<Test>("gameRulesTest") {

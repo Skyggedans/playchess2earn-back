@@ -2,6 +2,8 @@ package com.playchess2earn.chess
 
 import com.playchess2earn.chess.analysis.AnalysisAutoProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
+import com.playchess2earn.chess.analysis.AnthropicProperties
+import com.playchess2earn.chess.analysis.CoachProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
 import com.playchess2earn.chess.backfill.BackfillProperties
 import com.playchess2earn.chess.chat.ChatLimitsProperties
@@ -67,6 +69,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableConfigurationProperties(
     AnalysisAutoProperties::class,
     AnalysisProperties::class,
+    AnthropicProperties::class,
+    CoachProperties::class,
     AntiCheatProperties::class,
     AuthRateLimitProperties::class,
     SignupProperties::class,

@@ -71,6 +71,12 @@ class WebSecurityConfig(
                 // session and sign the user out. Let the error dispatch through
                 // so failures keep their real status.
                 authorize(DispatcherTypeRequestMatcher(DispatcherType.ERROR), permitAll)
+                // A streamed response (the coach's SSE answer, EG-794) ends in an
+                // ASYNC dispatch of the same request. The JWT filter runs once
+                // per request and skips it, so the dispatch arrives anonymous and
+                // the catch-all below would refuse it after the stream was sent.
+                // The request itself was authorised on its REQUEST dispatch.
+                authorize(DispatcherTypeRequestMatcher(DispatcherType.ASYNC), permitAll)
                 authorize("/", permitAll)
                 // Actuator (health probes + Prometheus scrape). NB: keep /actuator
                 // off the public Traefik routes / firewall it — it's for internal
@@ -112,6 +118,9 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}", permitAll)
                 authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/narrative", permitAll)
+                // The post-game coach answers signed-in players only: each
+                // question is counted against the asker's free allowance (EG-794).
+                authorize("/game/{gameId}/coach", authenticated)
                 authorize("/game/{gameId}/h2h", permitAll)
                 authorize("/game/{gameId}/rounds", permitAll)
                 authorize("/game/{gameId}/rounds/{roundNumber}", permitAll)

@@ -859,6 +859,21 @@ fairplay:
   sweep-batch: ${FAIRPLAY_SWEEP_BATCH:50}
   sweep-window: ${FAIRPLAY_SWEEP_WINDOW:P30D}
 
+# Claude writes the post-game recap and answers the coach (EG-794). Off, or on
+# with no key, the recap reads FAILED and the coach answers 503.
+anthropic:
+  enabled: ${ANTHROPIC_ENABLED:false}
+  api-key: ${ANTHROPIC_API_KEY:}
+  model: ${ANTHROPIC_MODEL:claude-opus-5-5}
+  effort: ${ANTHROPIC_EFFORT:medium}
+  max-tokens: ${ANTHROPIC_MAX_TOKENS:8000}
+  request-timeout-ms: ${ANTHROPIC_REQUEST_TIMEOUT_MS:120000}
+
+coach:
+  free-questions-per-day: ${COACH_FREE_QUESTIONS_PER_DAY:2}
+  stream-timeout-ms: ${COACH_STREAM_TIMEOUT_MS:180000}
+
+# No longer called by the recap since EG-794; kept until the client is removed.
 gemini:
   enabled: ${GEMINI_ENABLED:false}
   api-key: ${GEMINI_API_KEY:}

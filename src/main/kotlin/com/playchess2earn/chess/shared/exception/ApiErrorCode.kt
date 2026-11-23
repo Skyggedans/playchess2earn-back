@@ -337,4 +337,32 @@ enum class ApiErrorCode {
      * waiting, rather than calling it a failure.
      */
     CHALLENGE_ALREADY_SENT,
+
+    /**
+     * The post-game coach is switched off or has no key (EG-794), or its
+     * stream pool is full. Carried on a 503; the client hides the coach or
+     * says to try again later.
+     */
+    COACH_UNAVAILABLE,
+
+    /**
+     * The player has used the day's free coach questions (EG-794). Carried on
+     * a 402: the paid tier is not designed yet, and the allowance comes back at
+     * the next UTC midnight.
+     */
+    COACH_QUOTA_EXCEEDED,
+
+    /**
+     * A coach question about a game still being played (EG-794). Carried on a
+     * 409. The coach sees the engine's best moves, so it is never asked
+     * anything before the game is over.
+     */
+    COACH_GAME_NOT_FINISHED,
+
+    /**
+     * A coach question about a round whose engine analysis is not READY yet
+     * (EG-794). Carried on a 409; the client polls the analysis and asks once
+     * it lands.
+     */
+    COACH_ANALYSIS_NOT_READY,
 }
