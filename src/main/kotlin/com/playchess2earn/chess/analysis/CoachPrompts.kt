@@ -52,11 +52,19 @@ object CoachPrompts {
     fun question(
         language: String,
         question: String,
+        focus: String? = null,
     ): String =
         """
         Language: $language
 
         A player asks about this game. Answer the question directly and concretely in at most three short
         paragraphs. If it is not about this game or about chess, say briefly that you can only talk about this game.
-        """.trimIndent() + "\n\nQuestion: " + question
+        """.trimIndent() + focus?.let { "\n\n" + it + "\n\n" + MOVE_FOCUS }.orEmpty() + "\n\nQuestion: " + question
+
+    /** After a `<move>` block (EG-806): the question is about that move. */
+    private val MOVE_FOCUS =
+        """
+        Answer about this move: the one in the <move> block, in the position before it. Use the rest of the game only
+        as far as it explains this move or what it led to.
+        """.trimIndent()
 }

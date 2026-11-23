@@ -68,10 +68,45 @@ class GameBriefer(
         }
     }
 
-    private fun line(
-        variant: GameVariant,
+    /**
+     * The one move a question is about (EG-806), for the question's own turn —
+     * never the briefing, which must stay the cached prefix. [ply] is 1-based;
+     * null when the round has no such ply.
+     */
+    fun focus(
+        game: Game,
+        played: GameRound?,
+        analysis: GameAnalysis,
+        ply: Int,
+    ): String? {
+        val variant = game.lobby.variant
+        val moves = analysis.movesJson?.let { objectMapper.readValue<List<GameMoveAnalysis>>(it) } ?: emptyList()
+        val move = moves.getOrNull(ply - 1) ?: return null
+        val previous = moves.getOrNull(ply - 2)
+        val white = played?.whitePlayerNickname ?: game.whitePlayerNickname ?: "White"
+        val black = played?.blackPlayerNickname ?: game.blackPlayerNickname ?: "Black"
+        val fenBefore = if (ply == 1) played?.startFen ?: engineLines.startFen(variant) else previous?.fen
+        val judgment = move.judgment?.takeIf { it in JUDGMENTS }
+
+        return buildString {
+            appendLine("<move>")
+            appendLine("Ply $ply: ${head(move, white, black)}")
+            appendLine("Position before the move (FEN): ${fenBefore ?: "unknown"}")
+            appendLine("Engine evaluation before the move: ${previous?.let { eval(it) } ?: "not given"}; after it: ${eval(move)}")
+            appendLine(
+                if (judgment != null) {
+                    "Judgment: ${judgment.uppercase(Locale.ROOT)}, losing ${move.cpLoss} centipawns."
+                } else {
+                    "Judgment: none (not an inaccuracy, mistake or blunder)."
+                },
+            )
+            appendLine(better(variant, move, fenBefore))
+            append("</move>")
+        }
+    }
+
+    private fun head(
         move: GameMoveAnalysis,
-        fenBefore: String?,
         white: String,
         black: String,
     ): String {
@@ -79,7 +114,18 @@ class GameBriefer(
         val number = (move.ply + 1) / 2
         val played = move.san ?: move.uci?.let { "$it (UCI)" } ?: "?"
         val mover = if (isBlack) "Black, $black" else "White, $white"
-        val head = "$number${if (isBlack) "..." else "."} $played ($mover) — eval ${eval(move)}"
+
+        return "$number${if (isBlack) "..." else "."} $played ($mover)"
+    }
+
+    private fun line(
+        variant: GameVariant,
+        move: GameMoveAnalysis,
+        fenBefore: String?,
+        white: String,
+        black: String,
+    ): String {
+        val head = "${head(move, white, black)} — eval ${eval(move)}"
         val judgment = move.judgment?.takeIf { it in JUDGMENTS } ?: return head
 
         return "$head — ${judgment.uppercase(Locale.ROOT)}, losing ${move.cpLoss} centipawns. ${better(variant, move, fenBefore)}"

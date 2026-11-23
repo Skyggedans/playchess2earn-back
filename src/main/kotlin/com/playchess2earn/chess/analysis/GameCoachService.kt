@@ -71,7 +71,8 @@ class GameCoachService(
     /**
      * The refusals, cheapest and least the player's fault first, the quota
      * last — a question that would be refused anyway costs nothing:
-     * 404 for no such game or round, 409 [ApiErrorCode.COACH_GAME_NOT_FINISHED]
+     * 404 for no such game or round, 400 for a ply the round does not have
+     * (EG-806), 409 [ApiErrorCode.COACH_GAME_NOT_FINISHED]
      * while the game is being played (any round of it: the coach sees the
      * engine's best moves), 409 [ApiErrorCode.COACH_ANALYSIS_NOT_READY], 503
      * [ApiErrorCode.COACH_UNAVAILABLE], 402 [ApiErrorCode.COACH_QUOTA_EXCEEDED].
@@ -110,6 +111,13 @@ class GameCoachService(
             )
         }
 
+        val played = gameRoundRepository.findByGameIdAndNumber(gameId, round)
+        val focus =
+            body.ply?.let { ply ->
+                briefer.focus(game, played, analysis, ply)
+                    ?: throw ApiException(HttpStatus.BAD_REQUEST, "The round has no move $ply")
+            }
+
         if (!anthropic.isAvailable) {
             throw unavailable()
         }
@@ -130,8 +138,8 @@ class GameCoachService(
             ClaudeRequest(
                 purpose = "coach",
                 instructions = CoachPrompts.INSTRUCTIONS,
-                context = briefer.brief(game, gameRoundRepository.findByGameIdAndNumber(gameId, round), analysis),
-                turns = turns(body, language),
+                context = briefer.brief(game, played, analysis),
+                turns = turns(body, language, focus),
             )
 
         return CoachSession(
@@ -201,6 +209,7 @@ class GameCoachService(
     private fun turns(
         body: CoachQuestionDto,
         language: String,
+        focus: String?,
     ): List<ClaudeTurn> {
         val history =
             body.history
@@ -211,7 +220,7 @@ class GameCoachService(
                     )
                 }.dropWhile { it.role == ClaudeRole.ASSISTANT }
 
-        return history + ClaudeTurn(ClaudeRole.USER, CoachPrompts.question(language, body.question.orEmpty()))
+        return history + ClaudeTurn(ClaudeRole.USER, CoachPrompts.question(language, body.question.orEmpty(), focus))
     }
 
     companion object {
