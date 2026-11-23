@@ -4,6 +4,7 @@ import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.friend.FriendRepository
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.PlayingSeatRow
+import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.presence.PresenceProperties
 import com.playchess2earn.chess.settings.UserSettings
@@ -38,6 +39,7 @@ import java.time.ZoneOffset
 class PlayerServiceTest {
     private val userRepository = mock(UserRepository::class.java)
     private val gameRepository = mock(GameRepository::class.java)
+    private val lobbyRepository = mock(LobbyRepository::class.java)
     private val followRepository = mock(FollowRepository::class.java)
     private val friendRepository = mock(FriendRepository::class.java)
     private val userSettingsRepository = mock(UserSettingsRepository::class.java)
@@ -202,6 +204,7 @@ class PlayerServiceTest {
         PlayerService(
             userRepository,
             gameRepository,
+            lobbyRepository,
             followRepository,
             friendRepository,
             userSettingsRepository,
