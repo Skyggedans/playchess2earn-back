@@ -28,6 +28,8 @@ class ResponsiblePlayAdapter(
     ): ResponsibleRefusal? =
         responsibleEnforcementService.depositRefusal(userId, amountUsd, alreadyPromisedUsd)
 
+    override fun purchaseRefusal(userId: Long): ResponsibleRefusal? = responsibleEnforcementService.purchaseRefusal(userId)
+
     override fun breakFor(userId: Long): ResponsibleBreakSnapshot? =
         responsibleBreakService.activeBreak(userId)?.let {
             ResponsibleBreakSnapshot(

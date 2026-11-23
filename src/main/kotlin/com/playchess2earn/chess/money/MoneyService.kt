@@ -550,6 +550,47 @@ class MoneyService(
     }
 
     /**
+     * Takes exactly [amount] off [user]'s available balance for something they
+     * bought (EG-807), or nothing at all: false, with nothing moved and no row
+     * written, when available cannot cover it. The caller decides what that
+     * refusal reads as.
+     *
+     * Not gated by [MoneyProperties.enforce], like [reserveForWithdrawal]: the
+     * player is spending their own real balance, and a flag that leaves stakes
+     * unmoved must not hand out what was bought for nothing. Runs inside the
+     * caller's transaction, so whatever the money paid for is written in the
+     * same commit or not at all; a concurrent write to the balance loses on
+     * its `@Version` and rolls the whole purchase back.
+     */
+    @Transactional
+    fun charge(
+        user: User,
+        amount: BigDecimal,
+        type: BalanceTxType,
+        referenceType: String,
+        referenceId: String,
+    ): Boolean {
+        if (amount <= BigDecimal.ZERO) {
+            throw ApiException(HttpStatus.BAD_REQUEST, "A charge must be positive")
+        }
+
+        requireWholeCents(amount)
+
+        val balance = userBalanceRepository.findByUserIdAndCurrency(user.id!!, CURRENCY_USD) ?: return false
+
+        if (balance.availableAmount < amount) return false
+
+        val updated =
+            userBalanceRepository.saveAndFlush(
+                balance.copy(availableAmount = balance.availableAmount.subtract(amount)),
+            )
+
+        record(user, type, amount.negate(), updated.availableAmount, referenceType, referenceId)
+
+        return true
+    }
+
+    /**
      * Holds funds for a pending withdrawal: available → pending. No ledger row —
      * pending is a hold, not a settled move (mirrors a game reserve's economics,
      * finalised only on completion). Throws if the balance can't cover it. Not
@@ -864,6 +905,13 @@ class MoneyService(
          * exactly one entry.
          */
         const val REF_MODERATOR_BOND = "ModeratorBond"
+
+        /**
+         * A pack of AI analysis credits (EG-807), under the client's
+         * idempotency key for the purchase. A sale, not escrow: nothing is
+         * ever released under it.
+         */
+        const val REF_ANALYSIS_CREDIT_PURCHASE = "AnalysisCreditPurchase"
 
         /**
          * The two types that move escrow and nothing else — the pair

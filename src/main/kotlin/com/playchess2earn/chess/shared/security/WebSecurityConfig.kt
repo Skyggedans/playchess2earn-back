@@ -119,8 +119,15 @@ class WebSecurityConfig(
                 authorize("/game/{gameId}/analysis", permitAll)
                 authorize("/game/{gameId}/narrative", permitAll)
                 // The post-game coach answers signed-in players only: each
-                // question is counted against the asker's free allowance (EG-794).
+                // question is counted against the asker's unlock of the round
+                // (EG-794, EG-807).
                 authorize("/game/{gameId}/coach", authenticated)
+                // The paid AI analysis (EG-807): a player's own credits, their
+                // purchases from the wallet and their unlocks of a round. The
+                // recap above stays open and answers a guest LOCKED.
+                authorize("/game/{gameId}/analysis/unlock", authenticated)
+                authorize("/analysis/credits", authenticated)
+                authorize("/analysis/credits/purchase", authenticated)
                 authorize("/game/{gameId}/h2h", permitAll)
                 authorize("/game/{gameId}/rounds", permitAll)
                 authorize("/game/{gameId}/rounds/{roundNumber}", permitAll)

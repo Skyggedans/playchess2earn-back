@@ -91,6 +91,14 @@ interface ResponsiblePlayPort {
      */
     fun depositRefusal(userId: Long, amountUsd: BigDecimal, alreadyPromisedUsd: BigDecimal): ResponsibleRefusal?
 
+    /**
+     * Refuses spending the balance on a purchase — AI analysis credits
+     * (EG-807) — during a break. Only a break: a purchase is no stake, so the
+     * per-game cap does not apply to it, and it is no loss, so a loss limit
+     * neither counts nor stops it.
+     */
+    fun purchaseRefusal(userId: Long): ResponsibleRefusal?
+
     /** The standing break, for the `/user/@me` payload. Null = none in force. */
     fun breakFor(userId: Long): ResponsibleBreakSnapshot?
 

@@ -45,20 +45,24 @@ class AnalysisController(
      * kept), or `FAILED` if generation isn't available. `PENDING` too while
      * another request is writing the same recap. `lang` is a language tag,
      * read as the site language it belongs to; any other reads as English.
+     * Open to guests, but since EG-807 the recap itself is served only to a
+     * signed-in viewer who unlocked the round: anyone else reads `LOCKED`.
      */
     @GetMapping("/{gameId}/narrative")
     fun getNarrative(
         @PathVariable gameId: String,
         @RequestParam(required = false) round: Int?,
         @RequestParam(required = false) lang: String?,
+        authentication: Authentication?,
     ): GameNarrativeDto =
-        gameNarrativeService.getNarrative(gameId, round, lang)
+        gameNarrativeService.getNarrative(gameId, round, lang, (authentication?.principal as? UserPrincipal)?.id)
 
     /**
      * A signed-in player's question to the post-game coach about a finished
      * round (EG-794), answered as Server-Sent Events: `delta` events carrying
-     * `{"text"}` to append, then `done` with `{"remainingFreeQuestions"}`, or
-     * `error` with `{"error", "message", "remainingFreeQuestions"}`. Every
+     * `{"text"}` to append, then `done` with `{"remainingQuestions"}`, or
+     * `error` with `{"error", "message", "remainingQuestions"}` — the round's
+     * questions left (EG-807), sent under `remainingFreeQuestions` too. Every
      * refusal before the stream opens is the usual JSON error — see
      * [GameCoachService.open].
      */

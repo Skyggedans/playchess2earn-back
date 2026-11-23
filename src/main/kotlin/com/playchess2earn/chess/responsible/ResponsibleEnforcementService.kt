@@ -89,6 +89,17 @@ class ResponsibleEnforcementService(
     }
 
     /**
+     * Refuses a purchase from the balance (EG-807) during a timeout or a
+     * self-exclusion, under the codes a stake is refused with: the money side
+     * of the account is paused, whatever it would be spent on.
+     */
+    fun purchaseRefusal(userId: Long): ResponsibleRefusal? {
+        if (!responsibleProperties.enforce) return null
+
+        return breakRefusal(userId)
+    }
+
+    /**
      * The remaining room on every deposit cap, so the deposit form can draw the
      * bar and name the amount left rather than guess at it.
      */

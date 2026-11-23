@@ -63,18 +63,30 @@ data class CoachDeltaDto(
 
 /** SSE `done`: the answer is complete. */
 data class CoachDoneDto(
-    /** Free questions the player has left today (UTC). */
-    val remainingFreeQuestions: Int,
-)
+    /** Coach questions the asker has left on the round (EG-807). */
+    val remainingQuestions: Int,
+) {
+    /**
+     * The same number under its EG-794 name, while a client that reads only
+     * that one may still be open somewhere. There is no free allowance any
+     * more; it is the round's questions.
+     */
+    val remainingFreeQuestions: Int
+        get() = remainingQuestions
+}
 
 /**
  * SSE `error`: the answer failed after the stream had opened. Whatever `delta`
  * text came before it is not an answer and is dropped. The question was not
- * counted, so [remainingFreeQuestions] is what it was before it.
+ * counted, so [remainingQuestions] is what it was before it.
  */
 data class CoachStreamErrorDto(
     /** `COACH_REFUSED` (the model declined) or `COACH_FAILED` (anything else). */
     val error: String,
     val message: String,
-    val remainingFreeQuestions: Int,
-)
+    val remainingQuestions: Int,
+) {
+    /** [remainingQuestions] under its EG-794 name; see [CoachDoneDto.remainingFreeQuestions]. */
+    val remainingFreeQuestions: Int
+        get() = remainingQuestions
+}

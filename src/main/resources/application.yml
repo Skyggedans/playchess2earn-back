@@ -870,8 +870,25 @@ anthropic:
   request-timeout-ms: ${ANTHROPIC_REQUEST_TIMEOUT_MS:120000}
 
 coach:
-  free-questions-per-day: ${COACH_FREE_QUESTIONS_PER_DAY:2}
   stream-timeout-ms: ${COACH_STREAM_TIMEOUT_MS:180000}
+
+# The paid AI analysis (EG-807): one credit unlocks a finished round's recap
+# and ten coach questions, each further credit adds ten more, and every
+# account starts with one. Packs are paid from the wallet's USD balance, in
+# whole cents; the client reads them from GET /analysis/credits.
+analysis-credits:
+  welcome-credits: 1
+  questions-per-credit: 10
+  packs:
+    - id: credits-10
+      credits: 10
+      price-usd: 1.00
+    - id: credits-50
+      credits: 50
+      price-usd: 4.00
+    - id: credits-200
+      credits: 200
+      price-usd: 12.00
 
 # No longer called by the recap since EG-794; kept until the client is removed.
 gemini:

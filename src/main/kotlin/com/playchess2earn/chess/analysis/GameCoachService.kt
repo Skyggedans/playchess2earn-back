@@ -10,20 +10,17 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.time.Clock
-import java.time.LocalDate
-import java.time.ZoneOffset
 
 /** Where a coach answer goes as it is written: the SSE stream, in the app. */
 interface CoachSink {
     fun delta(text: String)
 
-    fun done(remainingFreeQuestions: Int)
+    fun done(remainingQuestions: Int)
 
     fun error(
         code: String,
         message: String,
-        remainingFreeQuestions: Int,
+        remainingQuestions: Int,
     )
 }
 
@@ -33,16 +30,16 @@ class CoachClientGoneException(
 ) : RuntimeException(cause)
 
 /**
- * A question that passed every check and has been counted against the day:
- * what [GameCoachService.answer] needs, with no entity and no transaction.
+ * A question that passed every check and has been counted against the
+ * round's unlock: what [GameCoachService.answer] needs, with no entity and
+ * no transaction.
  */
 data class CoachSession(
     val userId: Long,
-    val day: LocalDate,
     val gameId: String,
     val round: Int,
     val request: ClaudeRequest,
-    val remainingFreeQuestions: Int,
+    val remainingQuestions: Int,
 )
 
 /**
@@ -53,6 +50,9 @@ data class CoachSession(
  * held open while the model writes: [open] checks and counts the question in
  * one short transaction, then [answer] streams the reply with no transaction
  * at all.
+ *
+ * Paid since EG-807: a question is counted against the asker's unlock of the
+ * round — a credit buys ten — and there is no free daily allowance any more.
  */
 @Service
 class GameCoachService(
@@ -61,21 +61,22 @@ class GameCoachService(
     private val gameRepository: GameRepository,
     private val gameRoundRepository: GameRoundRepository,
     private val gameAnalysisRepository: GameAnalysisRepository,
-    private val usageRepository: CoachQuestionUsageRepository,
+    private val credits: AnalysisCreditService,
     private val anthropic: AnthropicProperties,
-    private val coach: CoachProperties,
-    private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(GameCoachService::class.java)
 
     /**
-     * The refusals, cheapest and least the player's fault first, the quota
+     * The refusals, cheapest and least the player's fault first, the unlock
      * last — a question that would be refused anyway costs nothing:
      * 404 for no such game or round, 400 for a ply the round does not have
      * (EG-806), 409 [ApiErrorCode.COACH_GAME_NOT_FINISHED]
      * while the game is being played (any round of it: the coach sees the
      * engine's best moves), 409 [ApiErrorCode.COACH_ANALYSIS_NOT_READY], 503
-     * [ApiErrorCode.COACH_UNAVAILABLE], 402 [ApiErrorCode.COACH_QUOTA_EXCEEDED].
+     * [ApiErrorCode.COACH_UNAVAILABLE], 402 [ApiErrorCode.ANALYSIS_LOCKED] for
+     * a round the asker has not unlocked and 402
+     * [ApiErrorCode.ANALYSIS_QUESTIONS_EXHAUSTED] for one whose questions are
+     * all used.
      */
     @Transactional
     fun open(
@@ -122,16 +123,7 @@ class GameCoachService(
             throw unavailable()
         }
 
-        val day = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC)
-        val limit = coach.freeQuestionsPerDay
-
-        if (limit < 1 || usageRepository.reserve(userId, day, limit) == 0) {
-            throw CodedApiException(
-                HttpStatus.PAYMENT_REQUIRED,
-                ApiErrorCode.COACH_QUOTA_EXCEEDED,
-                "You have used today's free coach questions",
-            )
-        }
+        val remaining = credits.takeQuestion(userId, gameId, round)
 
         val language = CoachPrompts.languageOf(body.lang)
         val request =
@@ -144,11 +136,10 @@ class GameCoachService(
 
         return CoachSession(
             userId = userId,
-            day = day,
             gameId = gameId,
             round = round,
             request = request,
-            remainingFreeQuestions = remaining(userId, day),
+            remainingQuestions = remaining,
         )
     }
 
@@ -165,7 +156,7 @@ class GameCoachService(
         try {
             when (client.stream(session.request) { sink.delta(it) }) {
                 is ClaudeReply.Answer -> {
-                    sink.done(session.remainingFreeQuestions)
+                    sink.done(session.remainingQuestions)
                 }
 
                 ClaudeReply.Refused -> {
@@ -187,20 +178,11 @@ class GameCoachService(
         }
     }
 
-    /** Gives the question back; the free questions left after it. */
-    fun refund(session: CoachSession): Int {
-        usageRepository.release(session.userId, session.day)
-
-        return remaining(session.userId, session.day)
-    }
+    /** Gives the question back; the questions left on the round after it. */
+    fun refund(session: CoachSession): Int = credits.giveQuestionBack(session.userId, session.gameId, session.round)
 
     fun unavailable(): CodedApiException =
         CodedApiException(HttpStatus.SERVICE_UNAVAILABLE, ApiErrorCode.COACH_UNAVAILABLE, "The coach is not available right now")
-
-    private fun remaining(
-        userId: Long,
-        day: LocalDate,
-    ): Int = (coach.freeQuestionsPerDay - usageRepository.questionsOn(userId, day)).coerceAtLeast(0)
 
     /**
      * The client's history, then the question. A conversation opens with the

@@ -50,17 +50,17 @@ class CoachStreamer(
     ) : CoachSink {
         override fun delta(text: String) = send(DELTA, CoachDeltaDto(text))
 
-        override fun done(remainingFreeQuestions: Int) {
-            send(DONE, CoachDoneDto(remainingFreeQuestions))
+        override fun done(remainingQuestions: Int) {
+            send(DONE, CoachDoneDto(remainingQuestions))
             emitter.complete()
         }
 
         override fun error(
             code: String,
             message: String,
-            remainingFreeQuestions: Int,
+            remainingQuestions: Int,
         ) {
-            send(ERROR, CoachStreamErrorDto(code, message, remainingFreeQuestions))
+            send(ERROR, CoachStreamErrorDto(code, message, remainingQuestions))
             emitter.complete()
         }
 

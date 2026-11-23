@@ -17,6 +17,10 @@ import java.util.UUID
  * the database before it calls the model, and every request that finds the
  * claim taken reads `PENDING` and polls, as it does while the engine analysis
  * runs — so two requests at once, on one replica or two, make one call.
+ *
+ * Paid since EG-807: a recap is served only to a signed-in viewer who has
+ * unlocked the round — players and spectators alike — and anyone else reads
+ * `LOCKED`, which neither writes a recap nor costs anything.
  */
 @Service
 class GameNarrativeService(
@@ -27,6 +31,7 @@ class GameNarrativeService(
     private val gameRepository: GameRepository,
     private val gameRoundRepository: GameRoundRepository,
     private val properties: AnthropicProperties,
+    private val credits: AnalysisCreditService,
 ) {
     private val log = LoggerFactory.getLogger(GameNarrativeService::class.java)
 
@@ -46,6 +51,10 @@ class GameNarrativeService(
      * another request is writing the same recap it is `PENDING` too. A refusal
      * is `FAILED` and is not kept.
      *
+     * Once the analysis is READY, a guest ([viewerId] null) reads `LOCKED`
+     * with the reason `SIGN_IN`, and a viewer who has not unlocked the round
+     * `LOCKED` with `UNLOCK` — before any recap is read or written.
+     *
      * No transaction: the claim has to be committed, and seen by the other
      * replica, before the model is called, and nothing is held open while it
      * writes. Every repository statement commits on its own.
@@ -54,6 +63,7 @@ class GameNarrativeService(
         gameId: String,
         requestedRound: Int? = null,
         lang: String?,
+        viewerId: Long?,
     ): GameNarrativeDto {
         val game =
             gameRepository.findById(gameId).orElse(null)
@@ -68,6 +78,14 @@ class GameNarrativeService(
             val status = if (analysis.status == GameAnalysisStatus.FAILED) STATUS_FAILED else STATUS_PENDING
 
             return GameNarrativeDto(status = status)
+        }
+
+        if (viewerId == null) {
+            return GameNarrativeDto(status = STATUS_LOCKED, reason = REASON_SIGN_IN)
+        }
+
+        if (!credits.isUnlocked(viewerId, gameId, round)) {
+            return GameNarrativeDto(status = STATUS_LOCKED, reason = REASON_UNLOCK)
         }
 
         val language = CoachPrompts.languageOf(lang)
@@ -145,6 +163,9 @@ class GameNarrativeService(
         private const val STATUS_PENDING = "PENDING"
         private const val STATUS_READY = "READY"
         private const val STATUS_FAILED = "FAILED"
+        private const val STATUS_LOCKED = "LOCKED"
+        private const val REASON_SIGN_IN = "SIGN_IN"
+        private const val REASON_UNLOCK = "UNLOCK"
         private const val MILLIS_PER_SECOND = 1_000L
         private const val CLAIM_MARGIN_SECONDS = 60L
     }

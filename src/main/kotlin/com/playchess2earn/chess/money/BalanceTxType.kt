@@ -167,4 +167,18 @@ enum class BalanceTxType {
      * `balance_transactions.type` CHECK — see V139.
      */
     FAIRPLAY_CLAWBACK_RETURN,
+
+    /**
+     * A pack of AI game analysis credits, bought from the player's own balance
+     * (EG-807), under `AnalysisCreditPurchase`/<the client's idempotency key>.
+     *
+     * Its own value because the wallet names what the money bought. Not a
+     * loss, not winnings and not escrow: the player spent their own money on
+     * a service, so neither a loss limit nor "Total Winnings" counts it, and
+     * `heldByUser` never sees it.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V161.
+     */
+    AI_ANALYSIS_PURCHASE,
 }

@@ -346,13 +346,6 @@ enum class ApiErrorCode {
     COACH_UNAVAILABLE,
 
     /**
-     * The player has used the day's free coach questions (EG-794). Carried on
-     * a 402: the paid tier is not designed yet, and the allowance comes back at
-     * the next UTC midnight.
-     */
-    COACH_QUOTA_EXCEEDED,
-
-    /**
      * A coach question about a game still being played (EG-794). Carried on a
      * 409. The coach sees the engine's best moves, so it is never asked
      * anything before the game is over.
@@ -365,4 +358,34 @@ enum class ApiErrorCode {
      * it lands.
      */
     COACH_ANALYSIS_NOT_READY,
+
+    /**
+     * A coach question about a round the asker has not unlocked (EG-807).
+     * Carried on a 402; the client offers the unlock for a credit.
+     */
+    ANALYSIS_LOCKED,
+
+    /**
+     * A coach question about an unlocked round whose questions are all used
+     * (EG-807). Carried on a 402; the client offers ten more for a credit.
+     */
+    ANALYSIS_QUESTIONS_EXHAUSTED,
+
+    /**
+     * An unlock, or ten more questions, asked for with no credit left
+     * (EG-807). Carried on a 402; the client offers the credit packs.
+     */
+    ANALYSIS_NO_CREDITS,
+
+    /**
+     * A credit pack the wallet's available balance cannot pay for (EG-807).
+     * Carried on a 402, and nothing moved; the client offers a deposit.
+     */
+    ANALYSIS_INSUFFICIENT_FUNDS,
+
+    /**
+     * A purchase sent again under an idempotency key the player already
+     * bought a different pack with (EG-807). Carried on a 409; nothing moved.
+     */
+    ANALYSIS_PURCHASE_KEY_REUSED,
 }

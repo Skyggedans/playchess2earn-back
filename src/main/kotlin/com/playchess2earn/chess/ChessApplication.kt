@@ -1,6 +1,7 @@
 package com.playchess2earn.chess
 
 import com.playchess2earn.chess.analysis.AnalysisAutoProperties
+import com.playchess2earn.chess.analysis.AnalysisCreditProperties
 import com.playchess2earn.chess.analysis.AnalysisProperties
 import com.playchess2earn.chess.analysis.AnthropicProperties
 import com.playchess2earn.chess.analysis.CoachProperties
@@ -68,6 +69,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableAsync
 @EnableConfigurationProperties(
     AnalysisAutoProperties::class,
+    AnalysisCreditProperties::class,
     AnalysisProperties::class,
     AnthropicProperties::class,
     CoachProperties::class,
