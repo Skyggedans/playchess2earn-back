@@ -16,13 +16,14 @@ data class PlayerFilter(
     /** Keep only players currently in a game. */
     val playing: Boolean,
     /**
-     * Keep only players connected and active right now, and not in a game.
+     * Keep only players on the site and not at a board: connected, active or
+     * idle, and visible to this viewer.
      *
-     * Strictly online: a connected player who has sent nothing for
-     * `presence.idle-after` is idle, and an idle player is not an online one.
+     * Idle is not excluded: "online" here means "on the site", and the row's
+     * presence dot still tells the two apart (EG-802).
      */
     val online: Boolean,
-    /** Keep only players connected but idle. Served, though no chip sends it. */
+    /** Keep only players connected but idle. Served, though no chip sends it; a subset of [online]. */
     val idle: Boolean,
     /**
      * Playing titles to keep, uppercased and whitelisted by [PlayerTitleFilter].

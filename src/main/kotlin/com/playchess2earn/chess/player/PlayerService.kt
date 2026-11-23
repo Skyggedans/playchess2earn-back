@@ -4,12 +4,15 @@ import com.playchess2earn.chess.follow.FollowRepository
 import com.playchess2earn.chess.friend.FriendRepository
 import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.game.GameStatus
+import com.playchess2earn.chess.lobby.LobbyGameStatus
+import com.playchess2earn.chess.lobby.LobbyRepository
 import com.playchess2earn.chess.player.dto.PlayerDto
 import com.playchess2earn.chess.player.dto.PlayersResponseDto
 import com.playchess2earn.chess.player.dto.PlayersStatsDto
 import com.playchess2earn.chess.presence.OnlinePresenceService
 import com.playchess2earn.chess.presence.PresenceProperties
 import com.playchess2earn.chess.settings.UserSettingsRepository
+import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.user.UserRepository
@@ -26,6 +29,7 @@ import java.time.Instant
 class PlayerService(
     private val userRepository: UserRepository,
     private val gameRepository: GameRepository,
+    private val lobbyRepository: LobbyRepository,
     private val followRepository: FollowRepository,
     private val friendRepository: FriendRepository,
     private val userSettingsRepository: UserSettingsRepository,
@@ -35,7 +39,8 @@ class PlayerService(
     private val presenceProperties: PresenceProperties,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    private val inProgressStatusNames = GameStatus.entries.filter { it.isInProgress }.map { it.name }
+    private val inProgressStatuses = GameStatus.entries.filter { it.isInProgress }
+    private val inProgressStatusNames = inProgressStatuses.map { it.name }
 
     /**
      * A page of the players leaderboard for [filter], ordered by [sorting].
@@ -142,11 +147,32 @@ class PlayerService(
         return PlayersResponseDto(page = dtoPage)
     }
 
-    /** Headline counts for the leaderboard hero: total active players and how many are connected right now. */
-    fun getStats(): PlayersStatsDto = PlayersStatsDto(
-        total = userRepository.countVisible(),
-        online = onlinePresenceService.onlineUserIds().size,
-    )
+    /**
+     * Headline counts for the players header and the lobby's live strip.
+     *
+     * `online` is counted by the Online filter's own query over the presence
+     * sets this [viewerId] may see, less the viewer — so it cannot drift from
+     * the list that filter shows, disabled and service accounts included. It
+     * costs what a page of the board costs: one presence resolution and one
+     * `count` over an id list no longer than the connected players. Not cached,
+     * because it is per viewer.
+     */
+    fun getStats(viewerId: Long?): PlayersStatsDto {
+        val presence = resolvePresence(viewerId)
+        val others = (presence.visibleOnline + presence.visibleIdle) - setOfNotNull(viewerId)
+        val online = if (others.isEmpty()) {
+            0
+        } else {
+            userRepository.count(PlayerSpecifications.matching(ON_SITE, emptySet(), others, emptySet())).toInt()
+        }
+
+        return PlayersStatsDto(
+            total = userRepository.countVisible(),
+            online = online,
+            gamesPlaying = gameRepository.countRunning(inProgressStatuses),
+            lobbyOpen = lobbyRepository.countByTypeAndStatus(GameType.PUBLIC, LobbyGameStatus.WAIT),
+        )
+    }
 
     /**
      * Who is playing, online and idle, as this viewer is allowed to see it.
@@ -212,5 +238,24 @@ class PlayerService(
             in visibleIdle -> PlayerPresence.IDLE
             else -> PlayerPresence.OFFLINE
         }
+    }
+
+    private companion object {
+        /** The Online status filter and nothing else, for counting what it lists. */
+        val ON_SITE =
+            PlayerFilter(
+                ratingMin = null,
+                ratingMax = null,
+                country = null,
+                search = null,
+                playing = false,
+                online = true,
+                idle = false,
+                titles = emptyList(),
+                speeds = emptyList(),
+                stakes = emptyList(),
+                categoryVariant = null,
+                categorySpeed = null,
+            )
     }
 }

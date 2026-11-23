@@ -62,9 +62,13 @@ class PlayerController(
         return playerService.getPlayers(viewerId(authentication), pageable, filter, PlayerSorting.from(pageable))
     }
 
-    /** Headline counts for the leaderboard hero (public). */
+    /**
+     * Headline counts for the players header and the lobby's live strip
+     * (public). `online` is what the Online filter lists for this viewer, less
+     * the viewer; a guest gets the publicly visible set.
+     */
     @GetMapping("/stats")
-    fun stats(): PlayersStatsDto = playerService.getStats()
+    fun stats(authentication: Authentication?): PlayersStatsDto = playerService.getStats(viewerId(authentication))
 
     /**
      * Who is up the most this week (public).

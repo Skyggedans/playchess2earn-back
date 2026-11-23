@@ -116,6 +116,12 @@ interface LobbyRepository :
         @Param("to") to: BigDecimal,
     ): List<LobbyGame>
 
+    /** How many games of [type] are in [status] — `PUBLIC` + `WAIT` is what the lobby lists. */
+    fun countByTypeAndStatus(
+        type: GameType,
+        status: LobbyGameStatus,
+    ): Long
+
     fun existsByCreatorNicknameAndNicknameToChallengeAndStatus(
         creatorNickname: String,
         nicknameToChallenge: String,

@@ -61,10 +61,13 @@ object PlayerSpecifications {
             }
 
             if (filter.online) {
-                predicates += if (onlineUserIds.isEmpty()) {
+                // On the site and not at a board: idle counts, see PlayerFilter.
+                val onSite = onlineUserIds + idleUserIds
+
+                predicates += if (onSite.isEmpty()) {
                     cb.disjunction()
                 } else {
-                    root.get<Long>("id").`in`(onlineUserIds)
+                    root.get<Long>("id").`in`(onSite)
                 }
             }
 
