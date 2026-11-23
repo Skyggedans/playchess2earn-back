@@ -75,7 +75,9 @@ class CoachStreamSecurityTest {
             .contains("event:delta")
             .contains("""data:{"text":"Play e5."}""")
             .contains("event:done")
-            .contains("""data:{"remainingFreeQuestions":1}""")
+            .contains("\"remainingQuestions\":1")
+            // Under its EG-794 name too, for a client that reads only that one.
+            .contains("\"remainingFreeQuestions\":1")
     }
 
     @Test

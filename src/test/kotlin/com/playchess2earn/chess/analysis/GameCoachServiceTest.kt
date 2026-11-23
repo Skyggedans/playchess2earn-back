@@ -17,6 +17,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -24,15 +25,13 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.http.HttpStatus
 import java.io.IOException
-import java.time.Clock
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.Optional
 
 /**
  * The post-game coach (EG-794): a signed-in player's question about a finished
- * round, answered by Claude from the round's engine analysis, two free a day.
+ * round, answered by Claude from the round's engine analysis — paid since
+ * EG-807, counted against the asker's unlock of the round, with no free daily
+ * allowance any more.
  *
  * The coach sees the engine's best moves, so it is shut while any round of the
  * game is being played; it needs the analysis, so it waits for READY; and a
@@ -44,11 +43,7 @@ class GameCoachServiceTest {
     private val games = mock(GameRepository::class.java)
     private val rounds = mock(GameRoundRepository::class.java)
     private val analyses = mock(GameAnalysisRepository::class.java)
-    private val usage = mock(CoachQuestionUsageRepository::class.java)
-
-    // 23:59 UTC is still the 23rd, wherever the player is.
-    private val clock = Clock.fixed(Instant.parse("2026-11-23T23:59:30Z"), ZoneOffset.UTC)
-    private val today = LocalDate.parse("2026-11-23")
+    private val credits = mock(AnalysisCreditService::class.java)
 
     private fun service(anthropic: AnthropicProperties = AnthropicProperties(enabled = true, apiKey = "key")) =
         GameCoachService(
@@ -57,10 +52,8 @@ class GameCoachServiceTest {
             gameRepository = games,
             gameRoundRepository = rounds,
             gameAnalysisRepository = analyses,
-            usageRepository = usage,
+            credits = credits,
             anthropic = anthropic,
-            coach = CoachProperties(freeQuestionsPerDay = 2),
-            clock = clock,
         )
 
     private fun question(
@@ -80,16 +73,16 @@ class GameCoachServiceTest {
             deltas += text
         }
 
-        override fun done(remainingFreeQuestions: Int) {
-            done = remainingFreeQuestions
+        override fun done(remainingQuestions: Int) {
+            done = remainingQuestions
         }
 
         override fun error(
             code: String,
             message: String,
-            remainingFreeQuestions: Int,
+            remainingQuestions: Int,
         ) {
-            error = code to remainingFreeQuestions
+            error = code to remainingQuestions
         }
     }
 
@@ -99,8 +92,8 @@ class GameCoachServiceTest {
 
         given(games.findById("g1")).willReturn(Optional.of(game))
         given(analyses.findById(GameAnalysisId("g1", 1))).willReturn(Optional.of(CoachFakes.analysis(CoachFakes.e4f6)))
-        given(usage.reserve(7L, today, 2)).willReturn(1)
-        given(usage.questionsOn(7L, today)).willReturn(1)
+        given(credits.takeQuestion(7L, "g1", 1)).willReturn(9)
+        given(credits.giveQuestionBack(7L, "g1", 1)).willReturn(10)
     }
 
     // Launders a Mockito matcher or captor (platform null) into a non-null type.
@@ -116,7 +109,7 @@ class GameCoachServiceTest {
     }
 
     private fun neverCounted() {
-        verify(usage, never()).reserve(anyLong(), nn(any(LocalDate::class.java)), anyInt())
+        verify(credits, never()).takeQuestion(anyLong(), anyString(), anyInt())
         verifyNoInteractions(client)
     }
 
@@ -189,23 +182,46 @@ class GameCoachServiceTest {
     }
 
     @Test
-    fun `the third question of a day is refused as over the free allowance, and Claude is never asked`() {
-        given(usage.reserve(7L, today, 2)).willReturn(0)
+    fun `a question about a round the asker has not unlocked is refused as locked, and Claude is never asked`() {
+        given(credits.takeQuestion(7L, "g1", 1))
+            .willThrow(CodedApiException(HttpStatus.PAYMENT_REQUIRED, ApiErrorCode.ANALYSIS_LOCKED, "Unlock first"))
 
         val refusal = refusalOf { service().open("g1", 7L, question()) }
 
         assertThat(refusal.statusCode).isEqualTo(HttpStatus.PAYMENT_REQUIRED)
-        assertThat(refusal.code).isEqualTo(ApiErrorCode.COACH_QUOTA_EXCEEDED)
+        assertThat(refusal.code).isEqualTo(ApiErrorCode.ANALYSIS_LOCKED)
         verifyNoInteractions(client)
     }
 
     @Test
-    fun `a counted question says how many free ones are left today`() {
+    fun `a question past the round's questions is refused as exhausted, and Claude is never asked`() {
+        given(credits.takeQuestion(7L, "g1", 1))
+            .willThrow(CodedApiException(HttpStatus.PAYMENT_REQUIRED, ApiErrorCode.ANALYSIS_QUESTIONS_EXHAUSTED, "Used"))
+
+        val refusal = refusalOf { service().open("g1", 7L, question()) }
+
+        assertThat(refusal.code).isEqualTo(ApiErrorCode.ANALYSIS_QUESTIONS_EXHAUSTED)
+        verifyNoInteractions(client)
+    }
+
+    @Test
+    fun `a counted question is taken off the round it is about and says how many are left on it`() {
         val session = service().open("g1", 7L, question())
 
-        verify(usage).reserve(7L, today, 2)
-        assertThat(session.day).isEqualTo(today)
-        assertThat(session.remainingFreeQuestions).isEqualTo(1)
+        verify(credits).takeQuestion(7L, "g1", 1)
+        assertThat(session.remainingQuestions).isEqualTo(9)
+    }
+
+    @Test
+    fun `a question about an earlier round is counted on that round`() {
+        val game = CoachFakes.game(currentRound = 2)
+
+        given(games.findById("g1")).willReturn(Optional.of(game))
+        given(analyses.findById(GameAnalysisId("g1", 1))).willReturn(Optional.of(CoachFakes.analysis(CoachFakes.e4f6)))
+
+        service().open("g1", 7L, question(round = 1))
+
+        verify(credits).takeQuestion(7L, "g1", 1)
     }
 
     @Test
@@ -316,22 +332,21 @@ class GameCoachServiceTest {
         service().answer(session, sink)
 
         assertThat(sink.deltas).containsExactly("Play ", "e5.")
-        assertThat(sink.done).isEqualTo(1)
+        assertThat(sink.done).isEqualTo(9)
         assertThat(sink.error).isNull()
-        verify(usage, never()).release(anyLong(), nn(any(LocalDate::class.java)))
+        verify(credits, never()).giveQuestionBack(anyLong(), anyString(), anyInt())
     }
 
     @Test
     fun `a refused question is given back and closed with COACH_REFUSED`() {
         val session = service().open("g1", 7L, question())
         given(client.stream(nn(any(ClaudeRequest::class.java)), nn(any()))).willReturn(ClaudeReply.Refused)
-        given(usage.questionsOn(7L, today)).willReturn(0)
         val sink = RecordingSink()
 
         service().answer(session, sink)
 
-        verify(usage).release(7L, today)
-        assertThat(sink.error).isEqualTo("COACH_REFUSED" to 2)
+        verify(credits).giveQuestionBack(7L, "g1", 1)
+        assertThat(sink.error).isEqualTo("COACH_REFUSED" to 10)
         assertThat(sink.done).isNull()
     }
 
@@ -339,13 +354,12 @@ class GameCoachServiceTest {
     fun `a failed call is given back and closed with COACH_FAILED`() {
         val session = service().open("g1", 7L, question())
         given(client.stream(nn(any(ClaudeRequest::class.java)), nn(any()))).willThrow(IllegalStateException("overloaded"))
-        given(usage.questionsOn(7L, today)).willReturn(0)
         val sink = RecordingSink()
 
         service().answer(session, sink)
 
-        verify(usage).release(7L, today)
-        assertThat(sink.error).isEqualTo("COACH_FAILED" to 2)
+        verify(credits).giveQuestionBack(7L, "g1", 1)
+        assertThat(sink.error).isEqualTo("COACH_FAILED" to 10)
     }
 
     @Test
@@ -356,6 +370,6 @@ class GameCoachServiceTest {
 
         service().answer(session, RecordingSink())
 
-        verify(usage, never()).release(anyLong(), nn(any(LocalDate::class.java)))
+        verify(credits, never()).giveQuestionBack(anyLong(), anyString(), anyInt())
     }
 }

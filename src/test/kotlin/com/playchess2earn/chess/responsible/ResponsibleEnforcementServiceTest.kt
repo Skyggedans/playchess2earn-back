@@ -262,6 +262,34 @@ class ResponsibleEnforcementServiceTest {
     }
 
     @Test
+    fun `a timeout or a self-exclusion refuses buying AI analysis credits, under the stake's codes`() {
+        breakService.startTimeout(userId, 7)
+
+        assertThat(service().purchaseRefusal(userId)?.code).isEqualTo(ApiErrorCode.RG_TIMEOUT_ACTIVE)
+
+        breakService.startSelfExclusion(userId + 1, 6)
+
+        assertThat(service().purchaseRefusal(userId + 1)?.code).isEqualTo(ApiErrorCode.RG_SELF_EXCLUDED)
+    }
+
+    @Test
+    fun `a purchase is no stake and no loss, so neither the per-game cap nor a reached loss limit refuses it`() {
+        limitsService.request(userId, ResponsibleLimitField.STAKE_PER_GAME, BigDecimal("5"))
+        limitsService.request(userId, ResponsibleLimitField.LOSS_DAILY, BigDecimal("50"))
+        settled("-50")
+
+        assertThat(service().stakeRefusal(userId, BigDecimal("1"))?.code).isEqualTo(ApiErrorCode.RG_LOSS_LIMIT)
+        assertThat(service().purchaseRefusal(userId)).isNull()
+    }
+
+    @Test
+    fun `with enforcement switched off a purchase is not refused during a break either`() {
+        breakService.startSelfExclusion(userId, null)
+
+        assertThat(service(ResponsibleProperties(enforce = false)).purchaseRefusal(userId)).isNull()
+    }
+
+    @Test
     fun `a raise still inside its 24 hours does not loosen anything yet`() {
         limitsService.request(userId, ResponsibleLimitField.STAKE_PER_GAME, BigDecimal("10"))
         limitsService.request(userId, ResponsibleLimitField.STAKE_PER_GAME, BigDecimal("250"))

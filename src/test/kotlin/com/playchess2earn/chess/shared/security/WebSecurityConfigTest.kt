@@ -179,7 +179,8 @@ class WebSecurityConfigTest {
          * recording shows the players' cameras and screens, and opens only to
          * an admin or the panel of an open case about it (EG-639), so a guest
          * is never handed one. A coach question is counted against the
-         * asker's free allowance (EG-794), so a guest cannot ask one.
+         * asker's unlock of the round (EG-794, EG-807), so a guest cannot ask
+         * one.
          */
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
@@ -204,6 +205,13 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/lobby/challenges/incoming"),
                 Arguments.of("GET", "/lobby/challenges/outgoing"),
                 Arguments.of("POST", "/game/g1/coach"),
+                // The paid AI analysis (EG-807): a player's own credits,
+                // purchases and unlocks. The recap stays open and answers a
+                // guest LOCKED.
+                Arguments.of("GET", "/analysis/credits"),
+                Arguments.of("POST", "/analysis/credits/purchase"),
+                Arguments.of("GET", "/game/g1/analysis/unlock"),
+                Arguments.of("POST", "/game/g1/analysis/unlock"),
             )
     }
 }
