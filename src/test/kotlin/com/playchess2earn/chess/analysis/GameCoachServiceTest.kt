@@ -68,7 +68,8 @@ class GameCoachServiceTest {
         history: List<CoachTurnDto> = emptyList(),
         round: Int? = null,
         lang: String? = "ru",
-    ) = CoachQuestionDto(round = round, lang = lang, question = text, history = history)
+        ply: Int? = null,
+    ) = CoachQuestionDto(round = round, ply = ply, lang = lang, question = text, history = history)
 
     private class RecordingSink : CoachSink {
         val deltas = mutableListOf<String>()
@@ -249,6 +250,54 @@ class GameCoachServiceTest {
         val recap = CoachFakes.briefer().brief(CoachFakes.game(variant = GameVariant.ANTICHESS), null, CoachFakes.analysis(CoachFakes.e4f6))
 
         assertThat(coach.context).isEqualTo(recap)
+    }
+
+    @Test
+    fun `a question about one move carries that move's focus in the question turn, and the briefing stays the cached one`() {
+        val request = service().open("g1", 7L, question(text = "Why is this a mistake?", ply = 2)).request
+        val question = request.turns.last().text
+
+        assertThat(question)
+            .contains("<move>")
+            .contains("Ply 2: 1... f6 (Black, bob)")
+            .contains("Position before the move (FEN): rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+            .contains("Engine evaluation before the move: +0.30; after it: +1.20")
+            .contains("Judgment: MISTAKE, losing 90 centipawns.")
+            .contains("Engine's better move: e5; engine line: e5 Nf3.")
+            .contains("Answer about this move")
+            .endsWith("Question: Why is this a mistake?")
+        // The focus rides in the user turn: the briefing is byte for byte the
+        // one a question about the whole game sends, so the cache still hits.
+        assertThat(request.context).isEqualTo(service().open("g1", 7L, question()).request.context)
+        assertThat(request.context).doesNotContain("<move>")
+    }
+
+    @Test
+    fun `the first move's focus says there is no evaluation before it and judges nothing it was not judged`() {
+        val question = service().open("g1", 7L, question(ply = 1)).request.turns.last().text
+
+        assertThat(question)
+            .contains("Ply 1: 1. e4 (White, alice)")
+            .contains("Engine evaluation before the move: not given; after it: +0.30")
+            .contains("Judgment: none")
+    }
+
+    @Test
+    fun `a question about the whole game carries no move focus`() {
+        val question = service().open("g1", 7L, question()).request.turns.last().text
+
+        assertThat(question).doesNotContain("<move>").doesNotContain("Answer about this move")
+    }
+
+    @Test
+    fun `a move the round does not have is a 400, refused before the question is counted`() {
+        listOf(0, -1, 3).forEach { ply ->
+            assertThatThrownBy { service().open("g1", 7L, question(ply = ply)) }
+                .isInstanceOf(ApiException::class.java)
+                .extracting { (it as ApiException).statusCode }
+                .isEqualTo(HttpStatus.BAD_REQUEST)
+        }
+        neverCounted()
     }
 
     @Test

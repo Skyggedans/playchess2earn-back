@@ -28,6 +28,12 @@ data class CoachQuestionDto(
     /** The round asked about; the game's current one when absent. */
     @param:JsonProperty("round")
     val round: Int? = null,
+    /**
+     * The move asked about (EG-806), 1-based over the round's plies, or null
+     * for a question about the whole game.
+     */
+    @param:JsonProperty("ply")
+    val ply: Int? = null,
     /** The answer's site language (`SiteLanguages`); any other tag reads as English. */
     @param:JsonProperty("lang")
     val lang: String? = null,
