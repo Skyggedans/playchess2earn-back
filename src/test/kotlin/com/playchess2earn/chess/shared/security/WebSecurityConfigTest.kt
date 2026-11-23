@@ -166,6 +166,7 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/sponsors/nordwing-aviation/perk/copy"),
                 Arguments.of("POST", "/sponsors/beacon"),
                 Arguments.of("GET", "/game/g1/recording/token"),
+                Arguments.of("GET", "/game/g1/narrative"),
             )
 
         /**
@@ -177,7 +178,8 @@ class WebSecurityConfigTest {
          * and the brand's list of who agreed is its members' alone. A game's
          * recording shows the players' cameras and screens, and opens only to
          * an admin or the panel of an open case about it (EG-639), so a guest
-         * is never handed one.
+         * is never handed one. A coach question is counted against the
+         * asker's free allowance (EG-794), so a guest cannot ask one.
          */
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
@@ -201,6 +203,7 @@ class WebSecurityConfigTest {
                 // caught by the open `/lobby/{id}` rule: it is one segment.
                 Arguments.of("GET", "/lobby/challenges/incoming"),
                 Arguments.of("GET", "/lobby/challenges/outgoing"),
+                Arguments.of("POST", "/game/g1/coach"),
             )
     }
 }
