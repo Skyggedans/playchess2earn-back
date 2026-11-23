@@ -41,9 +41,10 @@ class AnalysisController(
     /**
      * AI-written narrative recap of a game round (defaults to the current
      * round). Returns `PENDING` until the engine analysis is `READY`, then
-     * `READY` with the recap `text` (generated once and cached, or served from
-     * cache), or `FAILED` if generation isn't available. `lang` is the ISO
-     * language code the recap should be written in.
+     * `READY` with the recap `text` (written once per round and language and
+     * kept), or `FAILED` if generation isn't available. `PENDING` too while
+     * another request is writing the same recap. `lang` is a language tag,
+     * read as the site language it belongs to; any other reads as English.
      */
     @GetMapping("/{gameId}/narrative")
     fun getNarrative(

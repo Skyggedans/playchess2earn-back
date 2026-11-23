@@ -1,5 +1,7 @@
 package com.playchess2earn.chess.analysis
 
+import com.playchess2earn.chess.shared.i18n.SiteLanguages
+
 /**
  * What the recap and the coach are told (EG-794).
  *
@@ -8,17 +10,12 @@ package com.playchess2earn.chess.analysis
  * prefix. Everything that varies goes in the user turn.
  */
 object CoachPrompts {
-    private const val DEFAULT_LANGUAGE = "en"
-
-    /** `en`, `pt-BR`, `zh-Hant`: a language and an optional region or script. */
-    private val LANGUAGE_TAG = Regex("[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
-
     /**
      * The language to write in. It comes off the caller's request and goes into
-     * the prompt and a varchar(255): anything but a language tag reads as
-     * English (EG-500).
+     * the prompt and the recap's key: only a site language is ever written,
+     * `pt-BR` as `pt`, and anything else reads as English (EG-500, EG-803).
      */
-    fun languageOf(lang: String?): String = lang?.takeIf { LANGUAGE_TAG.matches(it) } ?: DEFAULT_LANGUAGE
+    fun languageOf(lang: String?): String = SiteLanguages.of(lang)
 
     val INSTRUCTIONS =
         """

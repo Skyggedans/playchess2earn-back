@@ -123,9 +123,14 @@ class GameAnalysis(
     var blackMistakes: Int? = null,
     @Column(name = "black_blunders")
     var blackBlunders: Int? = null,
+    /**
+     * The round's one recap before EG-803, now kept per language in
+     * `game_narratives` (V160 moved these over). No longer read or written;
+     * the column stays.
+     */
     @Column(name = "narrative_text", columnDefinition = "TEXT")
     var narrativeText: String? = null,
-    /** Language the cached narrative was generated in; regenerate on mismatch. */
+    /** The language of [narrativeText]; no longer read or written either. */
     @Column(name = "narrative_lang")
     var narrativeLang: String? = null,
     /**

@@ -22,6 +22,11 @@ class AnthropicConfig {
             .builder()
             .apiKey(properties.apiKey.orEmpty())
             .timeout(Duration.ofMillis(properties.requestTimeoutMs))
-            .maxRetries(2)
+            .maxRetries(MAX_RETRIES)
             .build()
+
+    companion object {
+        /** Retries after the first attempt; a recap's claim outlives all of them (EG-803). */
+        const val MAX_RETRIES = 2
+    }
 }

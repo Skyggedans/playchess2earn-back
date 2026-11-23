@@ -58,7 +58,7 @@ V2's `fk_moves_round`, `fk_game_recording_round`, `uq_game_recording_round` and
 
 | Test | Proves |
 | --- | --- |
-| `MigrateFromEmptyDatabaseRawTest` | V1..V159 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
+| `MigrateFromEmptyDatabaseRawTest` | V1..V160 (the latest) run on an empty Postgres 18; history rank 1 is V1 with no baseline row; V56 recorded as JDBC; every index/constraint any migration declares exists (`MigrationDeclaredObjects` parses the files); a second `migrate()` changes nothing; a replica that finds the tables already there still reaches the latest version; nothing resolves below V1. |
 | `FreshDatabaseMigrationTest` | The Spring Boot slice boots Flyway then Hibernate with `ddl-auto=validate`; the update script Hibernate would run contains only the `uk<hash>` unique keys it re-creates on every boot and the column-type rewrites pinned in `hibernate-type-drift.txt`, and every pinned rewrite still happens (a fixed column leaves the list); every column an entity declares `text` is text; 72 sequences with increment 50; the puzzle seed and its sequence; the CHECK lists the chain owns. |
 | `AppliedMigrationChecksumsTest` | Every migration on the classpath is pinned and unchanged. |
 

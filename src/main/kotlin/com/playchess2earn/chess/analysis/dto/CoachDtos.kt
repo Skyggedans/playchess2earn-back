@@ -28,7 +28,7 @@ data class CoachQuestionDto(
     /** The round asked about; the game's current one when absent. */
     @param:JsonProperty("round")
     val round: Int? = null,
-    /** ISO language code of the answer; anything else reads as English. */
+    /** The answer's site language (`SiteLanguages`); any other tag reads as English. */
     @param:JsonProperty("lang")
     val lang: String? = null,
     @param:JsonProperty("question")
