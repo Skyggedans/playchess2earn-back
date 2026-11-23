@@ -24,6 +24,12 @@ route:
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 6h
+  # A warning is a one-off worth a glance (a frozen client, a slow reply):
+  # one message when it fires and none when it clears, or the pair read as
+  # two events (EG-811). Critical alerts keep their resolved message below.
+  routes:
+    - matchers: ['severity="warning"']
+      receiver: telegram-warning
 
 receivers:
   - name: telegram
@@ -34,6 +40,19 @@ receivers:
         # Resolved messages too: a desync that stopped is as worth knowing as
         # one that started, and without them the channel only ever grows.
         send_resolved: true
+        message: |-
+          {{ range .Alerts -}}
+          <b>{{ .Labels.alertname }}</b> · {{ .Labels.severity }} · {{ .Status }}
+          {{ .Annotations.summary }}
+          {{ .Annotations.description }}
+          {{ end -}}
+  - name: telegram-warning
+    telegram_configs:
+      - bot_token_file: /tmp/telegram-token
+        chat_id: ${ALERTMANAGER_TELEGRAM_CHAT_ID}
+        parse_mode: HTML
+        # Firing only (EG-811).
+        send_resolved: false
         message: |-
           {{ range .Alerts -}}
           <b>{{ .Labels.alertname }}</b> · {{ .Labels.severity }} · {{ .Status }}
