@@ -10,6 +10,7 @@ import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.geo.GeoGuard
 import com.playchess2earn.chess.shared.responsible.ResponsiblePlayPort
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
@@ -45,6 +46,7 @@ class AnalysisCreditService(
     private val gameRepository: GameRepository,
     private val gameAnalysisRepository: GameAnalysisRepository,
     private val anthropic: AnthropicProperties,
+    private val geoGuard: GeoGuard,
 ) {
     private val log = LoggerFactory.getLogger(AnalysisCreditService::class.java)
 
@@ -62,7 +64,9 @@ class AnalysisCreditService(
      * The money and the credits move in one transaction or not at all. A key
      * the player already bought with returns that purchase again and moves
      * nothing; one used for a different pack is refused. Refused before
-     * anything moves: an unknown pack (404), a locked account (423), a
+     * anything moves: an unknown pack (404), a region where real money is not
+     * offered (403 `GEO_BLOCKED` / `GEO_FREE_PLAY_ONLY`, as a deposit or a
+     * stake is), a locked account (423), a
      * timeout or self-exclusion (423 `RG_TIMEOUT_ACTIVE` / `RG_SELF_EXCLUDED`),
      * and a balance that cannot cover the price (402
      * `ANALYSIS_INSUFFICIENT_FUNDS`, checked under the lock).
@@ -76,6 +80,8 @@ class AnalysisCreditService(
         val pack =
             properties.pack(packId)
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "No such credit pack")
+
+        geoGuard.requireRealMoneyAllowed()
 
         val user =
             userRepository.findById(userId).orElse(null)

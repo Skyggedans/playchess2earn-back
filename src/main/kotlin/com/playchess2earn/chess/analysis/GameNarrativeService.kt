@@ -51,7 +51,9 @@ class GameNarrativeService(
      * another request is writing the same recap it is `PENDING` too. A refusal
      * is `FAILED` and is not kept.
      *
-     * Once the analysis is READY, a guest ([viewerId] null) reads `LOCKED`
+     * Once the analysis is READY, an earlier round of a series still being
+     * played reads `LOCKED` with `GAME_NOT_FINISHED` for everybody, then a
+     * guest ([viewerId] null) reads `LOCKED`
      * with the reason `SIGN_IN`, and a viewer who has not unlocked the round
      * `LOCKED` with `UNLOCK` — before any recap is read or written.
      *
@@ -78,6 +80,12 @@ class GameNarrativeService(
             val status = if (analysis.status == GameAnalysisStatus.FAILED) STATUS_FAILED else STATUS_PENDING
 
             return GameNarrativeDto(status = status)
+        }
+
+        // A round of a series still being played stays shut to everybody,
+        // unlocked or not: the recap reads the engine's best moves.
+        if (game.status.isInProgress) {
+            return GameNarrativeDto(status = STATUS_LOCKED, reason = REASON_GAME_NOT_FINISHED)
         }
 
         if (viewerId == null) {
@@ -166,6 +174,7 @@ class GameNarrativeService(
         private const val STATUS_LOCKED = "LOCKED"
         private const val REASON_SIGN_IN = "SIGN_IN"
         private const val REASON_UNLOCK = "UNLOCK"
+        private const val REASON_GAME_NOT_FINISHED = "GAME_NOT_FINISHED"
         private const val MILLIS_PER_SECOND = 1_000L
         private const val CLAIM_MARGIN_SECONDS = 60L
     }

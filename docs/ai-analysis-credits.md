@@ -24,7 +24,7 @@ All are signed-in only except the recap. Errors are the usual
 | `POST /analysis/credits/purchase` | `{packId, idempotencyKey}` | `{balance, credits, priceUsd, availableUsd, replayed}` |
 | `GET /game/{gameId}/analysis/unlock?round=N` | — | `{unlocked, questionsLeft, creditBalance, questionsPerCredit}` |
 | `POST /game/{gameId}/analysis/unlock` | `{round}` (optional; current round) | same as the GET |
-| `GET /game/{gameId}/narrative?round=N&lang=xx` | — | `{status, text?, reason?}` — `LOCKED` with `reason` `SIGN_IN` / `UNLOCK` |
+| `GET /game/{gameId}/narrative?round=N&lang=xx` | — | `{status, text?, reason?}` — `LOCKED` with `reason` `GAME_NOT_FINISHED` / `SIGN_IN` / `UNLOCK` |
 | `POST /game/{gameId}/coach` | unchanged | SSE `done` / `error` carry `remainingQuestions` (and the same number as `remainingFreeQuestions`) |
 
 `priceUsd` is in whole cents. The packs are configuration
@@ -46,6 +46,7 @@ Refusals, before anything moves:
 |---|---|---|
 | 400 | — | body invalid (no pack, malformed key) |
 | 404 | — | no such pack |
+| 403 | `GEO_BLOCKED` / `GEO_FREE_PLAY_ONLY` | the region does not offer real money, as for deposits and stakes |
 | 423 | — | the account is locked |
 | 423 | `RG_TIMEOUT_ACTIVE` / `RG_SELF_EXCLUDED` | a break the player set (`responsible.enforce` on) |
 | 402 | `ANALYSIS_INSUFFICIENT_FUNDS` | available balance short of the price |
@@ -54,7 +55,7 @@ Refusals, before anything moves:
 
 Not gated by `money.enforce`: the player spends their own real balance, as a
 withdrawal does. A purchase is no stake and no loss, so neither the per-game
-stake cap nor a loss limit applies to it; a timeout or self-exclusion does.
+stake cap nor a loss limit applies to it; a timeout or self-exclusion does, and so does the region block deposits and stakes answer to. There is no KYC requirement. Spending a credit already held is not a money movement and is not region-gated.
 
 The money side is one `balance_transactions` row of type
 `AI_ANALYSIS_PURCHASE` under `AnalysisCreditPurchase`/<idempotency key>.
@@ -72,6 +73,13 @@ nothing, so a second tap is free.
 | 409 | `COACH_ANALYSIS_NOT_READY` | the engine analysis is not READY |
 | 503 | `COACH_UNAVAILABLE` | Claude is off or has no key |
 | 402 | `ANALYSIS_NO_CREDITS` | no credit left |
+
+### Recap
+
+`PENDING` / `FAILED` come first, as before. Then an earlier round of a series
+still being played reads `LOCKED` / `GAME_NOT_FINISHED` for everybody until
+the series ends (the recap reads the engine's best moves), a guest `LOCKED` /
+`SIGN_IN`, and a viewer who has not unlocked the round `LOCKED` / `UNLOCK`.
 
 ### Coach
 
