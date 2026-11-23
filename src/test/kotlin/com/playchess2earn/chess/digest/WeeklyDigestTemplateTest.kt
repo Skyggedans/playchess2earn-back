@@ -14,7 +14,7 @@ import java.util.Locale
  */
 class WeeklyDigestTemplateTest {
     private val engine =
-        EmailConfig(MailProperties(domain = "https://playchess2earn.com", host = null, port = 587, username = null, password = null))
+        EmailConfig(MailProperties(domain = "https://playinchess.com", host = null, port = 587, username = null, password = null))
             .emailTemplateEngine()
 
     @Test
@@ -29,8 +29,8 @@ class WeeklyDigestTemplateTest {
             .contains("1514")
             .contains("+14")
             .contains("+\$12.50")
-            .contains("href=\"https://playchess2earn.com/\"")
-            .contains("href=\"https://playchess2earn.com/settings\"")
+            .contains("href=\"https://playinchess.com/\"")
+            .contains("href=\"https://playinchess.com/settings\"")
             .doesNotContain("Coming up")
     }
 
@@ -51,7 +51,7 @@ class WeeklyDigestTemplateTest {
                                     name = "Friday Blitz Arena",
                                     startsAt = "Fri, Nov 20 · 18:00 UTC",
                                     prizeFund = "\$250 prize fund",
-                                    url = "https://playchess2earn.com/tournament/t1",
+                                    url = "https://playinchess.com/tournament/t1",
                                 ),
                             ),
                     ),
@@ -62,7 +62,7 @@ class WeeklyDigestTemplateTest {
             .contains("Friday Blitz Arena")
             .contains("Fri, Nov 20 · 18:00 UTC")
             .contains("\$250 prize fund")
-            .contains("href=\"https://playchess2earn.com/tournament/t1\"")
+            .contains("href=\"https://playinchess.com/tournament/t1\"")
     }
 
     @Test
@@ -81,8 +81,8 @@ class WeeklyDigestTemplateTest {
             "rating" to 1514,
             "ratingChange" to "+14",
             "tournaments" to emptyList<WeeklyDigestTournamentLine>(),
-            "ctaUrl" to "https://playchess2earn.com/",
-            "settingsUrl" to "https://playchess2earn.com/settings",
+            "ctaUrl" to "https://playinchess.com/",
+            "settingsUrl" to "https://playinchess.com/settings",
         )
 
     private fun render(variables: Map<String, Any>): String =

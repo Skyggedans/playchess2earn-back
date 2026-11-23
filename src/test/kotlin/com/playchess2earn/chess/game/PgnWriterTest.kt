@@ -84,7 +84,7 @@ class PgnWriterTest {
         val pgn = PgnWriter.write(g, round(g))!!
 
         assertThat(tags(pgn))
-            .containsEntry("Site", "https://playchess2earn.com/g42")
+            .containsEntry("Site", "https://playinchess.com/g42")
             .containsEntry("Round", "1")
             .containsEntry("White", "winged004")
             .containsEntry("Black", "susanin")

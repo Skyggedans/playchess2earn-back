@@ -12,7 +12,7 @@ class SeoServiceTest {
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
     private val sponsorProvider = mock(SeoSponsorProvider::class.java)
-    private val origin = "https://playchess2earn.com"
+    private val origin = "https://playinchess.com"
     private val service = SeoService(userProvider, gameProvider, sponsorProvider, origin)
 
     // ---- the public lists ------------------------------------------------
@@ -27,12 +27,12 @@ class SeoServiceTest {
         val tournaments = service.renderHead("/tournaments")
 
         assertThat(watch).contains("<title>Watch live chess games")
-        assertThat(watch).contains("https://playchess2earn.com/watch")
+        assertThat(watch).contains("https://playinchess.com/watch")
         assertThat(watch).doesNotContain("noindex")
         assertThat(service.renderBody("/watch")).contains("Watch live chess")
 
         assertThat(tournaments).contains("<title>Chess tournaments for money")
-        assertThat(tournaments).contains("https://playchess2earn.com/tournaments")
+        assertThat(tournaments).contains("https://playinchess.com/tournaments")
         assertThat(tournaments).doesNotContain("noindex")
         assertThat(service.renderBody("/tournaments")).contains("Chess tournaments")
     }
@@ -181,7 +181,7 @@ class SeoServiceTest {
 
         assertThat(head).contains("<title>magnus (2850)")
         assertThat(head).contains("property=\"og:title\"")
-        assertThat(head).contains("<link rel=\"canonical\" href=\"https://playchess2earn.com/@magnus\">")
+        assertThat(head).contains("<link rel=\"canonical\" href=\"https://playinchess.com/@magnus\">")
         assertThat(head).contains("\"@type\":\"ProfilePage\"")
         assertThat(head).doesNotContain("noindex")
     }

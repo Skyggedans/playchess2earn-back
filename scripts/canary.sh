@@ -7,7 +7,7 @@
 # back, the finished game on REST.
 #
 # Usage:
-#   scripts/canary.sh                       # against https://$API_DOMAIN (.env, default api.playchess2earn.com)
+#   scripts/canary.sh                       # against https://$API_DOMAIN (.env, default api.playinchess.com)
 #   scripts/canary.sh --base http://localhost:8080
 #
 # Credentials: SERVICE_ACCOUNTS from the environment or the host .env — the
@@ -34,7 +34,7 @@ done
 
 if [[ -z "$BASE" ]]; then
     API_DOMAIN="${API_DOMAIN:-$(env_value API_DOMAIN)}"
-    BASE="https://${API_DOMAIN:-api.playchess2earn.com}"
+    BASE="https://${API_DOMAIN:-api.playinchess.com}"
 fi
 BASE="${BASE%/}"
 

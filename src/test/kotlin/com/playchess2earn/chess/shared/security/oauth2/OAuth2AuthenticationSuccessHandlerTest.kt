@@ -27,10 +27,10 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
     private val deviceAuthProps = DeviceAuthProperties(
         redirectUris = mapOf(
-            "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playchess2earn.com/auth.html", isDefault = true),
+            "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playinchess.com/auth.html", isDefault = true),
             "desktop" to DeviceAuthProperties.RedirectUri(endpoint = "http://localhost:38321/auth", tokensInQuery = true),
         ),
-        allowedOrigins = listOf("http://localhost:8091", "https://playchess2earn.com"),
+        allowedOrigins = listOf("http://localhost:8091", "https://playinchess.com"),
     )
 
     private val jwtProvider = mock(JwtProvider::class.java)
@@ -75,7 +75,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
 
         assertThat(response.status).isEqualTo(302)
         assertThat(response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playinchess.com/auth.html#accessToken=access&refreshToken=refresh")
     }
 
     /**
@@ -129,7 +129,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
         handler.onAuthenticationSuccess(request, response, authentication)
 
         assertThat(response.status).isEqualTo(302)
-        assertThat(response.redirectedUrl).isEqualTo("https://playchess2earn.com/auth.html?error=ACCOUNT_DISABLED")
+        assertThat(response.redirectedUrl).isEqualTo("https://playinchess.com/auth.html?error=ACCOUNT_DISABLED")
         verifyNoInteractions(jwtProvider)
     }
 

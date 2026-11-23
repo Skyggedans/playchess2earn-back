@@ -33,6 +33,6 @@ data class ReferralProperties(
     val attributionWindow: Duration = Duration.ofDays(7),
     val codeMinLength: Int = 6,
     val leaderboardSize: Int = 5,
-    val publicBaseUrl: String = "https://playchess2earn.com",
+    val publicBaseUrl: String = "https://playinchess.com",
     val visitorKeySalt: String = "",
 )

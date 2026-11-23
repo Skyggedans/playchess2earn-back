@@ -8,10 +8,10 @@ import java.time.Instant
 class SiweMessageTest {
 
     private val message = SiweMessage.build(
-        domain = "playchess2earn.com",
+        domain = "playinchess.com",
         address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
         statement = "Sign in to PlayChess2Earn.",
-        uri = "https://playchess2earn.com",
+        uri = "https://playinchess.com",
         chainId = 1,
         nonce = "abc123",
         issuedAt = Instant.parse("2026-08-20T17:00:00Z"),
@@ -26,12 +26,12 @@ class SiweMessageTest {
     fun `builds the EIP-4361 layout exactly`() {
         assertThat(message).isEqualTo(
             """
-            playchess2earn.com wants you to sign in with your Ethereum account:
+            playinchess.com wants you to sign in with your Ethereum account:
             0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 
             Sign in to PlayChess2Earn.
 
-            URI: https://playchess2earn.com
+            URI: https://playinchess.com
             Version: 1
             Chain ID: 1
             Nonce: abc123
@@ -50,10 +50,10 @@ class SiweMessageTest {
     @Test
     fun `timestamps carry exactly three fractional digits`() {
         val built = SiweMessage.build(
-            domain = "playchess2earn.com",
+            domain = "playinchess.com",
             address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
             statement = "Sign in",
-            uri = "https://playchess2earn.com",
+            uri = "https://playinchess.com",
             chainId = 1,
             nonce = "abc123",
             issuedAt = Instant.parse("2026-08-20T17:00:00Z").plusNanos(123_456_789),

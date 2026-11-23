@@ -39,7 +39,7 @@ class SeoOpenTableWiringTest {
         userProvider,
         SeoGameAdapter(gameRepository, mock(GameRoundRepository::class.java), GameTableService(gameRepository, lobbyRepository)),
         sponsorProvider,
-        "https://playchess2earn.com",
+        "https://playinchess.com",
     )
 
     private fun openTable() = LobbyGame(

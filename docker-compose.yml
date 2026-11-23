@@ -135,7 +135,7 @@ services:
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID:?missing}
       - SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET:?missing}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?missing}
-      - SPRING_MAIL_DOMAIN=${SPRING_MAIL_DOMAIN:-https://dev.playchess2earn.com}
+      - SPRING_MAIL_DOMAIN=${SPRING_MAIL_DOMAIN:-https://playinchess.com}
       - SPRING_MAIL_HOST=${SPRING_MAIL_HOST:-}
       - SPRING_MAIL_PORT=${SPRING_MAIL_PORT:-587}
       - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:-}
@@ -180,11 +180,11 @@ services:
       - GEMINI_ENABLED=${GEMINI_ENABLED:-false}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
-      - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://dev.playchess2earn.com}
-      - URLS_SERVER=${URLS_SERVER:-https://api.dev.playchess2earn.com}
+      - URLS_WEB_CLIENT=${URLS_WEB_CLIENT:-https://playinchess.com}
+      - URLS_SERVER=${URLS_SERVER:-https://api.playinchess.com}
       - GORUSH_URL=${GORUSH_URL:-http://gorush:8088}
-      - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://dev.playchess2earn.com/auth.html}
-      - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
+      - JWT_REDIRECT_URIS_WEB_ENDPOINT=${JWT_REDIRECT_URIS_WEB_ENDPOINT:-https://playinchess.com/auth.html}
+      - CORS_SUBDOMAINS=${CORS_SUBDOMAINS:-https://playinchess.com,https://www.playinchess.com,https://api.playinchess.com,https://playchess2earn.com,https://api.playchess2earn.com}
       # INFO: at DEBUG the request-logging filter writes bodies (login
       # passwords, tokens, wallet signatures) to the container log. Set DEBUG in
       # a dev .env when you need it; never on a host that serves real users.

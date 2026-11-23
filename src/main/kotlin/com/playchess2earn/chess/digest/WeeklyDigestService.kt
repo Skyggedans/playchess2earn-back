@@ -70,7 +70,7 @@ class WeeklyDigestService(
     private val deliveryRepository: WeeklyDigestDeliveryRepository,
     private val properties: WeeklyDigestProperties,
     private val eventPublisher: ApplicationEventPublisher,
-    @param:Value("\${urls.web-client:https://dev.playchess2earn.com}")
+    @param:Value("\${urls.web-client:https://playinchess.com}")
     private val webClientBaseUrl: String,
 ) {
     /** Everyone who turned the digest on; [sendTo] decides the rest per player. */

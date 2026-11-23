@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class ChessComProperties(
     val enabled: Boolean = false,
     val playerUrl: String = "https://api.chess.com/pub/player",
-    val userAgent: String = "PlayInChess/1.0 (+https://playchess2earn.com; contact@playchess2earn.com)",
+    val userAgent: String = "PlayInChess/1.0 (+https://playinchess.com; info@playinchess.com)",
     val requestTimeoutMs: Int = 10_000,
     /** How long a pending profile-code challenge stays valid. */
     val tokenTtlMinutes: Long = 30,

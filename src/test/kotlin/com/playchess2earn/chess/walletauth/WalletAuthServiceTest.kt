@@ -23,6 +23,12 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
+import org.springframework.boot.context.properties.bind.Bindable
+import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources
+import org.springframework.boot.env.YamlPropertySourceLoader
+import org.springframework.core.env.MutablePropertySources
+import org.springframework.core.io.FileSystemResource
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.web3j.crypto.ECKeyPair
@@ -44,7 +50,9 @@ class WalletAuthServiceTest {
 
     private val properties = WalletAuthProperties(
         domains = listOf(
-            WalletAuthProperties.Domain("playchess2earn.com", "https://playchess2earn.com", isDefault = true),
+            WalletAuthProperties.Domain("playinchess.com", "https://playinchess.com", isDefault = true),
+            WalletAuthProperties.Domain("www.playinchess.com", "https://www.playinchess.com"),
+            WalletAuthProperties.Domain("playchess2earn.com", "https://playchess2earn.com"),
         ),
     )
 
@@ -74,10 +82,10 @@ class WalletAuthServiceTest {
         keyPair: ECKeyPair = owner,
         expirationTime: Instant = Instant.now().plusSeconds(300),
     ) = SiweMessage.build(
-        domain = "playchess2earn.com",
+        domain = "playinchess.com",
         address = Keys.toChecksumAddress(addressOf(keyPair)),
         statement = "Sign in",
-        uri = "https://playchess2earn.com",
+        uri = "https://playinchess.com",
         chainId = 1,
         nonce = "n1",
         issuedAt = Instant.now(),
@@ -116,9 +124,9 @@ class WalletAuthServiceTest {
     fun `the challenge carries the checksummed address and the configured domain`() {
         given(nonceStore.allowIssue(anyString())).willReturn(true)
 
-        val nonce = service.challenge(addressOf(owner).lowercase(), "https://playchess2earn.com", "1.2.3.4")
+        val nonce = service.challenge(addressOf(owner).lowercase(), "https://playinchess.com", "1.2.3.4")
 
-        assertThat(nonce.message).startsWith("playchess2earn.com wants you to sign in")
+        assertThat(nonce.message).startsWith("playinchess.com wants you to sign in")
         // EIP-4361 requires the mixed-case form on the address line.
         assertThat(nonce.message).contains(Keys.toChecksumAddress(addressOf(owner)))
         verify(nonceStore).issue(nonce.nonce, nonce.message)
@@ -134,8 +142,45 @@ class WalletAuthServiceTest {
 
         val nonce = service.challenge(addressOf(owner), "https://evil.example", "1.2.3.4")
 
-        assertThat(nonce.message).startsWith("playchess2earn.com wants you to sign in")
+        assertThat(nonce.message).startsWith("playinchess.com wants you to sign in")
         assertThat(nonce.message).doesNotContain("evil.example")
+    }
+
+    /** playchess2earn.com is the legacy domain (EG-789): a wallet signing in there still reads it, not the new one. */
+    @Test
+    fun `a challenge from the legacy domain or from www names the domain it came from`() {
+        given(nonceStore.allowIssue(anyString())).willReturn(true)
+
+        val legacy = service.challenge(addressOf(owner), "https://playchess2earn.com", "1.2.3.4")
+        val www = service.challenge(addressOf(owner), "https://www.playinchess.com", "1.2.3.4")
+
+        assertThat(legacy.message).startsWith("playchess2earn.com wants you to sign in")
+        assertThat(legacy.message).contains("URI: https://playchess2earn.com")
+        assertThat(www.message).startsWith("www.playinchess.com wants you to sign in")
+    }
+
+    /** What production runs: the base application.yml, with nothing from the dev profile. */
+    @Test
+    fun `the production config signs for the new domain by default and still for the legacy one`() {
+        val sources = MutablePropertySources()
+
+        YamlPropertySourceLoader()
+            // By path: src/test/resources has an application.yml of its own.
+            .load("application", FileSystemResource("src/main/resources/application.yml"))
+            .forEach(sources::addLast)
+
+        val domains =
+            Binder(ConfigurationPropertySources.from(sources))
+                .bind("wallet-auth.domains", Bindable.listOf(WalletAuthProperties.Domain::class.java))
+                .orElse(emptyList())
+        val production = WalletAuthProperties(domains = domains)
+
+        assertThat(production.domainFor(null)?.domain).isEqualTo("playinchess.com")
+        assertThat(production.domainFor("https://evil.example")?.domain).isEqualTo("playinchess.com")
+        assertThat(production.domainFor("https://playinchess.com")?.domain).isEqualTo("playinchess.com")
+        assertThat(production.domainFor("https://www.playinchess.com")?.domain).isEqualTo("www.playinchess.com")
+        assertThat(production.domainFor("https://playchess2earn.com")?.domain).isEqualTo("playchess2earn.com")
+        assertThat(domains.filter { it.isDefault }.map { it.domain }).containsExactly("playinchess.com")
     }
 
     @Test

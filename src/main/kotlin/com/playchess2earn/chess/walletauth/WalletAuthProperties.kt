@@ -38,7 +38,7 @@ data class WalletAuthProperties(
     val nonceRateLimit: Int = 30,
 ) {
     data class Domain(
-        /** What the wallet shows, e.g. `playchess2earn.com` or `localhost:8090`. */
+        /** What the wallet shows, e.g. `playinchess.com` or `localhost:8090`. */
         val domain: String,
         /** The full origin the request must come from. */
         val uri: String,

@@ -36,7 +36,7 @@ class RedisOAuth2AuthorizationRequestRepositoryTest : RedisTest() {
             .authorizationCode()
             .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
             .clientId("client-id")
-            .redirectUri("https://api.playchess2earn.com/login/oauth2/code/google")
+            .redirectUri("https://api.playinchess.com/login/oauth2/code/google")
             .scopes(setOf("email", "profile"))
             .state(state)
             .additionalParameters(

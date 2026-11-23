@@ -46,7 +46,7 @@ class CustomOAuth2UserServiceTest {
         ClientRegistration.withRegistrationId("google")
             .clientId("client-id")
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-            .redirectUri("https://api.playchess2earn.com/login/oauth2/code/google")
+            .redirectUri("https://api.playinchess.com/login/oauth2/code/google")
             .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
             .tokenUri("https://oauth2.googleapis.com/token")
             .userInfoUri("https://www.googleapis.com/oauth2/v3/userinfo")

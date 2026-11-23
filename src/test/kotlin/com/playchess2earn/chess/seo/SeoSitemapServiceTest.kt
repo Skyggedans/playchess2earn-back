@@ -11,7 +11,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 
 class SeoSitemapServiceTest {
-    private val origin = "https://playchess2earn.com"
+    private val origin = "https://playinchess.com"
     private val userProvider = mock(SeoUserProvider::class.java)
     private val gameProvider = mock(SeoGameProvider::class.java)
     private val sponsorProvider = mock(SeoSponsorProvider::class.java)

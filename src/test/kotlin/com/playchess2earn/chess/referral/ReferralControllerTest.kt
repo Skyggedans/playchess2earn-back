@@ -38,7 +38,7 @@ class ReferralControllerTest {
 
     private val summary = ReferralSummaryDto(
         code = "WINGED004",
-        link = "https://playchess2earn.com/join/WINGED004",
+        link = "https://playinchess.com/join/WINGED004",
         referrerReward = BigDecimal("5.00"),
         friendBonus = BigDecimal("3.00"),
         invitedCount = 24,

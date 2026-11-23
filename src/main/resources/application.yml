@@ -92,9 +92,9 @@ spring:
       transactional-lock: false
   mail:
     # Absolute, WITH the scheme: this is prefixed onto a path to build the link
-    # in an e-mail, and a scheme-less "playchess2earn.com/..." is a relative URL
+    # in an e-mail, and a scheme-less "playinchess.com/..." is a relative URL
     # that most mail clients will not resolve.
-    domain: ${SPRING_MAIL_DOMAIN:https://playchess2earn.com}
+    domain: ${SPRING_MAIL_DOMAIN:https://playinchess.com}
     host: ${SPRING_MAIL_HOST:}
     port: ${SPRING_MAIL_PORT:587}
     username: ${SPRING_MAIL_USERNAME:}
@@ -438,10 +438,16 @@ wallet-auth:
   # What the user's wallet DISPLAYS in the signing dialog. Config-driven and
   # matched against the request Origin -- never the Host header, which a caller
   # controls and could use to mint a challenge that reads as us.
+  # playinchess.com is the product's domain (EG-789); playchess2earn.com is
+  # the legacy one, still signed for while it redirects.
   domains:
+    - domain: playinchess.com
+      uri: https://playinchess.com
+      is-default: true
+    - domain: www.playinchess.com
+      uri: https://www.playinchess.com
     - domain: playchess2earn.com
       uri: https://playchess2earn.com
-      is-default: true
     - domain: dev.playchess2earn.com
       uri: https://dev.playchess2earn.com
     - domain: localhost:8090
@@ -471,14 +477,17 @@ device-auth:
       # Its loopback listener never sees a fragment (EG-694).
       tokens-in-query: true
     web:
-      endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playchess2earn.com/auth.html}
+      endpoint: ${JWT_REDIRECT_URIS_WEB_ENDPOINT:https://playinchess.com/auth.html}
       is-default: true
   # Origins -- scheme, host AND port -- a sign-in may hand its tokens to as the
   # client's redirect_uri. No local origin here: the port used to be ignored,
   # so `http://localhost` let a crafted link deliver a production user's
   # tokens to any process on their machine (EG-697). Local ones live in
-  # application-dev.yml.
+  # application-dev.yml. The playchess2earn.com ones are the legacy domain,
+  # kept while it is moved to playinchess.com (EG-789).
   allowed-origins:
+    - "https://playinchess.com"
+    - "https://www.playinchess.com"
     - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
@@ -488,6 +497,8 @@ device-auth:
 # client redirects to "<origin>/auth.html".
 lichess:
   allowed-redirect-uris:
+    - "https://playinchess.com"
+    - "https://www.playinchess.com"
     - "https://dev.playchess2earn.com"
     - "https://playchess2earn.com"
 
@@ -578,8 +589,8 @@ management:
       instance: ${HOSTNAME:local}
 
 urls:
-  web-client: ${URLS_WEB_CLIENT:https://dev.playchess2earn.com}
-  server: ${URLS_SERVER:https://api.dev.playchess2earn.com}
+  web-client: ${URLS_WEB_CLIENT:https://playinchess.com}
+  server: ${URLS_SERVER:https://api.playinchess.com}
 
 # Standalone gorush push service (FCM + APNs). Blank => device push disabled
 # (in-app STOMP and email still work); set GORUSH_URL to enable.
@@ -587,7 +598,7 @@ gorush:
   url: ${GORUSH_URL:}
 
 cors:
-  subdomains: ${CORS_SUBDOMAINS:https://dev.playchess2earn.com,https://api.dev.playchess2earn.com}
+  subdomains: ${CORS_SUBDOMAINS:https://playinchess.com,https://www.playinchess.com,https://api.playinchess.com,https://playchess2earn.com,https://api.playchess2earn.com}
 
 app:
   # STOMP message broker. Default (enabled=false) uses Spring's in-memory

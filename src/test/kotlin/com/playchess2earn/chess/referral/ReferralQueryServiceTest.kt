@@ -20,7 +20,7 @@ class ReferralQueryServiceTest {
     private val referralCodeRepository = mock(ReferralCodeRepository::class.java)
     private val referralRepository = mock(ReferralRepository::class.java)
     private val referralVisitRepository = mock(ReferralVisitRepository::class.java)
-    private val properties = ReferralProperties(leaderboardSize = 3, publicBaseUrl = "https://playchess2earn.com")
+    private val properties = ReferralProperties(leaderboardSize = 3, publicBaseUrl = "https://playinchess.com")
 
     private val service =
         ReferralQueryService(
@@ -89,7 +89,7 @@ class ReferralQueryServiceTest {
         stubCode()
         given(referralRepository.findAllByReferrerIdOrderByCreatedAtDesc(1L)).willReturn(emptyList())
 
-        assertThat(service.getSummary(me).link).isEqualTo("https://playchess2earn.com/join/WINGED004")
+        assertThat(service.getSummary(me).link).isEqualTo("https://playinchess.com/join/WINGED004")
     }
 
     @Test

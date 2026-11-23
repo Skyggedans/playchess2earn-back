@@ -132,7 +132,7 @@ class GamePgnExportTest {
 
         val pgn = service.exportPgn(me.id!!, listOf("mine", "someone-elses", "never-existed"))
 
-        assertThat(pgn).contains("[Site \"https://playchess2earn.com/mine\"]")
+        assertThat(pgn).contains("[Site \"https://playinchess.com/mine\"]")
         assertThat(pgn).doesNotContain("someone-elses")
     }
 

@@ -134,7 +134,7 @@ services:
       # /actuator/** is permitAll in the app and this router matches on Host
       # alone, so without the exclusion the health details, env and metrics
       # are public. Prometheus scrapes over the Docker network, not the edge.
-      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playchess2earn.com}`) && !PathPrefix(`/actuator`)"
+      - "traefik.http.routers.pc2e.rule=Host(`${API_DOMAIN:-api.playinchess.com}`) && !PathPrefix(`/actuator`)"
       - "traefik.http.routers.pc2e.entrypoints=web"
       - "traefik.http.services.pc2e.loadbalancer.server.port=8080"
       # Active readiness probing on top of the container healthcheck: a replica
@@ -229,7 +229,7 @@ services:
         webhook:
           api_key: "${LIVEKIT_KEY:-devkey}"
           urls:
-            - ${LIVEKIT_WEBHOOK_URL:-https://api.playchess2earn.com/webhooks/livekit}
+            - ${LIVEKIT_WEBHOOK_URL:-https://api.playinchess.com/webhooks/livekit}
 
         log_level: ${LIVEKIT_LOG_LEVEL:-info}
 
@@ -251,7 +251,7 @@ services:
       EGRESS_CONFIG_BODY: |
         api_key: "${LIVEKIT_KEY:-devkey}"
         api_secret: "${LIVEKIT_SECRET:-devsecret-pc2e-local-only-do-not-use-in-prod}"
-        ws_url: ${LIVEKIT_EGRESS_WS_URL:-wss://livekit.playchess2earn.com}
+        ws_url: ${LIVEKIT_EGRESS_WS_URL:-wss://livekit.playinchess.com}
 
         redis:
           address: ${LIVEKIT_REDIS_ADDRESS:-redis:6379}

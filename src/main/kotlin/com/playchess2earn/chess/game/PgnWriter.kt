@@ -19,7 +19,7 @@ import java.util.TimeZone
  * own dates and results rather than one block that quietly drops the rest.
  */
 object PgnWriter {
-    private const val SITE = "https://playchess2earn.com"
+    private const val SITE = "https://playinchess.com"
 
     /**
      * The block for one round, or null when there is nothing to write.

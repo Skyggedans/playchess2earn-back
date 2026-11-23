@@ -16,9 +16,9 @@ class OAuth2AuthenticationFailureHandlerTest {
     private val deviceAuthProps = DeviceAuthProperties(
         redirectUris = mapOf(
             "desktop" to DeviceAuthProperties.RedirectUri(endpoint = "http://localhost:38321/auth"),
-            "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playchess2earn.com/auth.html", isDefault = true),
+            "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playinchess.com/auth.html", isDefault = true),
         ),
-        allowedOrigins = listOf("http://localhost:8091", "https://playchess2earn.com"),
+        allowedOrigins = listOf("http://localhost:8091", "https://playinchess.com"),
     )
 
     private val handler = OAuth2AuthenticationFailureHandler(OAuth2RedirectTargetResolver(deviceAuthProps))
@@ -40,7 +40,7 @@ class OAuth2AuthenticationFailureHandlerTest {
         handler.onAuthenticationFailure(callback("web"), response, refused(OAuth2RefusalCodes.EMAIL_NOT_VERIFIED))
 
         assertThat(response.status).isEqualTo(302)
-        assertThat(response.redirectedUrl).isEqualTo("https://playchess2earn.com/auth.html?error=EMAIL_NOT_VERIFIED")
+        assertThat(response.redirectedUrl).isEqualTo("https://playinchess.com/auth.html?error=EMAIL_NOT_VERIFIED")
     }
 
     @Test
@@ -49,7 +49,7 @@ class OAuth2AuthenticationFailureHandlerTest {
 
         handler.onAuthenticationFailure(callback(null), response, refused(OAuth2RefusalCodes.ACCOUNT_DISABLED))
 
-        assertThat(response.redirectedUrl).isEqualTo("https://playchess2earn.com/auth.html?error=ACCOUNT_DISABLED")
+        assertThat(response.redirectedUrl).isEqualTo("https://playinchess.com/auth.html?error=ACCOUNT_DISABLED")
     }
 
     @Test
@@ -87,6 +87,6 @@ class OAuth2AuthenticationFailureHandlerTest {
 
         handler.onAuthenticationFailure(callback("web"), response, BadCredentialsException("bad"))
 
-        assertThat(response.redirectedUrl).isEqualTo("https://playchess2earn.com/auth.html?error=OAUTH_FAILED")
+        assertThat(response.redirectedUrl).isEqualTo("https://playinchess.com/auth.html?error=OAUTH_FAILED")
     }
 }

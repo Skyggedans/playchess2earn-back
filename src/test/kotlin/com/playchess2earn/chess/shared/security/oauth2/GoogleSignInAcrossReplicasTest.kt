@@ -59,9 +59,9 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         DeviceAuthProperties(
             redirectUris =
                 mapOf(
-                    "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playchess2earn.com/auth.html", isDefault = true),
+                    "web" to DeviceAuthProperties.RedirectUri(endpoint = "https://playinchess.com/auth.html", isDefault = true),
                 ),
-            allowedOrigins = listOf("http://localhost:8091", "https://playchess2earn.com"),
+            allowedOrigins = listOf("http://localhost:8091", "https://playinchess.com"),
         )
 
     private val user =
@@ -211,7 +211,7 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val finish = callbackOnB(browser, stateOf(start.response.redirectedUrl!!))
 
         assertThat(finish.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playinchess.com/auth.html#accessToken=access&refreshToken=refresh")
     }
 
     @Test
@@ -257,13 +257,13 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val planted = callbackOnB(victim, stateOf(attackersStart.response.redirectedUrl!!))
 
         assertThat(planted.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html?error=authorization_request_not_found")
+            .isEqualTo("https://playinchess.com/auth.html?error=authorization_request_not_found")
         assertThat(exchanges).isEmpty()
 
         val own = callbackOnB(victim, stateOf(victimsStart.response.redirectedUrl!!))
 
         assertThat(own.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html#accessToken=access&refreshToken=refresh")
+            .isEqualTo("https://playinchess.com/auth.html#accessToken=access&refreshToken=refresh")
     }
 
     @Test
@@ -275,7 +275,7 @@ class GoogleSignInAcrossReplicasTest : RedisTest() {
         val finish = callbackOnB(victim, stateOf(start.response.redirectedUrl!!))
 
         assertThat(finish.response.redirectedUrl)
-            .isEqualTo("https://playchess2earn.com/auth.html?error=authorization_request_not_found")
+            .isEqualTo("https://playinchess.com/auth.html?error=authorization_request_not_found")
         assertThat(exchanges).isEmpty()
     }
 }

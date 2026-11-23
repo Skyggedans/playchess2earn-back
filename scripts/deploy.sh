@@ -21,7 +21,7 @@
 #   scripts/deploy.sh --rollback <tag>  # put a previous image back (tags are printed by every deploy)
 #
 # Environment / .env keys it reads: COMPOSE_FILE (defaults to the prod file
-# set), API_DOMAIN (default api.playchess2earn.com), BACKUP_DIR (default
+# set), API_DOMAIN (default api.playinchess.com), BACKUP_DIR (default
 # /var/backups/pc2e), WEB_CHECKOUT (default ../playchess2earn), PC2E_ADMIN_TOKEN
 # (only with --maintenance), SERVICE_ACCOUNTS (the canary's two accounts; unset
 # = the canary is skipped with a warning).
@@ -83,7 +83,7 @@ export COMPOSE_FILE
 [[ "$COMPOSE_FILE" == *override* ]] && die "COMPOSE_FILE=$COMPOSE_FILE includes the dev override"
 
 API_DOMAIN="${API_DOMAIN:-$(env_value API_DOMAIN)}"
-API_DOMAIN="${API_DOMAIN:-api.playchess2earn.com}"
+API_DOMAIN="${API_DOMAIN:-api.playinchess.com}"
 BACKUP_DIR="${BACKUP_DIR:-$(env_value BACKUP_DIR)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/pc2e}"
 WEB_CHECKOUT="${WEB_CHECKOUT:-$(env_value WEB_CHECKOUT)}"

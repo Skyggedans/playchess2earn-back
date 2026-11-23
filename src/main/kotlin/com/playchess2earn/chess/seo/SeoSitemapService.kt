@@ -22,7 +22,7 @@ class SeoSitemapService(
     private val userProvider: SeoUserProvider,
     private val gameProvider: SeoGameProvider,
     private val sponsorProvider: SeoSponsorProvider,
-    @Value("\${seo.public-origin:https://playchess2earn.com}")
+    @Value("\${seo.public-origin:https://playinchess.com}")
     private val origin: String,
 ) {
     fun index(): String {

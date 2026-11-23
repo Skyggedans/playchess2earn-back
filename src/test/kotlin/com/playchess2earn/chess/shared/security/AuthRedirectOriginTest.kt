@@ -17,9 +17,10 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.mock
 import org.springframework.boot.context.properties.bind.Bindable
 import org.springframework.boot.context.properties.bind.Binder
+import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources
 import org.springframework.boot.env.YamlPropertySourceLoader
-import org.springframework.core.env.StandardEnvironment
+import org.springframework.core.env.MutablePropertySources
 import org.springframework.core.io.FileSystemResource
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.http.HttpStatus
@@ -35,14 +36,18 @@ import java.net.URI
  * access and refresh tokens handed to whatever process listened there.
  */
 class AuthRedirectOriginTest {
-    private val google = DeviceAuthProperties(allowedOrigins = listOf("http://localhost:8090", "https://playchess2earn.com"))
+    private val google =
+        DeviceAuthProperties(
+            allowedOrigins = listOf("http://localhost:8090", "https://playinchess.com", "https://playchess2earn.com"),
+        )
 
     @ParameterizedTest
     @ValueSource(
         strings = [
             "http://localhost:8090/auth.html",
+            "https://playinchess.com/auth.html",
+            "https://playinchess.com:443/auth.html",
             "https://playchess2earn.com/auth.html",
-            "https://playchess2earn.com:443/auth.html",
         ],
     )
     fun `a listed origin takes the tokens`(url: String) {
@@ -54,10 +59,11 @@ class AuthRedirectOriginTest {
         strings = [
             "http://localhost:4444/auth.html",
             "http://localhost/auth.html",
+            "https://playinchess.com:8443/auth.html",
+            "https://attacker@playinchess.com/auth.html",
+            "http://playinchess.com/auth.html",
+            "https://playinchess.com.evil.example/auth.html",
             "https://playchess2earn.com:8443/auth.html",
-            "https://attacker@playchess2earn.com/auth.html",
-            "http://playchess2earn.com/auth.html",
-            "https://playchess2earn.com.evil.example/auth.html",
             "not a url",
         ],
     )
@@ -103,17 +109,55 @@ class AuthRedirectOriginTest {
         assertThat(hosts).noneMatch { it == "localhost" || it == "127.0.0.1" || it.startsWith("localdev.") }
     }
 
-    private fun baseList(key: String): List<String> {
-        val environment = StandardEnvironment()
+    /**
+     * playinchess.com is the product's domain (EG-789); playchess2earn.com is
+     * the legacy one, and a sign-in started there must still get its tokens
+     * back while the domain is moved.
+     */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "https://playinchess.com/auth.html",
+            "https://www.playinchess.com/auth.html",
+            "https://playchess2earn.com/auth.html",
+        ],
+    )
+    fun `the production allow-lists take both the new domain and the legacy one`(url: String) {
+        val production = DeviceAuthProperties(allowedOrigins = baseList("device-auth.allowed-origins"))
+
+        assertThat(production.isAllowedRedirectUri(url)).isTrue()
+        // What LichessLinkService checks its redirect_uri with.
+        assertThat(isAllowedRedirectOrigin(url, baseList("lichess.allowed-redirect-uris"))).isTrue()
+    }
+
+    @Test
+    fun `the production sign-in sends the web client back to the new domain by default`() {
+        assertThat(baseValue("device-auth.redirect-uris.web.endpoint")).isEqualTo("https://playinchess.com/auth.html")
+    }
+
+    /** A `${VAR:default}` resolves to its default: the yaml is the only source, the machine's environment is not. */
+    private fun baseValue(key: String): String? {
+        val sources = baseSources()
+
+        return Binder(ConfigurationPropertySources.from(sources), PropertySourcesPlaceholdersResolver(sources))
+            .bind(key, String::class.java)
+            .orElse(null)
+    }
+
+    private fun baseList(key: String): List<String> =
+        Binder(ConfigurationPropertySources.from(baseSources()))
+            .bind(key, Bindable.listOf(String::class.java))
+            .orElse(emptyList())
+
+    private fun baseSources(): MutablePropertySources {
+        val sources = MutablePropertySources()
 
         YamlPropertySourceLoader()
             // By path: src/test/resources has an application.yml of its own,
             // which the classpath would serve instead.
             .load("application", FileSystemResource("src/main/resources/application.yml"))
-            .forEach(environment.propertySources::addLast)
+            .forEach(sources::addLast)
 
-        return Binder(ConfigurationPropertySources.get(environment))
-            .bind(key, Bindable.listOf(String::class.java))
-            .orElse(emptyList())
+        return sources
     }
 }

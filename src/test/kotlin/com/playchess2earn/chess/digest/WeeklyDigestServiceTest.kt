@@ -55,7 +55,7 @@ class WeeklyDigestServiceTest {
             deliveryRepository = deliveries,
             properties = WeeklyDigestProperties(),
             eventPublisher = events,
-            webClientBaseUrl = "https://playchess2earn.com",
+            webClientBaseUrl = "https://playinchess.com",
         )
 
     // The job runs on Monday the 16th and reports the week of the 9th.
@@ -104,8 +104,8 @@ class WeeklyDigestServiceTest {
             .containsEntry("rating", 1514)
             .containsEntry("ratingChange", "+14")
             .containsEntry("net", "+\$12.50")
-            .containsEntry("ctaUrl", "https://playchess2earn.com/")
-            .containsEntry("settingsUrl", "https://playchess2earn.com/settings")
+            .containsEntry("ctaUrl", "https://playinchess.com/")
+            .containsEntry("settingsUrl", "https://playinchess.com/settings")
         verify(deliveries).claim(eq(ZOE), nn(eq(week)), nn(eq(Date.from(now))))
     }
 
@@ -150,7 +150,7 @@ class WeeklyDigestServiceTest {
         assertThat(lines.single().name).isEqualTo("Friday Blitz Arena")
         assertThat(lines.single().startsAt).isEqualTo("Fri, Nov 20 · 18:00 UTC")
         assertThat(lines.single().prizeFund).isEqualTo("\$250 prize fund")
-        assertThat(lines.single().url).isEqualTo("https://playchess2earn.com/tournament/t1")
+        assertThat(lines.single().url).isEqualTo("https://playinchess.com/tournament/t1")
     }
 
     @Test
