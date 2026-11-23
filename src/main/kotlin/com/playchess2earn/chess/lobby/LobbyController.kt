@@ -63,6 +63,11 @@ class LobbyController(
         return lobbyService.getIncomingChallenges(user)
     }
 
+    /** The caller's own challenges still waiting for an answer, newest first (EG-800). */
+    @GetMapping("/challenges/outgoing")
+    fun getOutgoingChallenges(authentication: Authentication): List<LobbyGameDto> =
+        lobbyService.getOutgoingChallenges(userService.getAuthenticatedUser(authentication))
+
     @PostMapping
     fun createGame(
         authentication: Authentication,

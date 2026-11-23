@@ -128,6 +128,13 @@ interface LobbyRepository :
         status: LobbyGameStatus,
     ): List<LobbyGame>
 
+    /** The challenges [creatorNickname] sent that are still in [status], newest first (EG-800). */
+    fun findByCreatorNicknameAndTypeAndStatusOrderByCreatedAtDesc(
+        creatorNickname: String,
+        type: GameType,
+        status: LobbyGameStatus,
+    ): List<LobbyGame>
+
     fun findByNicknameToChallengeAndTypeAndStatusOrderByCreatedAtDesc(
         nicknameToChallenge: String,
         type: GameType,

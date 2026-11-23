@@ -15,7 +15,9 @@ import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.event.*
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -316,7 +318,11 @@ class LobbyService(
                     LobbyGameStatus.WAIT,
                 )
             ) {
-                throw ApiException(HttpStatus.BAD_REQUEST, "Challenge is already created")
+                throw CodedApiException(
+                    HttpStatus.BAD_REQUEST,
+                    ApiErrorCode.CHALLENGE_ALREADY_SENT,
+                    "Challenge is already created",
+                )
             }
 
             requirePairChallengeAllowance(user, lobbyGame)
@@ -805,6 +811,20 @@ class LobbyService(
             ).map {
                 lobbyMapper.mapToDto(it)
             }
+
+    /**
+     * The challenges [user] sent that nobody has answered yet, newest first:
+     * what the sender's "Waiting for an answer" list and the players board's
+     * "Sent" draw from, and what `DELETE /lobby/{id}` withdraws (EG-800).
+     */
+    fun getOutgoingChallenges(user: User): List<LobbyGameDto> =
+        lobbyMapper.mapToDtos(
+            lobbyRepository.findByCreatorNicknameAndTypeAndStatusOrderByCreatedAtDesc(
+                user.nickname,
+                GameType.CHALLENGE,
+                LobbyGameStatus.WAIT,
+            ),
+        )
 
     private fun chooseSide(
         user: User,

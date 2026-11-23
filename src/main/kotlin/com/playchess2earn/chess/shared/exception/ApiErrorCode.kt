@@ -328,4 +328,13 @@ enum class ApiErrorCode {
      * it: a frozen account keeps both.
      */
     ACCOUNT_BANNED,
+
+    /**
+     * A direct challenge to a player the caller has already challenged, while
+     * that first one still waits for an answer (EG-800). Carried on a 400.
+     *
+     * The client names the player and points at the challenge already
+     * waiting, rather than calling it a failure.
+     */
+    CHALLENGE_ALREADY_SENT,
 }
