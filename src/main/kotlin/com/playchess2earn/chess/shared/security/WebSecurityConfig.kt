@@ -417,6 +417,14 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/promotions/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Granting and revoking ADMIN and MODERATOR, the lookup that
+                // finds the account and the audit trail (EG-827). A wildcard,
+                // so a route added later is closed by default; `/**` matches
+                // the bare `/admin/users` lookup too.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/users/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)

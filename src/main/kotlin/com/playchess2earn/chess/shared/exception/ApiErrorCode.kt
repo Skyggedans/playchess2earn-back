@@ -427,4 +427,29 @@ enum class ApiErrorCode {
      * (EG-815). Carried on a 409; the client shows the attempt's result.
      */
     PROMO_ATTEMPT_FINISHED,
+
+    /**
+     * A role an admin may not grant or revoke by hand: anything but ADMIN and
+     * MODERATOR, or no role at all (EG-827). Carried on a 400.
+     */
+    ROLE_NOT_GRANTABLE,
+
+    /**
+     * An admin revoking their own ADMIN (EG-827). Carried on a 409; another
+     * admin has to do it, so nobody locks themselves out by a slip.
+     */
+    ROLE_SELF_REVOKE,
+
+    /**
+     * A revoke that would leave no open account holding ADMIN (EG-827).
+     * Carried on a 409; grant ADMIN to someone else first.
+     */
+    ROLE_LAST_ADMIN,
+
+    /**
+     * ADMIN or MODERATOR asked for an account the platform runs for itself —
+     * a `SERVICE` account such as the deploy canary's players (EG-827).
+     * Carried on a 409.
+     */
+    ROLE_SERVICE_ACCOUNT,
 }

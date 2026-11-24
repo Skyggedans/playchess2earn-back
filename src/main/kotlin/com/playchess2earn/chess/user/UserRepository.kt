@@ -67,6 +67,17 @@ interface UserRepository :
     fun findByNickname(nickname: String): User?
 
     /**
+     * Accounts whose nickname starts with [prefix], whatever the case, in
+     * nickname order — so an exact match comes first. The admin roles page's
+     * lookup (EG-827); [prefix] arrives with `\`, `%` and `_` escaped.
+     */
+    @Query("select u from User u where lower(u.nickname) like concat(lower(:prefix), '%') escape '\\' order by lower(u.nickname)")
+    fun findByNicknamePrefix(
+        prefix: String,
+        pageable: Pageable,
+    ): List<User>
+
+    /**
      * Case-insensitive, because the unique indexes are not: `Alex@x.com` and
      * `alex@x.com` are the same mailbox to every mail server but two distinct
      * rows to Postgres. Checking case-sensitively here would let the second one
