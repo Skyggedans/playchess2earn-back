@@ -191,6 +191,35 @@ class WebSecurityConfigTest {
         }
     }
 
+    /**
+     * Granting and revoking ADMIN and MODERATOR (EG-827): a player reaching
+     * these would make themselves an admin.
+     */
+    @ParameterizedTest(name = "{0} may change roles: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin looks up accounts, grants and revokes roles and reads the role audit trail`(
+        role: String,
+        open: Boolean,
+    ) {
+        val expected = if (open) 404 else 403
+
+        listOf(
+            HttpMethod.GET to "/admin/users?nickname=mag",
+            HttpMethod.GET to "/admin/users/role-changes",
+            HttpMethod.GET to "/admin/users/5/roles",
+            HttpMethod.PUT to "/admin/users/5/roles/ADMIN",
+            HttpMethod.DELETE to "/admin/users/5/roles/MODERATOR",
+        ).forEach { (method, path) ->
+            val status =
+                mvc
+                    .perform(request(method, path).signedInAs("USER", role))
+                    .andReturn()
+                    .response.status
+
+            assertThat(status).`as`("%s %s", method, path).isEqualTo(expected)
+        }
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =
@@ -283,6 +312,12 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/promotions/3/attempts/8/steps"),
                 Arguments.of("POST", "/promotions"),
                 Arguments.of("GET", "/bonuses"),
+                // The admin roles page (EG-827).
+                Arguments.of("GET", "/admin/users"),
+                Arguments.of("GET", "/admin/users/role-changes"),
+                Arguments.of("GET", "/admin/users/5/roles"),
+                Arguments.of("PUT", "/admin/users/5/roles/ADMIN"),
+                Arguments.of("DELETE", "/admin/users/5/roles/ADMIN"),
             )
     }
 }
