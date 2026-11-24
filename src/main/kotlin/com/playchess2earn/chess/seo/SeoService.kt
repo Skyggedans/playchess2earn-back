@@ -41,6 +41,7 @@ class SeoService(
             is SeoRoute.Sponsors -> buildHead(sponsorsMeta())
             is SeoRoute.Sponsor -> sponsorHead(route.slug, route.path)
             is SeoRoute.Content -> buildHead(contentMeta(route.path, route.page))
+            is SeoRoute.BlogPost -> blogPostHead(route.slug, route.path)
             is SeoRoute.Other -> buildHead(genericMeta(route.path))
         }
 
@@ -58,6 +59,7 @@ class SeoService(
             is SeoRoute.Sponsors -> sponsorsBody()
             is SeoRoute.Sponsor -> sponsorBody(route.slug)
             is SeoRoute.Content -> contentBody(route.page)
+            is SeoRoute.BlogPost -> blogPostBody(route.slug)
             is SeoRoute.Other -> ""
         }
 
@@ -120,6 +122,10 @@ class SeoService(
 
             if (slug.isNotEmpty()) return SeoRoute.Sponsor(slug, path)
         }
+
+        // A post the front bundles (EG-833); an unknown slug is answered too,
+        // with noindex, rather than read as the site default.
+        if (segments.size == 2 && first == "blog") return SeoRoute.BlogPost(decode(segments[1]), path)
 
         if (segments.size == 1 && first !in RESERVED_TOP_LEVEL) {
             return SeoRoute.Game(first, path)
@@ -400,6 +406,54 @@ class SeoService(
         description = page.description,
         path = path,
     )
+
+    private fun blogPostHead(
+        slug: String,
+        path: String,
+    ): String {
+        val post =
+            BLOG_POSTS[slug]
+                ?: return buildHead(
+                    HeadMeta(
+                        title = "Post not found — $SITE_NAME",
+                        description = "This post does not exist on the $SITE_NAME blog.",
+                        path = path,
+                        index = false,
+                    ),
+                )
+
+        return buildHead(
+            HeadMeta(
+                title = "${post.title} — Blog — $SITE_NAME",
+                description = post.summary,
+                path = path,
+                ogType = "article",
+                jsonLd = blogPostJsonLd(post, "$origin$path"),
+            ),
+        )
+    }
+
+    private fun blogPostJsonLd(
+        post: BlogPostMeta,
+        url: String,
+    ): String =
+        """{"@context":"https://schema.org","@type":"Article",""" +
+            """"headline":${jsonString(post.title)},"description":${jsonString(post.summary)},""" +
+            """"datePublished":${jsonString(post.publishedOn)},"url":${jsonString(url)},""" +
+            """"mainEntityOfPage":${jsonString(url)},""" +
+            """"image":${jsonString("$origin/og-default.png")},""" +
+            """"author":{"@type":"Organization","name":"$SITE_NAME","url":${jsonString("$origin/")}},""" +
+            """"publisher":{"@type":"Organization","name":"$SITE_NAME",""" +
+            """"logo":{"@type":"ImageObject","url":${jsonString("$origin/icons/Icon-512.png")}}}}"""
+
+    private fun blogPostBody(slug: String): String {
+        val post = BLOG_POSTS[slug] ?: return ""
+
+        return seoContent(
+            "<article><h1>${esc(post.title)}</h1><time datetime=\"${esc(post.publishedOn)}\">" +
+                "${esc(post.publishedOn)}</time><p>${esc(post.summary)}</p></article>",
+        )
+    }
 
     private fun contentBody(page: ContentPage): String =
         seoContent("<h1>${esc(page.title)}</h1><p>${esc(page.description)}</p>")
@@ -700,6 +754,11 @@ class SeoService(
             val page: ContentPage,
         ) : SeoRoute
 
+        data class BlogPost(
+            val slug: String,
+            val path: String,
+        ) : SeoRoute
+
         data class Other(
             val path: String,
         ) : SeoRoute
@@ -709,6 +768,13 @@ class SeoService(
     private data class ContentPage(
         val title: String,
         val description: String,
+    )
+
+    /** A blog post's head data, mirrored from the front's bundled posts. */
+    private data class BlogPostMeta(
+        val title: String,
+        val summary: String,
+        val publishedOn: String,
     )
 
     private data class HeadMeta(
@@ -804,6 +870,27 @@ class SeoService(
                             "not available.",
                     ),
             )
+
+        /**
+         * Mirrors `bundledBlogPosts` in the Flutter repo's
+         * `lib/src/features/content/data/bundled_blog_posts.dart`: there is no
+         * CMS, so a post published there is added here, by its slug.
+         */
+        private val BLOG_POSTS =
+            mapOf(
+                "how-playinchess-was-built" to
+                    BlogPostMeta(
+                        title = "How PlayInChess was built",
+                        summary =
+                            "From a sign-in sketch in November 2023 to live games, a wallet, " +
+                                "tournaments, puzzles, sponsorship and fair play — the story of the " +
+                                "platform, phase by phase, as its commit history tells it.",
+                        publishedOn = "2026-11-19",
+                    ),
+            )
+
+        /** The blog posts' paths, for the static sitemap. */
+        val BLOG_POST_PATHS: List<String> get() = BLOG_POSTS.keys.map { "/blog/$it" }
 
         /** The content pages' paths, for the static sitemap. */
         val CONTENT_PAGE_PATHS: List<String> get() = CONTENT_PAGES.keys.map { "/$it" }
