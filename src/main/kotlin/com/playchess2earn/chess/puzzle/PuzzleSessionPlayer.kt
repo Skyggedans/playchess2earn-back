@@ -78,6 +78,10 @@ class PuzzleSessionPlayer(
     /** [PuzzleRiskReason] names, comma-separated. */
     @Column(name = "risk_reasons", length = 255)
     val riskReasons: String? = null,
+    /** Where this seat's winnings stand in the fair-play review (EG-824). */
+    @Column(name = "payout_status", nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    val payoutStatus: PuzzlePayoutStatus = PuzzlePayoutStatus.NONE,
 ) : AbstractEntity()
 
 fun PuzzleSessionPlayer.copy(
@@ -94,6 +98,7 @@ fun PuzzleSessionPlayer.copy(
     finishedAt: Instant? = this.finishedAt,
     riskScore: Int? = this.riskScore,
     riskReasons: String? = this.riskReasons,
+    payoutStatus: PuzzlePayoutStatus = this.payoutStatus,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): PuzzleSessionPlayer =
@@ -115,6 +120,7 @@ fun PuzzleSessionPlayer.copy(
         finishedAt = finishedAt,
         riskScore = riskScore,
         riskReasons = riskReasons,
+        payoutStatus = payoutStatus,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt

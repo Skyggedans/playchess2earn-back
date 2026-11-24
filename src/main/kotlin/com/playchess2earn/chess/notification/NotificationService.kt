@@ -584,6 +584,37 @@ class NotificationService(
         )
     }
 
+    /** A paid-puzzle payout's fair-play review was decided (EG-824). */
+    @ApplicationModuleListener
+    fun onPuzzlePayoutDecided(event: PuzzlePayoutDecidedEvent) {
+        val user = userRepository.findById(event.userId).orElse(null) ?: return
+
+        self.deliverPuzzlePayoutDecided(user, event.amount, event.credited, listOf(event.sessionId, event.credited))
+    }
+
+    /**
+     * The end of the wait the result card announced. A refusal names the
+     * amount and nothing of why: the reason is an admin's note about a person,
+     * read behind the login.
+     */
+    @Transactional
+    fun deliverPuzzlePayoutDecided(
+        user: User,
+        amount: BigDecimal,
+        credited: Boolean,
+        about: List<Any?>,
+    ) {
+        deliverInApp(
+            Notification(
+                type = if (credited) NotificationType.PUZZLE_PAYOUT_CREDITED else NotificationType.PUZZLE_PAYOUT_REFUSED,
+                toUser = user,
+                // Signed only when it arrived: a refused amount moved nowhere.
+                message = if (credited) formatSignedUsd(amount) else "$" + amount.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString(),
+            ),
+            about,
+        )
+    }
+
     /**
      * Money as the tile shows it: always signed, so the row's copy never has to
      * say which direction it went.
@@ -1582,6 +1613,14 @@ class NotificationService(
             NotificationType.DEPOSIT_CREDITED -> {
                 "Deposit credited" to "${notification.message.orEmpty()} is available to stake."
             }
+
+            NotificationType.PUZZLE_PAYOUT_CREDITED -> {
+                "Puzzle winnings credited" to "${notification.message.orEmpty()} cleared fair-play review and is on your balance."
+            }
+
+            NotificationType.PUZZLE_PAYOUT_REFUSED -> {
+                "Puzzle winnings refused" to "${notification.message.orEmpty()} was not credited after fair-play review."
+            }
         }
     }
 
@@ -1843,6 +1882,28 @@ class NotificationService(
                     title = "A game you lost was found unfair",
                     body = notification.message.orEmpty(),
                     ctaLabel = "View the game",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            NotificationType.PUZZLE_PAYOUT_CREDITED -> {
+                NotificationEmail(
+                    subject = "Your puzzle winnings are on your balance on PlayInChess",
+                    title = "Your winnings cleared review",
+                    body = "${notification.message.orEmpty()} cleared the fair-play review and is on your balance.",
+                    ctaLabel = "View balance",
+                    ctaPath = linkFor(notification),
+                )
+            }
+
+            NotificationType.PUZZLE_PAYOUT_REFUSED -> {
+                NotificationEmail(
+                    subject = "A puzzle payout was refused on PlayInChess",
+                    title = "Your winnings were not credited",
+                    body =
+                        "${notification.message.orEmpty()} was refused after the fair-play review. " +
+                            "A Tribunal case is open where you can answer it.",
+                    ctaLabel = "Open the case",
                     ctaPath = linkFor(notification),
                 )
             }

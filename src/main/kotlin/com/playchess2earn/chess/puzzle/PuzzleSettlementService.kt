@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.puzzle
 
 import com.playchess2earn.chess.money.BalanceTxType
+import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -37,6 +38,8 @@ class PuzzleSettlementService(
     private val statsService: PuzzleStatsService,
     private val properties: PuzzleProperties,
     private val fairPlayService: PuzzleFairPlayService,
+    private val reviewService: PuzzlePayoutReviewService,
+    private val moneyProperties: MoneyProperties,
 ) {
     /**
      * Settles [sessionId] if it has not been settled already. Safe to call from
@@ -116,12 +119,17 @@ class PuzzleSettlementService(
 
         val entries = players.mapNotNull { it.user.id?.let { id -> id to session.stake } }.toMap()
         val capped = payouts.map { it.copy(amount = capDaily(session, it)) }
+        val held = heldWinnings(session, capped)
 
+        // Winnings wait for the fair-play review (EG-824): a winner settles at
+        // their own stake — back on the balance now, no win row — and what
+        // they won over it is held until the review credits it. Losses and
+        // refunds move exactly as before.
         moneyService.settlePot(
             referenceType = MoneyService.REF_PUZZLE_SESSION,
             referenceId = session.id,
             entries = entries,
-            payouts = capped.associate { it.userId to it.amount },
+            payouts = capped.associate { it.userId to if (it.playerId in held) session.stake else it.amount },
             winType = BalanceTxType.PUZZLE_WIN,
             lossType = BalanceTxType.PUZZLE_LOSS,
         )
@@ -137,6 +145,7 @@ class PuzzleSettlementService(
                     place = payout.place,
                     payout = payout.amount,
                     finishedAt = player.finishedAt ?: Instant.now(),
+                    payoutStatus = if (payout.playerId in held) PuzzlePayoutStatus.UNDER_REVIEW else PuzzlePayoutStatus.NONE,
                 ),
             )
 
@@ -149,11 +158,34 @@ class PuzzleSettlementService(
 
         // Scored once the seats carry their results (EG-818): a reading over
         // the threshold is a fairplay report that holds the player's payouts.
-        val _ = fairPlayService.assess(session, playerRepository.findBySessionId(session.id))
+        val seated = playerRepository.findBySessionId(session.id)
+        val scores = fairPlayService.assess(session, seated)
+
+        seated
+            .filter { it.id in held }
+            .forEach { player -> reviewService.hold(session, player, held.getValue(player.id ?: 0), scores[player.id]) }
 
         sessionRepository.save(
             session.copy(status = PuzzleSessionStatus.SETTLED, settledAt = Instant.now()),
         )
+    }
+
+    /**
+     * The winnings each paying seat waits on review for, by player id: what
+     * the payout exceeds the stake by. Nothing is held where nothing moves —
+     * money not enforced, a free session — nor where the payout does not
+     * exceed the stake it returns.
+     */
+    private fun heldWinnings(
+        session: PuzzleSession,
+        payouts: List<PuzzlePayout>,
+    ): Map<Long, BigDecimal> {
+        if (!moneyProperties.enforce || !session.mode.isPaid) return emptyMap()
+
+        return payouts
+            .filter { it.outcome.isPaying }
+            .associate { it.playerId to it.amount.subtract(session.stake) }
+            .filterValues { it.signum() > 0 }
     }
 
     /**

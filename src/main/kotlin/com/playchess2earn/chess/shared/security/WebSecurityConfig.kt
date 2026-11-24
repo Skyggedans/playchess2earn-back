@@ -354,6 +354,17 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/account-locks/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // The paid-puzzle payout review (EG-824): approving or refusing
+                // somebody's winnings. A wildcard, closed by default like the
+                // two above, and never the Tribunal panel.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/puzzle-payouts"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/puzzle-payouts/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 // The admin page's queue of brands waiting for a person (EG-608).
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/sponsors/pending"),

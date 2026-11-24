@@ -188,4 +188,18 @@ enum class NotificationType {
      * can be read behind a login.
      */
     KYC_REJECTED,
+
+    /**
+     * Your paid-puzzle winnings cleared their fair-play review and are on the
+     * balance (EG-824) — by the automatic check, or by a person. The result
+     * card said "under fair-play review"; this is the end of that wait.
+     */
+    PUZZLE_PAYOUT_CREDITED,
+
+    /**
+     * Your paid-puzzle winnings were refused on review (EG-824): they were not
+     * credited, and a Tribunal case is open where it can be answered. The
+     * reason stays behind the login, as a KYC rejection's does.
+     */
+    PUZZLE_PAYOUT_REFUSED,
 }

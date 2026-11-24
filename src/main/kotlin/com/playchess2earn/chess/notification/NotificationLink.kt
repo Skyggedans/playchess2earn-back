@@ -95,7 +95,12 @@ fun linkFor(notification: Notification): String {
         -> target?.let { "/wallet/withdraw/$it" } ?: MY_WALLET
 
         NotificationType.DEPOSIT_CREDITED,
+        NotificationType.PUZZLE_PAYOUT_CREDITED,
         -> MY_WALLET
+
+        // The case the refusal opened is where it is answered.
+        NotificationType.PUZZLE_PAYOUT_REFUSED,
+        -> MY_TRIBUNAL
 
         // Where the limit was set is where its consequence is read, and where a
         // player who has changed their mind about a raise goes to undo it.

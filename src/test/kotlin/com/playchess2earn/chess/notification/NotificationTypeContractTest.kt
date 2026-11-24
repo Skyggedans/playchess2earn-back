@@ -67,6 +67,8 @@ class NotificationTypeContractTest {
                 "KYC_APPROVED",
                 "LOBBY_GAME_OUTBID",
                 "KYC_REJECTED",
+                "PUZZLE_PAYOUT_CREDITED",
+                "PUZZLE_PAYOUT_REFUSED",
             )
     }
 }

@@ -49,6 +49,8 @@ val NotificationType.priority: NotificationPriority
             NotificationType.GAME_STAKE_WON,
             NotificationType.GAME_STAKE_LOST,
             NotificationType.DEPOSIT_CREDITED,
+            NotificationType.PUZZLE_PAYOUT_CREDITED,
+            NotificationType.PUZZLE_PAYOUT_REFUSED,
             NotificationType.TOURNAMENT_PRIZE_WON,
             NotificationType.AUTO_WITHDRAWAL_FILED,
             NotificationType.AUTO_WITHDRAWAL_APPROVED,

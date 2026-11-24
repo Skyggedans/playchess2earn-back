@@ -2,6 +2,7 @@ package com.playchess2earn.chess.puzzle.dto
 
 import com.playchess2earn.chess.puzzle.PuzzleAttemptResult
 import com.playchess2earn.chess.puzzle.PuzzleMode
+import com.playchess2earn.chess.puzzle.PuzzlePayoutStatus
 import com.playchess2earn.chess.puzzle.PuzzlePlayerOutcome
 import com.playchess2earn.chess.puzzle.PuzzleSessionStatus
 import jakarta.validation.Valid
@@ -92,6 +93,13 @@ data class PuzzlePlayerDto(
      * Nullable so an older client, and an older server, simply have no flag.
      */
     val finished: Boolean? = null,
+    /**
+     * Where [payout]'s winnings stand in the fair-play review (EG-824): NONE
+     * for a loss, a refund or the free mode; UNDER_REVIEW until the automatic
+     * check or an admin decides; then CREDITED or REFUSED. [payout] is the
+     * whole amount the seat won, its returned stake included.
+     */
+    val payoutStatus: PuzzlePayoutStatus = PuzzlePayoutStatus.NONE,
 )
 
 /**
@@ -363,4 +371,32 @@ data class PuzzleHubDto(
      * the way a session's countdown is measured against `PuzzleSessionDto.serverNow`.
      */
     val serverNow: Long,
+)
+
+/** One paid-puzzle payout in the admin review queue (EG-824). */
+data class PuzzlePayoutReviewDto(
+    val id: Long,
+    val sessionId: String,
+    val mode: PuzzleMode?,
+    val userId: Long,
+    val nickname: String?,
+    /** The winnings held, over the stake already returned. */
+    val amount: BigDecimal,
+    val status: PuzzlePayoutStatus,
+    val riskScore: Int?,
+    val reasons: List<String>,
+    /** The admin who decided it; null for the automatic check or while waiting. */
+    val decidedBy: Long?,
+    val decidedAt: Long?,
+    val refuseReason: String?,
+    /** The Tribunal case a refusal opened. */
+    val caseId: Long?,
+    val createdAt: Long?,
+)
+
+/** An admin's refusal: the reason is kept with the decision, never published. */
+data class PuzzlePayoutRefuseDto(
+    @field:NotBlank
+    @field:Size(max = 500)
+    val reason: String,
 )

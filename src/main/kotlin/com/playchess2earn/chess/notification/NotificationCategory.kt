@@ -80,6 +80,12 @@ val NotificationType.category: NotificationCategory?
 
             NotificationType.DEPOSIT_CREDITED -> NotificationCategory.DEPOSITS_WITHDRAWALS
 
+            // Money arriving, or not arriving, after a wait the player was told
+            // about (EG-824): filed with deposits for the reason below.
+            NotificationType.PUZZLE_PAYOUT_CREDITED,
+            NotificationType.PUZZLE_PAYOUT_REFUSED,
+            -> NotificationCategory.DEPOSITS_WITHDRAWALS
+
             // Filed with deposits, not with STAKE_SETTLED, for exactly the reason
             // spelled out above: deliverInApp() skips PERSISTING the row when a
             // category's push switch is off, and STAKE_SETTLED is the per-game

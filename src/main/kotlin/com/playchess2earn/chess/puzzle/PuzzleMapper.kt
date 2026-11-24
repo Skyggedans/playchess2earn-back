@@ -101,6 +101,7 @@ class PuzzleMapper(
             rating = rating,
             title = player.user.verifiedTitle(),
             finished = player.finishedAt != null,
+            payoutStatus = player.payoutStatus,
         )
 
     fun toMoveResult(

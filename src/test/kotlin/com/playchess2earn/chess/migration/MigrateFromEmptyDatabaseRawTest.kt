@@ -118,7 +118,7 @@ class MigrateFromEmptyDatabaseRawTest {
         // a production container with `restart: always` looped on it forever.
         flyway().migrate()
 
-        assertThat(appliedVersions()).isEqualTo((1..166).map { it.toString() })
+        assertThat(appliedVersions()).isEqualTo((1..168).map { it.toString() })
     }
 
     @Test
@@ -178,7 +178,7 @@ class MigrateFromEmptyDatabaseRawTest {
 
         flyway().migrate()
 
-        assertThat(appliedVersions()).isEqualTo((1..166).map { it.toString() })
+        assertThat(appliedVersions()).isEqualTo((1..168).map { it.toString() })
         assertThat(history().map { it.second }).doesNotContain("BASELINE")
     }
 
@@ -189,7 +189,7 @@ class MigrateFromEmptyDatabaseRawTest {
         // to a production database it must never touch.
         val resolved = flyway().info().all().map { it.version.version }
 
-        assertThat(resolved).isEqualTo((1..166).map { it.toString() })
+        assertThat(resolved).isEqualTo((1..168).map { it.toString() })
     }
 
     companion object {

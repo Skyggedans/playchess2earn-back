@@ -630,3 +630,15 @@ data class KycDecidedEvent(
 data class AccountClosedEvent(
     val userId: Long,
 )
+
+/**
+ * A paid puzzle payout's fair-play review was decided (EG-824): [credited]
+ * true when the winnings reached the balance — by the automatic check or an
+ * admin — false when they were refused. [amount] is the winnings in question.
+ */
+data class PuzzlePayoutDecidedEvent(
+    val userId: Long,
+    val sessionId: String,
+    val amount: BigDecimal,
+    val credited: Boolean,
+)

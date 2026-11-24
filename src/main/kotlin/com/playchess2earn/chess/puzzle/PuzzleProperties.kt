@@ -55,6 +55,8 @@ data class PuzzleProperties(
     val import: PuzzleImportProperties = PuzzleImportProperties(),
     /** The paid-puzzle fair-play score (EG-818). */
     val fairPlay: PuzzleFairPlayProperties = PuzzleFairPlayProperties(),
+    /** The review paid winnings wait in before they are credited (EG-824). */
+    val review: PuzzleReviewProperties = PuzzleReviewProperties(),
 ) {
     fun modeOrNull(mode: PuzzleMode): PuzzleModeProperties? = modes[mode]
 
@@ -183,4 +185,20 @@ data class PuzzleFairPlayProperties(
     val driftMs: Long = 5_000,
     /** Attempts with telemetry needed before its shares are judged. */
     val minTelemetryAttempts: Int = 5,
+)
+
+/**
+ * The review paid puzzle winnings wait in (EG-824). Human review only scales
+ * with the automatic check doing most of the work: a payout below both
+ * thresholds is credited on the next tick, anything else waits for an admin.
+ */
+data class PuzzleReviewProperties(
+    /** Credited automatically only at or below this amount of winnings. */
+    val autoCreditMax: BigDecimal = BigDecimal("50"),
+    /** …and only with a fair-play reading below this. */
+    val autoCreditMaxRisk: Int = 40,
+    /** How often the automatic check runs. */
+    val autoCreditEvery: Duration = Duration.ofMinutes(1),
+    /** At most this many payouts per tick. */
+    val batch: Int = 100,
 )

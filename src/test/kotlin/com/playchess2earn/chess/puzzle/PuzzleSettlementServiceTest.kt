@@ -24,6 +24,8 @@ class PuzzleSettlementServiceTest {
             mock(PuzzleStatsService::class.java),
             properties,
             mock(PuzzleFairPlayService::class.java),
+            mock(PuzzlePayoutReviewService::class.java),
+            com.playchess2earn.chess.money.MoneyProperties(enforce = true),
         )
 
     @Test
