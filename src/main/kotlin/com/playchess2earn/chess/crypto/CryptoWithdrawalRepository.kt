@@ -232,4 +232,45 @@ interface CryptoWithdrawalRepository :
         userId: Long,
         statuses: Collection<CryptoWithdrawalStatus>,
     ): Long
+
+    /**
+     * Wallet addresses more than one account has withdrawn to or deposited
+     * from, each with the accounts, lower-cased (EG-844). A cheap sign of one
+     * person behind several accounts — for a reviewer, never a block: an
+     * exchange's hot wallet is shared by strangers.
+     */
+    @Query(nativeQuery = true, value = """
+        select addr as address, string_agg(distinct cast(user_id as text), ',') as userIds
+        from (
+            select lower(to_address) as addr, user_id from crypto_withdrawals
+            union all
+            select lower(from_address), user_id from crypto_deposits where from_address is not null
+        ) x
+        group by addr
+        having count(distinct user_id) > 1
+        order by addr
+        """)
+    fun findSharedAddresses(): List<CryptoSharedAddress>
+
+    /** How many such addresses there are, for the alert (EG-844). */
+    @Query(nativeQuery = true, value = """
+        select count(*) from (
+        select addr as address, string_agg(distinct cast(user_id as text), ',') as userIds
+        from (
+            select lower(to_address) as addr, user_id from crypto_withdrawals
+            union all
+            select lower(from_address), user_id from crypto_deposits where from_address is not null
+        ) x
+        group by addr
+        having count(distinct user_id) > 1
+        order by addr
+        ) shared
+        """)
+    fun countSharedAddresses(): Long
+}
+
+/** A wallet address and the accounts that used it, comma-separated (EG-844). */
+interface CryptoSharedAddress {
+    val address: String
+    val userIds: String
 }

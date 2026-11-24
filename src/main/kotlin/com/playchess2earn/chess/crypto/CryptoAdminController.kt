@@ -29,6 +29,13 @@ class CryptoAdminController(
         @RequestParam(required = false) status: CryptoWithdrawalStatus?,
     ): List<CryptoWithdrawalDto> = cryptoWithdrawalService.views(cryptoWithdrawalService.pending(status ?: CryptoWithdrawalStatus.REQUESTED))
 
+    /**
+     * Wallet addresses shared by more than one account, for review (EG-844):
+     * what the alert `CryptoSharedWalletAddress` points at. A flag, not a block.
+     */
+    @GetMapping("/shared-addresses")
+    fun sharedAddresses(): List<CryptoSharedAddress> = cryptoWithdrawalService.sharedAddresses()
+
     @PostMapping("/{id}/approve")
     fun approve(
         authentication: Authentication,

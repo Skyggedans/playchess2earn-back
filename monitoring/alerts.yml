@@ -150,6 +150,21 @@ groups:
 
   - name: pc2e-kyc
     rules:
+      # A wallet address more than one account withdrew to or deposited from
+      # (EG-844): a cheap sign of one person behind several accounts. Review
+      # only; an exchange's hot wallet is shared by strangers. Fires on a new
+      # one, not for as long as an old one exists.
+      - alert: CryptoSharedWalletAddress
+        expr: max(pc2e_crypto_addresses_shared) > max(pc2e_crypto_addresses_shared offset 1h)
+        labels:
+          severity: warning
+        annotations:
+          summary: "A wallet address is now used by more than one account ({{ $value }} shared in all)"
+          description: >-
+            Open GET /admin/withdrawals/shared-addresses: each address lists
+            the accounts that used it. Compare their KYC (one verified person,
+            one account) before deciding anything. Not a block by itself.
+
       # A KYC submission whose document another account was already verified
       # with (EG-844): one verified person, one account. Held as
       # DUPLICATE_SUSPECTED until a person decides; the player only sees

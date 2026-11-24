@@ -481,6 +481,10 @@ class CryptoWithdrawalService(
         return 1 + cryptoWithdrawalRepository.countQueuedAhead(queuedAt, id).toInt()
     }
 
+    /** Wallet addresses more than one account has used, for review (EG-844). */
+    @Transactional(readOnly = true)
+    fun sharedAddresses(): List<CryptoSharedAddress> = cryptoWithdrawalRepository.findSharedAddresses()
+
     fun history(user: User): List<CryptoWithdrawal> = cryptoWithdrawalRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
 
     /** The withdrawals in [status], the longest in the queue first, so the place the owner is told is the place in this list. */

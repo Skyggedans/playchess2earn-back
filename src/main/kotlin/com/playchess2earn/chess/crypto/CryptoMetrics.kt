@@ -13,6 +13,9 @@ import java.time.Duration
  * - `pc2e.crypto.sync.lag{network}` — chain head minus last processed block.
  * - `pc2e.crypto.deposits.pending` — detected/confirmed deposits not yet credited;
  *   a steady climb means the confirm → credit path is stuck.
+ * - `pc2e.crypto.addresses.shared` — wallet addresses more than one account has
+ *   withdrawn to or deposited from; the alert CryptoSharedWalletAddress reads
+ *   it (EG-844). A flag for review, never a block.
  * - `pc2e.crypto.withdrawals.processing.oldest.seconds{network}` — how long the
  *   oldest PROCESSING withdrawal has waited for its receipt; the alert
  *   CryptoWithdrawalStuck reads it (EG-514).
@@ -56,6 +59,12 @@ class CryptoMetrics(
                 .strongReference(true)
                 .register(registry)
         }
+
+        Gauge
+            .builder("pc2e.crypto.addresses.shared") { cryptoWithdrawalRepository.countSharedAddresses().toDouble() }
+            .description("Wallet addresses used by more than one account")
+            .strongReference(true)
+            .register(registry)
 
         Gauge
             .builder("pc2e.crypto.deposits.pending") {
