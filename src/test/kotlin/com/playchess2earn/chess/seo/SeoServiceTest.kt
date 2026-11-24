@@ -440,6 +440,28 @@ class SeoServiceTest {
     }
 
     @Test
+    fun `a blog post has an indexable article head of its own`() {
+        val path = "/blog/how-playinchess-was-built"
+        val head = service.renderHead(path)
+
+        assertThat(head).contains("<title>How PlayInChess was built &mdash; Blog &mdash; PlayInChess</title>")
+        assertThat(head).contains("""<link rel="canonical" href="$origin$path">""")
+        assertThat(head).contains("""<meta property="og:type" content="article">""")
+        assertThat(head).contains("\"@type\":\"Article\"")
+        assertThat(head).contains("\"datePublished\":\"2026-11-19\"")
+        assertThat(head).doesNotContain("noindex")
+        assertThat(service.renderBody(path)).contains("How PlayInChess was built")
+    }
+
+    @Test
+    fun `an unknown blog post is not indexed`() {
+        val head = service.renderHead("/blog/no-such-post")
+
+        assertThat(head).contains("Post not found")
+        assertThat(head).contains("noindex")
+    }
+
+    @Test
     fun `a game id is still resolved as a game`() {
         given(gameProvider.summaryById("g1")).willReturn(game())
 

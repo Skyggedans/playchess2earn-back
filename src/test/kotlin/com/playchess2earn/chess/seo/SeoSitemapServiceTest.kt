@@ -140,6 +140,11 @@ class SeoSitemapServiceTest {
     }
 
     @Test
+    fun `every blog post is in the static sitemap`() {
+        assertThat(service.staticSitemap()).contains("<loc>$origin/blog/how-playinchess-was-built</loc>")
+    }
+
+    @Test
     fun `the puzzle hub is not in the static sitemap`() {
         // It bounces a signed-out visitor to /signin; listing it would send a
         // crawler to a redirect.
