@@ -10,6 +10,7 @@ import com.playchess2earn.chess.shared.exception.ApiException
 import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.shared.kyc.KycProperties
 import com.playchess2earn.chess.shared.kyc.KycStandingPort
+import com.playchess2earn.chess.shared.kyc.KycStatus
 import com.playchess2earn.chess.user.User
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
@@ -31,9 +32,12 @@ import java.util.Date
  * (EG-581). The actual on-chain send and settlement happen later in
  * [CryptoWithdrawalProcessor].
  *
- * A person past the no-verification allowance may file the request to wait for
- * the identity check instead (EG-587): reserved as AWAITING_KYC, one per
- * account, and released by create's own rules once the check is approved —
+ * Nothing leaves without an approved identity check unless a deployment
+ * configures an allowance ([KycProperties.Allowance], EG-843): an account
+ * without one is refused with a 403 coded by its check's status, before a code
+ * is spent or money reserved. Requests filed under EG-587 to wait for the check
+ * (AWAITING_KYC) are no longer taken, but those already waiting are still
+ * released by create's own rules once the check is approved —
  * [releaseAwaitingKyc], run by the approval's listener and by the hold sweep.
  *
  * Stablecoins are 1:1, so the requested token [CryptoWithdrawalRequestDto.amount]
@@ -58,12 +62,8 @@ class CryptoWithdrawalService(
      * at a keyboard is allowed to branch on. It defaults to [CryptoWithdrawalOrigin.USER]
      * because the wallet controller is the only caller that can be a person.
      *
-     * With [CryptoWithdrawalRequestDto.awaitVerification], a request whose one
-     * refusal is the no-verification allowance is reserved and saved as
-     * AWAITING_KYC instead of refused (EG-587). Nothing is decided for it yet:
-     * no hold is looked at and nothing approves itself until the check has
-     * passed, and then [releaseAwaitingKyc] decides by the same [route]. One
-     * may wait per account; a second is a 409 `WITHDRAWAL_AWAITING_KYC`.
+     * Without an approved identity check every origin is refused — a standing
+     * instruction and a self-exclusion payout as much as a person (EG-843).
      */
     @Transactional
     fun create(
@@ -76,18 +76,7 @@ class CryptoWithdrawalService(
         // Disabled withdrawals are the state of the service, not of the request.
         if (!config.enabled) throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, WITHDRAWALS_DISABLED)
 
-        val refusal = refusalReason(user, dto.network, dto.amount, origin)
-
-        // The allowance is the last refusal checked, so when it is the one
-        // reported, it is the only one there is. Only a person may wait: no
-        // scheduler passes an identity check.
-        val awaitsVerification =
-            dto.awaitVerification && origin.isHuman && refusal?.code == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED
-
-        if (refusal != null && !awaitsVerification) throw refusal.toException()
-
-        // Before the code, so a second waiting request never costs one.
-        if (awaitsVerification) requireNoneAwaitingKyc(user)
+        refusalReason(user, dto.network, dto.amount, origin)?.let { throw it.toException() }
 
         // After the cheap refusals, so that being under the minimum or over a
         // limit never costs somebody their code — and only for a request a
@@ -105,7 +94,7 @@ class CryptoWithdrawalService(
 
         moneyService.reserveForWithdrawal(user, amountUsd)
 
-        val routing = if (awaitsVerification) Routing.AWAITING_KYC else route(user.id!!, amountUsd, dto.network, Date())
+        val routing = route(user.id!!, amountUsd, dto.network, Date())
 
         val filed =
             CryptoWithdrawal(
@@ -128,7 +117,7 @@ class CryptoWithdrawalService(
                 reviewStartedAt = routing.reviewStartedAt,
             )
 
-        return if (awaitsVerification) saveAwaitingKyc(filed) else cryptoWithdrawalRepository.save(filed)
+        return cryptoWithdrawalRepository.save(filed)
     }
 
     /**
@@ -182,48 +171,20 @@ class CryptoWithdrawalService(
         val approvedAt: Date? = null,
         val queuedAt: Date? = null,
         val reviewStartedAt: Date? = null,
+    )
+
+    /**
+     * Refuses [amountUsd] with the identity refusal [create] would give, and
+     * nothing else: the code endpoint asks this before it e-mails a code, and
+     * the standing instruction before it is stored (EG-843).
+     */
+    fun requireIdentityFor(
+        user: User,
+        amountUsd: BigDecimal,
+        origin: CryptoWithdrawalOrigin = CryptoWithdrawalOrigin.USER,
     ) {
-        companion object {
-            /** Waiting for the identity check: nothing decided, so nothing stamped. */
-            val AWAITING_KYC = Routing(status = CryptoWithdrawalStatus.AWAITING_KYC)
-        }
+        identityRefusal(user, amountUsd, origin)?.let { throw it.toException() }
     }
-
-    /**
-     * Refuses with the 409 `WITHDRAWAL_AWAITING_KYC` when [user] already has a
-     * request waiting for the identity check — the check [create] makes, and the
-     * one the code endpoint makes before it e-mails a code for a request that
-     * [create] would refuse (EG-593).
-     */
-    fun requireNoneAwaitingKyc(user: User) {
-        if (cryptoWithdrawalRepository.findAllByUserIdAndStatus(user.id!!, CryptoWithdrawalStatus.AWAITING_KYC).isNotEmpty()) {
-            throw alreadyAwaitingKyc()
-        }
-    }
-
-    /**
-     * Writes a request that waits for the identity check, flushed, so the
-     * partial unique index `uq_crypto_withdrawals_awaiting_kyc` answers inside
-     * this call rather than at commit. Two filed at once both read "none
-     * waiting" before either committed; the second insert waits on the first
-     * and is refused. It gets the same 409 as the check in [create], and its
-     * rollback takes its reserve with it.
-     */
-    private fun saveAwaitingKyc(row: CryptoWithdrawal): CryptoWithdrawal =
-        try {
-            cryptoWithdrawalRepository.saveAndFlush(row)
-        } catch (e: DataIntegrityViolationException) {
-            if (!e.violates(AWAITING_KYC_INDEX)) throw e
-
-            throw alreadyAwaitingKyc()
-        }
-
-    private fun alreadyAwaitingKyc() =
-        CodedApiException(
-            HttpStatus.CONFLICT,
-            ApiErrorCode.WITHDRAWAL_AWAITING_KYC,
-            "A withdrawal is already waiting for your identity check",
-        )
 
     /**
      * Releases [userId]'s request waiting for the identity check, once there
@@ -582,7 +543,7 @@ class CryptoWithdrawalService(
             rejectionCode = refusal?.code?.name,
             verified = standing.isVerified,
             verificationStatus = standing.status,
-            verificationRequired = refusal?.code == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED,
+            verificationRequired = refusal?.code in IDENTITY_CODES,
             unverifiedAllowanceUsd = allowanceRemaining?.let { kycProperties.allowance.lifetimeUsd },
             unverifiedUsedUsd = allowanceRemaining?.let { lifetimeWithdrawnUsd(user) },
             unverifiedRemainingUsd = allowanceRemaining,
@@ -608,44 +569,60 @@ class CryptoWithdrawalService(
     ): Refusal? {
         val config = cryptoProperties.withdrawal
         val minimum = minAmountUsd(config)
-        val allowanceRemaining = unverifiedRemainingUsd(user, origin)
 
         return when {
             !config.enabled -> Refusal(message = WITHDRAWALS_DISABLED)
             !cryptoProperties.network(network).enabled -> Refusal(message = "Network $network is not enabled")
             amountUsd <= BigDecimal.ZERO -> Refusal(message = "Amount must be positive")
-            amountUsd < minimum -> Refusal(message = "Minimum withdrawal is $minimum")
-            usedSince(user, windowStart).add(amountUsd) > config.dailyLimitUsd -> Refusal(message = DAILY_LIMIT_EXCEEDED)
-            allowanceRemaining != null && amountUsd > allowanceRemaining ->
-                Refusal(
-                    message =
-                        "Verify your identity to withdraw more than " +
-                            "$${kycProperties.allowance.lifetimeUsd} in total",
-                    code = ApiErrorCode.KYC_ALLOWANCE_EXCEEDED,
-                )
+            // Before the amount checks: without the identity check no amount
+            // would do, so it is the refusal worth reporting (EG-843).
+            else ->
+                identityRefusal(user, amountUsd, origin)
+                    ?: when {
+                        amountUsd < minimum -> Refusal(message = "Minimum withdrawal is $minimum")
+                        usedSince(user, windowStart).add(amountUsd) > config.dailyLimitUsd ->
+                            Refusal(message = DAILY_LIMIT_EXCEEDED)
 
-            else -> null
+                        else -> null
+                    }
         }
+    }
+
+    /**
+     * The identity refusal for [amountUsd], coded by where the account's check
+     * stands, or null when the allowance does not stop it (EG-843).
+     */
+    private fun identityRefusal(
+        user: User,
+        amountUsd: BigDecimal,
+        origin: CryptoWithdrawalOrigin,
+    ): Refusal? {
+        val allowanceRemaining = unverifiedRemainingUsd(user, origin) ?: return null
+
+        if (amountUsd <= allowanceRemaining) return null
+
+        val (code, message) =
+            when (kycStandingPort.standingFor(user.id!!).status) {
+                KycStatus.IN_REVIEW -> ApiErrorCode.KYC_IN_REVIEW to "Your ID check is in review"
+                KycStatus.REJECTED -> ApiErrorCode.KYC_REJECTED to "Your ID check was not accepted"
+                else -> ApiErrorCode.KYC_REQUIRED to "Verify your identity to withdraw"
+            }
+
+        return Refusal(message = message, code = code, status = HttpStatus.FORBIDDEN)
     }
 
     /**
      * How much more may leave without a verified identity behind it, or null
      * when the allowance does not apply to this request at all.
      *
-     * Null in three cases, and each is a decision rather than an omission:
-     * enforcement is off; the account is verified, so the cap is gone for good;
-     * or this is a self-exclusion payout. That last one is the important one —
-     * routing it through the cap would pay an unverified player $500 of their
-     * $2,000 and trap the rest, against the written promise that a break returns
-     * the money rather than holding it. The destination there is never
-     * free-form: it is an address the account has already been paid out to, so
-     * the allowance was spent proving it. Self-excluding to escape the cap costs
-     * the account its ability to play.
+     * Null in two cases, each a decision rather than an omission: enforcement
+     * is off, or the account is verified, so the cap is gone for good. A
+     * self-exclusion payout is no longer an exception (EG-843): one verified
+     * person, one account, whichever way the money leaves. Its balance waits
+     * on the account, and the check can be taken during the break.
      */
     private fun unverifiedRemainingUsd(user: User, origin: CryptoWithdrawalOrigin): BigDecimal? {
         if (!kycProperties.allowance.enforce) return null
-
-        if (origin == CryptoWithdrawalOrigin.SELF_EXCLUSION) return null
 
         if (kycStandingPort.standingFor(user.id!!).isVerified) return null
 
@@ -680,9 +657,9 @@ class CryptoWithdrawalService(
     private data class Refusal(
         val message: String,
         val code: ApiErrorCode? = null,
+        val status: HttpStatus = HttpStatus.BAD_REQUEST,
     ) {
-        fun toException(status: HttpStatus = HttpStatus.BAD_REQUEST) =
-            code?.let { CodedApiException(status, it, message) } ?: ApiException(status, message)
+        fun toException() = code?.let { CodedApiException(status, it, message) } ?: ApiException(status, message)
     }
 
     /**
@@ -744,8 +721,8 @@ class CryptoWithdrawalService(
         private const val WITHDRAWALS_DISABLED = "Withdrawals are disabled"
         private const val DAILY_LIMIT_EXCEEDED = "Daily withdrawal limit exceeded"
 
-        /** The partial unique index that lets one request per account wait for the identity check (V140). */
-        private const val AWAITING_KYC_INDEX = "uq_crypto_withdrawals_awaiting_kyc"
+        /** The refusals whose remedy is the identity check rather than a different amount (EG-843). */
+        private val IDENTITY_CODES = setOf(ApiErrorCode.KYC_REQUIRED, ApiErrorCode.KYC_IN_REVIEW, ApiErrorCode.KYC_REJECTED)
 
         /**
          * What counts against today's limit: what was filed and has not given

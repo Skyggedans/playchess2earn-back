@@ -46,18 +46,17 @@ data class KycProperties(
         /**
          * Whether the allowance refuses anything.
          *
-         * OFF, so this ships built but not blocking — the shape `money.enforce`
-         * and `reputation.gating.enforce` use, and for the same reason: a
-         * deployment that has not made the decision must not start refusing
-         * people because a default said so.
+         * ON, with a [lifetimeUsd] of zero: nothing leaves without a verified
+         * identity behind it, which is what the site tells people — "before your
+         * first withdrawal, you verify your identity once" (EG-843). A deployment
+         * that wants the old $500 allowance back sets `KYC_ALLOWANCE_LIFETIME_USD`;
+         * switching this off lifts the identity requirement entirely.
          *
-         * Turning it on walls every account that has ALREADY withdrawn more than
-         * [lifetimeUsd], including before this existed. That is the correct
-         * reading of "we require identity above $500 in total" and it is what
-         * this switch exists to let somebody decide deliberately.
+         * Read against the CURRENT standing, so an account that withdrew under an
+         * earlier allowance verifies before its next withdrawal like anybody else.
          */
-        val enforce: Boolean = false,
+        val enforce: Boolean = true,
         /** How much may leave, ever, without a verified identity behind it. */
-        val lifetimeUsd: BigDecimal = BigDecimal("500.00"),
+        val lifetimeUsd: BigDecimal = BigDecimal("0.00"),
     )
 }

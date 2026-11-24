@@ -145,10 +145,11 @@ gcp:
 
 kyc:
   allowance:
-    # OFF: built, not blocking. Turning this on walls every account that has
-    # ALREADY withdrawn more than lifetime-usd, including before this shipped.
-    enforce: ${KYC_ALLOWANCE_ENFORCE:false}
-    lifetime-usd: ${KYC_ALLOWANCE_LIFETIME_USD:500.00}
+    # ON with nothing allowed: every withdrawal needs an approved identity check
+    # first (EG-843). KYC_ALLOWANCE_LIFETIME_USD=500.00 restores the old
+    # allowance; KYC_ALLOWANCE_ENFORCE=false lifts the requirement altogether.
+    enforce: ${KYC_ALLOWANCE_ENFORCE:true}
+    lifetime-usd: ${KYC_ALLOWANCE_LIFETIME_USD:0.00}
   review-eta-hours: ${KYC_REVIEW_ETA_HOURS:2}
   document-max-bytes: ${KYC_DOCUMENT_MAX_BYTES:4194304}
   document-min-dimension: ${KYC_DOCUMENT_MIN_DIMENSION:400}

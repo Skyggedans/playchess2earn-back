@@ -257,10 +257,8 @@ class CryptoWalletController(
      * function the form draws itself from — and it is a courtesy, not the gate:
      * the gate is still `create`.
      *
-     * With `awaitVerification`, a request whose one refusal is the
-     * no-verification allowance gets its code too: `create` files it to wait
-     * for the identity check, and asks for the code as for any other (EG-587).
-     * One already waiting gets `create`'s 409 instead, before a code is sent.
+     * Without an approved identity check the answer is `create`'s own 403,
+     * coded by the check's status, before any code is sent (EG-843).
      *
      * 404 while the confirmation is switched off: nothing would check the code,
      * and the client reads a 404 as "this server has no code step" (EG-593).
@@ -286,15 +284,12 @@ class CryptoWalletController(
             throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, quote.rejectionReason ?: "Withdrawals are disabled")
         }
 
-        // The allowance is the last refusal the quote checks, so when it is
-        // the one reported it is the only one there is.
-        val isDeferred = dto.awaitVerification && quote.rejectionCode == ApiErrorCode.KYC_ALLOWANCE_EXCEEDED.name
+        // Coded and 403, as `create` gives it: the remedy is a different screen.
+        cryptoWithdrawalService.requireIdentityFor(user, dto.amount)
 
-        if (!quote.valid && !isDeferred) {
+        if (!quote.valid) {
             throw ApiException(HttpStatus.BAD_REQUEST, quote.rejectionReason ?: "That withdrawal cannot go through")
         }
-
-        if (isDeferred) cryptoWithdrawalService.requireNoneAwaitingKyc(user)
 
         return cryptoWithdrawalConfirmationService.issue(user, dto)
     }

@@ -110,7 +110,7 @@ class CryptoWithdrawalServiceTest {
         // The port answers non-null by contract; a mock that returns null is
         // describing a state the real adapter cannot produce. Here rather than
         // in the builders, because there are two of them.
-        given(kycStandingPort.standingFor(anyLong())).willReturn(KycStanding(KycStatus.NOT_STARTED))
+        given(kycStandingPort.standingFor(anyLong())).willReturn(KycStanding(KycStatus.APPROVED))
         given(cryptoWithdrawalRepository.sumAmountUsd(anyLong(), nn(any()))).willReturn(BigDecimal.ZERO)
         given(cryptoWithdrawalRepository.sumAmountUsdSince(anyLong(), nn(any()), nn(any(Date::class.java))))
             .willReturn(BigDecimal.ZERO)

@@ -89,6 +89,10 @@ class CryptoAutoWithdrawalService(
                     throw ApiException(HttpStatus.BAD_REQUEST, "Network $network is not enabled")
                 }
 
+                // No scheduler passes an identity check, so an instruction that
+                // could only ever be refused is not taken (EG-843).
+                cryptoWithdrawalService.requireIdentityFor(user, normalized, CryptoWithdrawalOrigin.AUTO_INSTRUCTION)
+
                 val destination = CryptoPayoutAddress(network, token, toAddress)
 
                 if (destination !in payoutAddresses(user)) {

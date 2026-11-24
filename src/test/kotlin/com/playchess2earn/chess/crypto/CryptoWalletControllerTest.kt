@@ -165,6 +165,8 @@ class CryptoWalletControllerTest {
 
         given(userService.getAuthenticatedUser(nn(any(Authentication::class.java)))).willReturn(user)
         given(repository.sumAmountUsdSince(anyLong(), nn(any()), nn(since.capture()))).willReturn(BigDecimal.ZERO)
+        // Read now that the identity allowance is on by default (EG-843).
+        given(repository.sumAmountUsd(anyLong(), nn(any()))).willReturn(BigDecimal.ZERO)
 
         val controller =
             CryptoWalletController(

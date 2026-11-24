@@ -32,14 +32,6 @@ data class CryptoWithdrawalRequestDto(
      * `crypto.withdrawal.confirmation.enabled`'s decision, not Jackson's.
      */
     val confirmationCode: String? = null,
-    /**
-     * File it to wait for the identity check rather than be refused for the
-     * lack of one (EG-587). Honoured only when the one thing in the way is the
-     * no-verification allowance: the request is then reserved as AWAITING_KYC
-     * and goes out by itself once the check is approved. Any other refusal
-     * stands, flag or no flag.
-     */
-    val awaitVerification: Boolean = false,
 )
 
 data class CryptoWithdrawalRejectDto(

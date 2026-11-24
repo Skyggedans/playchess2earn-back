@@ -133,13 +133,20 @@ enum class ApiErrorCode {
     WITHDRAWAL_CODE_THROTTLED,
 
     /**
-     * More has been withdrawn without a verified identity than is allowed.
+     * A withdrawal needs an approved identity check and this account has never
+     * sent one for review (none at all, or one still being drafted).
      *
-     * The one refusal whose remedy is a different screen rather than a different
-     * number, which is why it carries a code at all: the client turns its
-     * button into "verify your identity" on THIS, never on the message.
+     * Carried on a 403 with [KYC_IN_REVIEW] and [KYC_REJECTED], one per status,
+     * because each is a different screen: the client turns its withdrawal form
+     * into "verify your identity" on THIS, never on the message (EG-843).
      */
-    KYC_ALLOWANCE_EXCEEDED,
+    KYC_REQUIRED,
+
+    /** A withdrawal needs an approved identity check, and this account's is being reviewed. */
+    KYC_IN_REVIEW,
+
+    /** A withdrawal needs an approved identity check, and this account's was not accepted. */
+    KYC_REJECTED,
 
     /**
      * The owner asked to call a withdrawal back once it was too late: approved,
@@ -149,16 +156,6 @@ enum class ApiErrorCode {
      * show where it got to, rather than offering the cancel again.
      */
     WITHDRAWAL_NOT_CANCELLABLE,
-
-    /**
-     * A withdrawal of this account is already waiting for its identity check,
-     * and one is all that may wait: the money of a second would be reserved
-     * behind the same check.
-     *
-     * Carried on a 409. The client branches on THIS to open the waiting request
-     * rather than file another.
-     */
-    WITHDRAWAL_AWAITING_KYC,
 
     /**
      * The whole platform is down for scheduled work.

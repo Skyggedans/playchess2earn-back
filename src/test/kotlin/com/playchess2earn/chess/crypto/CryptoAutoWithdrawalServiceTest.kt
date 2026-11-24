@@ -233,7 +233,7 @@ class CryptoAutoWithdrawalServiceTest {
         // No scheduler passes an identity check, so an instruction that could
         // only ever be refused is not taken in the first place (EG-843).
         whitelist("0xa")
-        given(withdrawalService.requireIdentityFor(user, BigDecimal("50.00")))
+        given(withdrawalService.requireIdentityFor(user, BigDecimal("50.00"), CryptoWithdrawalOrigin.AUTO_INSTRUCTION))
             .willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.KYC_REQUIRED, "Verify your identity to withdraw"))
 
         assertThatThrownBy { save() }
@@ -246,7 +246,7 @@ class CryptoAutoWithdrawalServiceTest {
 
     @Test
     fun `turning an instruction off needs no identity`() {
-        given(withdrawalService.requireIdentityFor(nn(any()), nn(any())))
+        given(withdrawalService.requireIdentityFor(nn(any()), nn(any()), nn(any())))
             .willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.KYC_REQUIRED, "Verify your identity to withdraw"))
         given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
             .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }

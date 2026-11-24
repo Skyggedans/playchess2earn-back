@@ -63,7 +63,7 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
             moneyService(),
             payoutHoldPort,
             AutoWithdrawalPauseService(autoWithdrawals, mock(ApplicationEventPublisher::class.java)),
-            notStarted(),
+            verified(),
             KycProperties(),
             mock(CryptoWithdrawalConfirmationService::class.java),
         )
@@ -159,9 +159,11 @@ class CryptoAutoWithdrawalReserveIntegrationTest : PostgresRepositoryTest() {
     }
 
     /** A port that answers, as the real adapter does — never null. */
-    private fun notStarted(): KycStandingPort =
+    private fun verified(): KycStandingPort =
         object : KycStandingPort {
-            override fun standingFor(userId: Long) = KycStanding(KycStatus.NOT_STARTED)
+            // Verified: what is under test is the reserve, not the identity
+            // check every withdrawal now needs (EG-843).
+            override fun standingFor(userId: Long) = KycStanding(KycStatus.APPROVED)
         }
 
 }
