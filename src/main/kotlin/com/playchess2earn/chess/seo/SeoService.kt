@@ -570,9 +570,15 @@ class SeoService(
             """"url":${jsonString(url)}$image}}"""
     }
 
+    /**
+     * `sameAs` is what ties the site to its social profiles in a knowledge
+     * panel: the same channels the front's footers link (`social_links.dart`).
+     */
     private fun homeJsonLd(): String =
         """[{"@context":"https://schema.org","@type":"Organization","name":"$SITE_NAME",""" +
-            """"url":${jsonString("$origin/")},"logo":${jsonString("$origin/icons/Icon-512.png")}},""" +
+            """"url":${jsonString("$origin/")},"logo":${jsonString("$origin/icons/Icon-512.png")},""" +
+            """"email":${jsonString(SUPPORT_EMAIL)},""" +
+            """"sameAs":[${SOCIAL_PROFILES.joinToString(",") { jsonString(it) }}]},""" +
             """{"@context":"https://schema.org","@type":"WebSite","name":"$SITE_NAME",""" +
             """"url":${jsonString("$origin/")}}]"""
 
@@ -687,6 +693,15 @@ class SeoService(
 
     private companion object {
         const val SITE_NAME = "PlayInChess"
+
+        const val SUPPORT_EMAIL = "info@playinchess.com"
+
+        val SOCIAL_PROFILES =
+            listOf(
+                "https://www.facebook.com/playinchess",
+                "https://x.com/playinchess_com",
+                "https://www.linkedin.com/company/playinchess/",
+            )
 
         const val SR_ONLY =
             "position:absolute;width:1px;height:1px;overflow:hidden;" +
