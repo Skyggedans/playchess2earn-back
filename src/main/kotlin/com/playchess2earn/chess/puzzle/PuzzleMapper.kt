@@ -36,11 +36,13 @@ class PuzzleMapper(
     ): PuzzleServeDto {
         val puzzle = attempt.puzzle
         val isPending = attempt.result == PuzzleAttemptResult.PENDING
+        // The disguised position (EG-817): the bank's FEN never reaches a paid solver.
+        val fen = attempt.servedFen
 
         return PuzzleServeDto(
             ordinal = attempt.ordinal,
-            fen = puzzle.fen,
-            sideToMove = sideToMove(puzzle.fen),
+            fen = fen,
+            sideToMove = sideToMove(fen),
             rating = puzzle.rating,
             moveCount = puzzle.solverMoveCount,
             ply = attempt.ply,

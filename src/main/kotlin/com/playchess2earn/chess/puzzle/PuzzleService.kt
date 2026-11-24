@@ -55,6 +55,7 @@ class PuzzleService(
     private val mapper: PuzzleMapper,
     private val properties: PuzzleProperties,
     private val moneyProperties: MoneyProperties,
+    private val transformPicker: PuzzleTransformPicker,
 ) {
     /**
      * Opens today's free puzzle. Unstaked, one puzzle, no clock — the warm-up
@@ -76,7 +77,7 @@ class PuzzleService(
 
         val player = playerRepository.save(PuzzleSessionPlayer(session = session, user = user))
         val attempt =
-            serveNext(player, userId, ordinal = 0)
+            serveNext(session, player, userId, ordinal = 0)
                 ?: throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "No puzzles available")
 
         statsService.markFreeTaken(user)
@@ -140,7 +141,7 @@ class PuzzleService(
         moneyService.reserve(user, MoneyService.REF_PUZZLE_SESSION, session.id, dto.stake)
 
         val player = playerRepository.save(PuzzleSessionPlayer(session = session, user = user))
-        val attempt = serveNext(player, userId, ordinal = 0)
+        val attempt = serveNext(session, player, userId, ordinal = 0)
 
         if (attempt == null) {
             // Nothing to play means nothing to charge for; the caller only sees the 503.
@@ -322,6 +323,9 @@ class PuzzleService(
                     user = player.user,
                     ordinal = 0,
                     servedAt = startsAt,
+                    // Each seat gets its own frame: the same problem, so the
+                    // duel stays fair, under a FEN nobody can look up.
+                    transform = transformPicker.pick(session.mode, puzzle.fen),
                 ),
             )
 
@@ -564,8 +568,9 @@ class PuzzleService(
 
         logClockDrift(attempt, dto, now)
 
-        val puzzle = attempt.puzzle
-        val verdict = validator.validate(puzzle.fen, puzzle.solution, attempt.ply, dto.uci)
+        // In the attempt's own frame (EG-817): the client was served the
+        // disguised position, so the line it is checked against is disguised too.
+        val verdict = validator.validate(attempt.servedFen, attempt.servedSolution, attempt.ply, dto.uci)
 
         return when (verdict) {
             is PuzzleMoveVerdict.Wrong -> onWrongMove(session, player, user, attempt, now)
@@ -614,7 +619,7 @@ class PuzzleService(
         }
 
         return PuzzleHintResultDto(
-            fromSquare = validator.hintSquare(attempt.puzzle.solution, attempt.ply),
+            fromSquare = validator.hintSquare(attempt.servedSolution, attempt.ply),
             pointsFactorBps = properties.hintPointsFactor,
         )
     }
@@ -810,7 +815,7 @@ class PuzzleService(
             )
         }
 
-        val next = serveNext(player, userId, ordinal = attempt.ordinal + 1)
+        val next = serveNext(session, player, userId, ordinal = attempt.ordinal + 1)
 
         return mapper.toMoveResult(
             isCorrect = isCorrect,
@@ -858,13 +863,14 @@ class PuzzleService(
 
     /** Draws and records the next puzzle, or null when the bank is exhausted. */
     private fun serveNext(
+        session: PuzzleSession,
         player: PuzzleSessionPlayer,
         userId: Long,
         ordinal: Int,
     ): PuzzleAttempt? {
         val rating = ratingService.ratingOf(userId)
         val puzzle =
-            sharedPuzzleAt(player.session, ordinal)
+            sharedPuzzleAt(session, ordinal)
                 ?: selector.pick(userId, rating, count = 1).firstOrNull()
                 ?: return null
         val servedAt = Instant.now()
@@ -877,6 +883,7 @@ class PuzzleService(
                     user = player.user,
                     ordinal = ordinal,
                     servedAt = servedAt,
+                    transform = transformPicker.pick(session.mode, puzzle.fen),
                 ),
             )
 

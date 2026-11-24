@@ -56,7 +56,7 @@ class PuzzleMapperTest {
 
     @Test
     fun `a disguised attempt is served in its own frame, side to move included`() {
-        val user = com.playchess2earn.chess.user.User(id = 1L, email = "a@b.c", nickname = "p1")
+        val user = com.playchess2earn.chess.user.User(id = 1L, email = "a@b.c", nickname = "p1", roles = emptyList())
         val session = PuzzleSession(id = "s1", mode = PuzzleMode.RUSH, status = PuzzleSessionStatus.RUNNING)
         val puzzle =
             Puzzle(

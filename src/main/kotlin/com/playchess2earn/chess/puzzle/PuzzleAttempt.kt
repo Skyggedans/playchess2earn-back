@@ -73,6 +73,13 @@ class PuzzleAttempt(
     val settledAt: Instant? = null,
     @Column(name = "elapsed_ms")
     val elapsedMs: Long? = null,
+    /**
+     * The frame this attempt was served in (EG-817). Fixed at serve time: the
+     * validator, the hint and the reply all answer in it for the attempt's life.
+     */
+    @Column(nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    val transform: PuzzleTransform = PuzzleTransform.IDENTITY,
 ) : AbstractEntity() {
     /** Whether the solve was clean — no wrong move and no hint. */
     val isClean: Boolean
@@ -87,6 +94,7 @@ fun PuzzleAttempt.copy(
     points: Int = this.points,
     settledAt: Instant? = this.settledAt,
     elapsedMs: Long? = this.elapsedMs,
+    transform: PuzzleTransform = this.transform,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): PuzzleAttempt =
@@ -104,6 +112,7 @@ fun PuzzleAttempt.copy(
         servedAt = this.servedAt,
         settledAt = settledAt,
         elapsedMs = elapsedMs,
+        transform = transform,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt
