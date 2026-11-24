@@ -168,6 +168,29 @@ class WebSecurityConfigTest {
         }
     }
 
+    /**
+     * The paid-puzzle payout review queue (EG-824): an admin approves or
+     * refuses winnings, never a player and never the Tribunal panel.
+     */
+    @ParameterizedTest(name = "{0} may review puzzle payouts: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin reviews puzzle payouts`(
+        role: String,
+        open: Boolean,
+    ) {
+        assertThat(statusAs("/admin/puzzle-payouts", "USER", role)).isEqualTo(if (open) 404 else 403)
+
+        listOf("/admin/puzzle-payouts/4/approve", "/admin/puzzle-payouts/4/refuse").forEach { path ->
+            val status =
+                mvc
+                    .perform(request(HttpMethod.POST, path).signedInAs("USER", role))
+                    .andReturn()
+                    .response.status
+
+            assertThat(status).`as`(path).isEqualTo(if (open) 404 else 403)
+        }
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =

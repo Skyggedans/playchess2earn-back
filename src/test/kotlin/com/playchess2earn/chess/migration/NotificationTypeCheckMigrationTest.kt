@@ -102,6 +102,16 @@ class NotificationTypeCheckMigrationTest {
     }
 
     @Test
+    fun `the two puzzle payout decisions are the ones V168 is for`() {
+        migrate()
+
+        listOf(
+            NotificationType.PUZZLE_PAYOUT_CREDITED,
+            NotificationType.PUZZLE_PAYOUT_REFUSED,
+        ).forEach { assertThat(insert(it.name).isSuccess).`as`("%s", it).isTrue() }
+    }
+
+    @Test
     fun `the outbid notice is the one V144 is for`() {
         migrate()
 
@@ -184,7 +194,7 @@ class NotificationTypeCheckMigrationTest {
 
     companion object {
         /** The newest migration that recreates `notifications_type_check`. */
-        private const val LATEST_WIDENING = "V144__notifications_type_outbid.sql"
+        private const val LATEST_WIDENING = "V168__notifications_type_check_puzzle_payout.sql"
 
         private val postgres =
             PostgreSQLContainer("postgres:18-alpine")

@@ -83,4 +83,27 @@ class PuzzleMapperTest {
         assertThat(dto.fen).isEqualTo("r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1")
         assertThat(dto.sideToMove).isEqualTo("black")
     }
+
+    @Test
+    fun `a seat whose winnings are under review says so beside the amount`() {
+        val viewer = com.playchess2earn.chess.user.User(id = 1L, email = "a@b.c", nickname = "p1", roles = emptyList())
+        val session = PuzzleSession(id = "s1", mode = PuzzleMode.DUEL, status = PuzzleSessionStatus.SETTLED)
+        val seat =
+            PuzzleSessionPlayer(
+                session = session,
+                user = viewer,
+                outcome = PuzzlePlayerOutcome.WON,
+                payout = java.math.BigDecimal("18.00"),
+                payoutStatus = PuzzlePayoutStatus.UNDER_REVIEW,
+            )
+
+        val dto = mapper.toSessionDto(session, listOf(seat), viewer, current = null).players.single()
+
+        assertThat(dto.payoutStatus).isEqualTo(PuzzlePayoutStatus.UNDER_REVIEW)
+        assertThat(dto.payout).isEqualByComparingTo("18.00")
+
+        val json = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(dto)
+
+        assertThat(json).contains("\"payoutStatus\":\"UNDER_REVIEW\"")
+    }
 }
