@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.fairplay.FairPlayConsentService
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.puzzle.dto.PuzzleHintResultDto
@@ -56,6 +57,7 @@ class PuzzleService(
     private val properties: PuzzleProperties,
     private val moneyProperties: MoneyProperties,
     private val transformPicker: PuzzleTransformPicker,
+    private val consentService: FairPlayConsentService,
 ) {
     /**
      * Opens today's free puzzle. Unstaked, one puzzle, no clock — the warm-up
@@ -101,6 +103,7 @@ class PuzzleService(
         val userId = requireUserId(user)
         val terms = requirePlayableMode(dto.mode)
 
+        requireFairPlayConsent(dto.mode, userId)
         requireStake(terms, dto.stake)
         requireUnlocked(user)
         responsibleGuard.requireStakeAllowed(user.id, dto.stake)
@@ -1029,6 +1032,20 @@ class PuzzleService(
         }
 
         return terms
+    }
+
+    /**
+     * Paid modes open only behind the current proctoring consent (EG-825),
+     * refused before anything is reserved or queued. The free daily puzzle
+     * never asks: consent gates paid play, not the platform.
+     */
+    private fun requireFairPlayConsent(
+        mode: PuzzleMode,
+        userId: Long,
+    ) {
+        if (mode.isPaid && !consentService.hasProctoringConsent(userId)) {
+            throw ApiException(HttpStatus.FORBIDDEN, "Fair-play consent required")
+        }
     }
 
     /** Only the published stakes are accepted — never an amount the client picked. */

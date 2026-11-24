@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.fairplay.dto
 
+import com.playchess2earn.chess.fairplay.FairPlayConsentScope
 import com.playchess2earn.chess.game.GameSide
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
+import jakarta.validation.constraints.Min
 import java.math.BigDecimal
 
 /**
@@ -90,4 +92,28 @@ data class FairPlayPlyDto(
     val matched: Boolean?,
     val cpLoss: Int?,
     val usable: Boolean?,
+)
+
+/**
+ * A player's fair-play consent as the client reads it (EG-825). A scope is
+ * null when it was never granted, has been revoked, or was granted for an
+ * older version than [currentVersion].
+ */
+data class FairPlayConsentDto(
+    val currentVersion: Int,
+    val proctoring: FairPlayConsentGrantDto?,
+    val arena: FairPlayConsentGrantDto?,
+)
+
+data class FairPlayConsentGrantDto(
+    val version: Int,
+    /** Epoch milliseconds. */
+    val grantedAt: Long,
+)
+
+/** A grant: the scope, and the version of the text the player read. */
+data class FairPlayConsentRequestDto(
+    val scope: FairPlayConsentScope,
+    @field:Min(1)
+    val version: Int,
 )

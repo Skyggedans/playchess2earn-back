@@ -47,6 +47,19 @@ data class FairPlayProperties(
     val context: ContextProperties = ContextProperties(),
     val fusion: FusionProperties = FusionProperties(),
     val autodetect: AutoDetectProperties = AutoDetectProperties(),
+    /** Fair-play consent (EG-825). */
+    val consent: FairPlayConsentProperties = FairPlayConsentProperties(),
+)
+
+/**
+ * The consent version in force (EG-825). Version 1 covers what is live today:
+ * move telemetry, statistical analysis of paid play and payouts after a
+ * fair-play review — not a camera. Bump it when the system starts collecting
+ * something a player has not agreed to; every older grant then reads as none,
+ * and paid modes close until the player accepts the new text.
+ */
+data class FairPlayConsentProperties(
+    val currentVersion: Int = 1,
 )
 
 /**

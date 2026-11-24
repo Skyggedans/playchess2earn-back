@@ -858,6 +858,12 @@ fairplay:
   sweep-rate: ${FAIRPLAY_SWEEP_RATE:PT30M}
   sweep-batch: ${FAIRPLAY_SWEEP_BATCH:50}
   sweep-window: ${FAIRPLAY_SWEEP_WINDOW:P30D}
+  # The fair-play consent text in force (EG-825). 1 covers what is live: move
+  # telemetry, statistical analysis and payouts after review — no camera. A
+  # bump makes every older grant read as none and closes paid modes until the
+  # player accepts the new text, so it ships with the copy, never on its own.
+  consent:
+    current-version: 1
 
 # Claude writes the post-game recap and answers the coach (EG-794). Off, or on
 # with no key, the recap reads FAILED and the coach answers 503.
