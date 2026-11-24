@@ -63,7 +63,8 @@ class EarningsQueryServiceTest {
     }
 
     @Test
-    fun `it counts the six ways a player is actually paid`() {
+    fun `it counts the seven ways a player is actually paid`() {
+        // A promotion bonus counts once it converts (EG-815), never while held.
         assertThat(countedTypes()).containsExactlyInAnyOrder(
             BalanceTxType.GAME_WIN,
             BalanceTxType.PUZZLE_WIN,
@@ -71,6 +72,7 @@ class EarningsQueryServiceTest {
             BalanceTxType.REFERRAL_BONUS,
             BalanceTxType.MISSION_REWARD,
             BalanceTxType.FAIRPLAY_REFUND,
+            BalanceTxType.PROMO_BONUS,
         )
     }
 

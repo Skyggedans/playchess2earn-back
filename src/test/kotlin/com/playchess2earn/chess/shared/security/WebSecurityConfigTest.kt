@@ -137,6 +137,37 @@ class WebSecurityConfigTest {
         assertThat(statusAs("/admin/tribunal/appeals/2/attachments", "USER", role)).isEqualTo(if (open) 404 else 403)
     }
 
+    /**
+     * The promotions engine's admin side (EG-815): a player publishing a
+     * campaign, or editing its odds, would be paying themselves.
+     */
+    @ParameterizedTest(name = "{0} may run promotions: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin creates, edits, publishes, closes and reads the stats of a promotion`(
+        role: String,
+        open: Boolean,
+    ) {
+        val expected = if (open) 404 else 403
+
+        listOf(
+            HttpMethod.GET to "/admin/promotions",
+            HttpMethod.POST to "/admin/promotions",
+            HttpMethod.GET to "/admin/promotions/3",
+            HttpMethod.PUT to "/admin/promotions/3",
+            HttpMethod.POST to "/admin/promotions/3/activate",
+            HttpMethod.POST to "/admin/promotions/3/close",
+            HttpMethod.GET to "/admin/promotions/3/stats",
+        ).forEach { (method, path) ->
+            val status =
+                mvc
+                    .perform(request(method, path).signedInAs("USER", role))
+                    .andReturn()
+                    .response.status
+
+            assertThat(status).`as`("%s %s", method, path).isEqualTo(expected)
+        }
+    }
+
     companion object {
         @JvmStatic
         fun pendingQueueCallers(): List<Arguments> =
@@ -167,6 +198,10 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/sponsors/beacon"),
                 Arguments.of("GET", "/game/g1/recording/token"),
                 Arguments.of("GET", "/game/g1/narrative"),
+                // The live promotions and a campaign's page, with its odds and
+                // winners, are what a guest reads before signing up (EG-815).
+                Arguments.of("GET", "/promotions"),
+                Arguments.of("GET", "/promotions/3"),
             )
 
         /**
@@ -212,6 +247,15 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/analysis/credits/purchase"),
                 Arguments.of("GET", "/game/g1/analysis/unlock"),
                 Arguments.of("POST", "/game/g1/analysis/unlock"),
+                // A player's own progress, and the draw itself (EG-815): the
+                // open campaign page must not have opened these. The bonus
+                // balance is the player's own money.
+                Arguments.of("GET", "/promotions/3/progress"),
+                Arguments.of("POST", "/promotions/3/attempts"),
+                Arguments.of("GET", "/promotions/3/attempts/8"),
+                Arguments.of("POST", "/promotions/3/attempts/8/steps"),
+                Arguments.of("POST", "/promotions"),
+                Arguments.of("GET", "/bonuses"),
             )
     }
 }

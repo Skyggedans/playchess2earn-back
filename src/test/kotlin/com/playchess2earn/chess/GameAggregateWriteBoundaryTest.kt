@@ -10,6 +10,8 @@ import com.playchess2earn.chess.game.GameService
 import com.playchess2earn.chess.game.RoundAnnulmentService
 import com.playchess2earn.chess.livekit.RecordingService
 import com.playchess2earn.chess.lobby.LobbyRowLockImpl
+import com.playchess2earn.chess.money.BonusGrantRowLockImpl
+import com.playchess2earn.chess.promotion.PromotionRowLockImpl
 import com.playchess2earn.chess.sponsor.SponsorMissionRowLockImpl
 import com.playchess2earn.chess.sponsor.SponsorRowLockImpl
 import com.playchess2earn.chess.tournament.TournamentRowLockImpl
@@ -88,8 +90,9 @@ class GameAggregateWriteBoundaryTest {
         // GameService's nested and synthetic classes (Companion, the outcome data
         // classes, inlined lambdas) are part of it and stay allowed. So are the
         // lobby's, the tribunal case's, the brand's, the mission's, the
-        // withdrawal's and the tournament's row locks and the users row
-        // re-read, which only read through it — see the next seven tests.
+        // withdrawal's, the tournament's, the promotion's and the bonus
+        // grant's row locks and the users row re-read, which only read
+        // through it — see the tests below.
         noClasses()
             .that()
             .haveNameNotMatching(Pattern.quote(GameService::class.java.name) + "(\\$.*)?")
@@ -107,6 +110,10 @@ class GameAggregateWriteBoundaryTest {
             .doNotHaveFullyQualifiedName(CryptoWithdrawalRowLockImpl::class.java.name)
             .and()
             .doNotHaveFullyQualifiedName(TournamentRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(PromotionRowLockImpl::class.java.name)
+            .and()
+            .doNotHaveFullyQualifiedName(BonusGrantRowLockImpl::class.java.name)
             .should()
             .dependOnClassesThat()
             .haveFullyQualifiedName(EntityManager::class.java.name)
@@ -264,6 +271,46 @@ class GameAggregateWriteBoundaryTest {
         val calls =
             production
                 .get(CryptoWithdrawalRowLockImpl::class.java)
+                .methodCallsFromSelf
+                .filter { it.targetOwner.name == EntityManager::class.java.name }
+                .map { it.name }
+
+        assertThat(calls).contains("lock", "refresh")
+    }
+
+    /**
+     * The promotions engine's three locks (EG-815): a campaign before a cash
+     * prize is issued against its budget, a participant before a pawn is
+     * spent, an attempt before it moves. It may find, lock and refresh.
+     */
+    @Test
+    fun `the promotion row locks only find, lock and refresh`() {
+        assertOnlyFindsLocksAndRefreshes(PromotionRowLockImpl::class.java)
+    }
+
+    /** A bonus grant before a stake is counted against it (EG-815). */
+    @Test
+    fun `the bonus grant's row lock only finds, locks and refreshes`() {
+        assertOnlyFindsLocksAndRefreshes(BonusGrantRowLockImpl::class.java)
+    }
+
+    private fun assertOnlyFindsLocksAndRefreshes(type: Class<*>) {
+        val reads = setOf("find", "lock", "refresh")
+
+        classes()
+            .that()
+            .haveFullyQualifiedName(type.name)
+            .should()
+            .onlyCallMethodsThat(
+                DescribedPredicate.describe<JavaMethod>("are not EntityManager's, or are one of $reads") {
+                    it.owner.name != EntityManager::class.java.name || it.name in reads
+                },
+            ).check(production)
+
+        // Not vacuous: the class is in the import and takes the lock it exists for.
+        val calls =
+            production
+                .get(type)
                 .methodCallsFromSelf
                 .filter { it.targetOwner.name == EntityManager::class.java.name }
                 .map { it.name }
