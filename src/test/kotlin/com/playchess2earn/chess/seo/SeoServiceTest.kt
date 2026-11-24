@@ -235,6 +235,20 @@ class SeoServiceTest {
     }
 
     @Test
+    fun `home organization names our social profiles and support email`() {
+        val head = service.renderHead("/")
+
+        // What ties the site to its profiles in a knowledge panel: the same
+        // three channels the footers link (front EG-829).
+        assertThat(head).contains(
+            "\"sameAs\":[\"https://www.facebook.com/playinchess\"," +
+                "\"https://x.com/playinchess_com\"," +
+                "\"https://www.linkedin.com/company/playinchess/\"]",
+        )
+        assertThat(head).contains("\"email\":\"info@playinchess.com\"")
+    }
+
+    @Test
     fun `players head is indexable`() {
         val head = service.renderHead("/players")
 
