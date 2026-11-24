@@ -249,6 +249,16 @@ class SeoServiceTest {
     }
 
     @Test
+    fun `every head names our X account as the card's site`() {
+        // How X attributes a shared link's card to @playinchess_com.
+        listOf("/", "/watch", "/terms").forEach { path ->
+            assertThat(service.renderHead(path))
+                .describedAs(path)
+                .contains("""<meta name="twitter:site" content="@playinchess_com">""")
+        }
+    }
+
+    @Test
     fun `players head is indexable`() {
         val head = service.renderHead("/players")
 
