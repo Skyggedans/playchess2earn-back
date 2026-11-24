@@ -2,6 +2,14 @@ package com.playchess2earn.chess.promotion
 
 import com.playchess2earn.chess.MutableClock
 import com.playchess2earn.chess.PostgresRepositoryTest
+import com.playchess2earn.chess.analysis.AnalysisCreditAccountRepository
+import com.playchess2earn.chess.analysis.AnalysisCreditEntryKind
+import com.playchess2earn.chess.analysis.AnalysisCreditEntryRepository
+import com.playchess2earn.chess.analysis.AnalysisCreditProperties
+import com.playchess2earn.chess.analysis.AnalysisCreditService
+import com.playchess2earn.chess.analysis.AnalysisUnlockRepository
+import com.playchess2earn.chess.analysis.AnthropicProperties
+import com.playchess2earn.chess.analysis.GameAnalysisRepository
 import com.playchess2earn.chess.collusion.CollusionFinding
 import com.playchess2earn.chess.collusion.CollusionFindingType
 import com.playchess2earn.chess.collusion.CollusionPeerRepository
@@ -11,6 +19,7 @@ import com.playchess2earn.chess.money.BalanceTxType
 import com.playchess2earn.chess.money.BonusGrantRepository
 import com.playchess2earn.chess.money.BonusGrantStatus
 import com.playchess2earn.chess.money.BonusService
+import com.playchess2earn.chess.game.GameRepository
 import com.playchess2earn.chess.money.BonusWagerRepository
 import com.playchess2earn.chess.money.MoneyProperties
 import com.playchess2earn.chess.money.MoneyService
@@ -25,7 +34,6 @@ import com.playchess2earn.chess.shared.geo.CountryResolver
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import com.playchess2earn.chess.shared.geo.GeoPolicy
 import com.playchess2earn.chess.shared.geo.GeoProperties
-import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.responsible.ResponsibleBreakKind
 import com.playchess2earn.chess.shared.responsible.ResponsibleBreakSnapshot
 import com.playchess2earn.chess.shared.responsible.ResponsibleDepositHeadroom
@@ -43,6 +51,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.mockito.Mockito.mock
 import org.springframework.http.HttpStatus
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.web.context.request.RequestContextHolder
@@ -83,6 +92,12 @@ class PromotionServiceTest : PostgresRepositoryTest() {
     @Autowired private lateinit var users: UserRepository
 
     @Autowired private lateinit var entityManager: EntityManager
+
+    @Autowired private lateinit var creditAccounts: AnalysisCreditAccountRepository
+
+    @Autowired private lateinit var creditEntries: AnalysisCreditEntryRepository
+
+    @Autowired private lateinit var unlocks: AnalysisUnlockRepository
 
     private val start = Instant.parse("2026-11-16T00:00:00Z")
     private val clock = MutableClock(start.plus(Duration.ofDays(3)))
@@ -125,12 +140,28 @@ class PromotionServiceTest : PostgresRepositoryTest() {
             prizeRepository = prizes,
             roundRepository = rounds,
             collusionPeerService = CollusionPeerService(peers),
-            prizeService = PromotionPrizeService(campaigns, prizes, bonusService),
+            prizeService = PromotionPrizeService(campaigns, prizes, bonusService, credits(moneyService), clock),
             gate = gate,
             random = random,
             clock = clock,
         )
     }
+
+    private fun credits(moneyService: MoneyService) =
+        AnalysisCreditService(
+            properties = AnalysisCreditProperties(),
+            accountRepository = creditAccounts,
+            entryRepository = creditEntries,
+            unlockRepository = unlocks,
+            moneyService = moneyService,
+            userRepository = users,
+            accountLockProvider = mock(AccountLockProvider::class.java),
+            responsiblePlayPort = mock(ResponsiblePlayPort::class.java),
+            gameRepository = mock(GameRepository::class.java),
+            gameAnalysisRepository = mock(GameAnalysisRepository::class.java),
+            anthropic = AnthropicProperties(),
+            geoGuard = mock(GeoGuard::class.java),
+        )
 
     private fun responsiblePort(): ResponsiblePlayPort =
         object : ResponsiblePlayPort {
@@ -144,6 +175,8 @@ class PromotionServiceTest : PostgresRepositoryTest() {
                 amountUsd: BigDecimal,
                 alreadyPromisedUsd: BigDecimal,
             ): ResponsibleRefusal? = null
+
+            override fun purchaseRefusal(userId: Long): ResponsibleRefusal? = null
 
             override fun breakFor(userId: Long): ResponsibleBreakSnapshot? =
                 breakKind?.let { ResponsibleBreakSnapshot(kind = it, startedAt = Date(), endsAt = null, reopenEffectiveAt = null) }
@@ -426,6 +459,7 @@ class PromotionServiceTest : PostgresRepositoryTest() {
 
         assertThat(grant.status).isEqualTo(BonusGrantStatus.ACTIVE)
         assertThat(grant.wageringRequired).isEqualByComparingTo("10.00")
+        assertThat(grant.expiresAt).isEqualTo(clock.now.plus(Duration.ofDays(30)))
         assertThat(campaigns.findById(promotion.id!!).get().budgetUsedUsd).isEqualByComparingTo("2.00")
         // Held, not available: no ledger row until the wagering is met.
         assertThat(ledger.findAll().filter { it.type == BalanceTxType.PROMO_BONUS }).isEmpty()
@@ -459,7 +493,7 @@ class PromotionServiceTest : PostgresRepositoryTest() {
     // ------------------------------------------------------- caps and budget
 
     @Test
-    fun `a tier whose issue cap is reached pays a trophy instead of cash`() {
+    fun `a tier whose issue cap is reached and that names no fallback credits pays a trophy instead of cash`() {
         val promotion = campaign(prizeTable = PromotionFixtures.prizes.map { if (it.tier == PrizeTier.KING) it.copy(issueCap = 0) else it })
 
         played(2)
@@ -474,6 +508,53 @@ class PromotionServiceTest : PostgresRepositoryTest() {
         assertThat(prize.configuredAmountUsd).isEqualByComparingTo("500.00")
         assertThat(prize.bonusGrantId).isNull()
         assertThat(grants.count()).isZero()
+    }
+
+    @Test
+    fun `a capped tier with fallback credits pays AI analysis credits instead of cash, once per prize`() {
+        val promotion =
+            campaign(
+                prizeTable =
+                    PromotionFixtures.prizes.map {
+                        if (it.tier == PrizeTier.KING) it.copy(issueCap = 0, fallbackCredits = 20) else it
+                    },
+            )
+
+        played(2)
+
+        val attemptId = startAndStep(promotion, ADVANCE, ADVANCE, ADVANCE, ADVANCE, ADVANCE, ADVANCE, 99)
+        val prize = prizes.findAllByAttemptId(attemptId).single()
+
+        assertThat(prize.kind).isEqualTo(PrizeKind.AI_CREDITS)
+        assertThat(prize.credits).isEqualTo(20)
+        assertThat(prize.fallbackReason).isEqualTo(PrizeFallbackReason.TIER_CAP)
+        assertThat(prize.paidAmountUsd).isEqualByComparingTo("0")
+        assertThat(grants.count()).isZero()
+        // The welcome credit, and the twenty the king paid.
+        assertThat(creditAccounts.balanceOf(player.id!!)).isEqualTo(21)
+
+        val promo = creditEntries.findByUserIdAndIdempotencyKey(player.id!!, "PromotionPrize:${prize.id}")!!
+
+        assertThat(promo.kind).isEqualTo(AnalysisCreditEntryKind.PROMO)
+        assertThat(promo.credits).isEqualTo(20)
+    }
+
+    @Test
+    fun `a gift past the budget pays its fallback credits`() {
+        val promotion =
+            campaign(
+                budget = "0.50",
+                prizeTable = PromotionFixtures.prizes.map { if (it.tier == PrizeTier.GIFT) it.copy(fallbackCredits = 1) else it },
+            )
+
+        played(2)
+
+        val attemptId = startAndStep(promotion, GIFT, GIFT, CAPTURE)
+        val issued = prizes.findAllByAttemptId(attemptId).sortedBy { it.id }
+
+        assertThat(issued.map { it.kind }).containsExactly(PrizeKind.CASH, PrizeKind.AI_CREDITS)
+        assertThat(issued.last().fallbackReason).isEqualTo(PrizeFallbackReason.BUDGET_EXHAUSTED)
+        assertThat(creditAccounts.balanceOf(player.id!!)).isEqualTo(2)
     }
 
     @Test
@@ -614,7 +695,7 @@ class PromotionServiceTest : PostgresRepositoryTest() {
     }
 
     @Test
-    fun `a campaign page publishes its odds and the recent promotions, hiding a winner who hides their profile`() {
+    fun `a campaign page publishes its odds and the recent promotions, masking a winner who has not opted in to being named`() {
         val promotion = campaign()
 
         played(2)
@@ -624,14 +705,18 @@ class PromotionServiceTest : PostgresRepositoryTest() {
 
         assertThat(detail.odds.promotion).isGreaterThan(0.0)
         assertThat(detail.odds.tiers.map { it.tier }).contains(PrizeTier.KING)
-        assertThat(detail.winners.single().nickname).isEqualTo("pawnpusher")
+        assertThat(detail.winners.single().nickname).isEqualTo("pa***r")
+        assertThat(detail.winners.single().masked).isTrue()
         assertThat(detail.winners.single().tier).isEqualTo("KNIGHT")
         assertThat(detail.winners.single().amountUsd).isEqualByComparingTo("1.00")
 
-        entityManager.persist(UserSettings(userId = player.id!!, onlineVisibility = AudiencePolicy.NOBODY))
+        entityManager.persist(UserSettings(userId = player.id!!, showInPromoWinners = true))
         entityManager.flush()
 
-        assertThat(service().detail(promotion.id!!, null).winners.single().nickname).isNull()
+        val named = service().detail(promotion.id!!, null).winners.single()
+
+        assertThat(named.nickname).isEqualTo("pawnpusher")
+        assertThat(named.masked).isFalse()
     }
 
     @Test

@@ -495,4 +495,15 @@ class AnalysisCreditServiceTest : PostgresRepositoryTest() {
         assertThat(available()).isEqualByComparingTo("0.00")
         assertThat(ledger.findAllByUserIdOrderByCreatedAtDesc(player.id!!).single().type).isEqualTo(BalanceTxType.AI_ANALYSIS_PURCHASE)
     }
+
+    @Test
+    fun `a promotion's credits are given once per prize key, on top of the welcome credit`() {
+        val first = tx { service().grantPromotional(player.id!!, 20, "PromotionPrize:7") }
+        val again = tx { service().grantPromotional(player.id!!, 20, "PromotionPrize:7") }
+
+        assertThat(first).isEqualTo(21)
+        assertThat(again).isEqualTo(21)
+        assertThat(credits()).isEqualTo(21)
+        assertThat(entryKinds()).containsExactly("WELCOME", "PROMO")
+    }
 }

@@ -42,7 +42,10 @@ class UserSettingsServiceTest {
     }
 
     /** The whole settings object, as the client autosaves it. */
-    private fun settings(showToSpectators: Boolean): UserSettingsDto {
+    private fun settings(
+        showToSpectators: Boolean,
+        showInPromoWinners: Boolean = false,
+    ): UserSettingsDto {
         val channel = ChannelPrefsDto(push = true, email = false)
 
         return UserSettingsDto(
@@ -69,6 +72,7 @@ class UserSettingsServiceTest {
                 ),
             weeklyDigest = false,
             showToSpectators = showToSpectators,
+            showInPromoWinners = showInPromoWinners,
         )
     }
 
@@ -107,5 +111,19 @@ class UserSettingsServiceTest {
         val read = mapper.treeToValue(body, UserSettingsDto::class.java)
 
         assertThat(read.showToSpectators).isFalse()
+    }
+
+    @Test
+    fun `a player is masked in promotion winners until they opt in to being named`() {
+        assertThat(UserSettings(userId = 7L).showInPromoWinners).isFalse()
+        given(repository.findByUserId(7L)).willReturn(UserSettings(id = 3L, userId = 7L))
+
+        val answered = service.update(authentication, settings(showToSpectators = false, showInPromoWinners = true))
+
+        val saved = ArgumentCaptor.forClass(UserSettings::class.java)
+        verify(repository).save(nn(saved.capture()))
+        assertThat(saved.value.showInPromoWinners).isTrue()
+        assertThat(answered.showInPromoWinners).isTrue()
+        assertThat(jacksonObjectMapper().writeValueAsString(answered)).contains("\"showInPromoWinners\":true")
     }
 }

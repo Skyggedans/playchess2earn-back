@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -89,7 +90,7 @@ class BonusServiceTest : PostgresRepositoryTest() {
     @Test
     fun `wagering works off the oldest grant first and carries over to the next`() {
         val first = service.grant(player, BigDecimal("5.00"), 2, "PromotionPrize", "1")
-        clock.advance(java.time.Duration.ofMinutes(1))
+        clock.advance(Duration.ofMinutes(1))
         val second = service.grant(player, BigDecimal("5.00"), 2, "PromotionPrize", "2")
 
         service.recordWager(player.id!!, BigDecimal("14.00"), "LobbyGame:g1#1")
@@ -115,6 +116,55 @@ class BonusServiceTest : PostgresRepositoryTest() {
 
         assertThat(second.id).isEqualTo(first.id)
         assertThat(promoRows()).hasSize(1)
+    }
+
+    @Test
+    fun `a bonus still held at its expiry is voided by the sweep and writes nothing to the ledger`() {
+        val expiring = service.grant(player, BigDecimal("10.00"), 5, "PromotionPrize", "1", expiresAt = clock.now.plus(Duration.ofDays(30)))
+        val lasting = service.grant(player, BigDecimal("10.00"), 5, "PromotionPrize", "2", expiresAt = clock.now.plus(Duration.ofDays(60)))
+
+        assertThat(service.expireDue()).isZero()
+
+        clock.advance(Duration.ofDays(30))
+
+        assertThat(service.expireDue()).isEqualTo(1)
+        assertThat(grants.findById(expiring.id!!).get().status).isEqualTo(BonusGrantStatus.EXPIRED)
+        assertThat(grants.findById(lasting.id!!).get().status).isEqualTo(BonusGrantStatus.ACTIVE)
+        assertThat(ledger.findAll()).isEmpty()
+        assertThat(available()).isEqualByComparingTo("0")
+        assertThat(service.expireDue()).isZero()
+    }
+
+    @Test
+    fun `a stake after the expiry converts nothing, even before the sweep has run`() {
+        val grant = service.grant(player, BigDecimal("10.00"), 1, "PromotionPrize", "1", expiresAt = clock.now.plus(Duration.ofDays(1)))
+
+        clock.advance(Duration.ofDays(2))
+        service.recordWager(player.id!!, BigDecimal("50.00"), "LobbyGame:g1#1")
+
+        assertThat(grants.findById(grant.id!!).get().status).isEqualTo(BonusGrantStatus.EXPIRED)
+        assertThat(promoRows()).isEmpty()
+    }
+
+    @Test
+    fun `a bonus converted before its expiry stays converted`() {
+        val grant = service.grant(player, BigDecimal("10.00"), 1, "PromotionPrize", "1", expiresAt = clock.now.plus(Duration.ofDays(1)))
+
+        service.recordWager(player.id!!, BigDecimal("10.00"), "LobbyGame:g1#1")
+        clock.advance(Duration.ofDays(2))
+
+        assertThat(service.expireDue()).isZero()
+        assertThat(grants.findById(grant.id!!).get().status).isEqualTo(BonusGrantStatus.CONVERTED)
+        assertThat(available()).isEqualByComparingTo("10.00")
+    }
+
+    @Test
+    fun `the schedule runs the sweep`() {
+        service.grant(player, BigDecimal("1.00"), 5, "PromotionPrize", "1", expiresAt = clock.now)
+
+        BonusExpirySchedule(service).expire()
+
+        assertThat(grants.findAll().single().status).isEqualTo(BonusGrantStatus.EXPIRED)
     }
 
     @Test

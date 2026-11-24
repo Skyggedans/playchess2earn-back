@@ -67,6 +67,7 @@ class PromotionAdminServiceTest : PostgresRepositoryTest() {
         assertThat(created.pawnPromotion.steps).hasSize(6)
         assertThat(created.allowedCountries).containsExactly("DE", "FR")
         assertThat(created.odds.promotion).isGreaterThan(0.0)
+        assertThat(created.bonusExpiryDays).isEqualTo(30)
     }
 
     @Test
@@ -100,6 +101,10 @@ class PromotionAdminServiceTest : PostgresRepositoryTest() {
         val overfull = PromotionFixtures.pawn.copy(steps = List(6) { StepOdds(captureBps = 9_000, giftBps = 2_000) })
 
         assertThat(badRequest { service.create(request(pawn = overfull), 1L) }).isEqualTo("step 0: captureBps + giftBps cannot pass 10000")
+        assertThat(badRequest { service.create(request().copy(bonusExpiryDays = 0), 1L) })
+            .isEqualTo("bonusExpiryDays must be between 1 and 365")
+        assertThat(badRequest { service.create(request(prizeTable = listOf(TierPrize(PrizeTier.GIFT, PrizeKind.AI_CREDITS))), 1L) })
+            .isEqualTo("GIFT: a tier pays CASH or TROPHY; credits are its fallbackCredits")
         assertThat(campaigns.count()).isZero()
     }
 
@@ -146,6 +151,17 @@ class PromotionAdminServiceTest : PostgresRepositoryTest() {
                     configuredAmountUsd = BigDecimal("500.00"),
                     fallbackReason = PrizeFallbackReason.BUDGET_EXHAUSTED,
                 ),
+                PromotionPrize(
+                    campaignId = id,
+                    attemptId = 4,
+                    stepId = 4,
+                    userId = 8,
+                    tier = PrizeTier.KING,
+                    kind = PrizeKind.AI_CREDITS,
+                    configuredAmountUsd = BigDecimal("500.00"),
+                    fallbackReason = PrizeFallbackReason.TIER_CAP,
+                    credits = 20,
+                ),
             ),
         )
         campaigns.save(campaigns.findById(id).get().copy(budgetUsedUsd = BigDecimal("2.00")))
@@ -157,7 +173,9 @@ class PromotionAdminServiceTest : PostgresRepositoryTest() {
         assertThat(knight.issuedCash).isEqualTo(2)
         assertThat(knight.paidUsd).isEqualByComparingTo("2.00")
         assertThat(king.issuedTrophy).isEqualTo(1)
-        assertThat(king.fallbacks).isEqualTo(1)
+        assertThat(king.issuedCredits).isEqualTo(1)
+        assertThat(king.creditsGranted).isEqualTo(20)
+        assertThat(king.fallbacks).isEqualTo(2)
         assertThat(king.issueCap).isEqualTo(1)
         assertThat(stats.budgetLeftUsd).isEqualByComparingTo("248.00")
     }
