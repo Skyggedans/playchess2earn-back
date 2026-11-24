@@ -399,6 +399,37 @@ class SeoServiceTest {
     }
 
     @Test
+    fun `the public content pages carry indexable heads of their own`() {
+        // Each fell to the `/:id` catch-all and was served "Game not found"
+        // plus noindex (EG-831). The titles are the front resolver's.
+        mapOf(
+            "/promotions" to "Promotions",
+            "/variants" to "Chess variants guide",
+            "/careers" to "Careers",
+            "/contact" to "Contact us",
+            "/blog" to "Blog",
+            "/terms" to "Terms of service",
+            "/privacy" to "Privacy policy",
+            "/fair-play" to "Fair play",
+            "/eligible-jurisdictions" to "Where you can play",
+        ).forEach { (path, title) ->
+            val head = service.renderHead(path)
+
+            assertThat(head).describedAs(path).contains("<title>$title &mdash; PlayInChess</title>")
+            assertThat(head).describedAs(path).contains("""<link rel="canonical" href="$origin$path">""")
+            assertThat(head).describedAs(path).doesNotContain("noindex")
+            assertThat(head).describedAs(path).doesNotContain("play-to-earn chess with live video")
+        }
+    }
+
+    @Test
+    fun `the invite and admin first segments are never game ids`() {
+        listOf("/join", "/t", "/admin").forEach { path ->
+            assertThat(service.renderHead(path)).describedAs(path).doesNotContain("Game not found")
+        }
+    }
+
+    @Test
     fun `a game id is still resolved as a game`() {
         given(gameProvider.summaryById("g1")).willReturn(game())
 

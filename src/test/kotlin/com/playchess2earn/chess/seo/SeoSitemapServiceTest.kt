@@ -122,6 +122,24 @@ class SeoSitemapServiceTest {
     }
 
     @Test
+    fun `the public content pages are in the static sitemap`() {
+        // Indexable since EG-831, so a crawler is told they exist.
+        listOf(
+            "promotions",
+            "variants",
+            "careers",
+            "contact",
+            "blog",
+            "terms",
+            "privacy",
+            "fair-play",
+            "eligible-jurisdictions",
+        ).forEach { page ->
+            assertThat(service.staticSitemap()).describedAs(page).contains("<loc>$origin/$page</loc>")
+        }
+    }
+
+    @Test
     fun `the puzzle hub is not in the static sitemap`() {
         // It bounces a signed-out visitor to /signin; listing it would send a
         // crawler to a redirect.
