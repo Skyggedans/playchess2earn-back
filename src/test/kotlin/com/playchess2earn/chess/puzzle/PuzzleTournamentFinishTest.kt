@@ -68,6 +68,7 @@ class PuzzleTournamentFinishTest {
             mapper = mapper,
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
+            transformPicker = PuzzleTransformPicker(java.util.Random(1)),
         )
 
     private val you = user(1L)

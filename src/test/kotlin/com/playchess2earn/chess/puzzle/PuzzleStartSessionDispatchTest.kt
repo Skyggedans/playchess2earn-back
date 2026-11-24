@@ -70,6 +70,7 @@ class PuzzleStartSessionDispatchTest {
             mapper = PuzzleMapper(properties, mock(PuzzleRatingService::class.java)),
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
+            transformPicker = PuzzleTransformPicker(java.util.Random(1)),
         )
 
     private val user =

@@ -60,6 +60,7 @@ class PuzzleServiceMoveTest {
             mapper = mapper,
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
+            transformPicker = PuzzleTransformPicker(java.util.Random(1)),
         )
 
     private val user = user(1L)
@@ -279,6 +280,51 @@ class PuzzleServiceMoveTest {
 
         assertThat(result.points)
             .isEqualTo(properties.basePoints * (1 + properties.maxComboBonus))
+    }
+
+    @Test
+    fun `a staked attempt served mirrored is solved by the mirrored move and hinted from the mirrored square`() {
+        stakedSession()
+        given(attemptRepository.findByPlayerIdAndOrdinal(3L, 0))
+            .willReturn(attempt.copy(transform = PuzzleTransform.MIRROR_FILES))
+        given(selector.pick(nn(any(Long::class.java)), nn(any(Int::class.java)), nn(any(Int::class.java))))
+            .willReturn(emptyList())
+
+        assertThat(service.hint(user, "s1", ordinal = 0).fromSquare).isEqualTo("h1")
+
+        val result = service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "h1h8"))
+
+        assertThat(result.correct).isTrue()
+        assertThat(result.solved).isTrue()
+    }
+
+    @Test
+    fun `a staked session serves its next puzzle disguised, under a transform kept on the attempt`() {
+        stakedSession()
+        given(selector.pick(nn(any(Long::class.java)), nn(any(Int::class.java)), nn(any(Int::class.java))))
+            .willReturn(listOf(puzzle))
+
+        val result = service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8"))
+
+        val saved = ArgumentCaptor.forClass(PuzzleAttempt::class.java)
+
+        verify(attemptRepository, org.mockito.Mockito.atLeastOnce()).save(nn(saved.capture()))
+
+        val served = saved.allValues.single { it.ordinal == 1 }
+
+        assertThat(served.transform).isNotEqualTo(PuzzleTransform.IDENTITY)
+        assertThat(result.next?.fen).isEqualTo(served.transform.fen(puzzle.fen))
+        assertThat(result.next?.fen).isNotEqualTo(puzzle.fen)
+    }
+
+    @Test
+    fun `the free puzzle is played in the bank's own frame`() {
+        given(selector.pick(nn(any(Long::class.java)), nn(any(Int::class.java)), nn(any(Int::class.java))))
+            .willReturn(listOf(puzzle))
+
+        val dto = service.startFree(user)
+
+        assertThat(dto.current?.fen).isEqualTo(puzzle.fen)
     }
 
     private fun stakedSession() {
