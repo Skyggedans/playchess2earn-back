@@ -299,6 +299,8 @@ services:
       - KYC_REVIEW_ETA_HOURS
       - KYC_DOCUMENT_MAX_BYTES
       - KYC_SIGNED_URL_TTL
+      # Secret: the key of the approved document's fingerprint (EG-844).
+      - KYC_DOCUMENT_PEPPER
       - KYC_APPROVED_RETENTION
       - KYC_REJECTED_RETENTION
       # An identity document does not fit in Boot's 1 MB multipart default.

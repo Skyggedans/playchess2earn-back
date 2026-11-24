@@ -5,6 +5,7 @@ import com.playchess2earn.chess.kyc.dto.KycAdminDto
 import com.playchess2earn.chess.kyc.dto.KycDocumentUrlDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
 import com.playchess2earn.chess.kyc.dto.KycStandingDto
+import com.playchess2earn.chess.kyc.dto.KycApproveDto
 import com.playchess2earn.chess.kyc.dto.toAdminDto
 import com.playchess2earn.chess.kyc.dto.toDto
 import com.playchess2earn.chess.shared.event.KycDecidedEvent
@@ -41,6 +42,7 @@ class KycService(
     private val privateFileService: PrivateFileService,
     private val properties: KycProperties,
     private val eventPublisher: ApplicationEventPublisher,
+    private val documentFingerprints: KycDocumentFingerprints = KycDocumentFingerprints(properties),
 ) {
     @Transactional(readOnly = true)
     fun standing(user: User): KycStandingDto = toStanding(latest(user.id!!))
@@ -165,7 +167,15 @@ class KycService(
      */
     @Transactional(readOnly = true)
     fun queue(status: KycVerificationStatus): List<KycAdminDto> =
-        kycVerificationRepository.findAllByStatusOrderBySubmittedAtAsc(status).map { it.toAdminDto() }
+        kycVerificationRepository.findAllByStatusOrderBySubmittedAtAsc(status).map { it.toAdminDto(duplicateOf(it)) }
+
+    /** The other account a suspected duplicate matched, for the reviewer only (EG-844). */
+    private fun duplicateOf(verification: KycVerification): Long? =
+        verification.documentFingerprint
+            ?.takeIf { verification.status == KycVerificationStatus.DUPLICATE_SUSPECTED }
+            ?.let { kycVerificationRepository.findApprovedByDocumentFingerprint(it) }
+            ?.user
+            ?.id
 
     /**
      * A link an admin can open, once, for a short while.
@@ -193,9 +203,37 @@ class KycService(
         )
     }
 
+    /**
+     * Approves a submission whose document the reviewer has read: its country,
+     * type and number become a keyed fingerprint (EG-844), and only that is
+     * kept. A document another account was already verified with is not
+     * approved but held as DUPLICATE_SUSPECTED for a person to decide — the
+     * reviewer sees which account, the player only that it is still in review,
+     * and the alert `KycDuplicateSuspected` fires while one waits.
+     */
     @Transactional
-    fun approve(verificationId: Long, adminId: Long): KycAdminDto {
+    fun approve(verificationId: Long, adminId: Long, dto: KycApproveDto): KycAdminDto {
+        // Before anything is read or written: no pepper, no approvals.
+        val fingerprint = documentFingerprints.of(dto.country, dto.documentType, dto.documentNumber)
         val verification = pending(verificationId)
+
+        val match =
+            kycVerificationRepository
+                .findApprovedByDocumentFingerprint(fingerprint)
+                ?.takeIf { it.user.id != verification.user.id }
+
+        if (match != null) {
+            val held =
+                kycVerificationRepository.save(
+                    verification.copy(
+                        status = KycVerificationStatus.DUPLICATE_SUSPECTED,
+                        reviewedBy = adminId,
+                        documentFingerprint = fingerprint,
+                    ),
+                )
+
+            return held.toAdminDto(duplicateOfUserId = match.user.id)
+        }
 
         verification.documents.forEach {
             kycDocumentRepository.save(
@@ -210,6 +248,7 @@ class KycService(
                     decidedAt = Date(),
                     reviewedBy = adminId,
                     decisionNote = null,
+                    documentFingerprint = fingerprint,
                 ),
             )
 
@@ -225,7 +264,8 @@ class KycService(
             throw ApiException(HttpStatus.BAD_REQUEST, "A rejection must name at least one document")
         }
 
-        val verification = pending(verificationId)
+        // A suspected duplicate is decided by rejecting it (EG-844).
+        val verification = pending(verificationId, KycVerificationStatus.DUPLICATE_SUSPECTED)
 
         val reasons =
             mapOf(
@@ -260,13 +300,16 @@ class KycService(
         return rejected.toAdminDto()
     }
 
-    private fun pending(verificationId: Long): KycVerification {
+    private fun pending(
+        verificationId: Long,
+        vararg alsoDecidable: KycVerificationStatus,
+    ): KycVerification {
         val verification =
             kycVerificationRepository
                 .findById(verificationId)
                 .orElseThrow { ApiException(HttpStatus.NOT_FOUND, "No such submission") }
 
-        if (verification.status != KycVerificationStatus.PENDING) {
+        if (verification.status != KycVerificationStatus.PENDING && verification.status !in alsoDecidable) {
             throw ApiException(HttpStatus.CONFLICT, "That submission is not waiting for a decision")
         }
 
@@ -283,6 +326,8 @@ class KycService(
                 null -> KycStatus.NOT_STARTED
                 KycVerificationStatus.DRAFT -> KycStatus.DRAFT
                 KycVerificationStatus.PENDING -> KycStatus.IN_REVIEW
+                // Not told why: which account matched is the reviewer's to know.
+                KycVerificationStatus.DUPLICATE_SUSPECTED -> KycStatus.IN_REVIEW
                 KycVerificationStatus.APPROVED -> KycStatus.APPROVED
                 KycVerificationStatus.REJECTED -> KycStatus.REJECTED
             }

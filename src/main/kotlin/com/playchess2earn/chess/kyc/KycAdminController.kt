@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.kyc
 
 import com.playchess2earn.chess.kyc.dto.KycAdminDto
+import com.playchess2earn.chess.kyc.dto.KycApproveDto
 import com.playchess2earn.chess.kyc.dto.KycDocumentUrlDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
 import com.playchess2earn.chess.user.UserService
@@ -43,14 +44,16 @@ class KycAdminController(
         @PathVariable kind: KycDocumentKind,
     ): KycDocumentUrlDto = kycService.documentUrl(id, kind)
 
+    /** Approves with the document the reviewer read off the photograph (EG-844). */
     @PostMapping("/{id}/approve")
     fun approve(
         authentication: Authentication,
         @PathVariable id: Long,
+        @Valid @RequestBody dto: KycApproveDto,
     ): KycAdminDto {
         val adminId = userService.getAuthenticatedUser(authentication).id!!
 
-        return kycService.approve(id, adminId)
+        return kycService.approve(id, adminId, dto)
     }
 
     /**

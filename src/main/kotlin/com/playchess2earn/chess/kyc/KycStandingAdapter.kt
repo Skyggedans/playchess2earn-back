@@ -31,6 +31,7 @@ class KycStandingAdapter(
                 when (verification.status) {
                     KycVerificationStatus.DRAFT -> KycStatus.DRAFT
                     KycVerificationStatus.PENDING -> KycStatus.IN_REVIEW
+                    KycVerificationStatus.DUPLICATE_SUSPECTED -> KycStatus.IN_REVIEW
                     KycVerificationStatus.APPROVED -> KycStatus.APPROVED
                     KycVerificationStatus.REJECTED -> KycStatus.REJECTED
                 },

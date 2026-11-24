@@ -58,6 +58,13 @@ class KycVerification(
     val decisionNote: String? = null,
     @Column(name = "purged_at")
     val purgedAt: Date? = null,
+    /**
+     * The approved document's keyed fingerprint ([KycDocumentFingerprints]),
+     * never its number (EG-844). Unique among approvals (V170): one document,
+     * one verified account. Outlives the photographs, which is the point.
+     */
+    @Column(name = "document_fingerprint", length = 64)
+    val documentFingerprint: String? = null,
     @OneToMany(
         mappedBy = "verification",
         fetch = FetchType.LAZY,
@@ -73,6 +80,7 @@ class KycVerification(
         reviewedBy: Long? = this.reviewedBy,
         decisionNote: String? = this.decisionNote,
         purgedAt: Date? = this.purgedAt,
+        documentFingerprint: String? = this.documentFingerprint,
     ) = KycVerification(
         id = this.id,
         user = this.user,
@@ -82,6 +90,7 @@ class KycVerification(
         reviewedBy = reviewedBy,
         decisionNote = decisionNote,
         purgedAt = purgedAt,
+        documentFingerprint = documentFingerprint,
         documents = this.documents,
     )
 }

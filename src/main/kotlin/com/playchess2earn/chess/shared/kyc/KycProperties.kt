@@ -41,6 +41,14 @@ data class KycProperties(
     val approvedDocumentRetention: Duration = Duration.ofDays(30),
     /** A refused document proved nothing, so it goes sooner. */
     val rejectedDocumentRetention: Duration = Duration.ofDays(7),
+    /**
+     * The key of the document fingerprint (EG-844). A secret: from the
+     * deployment's environment (`KYC_DOCUMENT_PEPPER`), never the code. Blank,
+     * the app boots and reads normally and only an approval answers 503 —
+     * the shape the private bucket uses. Changing it orphans every stored
+     * fingerprint, so it is set once.
+     */
+    val documentFingerprintPepper: String = "",
 ) {
     data class Allowance(
         /**

@@ -23,12 +23,20 @@ enum class KycVerificationStatus {
 
     /** Refused, with a reason on the documents that failed. Re-submittable. */
     REJECTED,
+
+    /**
+     * The reviewer approved the photographs, but the document is the one another
+     * account was verified with (EG-844). Held for a person to decide, never
+     * approved by itself; the player reads it as still in review and is not told
+     * which account matched.
+     */
+    DUPLICATE_SUSPECTED,
     ;
 
     /** Whether this attempt still occupies the account's one open slot. */
-    val isOpen: Boolean get() = this == DRAFT || this == PENDING
+    val isOpen: Boolean get() = this in OPEN_STATUSES
 
     companion object {
-        val OPEN_STATUSES = listOf(DRAFT, PENDING)
+        val OPEN_STATUSES = listOf(DRAFT, PENDING, DUPLICATE_SUSPECTED)
     }
 }

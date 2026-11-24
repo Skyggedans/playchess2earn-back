@@ -3,9 +3,12 @@ package com.playchess2earn.chess.kyc.dto
 import com.playchess2earn.chess.kyc.KycDocument
 import com.playchess2earn.chess.kyc.KycDocumentKind
 import com.playchess2earn.chess.kyc.KycDocumentStatus
+import com.playchess2earn.chess.kyc.KycIdDocumentType
 import com.playchess2earn.chess.kyc.KycVerification
 import com.playchess2earn.chess.kyc.KycVerificationStatus
 import com.playchess2earn.chess.shared.kyc.KycStatus
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 
 /**
@@ -81,8 +84,29 @@ data class KycAdminDto(
     val reviewedBy: Long?,
     val decisionNote: String?,
     val documents: List<KycAdminDocumentDto>,
+    /**
+     * For a suspected duplicate, the account whose approval carries the same
+     * document (EG-844). Admin-only: the player's own standing never names it.
+     */
+    val duplicateOfUserId: Long? = null,
 ) {
     override fun toString() = "KycAdminDto(id=$id, userId=$userId, status=$status)"
+}
+
+/**
+ * What the reviewer reads off the document when approving it (EG-844). Only
+ * its keyed fingerprint is stored; [toString] leaves the number out of logs.
+ */
+data class KycApproveDto(
+    /** ISO 3166-1 alpha-2 issuing country. */
+    @field:Pattern(regexp = "^[A-Za-z]{2}$")
+    val country: String,
+    val documentType: KycIdDocumentType,
+    @field:NotBlank
+    @field:Size(max = 64)
+    val documentNumber: String,
+) {
+    override fun toString() = "KycApproveDto(country=$country, documentType=$documentType)"
 }
 
 /**
@@ -138,7 +162,7 @@ fun KycDocument.toAdminDto() =
         isAvailable = objectKey != null,
     )
 
-fun KycVerification.toAdminDto() =
+fun KycVerification.toAdminDto(duplicateOfUserId: Long? = null) =
     KycAdminDto(
         id = id!!,
         userId = user.id!!,
@@ -150,4 +174,5 @@ fun KycVerification.toAdminDto() =
         reviewedBy = reviewedBy,
         decisionNote = decisionNote,
         documents = documents.sortedBy { it.kind }.map { it.toAdminDto() },
+        duplicateOfUserId = duplicateOfUserId,
     )

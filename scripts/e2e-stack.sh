@@ -338,6 +338,9 @@ boot_jar() {
             CRYPTO_WITHDRAWAL_CONFIRMATION_ENABLED=false
             KYC_ALLOWANCE_ENFORCE=true
             KYC_ALLOWANCE_LIFETIME_USD="$KYC_ALLOWANCE_USD"
+            # Not a secret: the E2E stack's own key for the approved document's
+            # fingerprint, so an approval there is not answered 503 (EG-844).
+            KYC_DOCUMENT_PEPPER=e2e-only-pepper
             PRIVATE_FILES_LOCAL_DIR="$RUN_DIR/private"
         )
     fi

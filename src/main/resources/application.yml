@@ -162,6 +162,10 @@ kyc:
   # should make on their behalf.
   approved-document-retention: ${KYC_APPROVED_RETENTION:P30D}
   rejected-document-retention: ${KYC_REJECTED_RETENTION:P7D}
+  # The key of the approved document's fingerprint (EG-844). Secret; blank
+  # leaves approvals answering 503. Set once: changing it orphans the stored
+  # fingerprints.
+  document-fingerprint-pepper: ${KYC_DOCUMENT_PEPPER:}
 
 jwt:
   secret-key: ${JWT_SECRET_KEY}

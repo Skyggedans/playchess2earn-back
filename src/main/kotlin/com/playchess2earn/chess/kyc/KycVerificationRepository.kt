@@ -36,6 +36,18 @@ interface KycVerificationRepository : JpaRepository<KycVerification, Long> {
             ?: findFirstByUserIdAndStatusIn(userId, KycVerificationStatus.OPEN_STATUSES)
             ?: findFirstByUserIdOrderByCreatedAtDescIdDesc(userId)
 
+    /** The approval carrying this document fingerprint, if any account has one (EG-844). */
+    fun findApprovedByDocumentFingerprint(fingerprint: String): KycVerification? =
+        findFirstByDocumentFingerprintAndStatus(fingerprint, KycVerificationStatus.APPROVED)
+
+    fun findFirstByDocumentFingerprintAndStatus(
+        fingerprint: String,
+        status: KycVerificationStatus,
+    ): KycVerification?
+
+    /** How many suspected duplicates wait for a person, for the alert (EG-844). */
+    fun countByStatus(status: KycVerificationStatus): Long
+
     /** The review queue, oldest submission first. */
     fun findAllByStatusOrderBySubmittedAtAsc(status: KycVerificationStatus): List<KycVerification>
 

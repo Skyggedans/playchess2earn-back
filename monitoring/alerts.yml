@@ -147,3 +147,23 @@ groups:
             transfer on that nonce: the row would see its own hash dead and
             pay again. Never fail it by hand while its transaction can still
             be mined: that pays twice too.
+
+  - name: pc2e-kyc
+    rules:
+      # A KYC submission whose document another account was already verified
+      # with (EG-844): one verified person, one account. Held as
+      # DUPLICATE_SUSPECTED until a person decides; the player only sees
+      # "in review". Both replicas report the same database, hence max.
+      - alert: KycDuplicateSuspected
+        expr: max(pc2e_kyc_duplicates_awaiting_review) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} KYC submission(s) match a document another account was verified with"
+          description: >-
+            Open GET /admin/kyc?status=DUPLICATE_SUSPECTED: each row names the
+            account it matched (duplicateOfUserId). Decide: reject it (the
+            other account stays the verified one), or lock an account through
+            the account-lock admin (BAN only by an explicit decision). Never
+            tell the player which account matched.
