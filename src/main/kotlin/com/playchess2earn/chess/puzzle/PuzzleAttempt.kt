@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.puzzle
 
+import com.playchess2earn.chess.puzzle.dto.PuzzleMoveTelemetryDto
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
 import com.playchess2earn.chess.user.User
 import jakarta.persistence.Column
@@ -80,6 +81,30 @@ class PuzzleAttempt(
     @Column(nullable = false, length = 16)
     @Enumerated(EnumType.STRING)
     val transform: PuzzleTransform = PuzzleTransform.IDENTITY,
+    /**
+     * Client telemetry (EG-821), summed over the solver moves that carried
+     * any; every column is null while none did, which is an old client, not a
+     * clean one. Evidence for the fair-play score, never scored on its own.
+     */
+    @Column(name = "telemetry_moves")
+    val telemetryMoves: Int? = null,
+    @Column(name = "telemetry_blur_count")
+    val telemetryBlurCount: Int? = null,
+    @Column(name = "telemetry_hidden_ms")
+    val telemetryHiddenMs: Long? = null,
+    @Column(name = "telemetry_pointer_events")
+    val telemetryPointerEvents: Int? = null,
+    /** Moves made without the pointer ever hovering the board first. */
+    @Column(name = "telemetry_unhovered_moves")
+    val telemetryUnhoveredMoves: Int? = null,
+    /** The latest move's input kind: drag, tap, keyboard or unknown. */
+    @Column(name = "telemetry_input_kind", length = 16)
+    val telemetryInputKind: String? = null,
+    /** Whether any move reported `navigator.webdriver`. */
+    @Column(name = "telemetry_webdriver")
+    val telemetryWebdriver: Boolean? = null,
+    @Column(name = "telemetry_platform", length = 16)
+    val telemetryPlatform: String? = null,
 ) : AbstractEntity() {
     /** Whether the solve was clean — no wrong move and no hint. */
     val isClean: Boolean
@@ -95,6 +120,14 @@ fun PuzzleAttempt.copy(
     settledAt: Instant? = this.settledAt,
     elapsedMs: Long? = this.elapsedMs,
     transform: PuzzleTransform = this.transform,
+    telemetryMoves: Int? = this.telemetryMoves,
+    telemetryBlurCount: Int? = this.telemetryBlurCount,
+    telemetryHiddenMs: Long? = this.telemetryHiddenMs,
+    telemetryPointerEvents: Int? = this.telemetryPointerEvents,
+    telemetryUnhoveredMoves: Int? = this.telemetryUnhoveredMoves,
+    telemetryInputKind: String? = this.telemetryInputKind,
+    telemetryWebdriver: Boolean? = this.telemetryWebdriver,
+    telemetryPlatform: String? = this.telemetryPlatform,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): PuzzleAttempt =
@@ -113,7 +146,34 @@ fun PuzzleAttempt.copy(
         settledAt = settledAt,
         elapsedMs = elapsedMs,
         transform = transform,
+        telemetryMoves = telemetryMoves,
+        telemetryBlurCount = telemetryBlurCount,
+        telemetryHiddenMs = telemetryHiddenMs,
+        telemetryPointerEvents = telemetryPointerEvents,
+        telemetryUnhoveredMoves = telemetryUnhoveredMoves,
+        telemetryInputKind = telemetryInputKind,
+        telemetryWebdriver = telemetryWebdriver,
+        telemetryPlatform = telemetryPlatform,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt
     }
+
+/**
+ * This attempt with one more move's telemetry summed in (EG-821). A move that
+ * carried none leaves the attempt exactly as it was.
+ */
+fun PuzzleAttempt.observed(telemetry: PuzzleMoveTelemetryDto?): PuzzleAttempt {
+    if (telemetry == null) return this
+
+    return copy(
+        telemetryMoves = (telemetryMoves ?: 0) + 1,
+        telemetryBlurCount = (telemetryBlurCount ?: 0) + telemetry.blurCount,
+        telemetryHiddenMs = (telemetryHiddenMs ?: 0L) + telemetry.hiddenMs,
+        telemetryPointerEvents = (telemetryPointerEvents ?: 0) + telemetry.pointerEvents,
+        telemetryUnhoveredMoves = (telemetryUnhoveredMoves ?: 0) + if (telemetry.hoveredBeforeMove) 0 else 1,
+        telemetryInputKind = telemetry.inputKind,
+        telemetryWebdriver = (telemetryWebdriver ?: false) || telemetry.webdriver,
+        telemetryPlatform = telemetry.platform,
+    )
+}

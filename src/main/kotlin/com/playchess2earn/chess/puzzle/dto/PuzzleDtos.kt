@@ -4,9 +4,12 @@ import com.playchess2earn.chess.puzzle.PuzzleAttemptResult
 import com.playchess2earn.chess.puzzle.PuzzleMode
 import com.playchess2earn.chess.puzzle.PuzzlePlayerOutcome
 import com.playchess2earn.chess.puzzle.PuzzleSessionStatus
+import jakarta.validation.Valid
 import jakarta.validation.constraints.DecimalMin
+import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import java.math.BigDecimal
 
@@ -144,6 +147,8 @@ data class PuzzleSessionCreateDto(
  * replayed or duplicated request a no-op. [clientElapsedMs] is accepted as
  * telemetry only — it is logged when it diverges from the server's own delta and
  * never used to score.
+ *
+ * [telemetry] is optional (EG-821): an old client sends none and keeps working.
  */
 data class PuzzleMoveDto(
     @field:Min(0)
@@ -154,7 +159,46 @@ data class PuzzleMoveDto(
     @field:Size(min = 4, max = 5)
     val uci: String,
     val clientElapsedMs: Long? = null,
+    @field:Valid
+    val telemetry: PuzzleMoveTelemetryDto? = null,
 )
+
+/**
+ * What the solve screen saw since this position (ply) was served (EG-821).
+ *
+ * Fair-play evidence only, kept on the attempt and read by the puzzle risk
+ * score next to the server's own timing — never scored on its own, because
+ * every field is the client's word. No keystrokes, no screen content, no
+ * process list: counts and flags, nothing a player typed or looked at.
+ */
+data class PuzzleMoveTelemetryDto(
+    /** Window blur / app-to-background transitions. */
+    @field:Min(0)
+    @field:Max(MAX_BLURS)
+    val blurCount: Int,
+    /** Time the page or app was hidden, in milliseconds. */
+    @field:Min(0)
+    @field:Max(MAX_HIDDEN_MS)
+    val hiddenMs: Long,
+    /** Pointer events over the board. */
+    @field:Min(0)
+    @field:Max(MAX_POINTER_EVENTS)
+    val pointerEvents: Int,
+    /** Whether the pointer hovered the board before the move was made. */
+    val hoveredBeforeMove: Boolean,
+    @field:Pattern(regexp = "drag|tap|keyboard|unknown")
+    val inputKind: String,
+    /** `navigator.webdriver`, false off the web. */
+    val webdriver: Boolean,
+    @field:Pattern(regexp = "web|android|ios|macos|windows|linux")
+    val platform: String,
+) {
+    companion object {
+        const val MAX_BLURS = 10_000L
+        const val MAX_HIDDEN_MS = 86_400_000L
+        const val MAX_POINTER_EVENTS = 100_000L
+    }
+}
 
 /** The server's verdict on a submitted move, plus the state it produced. */
 data class PuzzleMoveResultDto(

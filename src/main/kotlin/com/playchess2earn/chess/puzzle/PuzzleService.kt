@@ -552,19 +552,22 @@ class PuzzleService(
             return timeOut(session, player, user, now)
         }
 
-        val attempt =
+        val served =
             attemptRepository.findByPlayerIdAndOrdinal(requireId(player.id), dto.ordinal)
                 ?: throw ApiException(HttpStatus.NOT_FOUND, "No such puzzle in this session")
 
-        if (attempt.result != PuzzleAttemptResult.PENDING) {
+        if (served.result != PuzzleAttemptResult.PENDING) {
             throw ApiException(HttpStatus.CONFLICT, "This puzzle is already finished")
         }
 
-        if (attempt.ply != dto.ply) {
+        if (served.ply != dto.ply) {
             // A resent or replayed request: the server has already moved past
             // this ply, so accepting it would score the same move twice.
             throw ApiException(HttpStatus.CONFLICT, "Stale move")
         }
+
+        // Summed in before the verdict, so a wrong move keeps its evidence too.
+        val attempt = served.observed(dto.telemetry)
 
         logClockDrift(attempt, dto, now)
 
