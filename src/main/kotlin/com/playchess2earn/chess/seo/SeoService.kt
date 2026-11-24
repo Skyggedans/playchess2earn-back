@@ -40,6 +40,7 @@ class SeoService(
             is SeoRoute.Game -> gameHead(route.id, route.path)
             is SeoRoute.Sponsors -> buildHead(sponsorsMeta())
             is SeoRoute.Sponsor -> sponsorHead(route.slug, route.path)
+            is SeoRoute.Content -> buildHead(contentMeta(route.path, route.page))
             is SeoRoute.Other -> buildHead(genericMeta(route.path))
         }
 
@@ -56,6 +57,7 @@ class SeoService(
             is SeoRoute.Game -> gameBody(route.id)
             is SeoRoute.Sponsors -> sponsorsBody()
             is SeoRoute.Sponsor -> sponsorBody(route.slug)
+            is SeoRoute.Content -> contentBody(route.page)
             is SeoRoute.Other -> ""
         }
 
@@ -88,6 +90,10 @@ class SeoService(
         if (path == "/puzzles") return SeoRoute.Puzzles
 
         if (path == "/sponsors") return SeoRoute.Sponsors
+
+        // The documents and policy pages (EG-831). Each fell to the `/:id`
+        // catch-all below and was served "Game not found" plus `noindex`.
+        CONTENT_PAGES[path.removePrefix("/")]?.let { return SeoRoute.Content(path, it) }
 
         val segments = path.split('/').filter { it.isNotEmpty() }
 
@@ -386,6 +392,18 @@ class SeoService(
             index = false,
         )
 
+    private fun contentMeta(
+        path: String,
+        page: ContentPage,
+    ) = HeadMeta(
+        title = "${page.title} — $SITE_NAME",
+        description = page.description,
+        path = path,
+    )
+
+    private fun contentBody(page: ContentPage): String =
+        seoContent("<h1>${esc(page.title)}</h1><p>${esc(page.description)}</p>")
+
     private fun genericMeta(path: String) =
         HeadMeta(
             title = SITE_NAME,
@@ -676,10 +694,21 @@ class SeoService(
             val path: String,
         ) : SeoRoute
 
+        data class Content(
+            val path: String,
+            val page: ContentPage,
+        ) : SeoRoute
+
         data class Other(
             val path: String,
         ) : SeoRoute
     }
+
+    /** A public document or policy page: what its head and hidden body say. */
+    private data class ContentPage(
+        val title: String,
+        val description: String,
+    )
 
     private data class HeadMeta(
         val title: String,
@@ -691,7 +720,7 @@ class SeoService(
         val jsonLd: String? = null,
     )
 
-    private companion object {
+    internal companion object {
         const val SITE_NAME = "PlayInChess"
 
         const val SUPPORT_EMAIL = "info@playinchess.com"
@@ -702,6 +731,78 @@ class SeoService(
                 "https://x.com/playinchess_com",
                 "https://www.linkedin.com/company/playinchess/",
             )
+
+        /**
+         * Mirrors `_contentPages` (plus `/variants`, `/careers`, `/contact` and
+         * `/blog`) in the Flutter repo's `seo_meta_resolver.dart`: the same
+         * title and description a browser shows once the app has booted.
+         */
+        private val CONTENT_PAGES =
+            mapOf(
+                "promotions" to
+                    ContentPage(
+                        "Promotions",
+                        "Live promotions on $SITE_NAME: play rated games, earn pawns and push " +
+                            "them in the Pawn Promotion draw for prizes, with the odds and recent " +
+                            "winners published.",
+                    ),
+                "variants" to
+                    ContentPage(
+                        "Chess variants guide",
+                        "Every chess variant on $SITE_NAME — Classic, Crazyhouse, Chess960, " +
+                            "King of the Hill, Three-check, Atomic, Antichess, Horde and Racing " +
+                            "Kings — with its starting position, its rules and its time controls.",
+                    ),
+                "careers" to
+                    ContentPage(
+                        "Careers",
+                        "Who builds $SITE_NAME, how we work, and how to get in touch about " +
+                            "working with us.",
+                    ),
+                "contact" to
+                    ContentPage(
+                        "Contact us",
+                        "How to reach $SITE_NAME: the live chat on the site, our email " +
+                            "address, and how brands get in touch about sponsorship.",
+                    ),
+                "blog" to
+                    ContentPage(
+                        "Blog",
+                        "News and notes from the team building $SITE_NAME, the chess " +
+                            "platform played for real stakes.",
+                    ),
+                "terms" to
+                    ContentPage(
+                        "Terms of service",
+                        "The terms of service for playing chess for stakes on $SITE_NAME: " +
+                            "accounts, deposits and withdrawals, fair play, and what happens when " +
+                            "the rules are broken.",
+                    ),
+                "privacy" to
+                    ContentPage(
+                        "Privacy policy",
+                        "How $SITE_NAME collects, uses and protects your personal data — " +
+                            "account details, verification documents, game records and video — " +
+                            "and the rights you have over it.",
+                    ),
+                "fair-play" to
+                    ContentPage(
+                        "Fair play",
+                        "How $SITE_NAME keeps money games fair: anti-cheat analysis of rated " +
+                            "games, collusion checks between accounts, human review of flagged " +
+                            "games and the right to appeal.",
+                    ),
+                "eligible-jurisdictions" to
+                    ContentPage(
+                        "Where you can play",
+                        "The countries and regions where you can play chess for stakes on " +
+                            "$SITE_NAME, where only free play is open, and where the platform is " +
+                            "not available.",
+                    ),
+            )
+
+        /** The content pages' paths, for the static sitemap. */
+        val CONTENT_PAGE_PATHS: List<String> get() = CONTENT_PAGES.keys.map { "/$it" }
 
         const val SR_ONLY =
             "position:absolute;width:1px;height:1px;overflow:hidden;" +
@@ -745,6 +846,11 @@ class SeoService(
                 "appeal",
                 "eligible-jurisdictions",
                 "wallet",
+                // First segments of longer routes: `/join/{code}`, `/t/{code}`
+                // and the admin area.
+                "join",
+                "t",
+                "admin",
             )
     }
 }

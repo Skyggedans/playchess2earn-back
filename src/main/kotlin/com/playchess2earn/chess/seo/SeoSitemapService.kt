@@ -68,7 +68,7 @@ class SeoSitemapService(
                 "$origin/watch",
                 "$origin/tournaments",
                 "$origin/sponsors",
-            ),
+            ) + SeoService.CONTENT_PAGE_PATHS.map { "$origin$it" },
         )
 
     fun sponsorsSitemap(page: Int): String =
