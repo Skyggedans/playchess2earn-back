@@ -327,6 +327,101 @@ class PuzzleServiceMoveTest {
         assertThat(dto.current?.fen).isEqualTo(puzzle.fen)
     }
 
+    @Test
+    fun `a move's telemetry is kept on the attempt as evidence`() {
+        stakedSession()
+        given(selector.pick(nn(any(Long::class.java)), nn(any(Int::class.java)), nn(any(Int::class.java))))
+            .willReturn(emptyList())
+
+        service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8", telemetry = telemetry(blurCount = 2, hiddenMs = 3_100)))
+
+        val saved = ArgumentCaptor.forClass(PuzzleAttempt::class.java)
+
+        verify(attemptRepository, org.mockito.Mockito.atLeastOnce()).save(nn(saved.capture()))
+
+        val kept = saved.allValues.last { it.ordinal == 0 }
+
+        assertThat(kept.telemetryMoves).isEqualTo(1)
+        assertThat(kept.telemetryBlurCount).isEqualTo(2)
+        assertThat(kept.telemetryHiddenMs).isEqualTo(3_100L)
+        assertThat(kept.telemetryPointerEvents).isEqualTo(30)
+        assertThat(kept.telemetryUnhoveredMoves).isEqualTo(1)
+        assertThat(kept.telemetryInputKind).isEqualTo("tap")
+        assertThat(kept.telemetryWebdriver).isTrue()
+        assertThat(kept.telemetryPlatform).isEqualTo("ios")
+    }
+
+    @Test
+    fun `telemetry from every move of a line adds up on its attempt`() {
+        val line =
+            Puzzle(
+                id = 8L,
+                lichessId = "seed0002",
+                fen = "5rk1/5ppp/8/8/8/8/8/3QR1K1 w - - 0 1",
+                solutionUci = "d1d8 f8d8 e1e8",
+                plyCount = 3,
+                rating = 1400,
+                ratingDev = 100,
+                sortKey = 0.4,
+            )
+        val before = attempt.copy(ply = 2, telemetryMoves = 1, telemetryBlurCount = 1, telemetryHiddenMs = 400L)
+
+        given(attemptRepository.findByPlayerIdAndOrdinal(3L, 0)).willReturn(withPuzzle(before, line))
+
+        service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 2, uci = "e1e8", telemetry = telemetry(blurCount = 3, hiddenMs = 600)))
+
+        val saved = ArgumentCaptor.forClass(PuzzleAttempt::class.java)
+
+        verify(attemptRepository, org.mockito.Mockito.atLeastOnce()).save(nn(saved.capture()))
+
+        val kept = saved.allValues.last { it.ordinal == 0 }
+
+        assertThat(kept.telemetryMoves).isEqualTo(2)
+        assertThat(kept.telemetryBlurCount).isEqualTo(4)
+        assertThat(kept.telemetryHiddenMs).isEqualTo(1_000L)
+    }
+
+    @Test
+    fun `a move without telemetry leaves the attempt's evidence empty`() {
+        service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8"))
+
+        val saved = ArgumentCaptor.forClass(PuzzleAttempt::class.java)
+
+        verify(attemptRepository, org.mockito.Mockito.atLeastOnce()).save(nn(saved.capture()))
+
+        assertThat(saved.allValues.last().telemetryMoves).isNull()
+        assertThat(saved.allValues.last().telemetryWebdriver).isNull()
+    }
+
+    private fun telemetry(
+        blurCount: Int,
+        hiddenMs: Long,
+    ) = com.playchess2earn.chess.puzzle.dto.PuzzleMoveTelemetryDto(
+        blurCount = blurCount,
+        hiddenMs = hiddenMs,
+        pointerEvents = 30,
+        hoveredBeforeMove = false,
+        inputKind = "tap",
+        webdriver = true,
+        platform = "ios",
+    )
+
+    private fun withPuzzle(
+        attempt: PuzzleAttempt,
+        puzzle: Puzzle,
+    ) = PuzzleAttempt(
+        id = attempt.id,
+        player = attempt.player,
+        puzzle = puzzle,
+        user = attempt.user,
+        ordinal = attempt.ordinal,
+        ply = attempt.ply,
+        servedAt = attempt.servedAt,
+        telemetryMoves = attempt.telemetryMoves,
+        telemetryBlurCount = attempt.telemetryBlurCount,
+        telemetryHiddenMs = attempt.telemetryHiddenMs,
+    )
+
     private fun stakedSession() {
         stored =
             PuzzleSession(
