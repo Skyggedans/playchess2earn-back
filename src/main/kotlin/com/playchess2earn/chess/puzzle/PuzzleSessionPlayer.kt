@@ -69,6 +69,15 @@ class PuzzleSessionPlayer(
     val ratingAfter: Double? = null,
     @Column(name = "finished_at")
     val finishedAt: Instant? = null,
+    /**
+     * The fair-play reading of this player when the session settled (EG-818),
+     * 0..100; null for a free session or one settled before the score existed.
+     */
+    @Column(name = "risk_score")
+    val riskScore: Int? = null,
+    /** [PuzzleRiskReason] names, comma-separated. */
+    @Column(name = "risk_reasons", length = 255)
+    val riskReasons: String? = null,
 ) : AbstractEntity()
 
 fun PuzzleSessionPlayer.copy(
@@ -83,6 +92,8 @@ fun PuzzleSessionPlayer.copy(
     ratingBefore: Double? = this.ratingBefore,
     ratingAfter: Double? = this.ratingAfter,
     finishedAt: Instant? = this.finishedAt,
+    riskScore: Int? = this.riskScore,
+    riskReasons: String? = this.riskReasons,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): PuzzleSessionPlayer =
@@ -102,6 +113,8 @@ fun PuzzleSessionPlayer.copy(
         ratingBefore = ratingBefore,
         ratingAfter = ratingAfter,
         finishedAt = finishedAt,
+        riskScore = riskScore,
+        riskReasons = riskReasons,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt

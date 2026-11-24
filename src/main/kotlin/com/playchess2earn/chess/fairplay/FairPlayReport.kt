@@ -149,7 +149,28 @@ class FairPlayReport(
     /** Per-ply detail for the moderator chart, capped. */
     @Column(name = "details_json", columnDefinition = "TEXT")
     var detailsJson: String? = null,
+    /**
+     * What was scored: a chess round, or a paid puzzle session (EG-818). The
+     * game detector's windows and counts read GAME rows only.
+     */
+    @Column(nullable = false, length = 16)
+    @Enumerated(EnumType.STRING)
+    var source: FairPlayReportSource = FairPlayReportSource.GAME,
+    /** A puzzle report holds the player's payouts until then, unless cleared first. */
+    @Column(name = "held_until")
+    var heldUntil: Date? = null,
+    /** When a person cleared the hold — a payout review approved, say. */
+    @Column(name = "cleared_at")
+    var clearedAt: Date? = null,
 ) : AbstractEntity()
+
+/** What a fairplay report scored. */
+enum class FairPlayReportSource {
+    GAME,
+
+    /** A paid puzzle session; `game_id` is `puzzle:<session id>`, `round_number` the seat. */
+    PUZZLE,
+}
 
 interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayReportId> {
     fun findByGameIdAndRoundNumber(
@@ -168,6 +189,7 @@ interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayRepor
         """
         select distinct r.nickname from FairPlayReport r
         where r.createdAt >= :since and r.staked = true and r.risk is not null
+          and r.source = com.playchess2earn.chess.fairplay.FairPlayReportSource.GAME
         """,
     )
     fun findRecentlyScoredNicknames(
@@ -193,7 +215,7 @@ interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayRepor
         value = """
         select count(*) from (
             select distinct r.game_id, r.round_number from fairplay_reports r
-            where r.created_at >= :since and r.risk is not null
+            where r.created_at >= :since and r.risk is not null and r.source = 'GAME'
         ) scored
         """,
     )
@@ -201,14 +223,58 @@ interface FairPlayReportRepository : JpaRepository<FairPlayReport, FairPlayRepor
         @Param("since") since: Date,
     ): Long
 
-    fun findTop24ByNicknameAndStakedTrueOrderByCreatedAtDesc(nickname: String): List<FairPlayReport>
+    /** The player's staked game reports, newest first; a puzzle report is never one of them. */
+    @Query(
+        """
+        select r from FairPlayReport r
+        where r.nickname = :nickname and r.staked = true
+          and r.source = com.playchess2earn.chess.fairplay.FairPlayReportSource.GAME
+        order by r.createdAt desc
+        limit 24
+        """,
+    )
+    fun findTop24ByNicknameAndStakedTrueOrderByCreatedAtDesc(
+        @Param("nickname") nickname: String,
+    ): List<FairPlayReport>
 
     /** The player's own control group: same ladder, most recent first. */
+    @Query(
+        """
+        select r from FairPlayReport r
+        where r.nickname = :nickname and r.variant = :variant and r.speed = :speed and r.staked = true
+          and r.source = com.playchess2earn.chess.fairplay.FairPlayReportSource.GAME
+        order by r.createdAt desc
+        limit 24
+        """,
+    )
     fun findTop24ByNicknameAndVariantAndSpeedAndStakedTrueOrderByCreatedAtDesc(
-        nickname: String,
-        variant: GameVariant,
-        speed: Speed,
+        @Param("nickname") nickname: String,
+        @Param("variant") variant: GameVariant,
+        @Param("speed") speed: Speed,
     ): List<FairPlayReport>
+
+    fun findByGameId(gameId: String): List<FairPlayReport>
+
+    /** A player's paid puzzle reports (EG-818), newest first. */
+    fun findTop24ByNicknameAndSourceOrderByCreatedAtDesc(
+        nickname: String,
+        source: FairPlayReportSource,
+    ): List<FairPlayReport>
+
+    /** Whether a puzzle report still holds [userId]'s payouts at [now]. */
+    @Query(
+        """
+        select count(r) > 0 from FairPlayReport r
+        where r.userId = :userId
+          and r.source = com.playchess2earn.chess.fairplay.FairPlayReportSource.PUZZLE
+          and r.clearedAt is null
+          and r.heldUntil > :now
+        """,
+    )
+    fun existsPuzzleHold(
+        @Param("userId") userId: Long,
+        @Param("now") now: Date,
+    ): Boolean
 
     /**
      * Analysed rounds inside the window that carry no report at the current model

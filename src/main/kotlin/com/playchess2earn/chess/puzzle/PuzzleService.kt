@@ -567,9 +567,7 @@ class PuzzleService(
         }
 
         // Summed in before the verdict, so a wrong move keeps its evidence too.
-        val attempt = served.observed(dto.telemetry)
-
-        logClockDrift(attempt, dto, now)
+        val attempt = logClockDrift(served.observed(dto.telemetry), dto, now)
 
         // In the attempt's own frame (EG-817): the client was served the
         // disguised position, so the line it is checked against is disguised too.
@@ -943,17 +941,19 @@ class PuzzleService(
 
     /**
      * The client's own stopwatch is telemetry. A large divergence from the
-     * server's delta is a cheap tamper signal worth a log line, and nothing more.
+     * server's delta is a cheap tamper signal worth a log line, and the widest
+     * one is kept on the attempt for the fair-play score — never scored alone.
      */
     private fun logClockDrift(
         attempt: PuzzleAttempt,
         dto: PuzzleMoveDto,
         now: Instant,
-    ) {
-        val reported = dto.clientElapsedMs ?: return
+    ): PuzzleAttempt {
+        val reported = dto.clientElapsedMs ?: return attempt
         val actual = elapsedMillis(attempt, now)
+        val drift = abs(actual - reported)
 
-        if (abs(actual - reported) > CLOCK_DRIFT_LOG_THRESHOLD_MS) {
+        if (drift > CLOCK_DRIFT_LOG_THRESHOLD_MS) {
             log.warn(
                 "Puzzle clock drift on attempt {}: client reported {}ms, server measured {}ms",
                 attempt.id,
@@ -961,6 +961,9 @@ class PuzzleService(
                 actual,
             )
         }
+
+        // Kept as well as logged (EG-818): the widest gap is fair-play evidence.
+        return attempt.copy(clockDriftMs = maxOf(attempt.clockDriftMs ?: 0L, drift))
     }
 
     /**

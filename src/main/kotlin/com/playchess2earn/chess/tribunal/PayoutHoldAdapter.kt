@@ -92,6 +92,13 @@ class PayoutHoldAdapter(
             return PayoutHold("Recent staked games are still being reviewed for fair play", null)
         }
 
+        // A paid puzzle session scored over its threshold (EG-818). Behind the
+        // same autodetect flag as the reading above, and for the same reason:
+        // shadow mode acts on nobody.
+        if (properties.enabled && riskService.isHeldForPuzzles(userId)) {
+            return PayoutHold("Recent paid puzzles are still being reviewed for fair play", null)
+        }
+
         // Collusion: this account, or an account the link graph puts with it.
         // Deliberately vague, like every reason here — it is shown to the user
         // and stored on the withdrawal, and "we matched your payout address to

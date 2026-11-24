@@ -23,6 +23,7 @@ class PuzzleSettlementServiceTest {
             mock(MoneyService::class.java),
             mock(PuzzleStatsService::class.java),
             properties,
+            mock(PuzzleFairPlayService::class.java),
         )
 
     @Test

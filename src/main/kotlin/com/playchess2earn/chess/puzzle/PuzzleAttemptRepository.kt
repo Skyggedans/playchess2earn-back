@@ -1,8 +1,10 @@
 package com.playchess2earn.chess.puzzle
 
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 
 interface PuzzleAttemptRepository : JpaRepository<PuzzleAttempt, Long> {
     fun findByPlayerIdAndOrdinal(
@@ -57,4 +59,27 @@ interface PuzzleAttemptRepository : JpaRepository<PuzzleAttempt, Long> {
         userId: Long,
         puzzleId: Long,
     ): Long
+
+    /**
+     * One player's rolling window of paid, settled attempts, newest first, with
+     * the puzzle fetched — what the fair-play score reads (EG-818). A free
+     * attempt never counts: its solution is public and nothing is paid on it.
+     */
+    @Query(
+        """
+            select a from PuzzleAttempt a
+            join fetch a.puzzle
+            where a.user.id = :userId
+              and a.player.session.mode <> com.playchess2earn.chess.puzzle.PuzzleMode.FREE
+              and a.result in :results
+              and a.settledAt >= :since
+            order by a.settledAt desc
+        """,
+    )
+    fun findRecentPaidSettled(
+        @Param("userId") userId: Long,
+        @Param("since") since: Instant,
+        @Param("results") results: Collection<PuzzleAttemptResult>,
+        page: Pageable,
+    ): List<PuzzleAttempt>
 }

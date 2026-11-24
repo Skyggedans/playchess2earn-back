@@ -53,6 +53,8 @@ data class PuzzleProperties(
     /** Per-mode terms. Absent from the map means the mode is not offered. */
     val modes: Map<PuzzleMode, PuzzleModeProperties> = defaultModes(),
     val import: PuzzleImportProperties = PuzzleImportProperties(),
+    /** The paid-puzzle fair-play score (EG-818). */
+    val fairPlay: PuzzleFairPlayProperties = PuzzleFairPlayProperties(),
 ) {
     fun modeOrNull(mode: PuzzleMode): PuzzleModeProperties? = modes[mode]
 
@@ -144,4 +146,41 @@ data class PuzzleImportProperties(
     val minPopularity: Int = 90,
     val maxRatingDev: Int = 100,
     val batchSize: Int = 5000,
+)
+
+/**
+ * The paid-puzzle fair-play score (EG-818).
+ *
+ * Conservative on purpose: no single signal reaches [reportRisk], and the
+ * client's telemetry and stopwatch together cannot either — a report needs
+ * the server's own measurements, a solve rate far above the rating AND a flat
+ * fast pace on hard puzzles. A report is evidence and a payout hold, never a
+ * sanction; the sanction is a Tribunal's.
+ */
+data class PuzzleFairPlayProperties(
+    val enabled: Boolean = true,
+    /** The rolling window: at most this many paid settled attempts… */
+    val windowAttempts: Int = 60,
+    /** …from at most this far back. */
+    val window: Duration = Duration.ofDays(30),
+    /** Below this many attempts the statistical signals are not computed. */
+    val minAttempts: Int = 20,
+    /** At or above this the session writes a fairplay report and holds payouts. */
+    val reportRisk: Int = 70,
+    /** How long such a report holds withdrawals unless a person clears it first. */
+    val holdFor: Duration = Duration.ofDays(14),
+    /** Solve-rate z-score that starts to count, and the one that counts in full. */
+    val solveZFloor: Double = 2.0,
+    val solveZFull: Double = 5.0,
+    /** A puzzle this far above the player's rating is a hard one. */
+    val hardMargin: Int = 200,
+    /** Hard clean solves needed before their pace is judged. */
+    val minHardSolves: Int = 5,
+    /** Median time per solver move on hard puzzles: harmless at or above [humanMoveMs], full marks at [engineMoveMs]. */
+    val humanMoveMs: Long = 6_000,
+    val engineMoveMs: Long = 1_500,
+    /** A client stopwatch this far from the server's counts as drift. */
+    val driftMs: Long = 5_000,
+    /** Attempts with telemetry needed before its shares are judged. */
+    val minTelemetryAttempts: Int = 5,
 )

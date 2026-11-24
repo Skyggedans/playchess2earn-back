@@ -105,6 +105,12 @@ class PuzzleAttempt(
     val telemetryWebdriver: Boolean? = null,
     @Column(name = "telemetry_platform", length = 16)
     val telemetryPlatform: String? = null,
+    /**
+     * The widest gap seen between the client's stopwatch and the server's on
+     * this attempt (EG-818); null while the client reported none.
+     */
+    @Column(name = "clock_drift_ms")
+    val clockDriftMs: Long? = null,
 ) : AbstractEntity() {
     /** Whether the solve was clean — no wrong move and no hint. */
     val isClean: Boolean
@@ -128,6 +134,7 @@ fun PuzzleAttempt.copy(
     telemetryInputKind: String? = this.telemetryInputKind,
     telemetryWebdriver: Boolean? = this.telemetryWebdriver,
     telemetryPlatform: String? = this.telemetryPlatform,
+    clockDriftMs: Long? = this.clockDriftMs,
     createdAt: Date? = this.createdAt,
     updatedAt: Date? = this.updatedAt,
 ): PuzzleAttempt =
@@ -154,6 +161,7 @@ fun PuzzleAttempt.copy(
         telemetryInputKind = telemetryInputKind,
         telemetryWebdriver = telemetryWebdriver,
         telemetryPlatform = telemetryPlatform,
+        clockDriftMs = clockDriftMs,
     ).apply {
         this.createdAt = createdAt
         this.updatedAt = updatedAt

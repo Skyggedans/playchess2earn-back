@@ -71,6 +71,13 @@ class FairPlayRiskService(
      */
     fun review(nickname: String): FairPlayAssessment? = compute(nickname)
 
+    /**
+     * Whether an open paid-puzzle report holds [userId]'s payouts (EG-818):
+     * written over the puzzle score's threshold, lifted when a person clears
+     * it or its hold runs out. Behind the same switches as [assess].
+     */
+    fun isHeldForPuzzles(userId: Long): Boolean = isOn && reportRepository.existsPuzzleHold(userId, Date())
+
     private fun compute(nickname: String): FairPlayAssessment? {
         val config = properties.autodetect
 

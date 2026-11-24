@@ -19,6 +19,25 @@ data class FairPlayDossierDto(
     val gamesConsidered: Int,
     val gamesOverFloor: Int,
     val games: List<FairPlayGameDto>,
+    /** Paid puzzle sessions the puzzle score reported (EG-818), beside the games, never averaged with them. */
+    val puzzles: List<FairPlayPuzzleDto> = emptyList(),
+)
+
+/**
+ * One paid puzzle session the puzzle score reported (EG-818). [detailsJson] is
+ * the score's working — sample size, solve-rate z, median pace on hard
+ * puzzles, the sub-scores — as the puzzle module wrote it.
+ */
+data class FairPlayPuzzleDto(
+    val sessionId: String,
+    val seat: Int,
+    val playedAt: Long?,
+    val stake: BigDecimal?,
+    val risk: Double?,
+    val reasons: List<String>,
+    val heldUntil: Long?,
+    val clearedAt: Long?,
+    val detailsJson: String?,
 )
 
 data class FairPlayGameDto(

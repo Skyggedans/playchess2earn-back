@@ -5,6 +5,7 @@ import com.fasterxml.jackson.module.kotlin.readValue
 import com.playchess2earn.chess.fairplay.dto.FairPlayDossierDto
 import com.playchess2earn.chess.fairplay.dto.FairPlayGameDto
 import com.playchess2earn.chess.fairplay.dto.FairPlayPlyDto
+import com.playchess2earn.chess.fairplay.dto.FairPlayPuzzleDto
 import com.playchess2earn.chess.fairplay.dto.FairPlaySignalDto
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -31,8 +32,10 @@ class FairPlayQueryService(
     @Transactional(readOnly = true)
     fun dossier(nickname: String): FairPlayDossierDto? {
         val reports = reportRepository.findTop24ByNicknameAndStakedTrueOrderByCreatedAtDesc(nickname)
+        // Read beside the games, never averaged with them (EG-818).
+        val puzzles = reportRepository.findTop24ByNicknameAndSourceOrderByCreatedAtDesc(nickname, FairPlayReportSource.PUZZLE)
 
-        if (reports.isEmpty()) return null
+        if (reports.isEmpty() && puzzles.isEmpty()) return null
 
         // `review`, not `assess`: this is a human reading stored evidence, and
         // the action gate must not hollow out a dossier a panel is voting on.
@@ -45,8 +48,22 @@ class FairPlayQueryService(
             gamesConsidered = assessment?.gamesConsidered ?: 0,
             gamesOverFloor = assessment?.gamesOverFloor ?: 0,
             games = reports.take(properties.autodetect.windowGames).map(::toGameDto),
+            puzzles = puzzles.map(::toPuzzleDto),
         )
     }
+
+    private fun toPuzzleDto(report: FairPlayReport): FairPlayPuzzleDto =
+        FairPlayPuzzleDto(
+            sessionId = report.gameId.removePrefix("puzzle:"),
+            seat = report.roundNumber,
+            playedAt = report.createdAt?.time,
+            stake = report.stake,
+            risk = report.risk,
+            reasons = report.reason?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
+            heldUntil = report.heldUntil?.time,
+            clearedAt = report.clearedAt?.time,
+            detailsJson = report.detailsJson,
+        )
 
     private fun toGameDto(report: FairPlayReport): FairPlayGameDto {
         val fusion = properties.fusion

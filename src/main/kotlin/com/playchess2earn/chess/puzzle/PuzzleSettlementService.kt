@@ -36,6 +36,7 @@ class PuzzleSettlementService(
     private val moneyService: MoneyService,
     private val statsService: PuzzleStatsService,
     private val properties: PuzzleProperties,
+    private val fairPlayService: PuzzleFairPlayService,
 ) {
     /**
      * Settles [sessionId] if it has not been settled already. Safe to call from
@@ -145,6 +146,10 @@ class PuzzleSettlementService(
                 isWon = payout.outcome.isPaying,
             )
         }
+
+        // Scored once the seats carry their results (EG-818): a reading over
+        // the threshold is a fairplay report that holds the player's payouts.
+        val _ = fairPlayService.assess(session, playerRepository.findBySessionId(session.id))
 
         sessionRepository.save(
             session.copy(status = PuzzleSessionStatus.SETTLED, settledAt = Instant.now()),
