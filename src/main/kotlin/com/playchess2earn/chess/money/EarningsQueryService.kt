@@ -87,6 +87,7 @@ class EarningsQueryService(
                 BalanceTxType.REFERRAL_BONUS,
                 BalanceTxType.MISSION_REWARD,
                 BalanceTxType.FAIRPLAY_REFUND,
+                BalanceTxType.PROMO_BONUS,
             )
     }
 }

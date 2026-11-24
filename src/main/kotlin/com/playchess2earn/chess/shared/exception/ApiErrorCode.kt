@@ -388,4 +388,43 @@ enum class ApiErrorCode {
      * bought a different pack with (EG-807). Carried on a 409; nothing moved.
      */
     ANALYSIS_PURCHASE_KEY_REUSED,
+
+    /**
+     * A promotion that is not live: a draft, a closed campaign, or one outside
+     * its period (EG-815). Carried on a 409; the client drops the campaign
+     * from its list.
+     */
+    PROMO_NOT_LIVE,
+
+    /**
+     * A pawn asked for by a player who has not met the campaign's eligibility
+     * rule yet (EG-815). Carried on a 409; the client shows the progress bar
+     * and the reasons games did not count.
+     */
+    PROMO_NOT_ELIGIBLE,
+
+    /**
+     * An eligible player with every pawn they earned already spent (EG-815).
+     * Carried on a 409; the client says how many more games earn the next.
+     */
+    PROMO_NO_PAWNS,
+
+    /**
+     * The campaign's attempts-per-day cap is reached for this UTC day
+     * (EG-815). Carried on a 409; the client counts down to midnight UTC.
+     */
+    PROMO_DAILY_CAP,
+
+    /**
+     * The campaign is not offered in the caller's country — its own allowed
+     * or blocked list, on top of the platform's real-money rule (EG-815).
+     * Carried on a 403, next to `GEO_BLOCKED`.
+     */
+    PROMO_REGION_EXCLUDED,
+
+    /**
+     * A step on an attempt that has already ended — captured or promoted
+     * (EG-815). Carried on a 409; the client shows the attempt's result.
+     */
+    PROMO_ATTEMPT_FINISHED,
 }

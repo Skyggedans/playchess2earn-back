@@ -181,4 +181,19 @@ enum class BalanceTxType {
      * `balance_transactions.type` CHECK — see V161.
      */
     AI_ANALYSIS_PURCHASE,
+
+    /**
+     * A promotion prize's bonus reaching available (EG-815): the whole of a
+     * [BonusGrant] once the player has staked the wagering it asked for, under
+     * `BonusGrant`/<grant id>.
+     *
+     * Written once per grant, at conversion and never at the prize: while it
+     * is held a bonus is not available money, and a ledger row is a signed
+     * change to available. Counted as winnings, like [REFERRAL_BONUS] and
+     * [MISSION_REWARD], and never as a deposit or a loss.
+     *
+     * Adding this value REQUIRED a migration widening the
+     * `balance_transactions.type` CHECK — see V162.
+     */
+    PROMO_BONUS,
 }

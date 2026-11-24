@@ -393,6 +393,19 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/client-errors/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // The promotions engine (EG-815). The live list and a
+                // campaign's page are read signed out, with odds and winners,
+                // and carry the caller's progress once signed in. One segment
+                // only: /promotions/{id}/progress and the draw itself fall to
+                // the authenticated catch-all. Writing campaigns is ADMIN's,
+                // by a wildcard so a route added later is closed by default;
+                // `/**` matches the bare collection path too.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/promotions"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/promotions/{campaignId}"), permitAll)
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/promotions/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)
