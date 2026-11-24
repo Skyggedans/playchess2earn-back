@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.kyc
 
 import com.playchess2earn.chess.file.PrivateFileService
+import com.playchess2earn.chess.kyc.dto.KycApproveDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
 import com.playchess2earn.chess.shared.event.KycDecidedEvent
 import com.playchess2earn.chess.shared.exception.ApiException
@@ -42,7 +43,7 @@ class KycServiceTest {
 
     private val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
 
-    private val properties = KycProperties()
+    private val properties = KycProperties(documentFingerprintPepper = "test-pepper-not-a-secret")
 
     private val service =
         KycService(
@@ -305,7 +306,7 @@ class KycServiceTest {
 
         given(kycVerificationRepository.findById(7L)).willReturn(Optional.of(pending))
 
-        service.approve(7L, 9L)
+        service.approve(7L, 9L, KycApproveDto(country = "DE", documentType = KycIdDocumentType.PASSPORT, documentNumber = "C01X00T47"))
 
         verify(eventPublisher).publishEvent(KycDecidedEvent(userId = 1L, isApproved = true, verificationId = 7L))
     }
@@ -315,7 +316,7 @@ class KycServiceTest {
         given(kycVerificationRepository.findById(7L))
             .willReturn(Optional.of(verification(status = KycVerificationStatus.DRAFT)))
 
-        assertThatThrownBy { service.approve(7L, 9L) }
+        assertThatThrownBy { service.approve(7L, 9L, KycApproveDto(country = "DE", documentType = KycIdDocumentType.PASSPORT, documentNumber = "C01X00T47")) }
             .isInstanceOf(ApiException::class.java)
             .hasMessageContaining("not waiting for a decision")
     }

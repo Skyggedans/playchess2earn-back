@@ -2,6 +2,7 @@ package com.playchess2earn.chess.kyc
 
 import com.playchess2earn.chess.PostgresRepositoryTest
 import com.playchess2earn.chess.file.PrivateFileService
+import com.playchess2earn.chess.kyc.dto.KycApproveDto
 import com.playchess2earn.chess.kyc.dto.KycRejectDto
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
@@ -103,7 +104,7 @@ class KycAdminQueryIntegrationTest : PostgresRepositoryTest() {
     fun `an approval is readable once its transaction has closed`() {
         val id = verifications.findAll().single().id!!
 
-        val decided = service.approve(id, adminId = 42L)
+        val decided = service.approve(id, adminId = 42L, dto = KycApproveDto(country = "DE", documentType = KycIdDocumentType.PASSPORT, documentNumber = "C01X00T47"))
 
         assertThat(decided.nickname).isEqualTo("submitter")
         assertThat(decided.status).isEqualTo(KycVerificationStatus.APPROVED)

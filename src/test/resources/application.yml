@@ -43,3 +43,8 @@ s3:
 cors:
   subdomains:
     - localhost
+
+# Not a secret: the document fingerprint key for tests that approve a KYC
+# submission (EG-844). Production reads KYC_DOCUMENT_PEPPER.
+kyc:
+  document-fingerprint-pepper: test-only-pepper
