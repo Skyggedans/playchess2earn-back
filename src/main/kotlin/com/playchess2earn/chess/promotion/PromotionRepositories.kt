@@ -92,18 +92,22 @@ interface TierIssueCount {
     fun getFallbacks(): Long
 
     fun getPaidUsd(): BigDecimal?
+
+    fun getCredits(): Long?
 }
 
 /** One line of a campaign's winners feed. */
 interface WinnerRow {
     fun getNickname(): String
 
-    /** Whether the winner keeps their online status hidden from everyone. */
-    fun getHidden(): Boolean
+    /** Whether the winner opted in to being named (`show_in_promo_winners`). */
+    fun getShown(): Boolean
 
     fun getTier(): String
 
     fun getPaidUsd(): BigDecimal
+
+    fun getCredits(): Int?
 
     fun getWonAt(): Date
 }
@@ -125,7 +129,8 @@ interface PromotionPrizeRepository : JpaRepository<PromotionPrize, Long> {
                p.kind as kind,
                count(*) as issued,
                count(*) filter (where p.fallback_reason is not null) as fallbacks,
-               coalesce(sum(p.paid_amount_usd), 0) as paidUsd
+               coalesce(sum(p.paid_amount_usd), 0) as paidUsd,
+               coalesce(sum(p.credits), 0) as credits
           from promotion_prizes p
          where p.campaign_id = :campaignId
          group by p.tier, p.kind
@@ -143,9 +148,10 @@ interface PromotionPrizeRepository : JpaRepository<PromotionPrize, Long> {
     @Query(
         value = """
         select u.nickname as nickname,
-               coalesce(s.online_visibility = 'NOBODY', false) as hidden,
+               coalesce(s.show_in_promo_winners, false) as shown,
                p.tier as tier,
                p.paid_amount_usd as paidUsd,
+               p.credits as credits,
                p.created_at as wonAt
           from promotion_prizes p
           join users u on u.id = p.user_id

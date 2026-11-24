@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Instant
 
 /**
  * The bonus balance (EG-815): money a player has been given but may not
@@ -19,7 +20,8 @@ import java.time.Clock
  * and a grant whose wagering is met is credited to available through
  * [MoneyService.credit] as a [BalanceTxType.PROMO_BONUS] row — the only moment
  * a bonus moves money. A grant asking for no wagering converts the moment it
- * is made.
+ * is made; one still held at its expiry is voided by [expireDue] and moves
+ * nothing at all.
  *
  * Only stakes the ledger actually moved count: the listener feeding
  * [recordWager] reads `money.enforce`, so a deployment that settles nothing
@@ -38,7 +40,8 @@ class BonusService(
      * times it, and returns the grant.
      *
      * Idempotent on ([referenceType], [referenceId]): asking again for the
-     * same prize hands back the grant already made and moves nothing.
+     * same prize hands back the grant already made and moves nothing. One
+     * still unconverted at [expiresAt] is voided; null never expires.
      */
     @Transactional
     fun grant(
@@ -47,6 +50,7 @@ class BonusService(
         wageringMultiplier: Int,
         referenceType: String,
         referenceId: String,
+        expiresAt: Instant? = null,
     ): BonusGrant {
         if (amount <= BigDecimal.ZERO) throw ApiException(HttpStatus.BAD_REQUEST, "A bonus must be positive")
         if (amount.stripTrailingZeros().scale() > CENT_SCALE) {
@@ -64,6 +68,7 @@ class BonusService(
                     wageringRequired = amount.multiply(BigDecimal(wageringMultiplier)),
                     referenceType = referenceType,
                     referenceId = referenceId,
+                    expiresAt = expiresAt,
                 ),
             )
 
@@ -102,6 +107,14 @@ class BonusService(
 
                 if (grant.status != BonusGrantStatus.ACTIVE) return@forEach
 
+                // Past its expiry and not swept yet: void it here rather than
+                // let a late stake convert it.
+                if (grant.isExpiredAt(clock.instant())) {
+                    val _ = expire(grant)
+
+                    return@forEach
+                }
+
                 val counted = left.min(grant.wageringLeft)
                 left = left.subtract(counted)
 
@@ -113,9 +126,37 @@ class BonusService(
             }
     }
 
+    /**
+     * Voids every held grant whose expiry has passed, and returns how many.
+     * Each is locked and re-read first, so a stake converting it at the same
+     * moment wins or loses cleanly — never both.
+     */
+    @Transactional
+    fun expireDue(): Int {
+        val now = clock.instant()
+
+        return grantRepository
+            .findAllByStatusAndExpiresAtLessThanEqualOrderByCreatedAtAscIdAsc(BonusGrantStatus.ACTIVE, now)
+            .count { candidate ->
+                val grant = grantRepository.findByIdForUpdate(candidate.id!!)
+
+                if (grant == null || grant.status != BonusGrantStatus.ACTIVE || !grant.isExpiredAt(now)) return@count false
+
+                val _ = expire(grant)
+
+                true
+            }
+    }
+
     /** Every grant the player holds or held, newest first. */
     @Transactional(readOnly = true)
     fun grantsOf(userId: Long): List<BonusGrant> = grantRepository.findAllByUserIdOrderByCreatedAtDescIdDesc(userId)
+
+    private fun expire(grant: BonusGrant): BonusGrant {
+        log.info("Bonus grant {} of {} expired unconverted for user {}", grant.id, grant.amount.toPlainString(), grant.userId)
+
+        return grantRepository.saveAndFlush(grant.copy(status = BonusGrantStatus.EXPIRED))
+    }
 
     private fun convert(grant: BonusGrant): BonusGrant {
         moneyService.credit(

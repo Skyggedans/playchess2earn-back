@@ -22,6 +22,13 @@ enum class BonusGrantStatus {
 
     /** Its wagering was met and its amount reached available as [BalanceTxType.PROMO_BONUS]. */
     CONVERTED,
+
+    /**
+     * Voided at [BonusGrant.expiresAt] with its wagering unmet. Nothing is
+     * taken back, because nothing was ever given: a held grant wrote no ledger
+     * row, so voiding it writes none either.
+     */
+    EXPIRED,
 }
 
 /**
@@ -48,6 +55,7 @@ enum class BonusGrantStatus {
     ],
     indexes = [
         Index(name = "idx_bonus_grants_user_status", columnList = "user_id, status, created_at"),
+        Index(name = "idx_bonus_grants_expiry", columnList = "status, expires_at"),
     ],
 )
 class BonusGrant(
@@ -73,10 +81,15 @@ class BonusGrant(
     val referenceId: String,
     @Column(name = "converted_at")
     val convertedAt: Instant? = null,
+    /** When an unconverted grant is voided; null = never. */
+    @Column(name = "expires_at")
+    val expiresAt: Instant? = null,
 ) : AbstractEntity() {
     /** What is still to be staked before it converts. */
     val wageringLeft: BigDecimal
         get() = wageringRequired.subtract(wagered).max(BigDecimal.ZERO)
+
+    fun isExpiredAt(now: Instant): Boolean = expiresAt != null && !now.isBefore(expiresAt)
 }
 
 fun BonusGrant.copy(
@@ -95,6 +108,7 @@ fun BonusGrant.copy(
         referenceType = this.referenceType,
         referenceId = this.referenceId,
         convertedAt = convertedAt,
+        expiresAt = this.expiresAt,
     ).apply {
         this.createdAt = createdAt
     }

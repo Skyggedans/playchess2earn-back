@@ -60,6 +60,7 @@ class PromotionAdminService(
                     budgetUsd = request.budgetUsd,
                     payoutType = request.payoutType,
                     wageringMultiplier = request.wageringMultiplier,
+                    bonusExpiryDays = request.bonusExpiryDays,
                     allowedCountries = joined(request.allowedCountries),
                     blockedCountries = joined(request.blockedCountries),
                     createdByUserId = adminId,
@@ -100,6 +101,7 @@ class PromotionAdminService(
                     budgetUsd = request.budgetUsd,
                     payoutType = request.payoutType,
                     wageringMultiplier = request.wageringMultiplier,
+                    bonusExpiryDays = request.bonusExpiryDays,
                     allowedCountries = joined(request.allowedCountries),
                     blockedCountries = joined(request.blockedCountries),
                 ),
@@ -164,8 +166,10 @@ class PromotionAdminService(
                         issueCap = line?.issueCap,
                         issuedCash = rows.filter { it.getKind() == PrizeKind.CASH.name }.sumOf { it.getIssued() },
                         issuedTrophy = rows.filter { it.getKind() == PrizeKind.TROPHY.name }.sumOf { it.getIssued() },
+                        issuedCredits = rows.filter { it.getKind() == PrizeKind.AI_CREDITS.name }.sumOf { it.getIssued() },
                         fallbacks = rows.sumOf { it.getFallbacks() },
                         paidUsd = rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.getPaidUsd() ?: BigDecimal.ZERO) },
+                        creditsGranted = rows.sumOf { it.getCredits() ?: 0L },
                     )
                 },
         )
@@ -186,6 +190,7 @@ class PromotionAdminService(
             require(request.name.isNotBlank()) { "A promotion needs a name" }
             require(request.endsAt > request.startsAt) { "A promotion must end after it starts" }
             require(request.wageringMultiplier in 0..MAX_WAGERING) { "wageringMultiplier must be between 0 and $MAX_WAGERING" }
+            require(request.bonusExpiryDays in 1..MAX_EXPIRY_DAYS) { "bonusExpiryDays must be between 1 and $MAX_EXPIRY_DAYS" }
             require(request.budgetUsd >= BigDecimal.ZERO) { "budgetUsd cannot be negative" }
             require(request.budgetUsd.stripTrailingZeros().scale() <= CENT_SCALE) { "budgetUsd is in whole cents" }
             (request.allowedCountries + request.blockedCountries).forEach {
@@ -243,6 +248,7 @@ class PromotionAdminService(
             budgetUsedUsd = budgetUsedUsd,
             payoutType = payoutType,
             wageringMultiplier = wageringMultiplier,
+            bonusExpiryDays = bonusExpiryDays,
             allowedCountries = allowedCountrySet.sorted(),
             blockedCountries = blockedCountrySet.sorted(),
             odds = PublishedOdds.of(pawnPromotion, prizes),
@@ -252,6 +258,7 @@ class PromotionAdminService(
 
     private companion object {
         const val MAX_WAGERING = 100
+        const val MAX_EXPIRY_DAYS = 365
         const val CENT_SCALE = 2
 
         private val log = LoggerFactory.getLogger(PromotionAdminService::class.java)

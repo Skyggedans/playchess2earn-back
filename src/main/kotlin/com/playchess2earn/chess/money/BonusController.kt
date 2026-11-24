@@ -42,5 +42,6 @@ class BonusController(
             source = referenceType,
             grantedAt = createdAt?.time,
             convertedAt = convertedAt?.toEpochMilli(),
+            expiresAt = expiresAt?.toEpochMilli(),
         )
 }

@@ -145,6 +145,45 @@ class AnalysisCreditService(
         return purchaseResult(user, pack, after, replayed = false)
     }
 
+    /**
+     * Gives [userId] [credits] a promotion paid them (EG-815), once per
+     * [idempotencyKey], and returns the balance after.
+     *
+     * No gate of its own: the promotion answered its gates before it drew,
+     * and a prize already won is paid. A key already paid returns the balance
+     * and moves nothing. Runs inside the caller's transaction, under the
+     * credit account's lock — after the promotion's own locks, never before.
+     */
+    @Transactional
+    fun grantPromotional(
+        userId: Long,
+        credits: Int,
+        idempotencyKey: String,
+    ): Int {
+        require(credits > 0) { "A promotional grant must be positive" }
+
+        val balance = lock(userId)
+
+        if (entryRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey) != null) return balance
+
+        val after = move(userId, credits)
+
+        val _ =
+            entryRepository.save(
+                AnalysisCreditEntry(
+                    userId = userId,
+                    kind = AnalysisCreditEntryKind.PROMO,
+                    credits = credits,
+                    balanceAfter = after,
+                    idempotencyKey = idempotencyKey,
+                ),
+            )
+
+        log.info("User {} was given {} AI analysis credits by a promotion", userId, credits)
+
+        return after
+    }
+
     /** Where the player stands on one round: unlocked or not, and the questions left. */
     fun unlockState(
         userId: Long,

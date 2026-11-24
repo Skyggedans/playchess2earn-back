@@ -99,4 +99,11 @@ class UserSettings(
      */
     @Column(name = "show_to_spectators", nullable = false)
     val showToSpectators: Boolean = false,
+    /**
+     * "Show my name in promotion winners" (EG-815): off until the player turns
+     * it on. Off, a promotion's public winners feed shows their nickname
+     * masked ("Mo***n"); on, in full.
+     */
+    @Column(name = "show_in_promo_winners", nullable = false)
+    val showInPromoWinners: Boolean = false,
 ) : AbstractEntity()

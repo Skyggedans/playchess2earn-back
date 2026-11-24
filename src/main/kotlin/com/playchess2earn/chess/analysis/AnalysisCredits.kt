@@ -53,6 +53,12 @@ enum class AnalysisCreditEntryKind {
 
     /** More questions on a round already unlocked, once its own ran out. */
     TOP_UP,
+
+    /**
+     * Credits a promotion paid in place of cash, once its tier's cap or the
+     * campaign's budget was spent (EG-815), under the prize's idempotency key.
+     */
+    PROMO,
 }
 
 /**

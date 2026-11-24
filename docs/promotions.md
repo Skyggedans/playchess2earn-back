@@ -10,6 +10,15 @@ a new enum value, a new block and a new branch in `PromotionService.step`.
 Nothing is seeded. There is no dev seed pattern in this repo, so a campaign
 exists only once an admin creates and publishes one.
 
+## Deploy order
+
+**Back first.** The front only reads endpoints that do not exist before this
+ships, and V162 rides with the back. No STOMP destination is added, so there
+is no allow-list to deploy ahead of a subscription. The settings field
+`showInPromoWinners` is defaulted on the way in, so the current client keeps
+saving settings — but its autosave sends no such field and so resets it to
+off, until the front sends it back (the `showToSpectators` precedent).
+
 ## Lifecycle
 
 | Status | Who sees it | What can change |
@@ -103,16 +112,21 @@ carry an `issueCap` per campaign. Every prize is issued under the campaign's
 row lock:
 
 1. a `TROPHY` tier is recorded and pays nothing;
-2. a `CASH` tier whose `issueCap` is reached is issued as a `TROPHY` with
+2. a `CASH` tier whose `issueCap` is reached falls back, with
    `fallbackReason = TIER_CAP`;
-3. a `CASH` tier whose amount would take `budgetUsedUsd` past `budgetUsd` is
-   issued as a `TROPHY` with `fallbackReason = BUDGET_EXHAUSTED`;
+3. a `CASH` tier whose amount would take `budgetUsedUsd` past `budgetUsd`
+   falls back, with `fallbackReason = BUDGET_EXHAUSTED`;
 4. otherwise `budgetUsedUsd` grows by the amount and the cash is granted as a
    bonus.
 
-**The non-cash fallback is a trophy**: the win is recorded (and appears in the
-winners feed with amount 0) and pays nothing. EG-807's analysis credits are not
-on `main` yet; once they are, a credits fallback is a new `PrizeKind`.
+**The fallback is AI analysis credits** (EG-807): a tier's `fallbackCredits`
+are given through `AnalysisCreditService.grantPromotional` as a `PROMO` entry
+in `analysis_credit_entries`, keyed `PromotionPrize:<prize id>` so it is paid
+once, and the prize is issued as `AI_CREDITS` with `credits` set. A tier with
+no `fallbackCredits` falls back to a `TROPHY` instead: the win is recorded
+(and shown in the feed with amount 0) and pays nothing. Suggested credits:
+knight 1, bishop 2, rook 3, queen 5, king 20, gift 1. A tier cannot be
+configured as `AI_CREDITS` directly — credits are only ever a fallback.
 
 ## Payout: the bonus balance
 
@@ -131,7 +145,13 @@ turns `CONVERTED`. From there it is ordinary money; withdrawing it asks for KYC
 like any withdrawal. `wageringMultiplier = 0` converts at the prize.
 `PROMO_BONUS` counts as winnings on the profile.
 
-Bonuses do not expire today.
+**Expiry.** Each campaign sets `bonusExpiryDays` (1..365, default 30); a
+grant expires that many days after the prize. A grant still `ACTIVE` at its
+expiry is voided to `EXPIRED` by the hourly sweep (`BonusExpirySchedule`,
+`money.bonus-expiry.check-rate-ms`), and a stake that settles after the expiry
+voids it on the spot rather than converting it. Nothing is taken back and no
+ledger row is written: a held grant never moved money. `GET /bonuses` shows
+`expiresAt` on every grant.
 
 ## Gates
 
@@ -159,10 +179,13 @@ All times are epoch milliseconds, UTC.
   mechanic, startsAt, endsAt, progress` (progress null for a guest).
 - `GET /promotions/{id}` — a published campaign: the above plus `status, live,
   wageringMultiplier, prizes[] {tier, kind, amountUsd}, odds, winners[]
-  {nickname, tier, amountUsd, wonAt}, progress`. Winners are the 20 newest
-  promoted pieces (gifts left out); `nickname` is null for a winner whose
-  settings hide their online status from everyone (`onlineVisibility =
-  NOBODY`) — the only profile-privacy setting the platform has. A draft is 404.
+  {nickname, masked, tier, amountUsd, credits, wonAt}, progress`. Winners are
+  the 20 newest promoted pieces (gifts left out). A nickname is masked by
+  default — the first two characters, `***`, the last one (`Morozov` →
+  `Mo***v`; three characters keep the first and last, one or two the first
+  alone) — and shown in full only for a player who turned on
+  `showInPromoWinners` in `PUT /user/@me/settings` (default off; a self-exclusion
+  turns it off). A draft is 404.
 
 ### Signed in
 
@@ -178,7 +201,8 @@ All times are epoch milliseconds, UTC.
   `{step {stepNumber, fromRank, toRank, outcome, roll, promotedTier}, prizes[]
   {tier, kind, amountUsd, fallbackReason, bonusGrantId}, attempt}`.
 - `GET /bonuses` → `{heldUsd, grants[] {id, amountUsd, wageringRequiredUsd,
-  wageredUsd, status, source, grantedAt, convertedAt}}`.
+  wageredUsd, status (ACTIVE | CONVERTED | EXPIRED), source, grantedAt,
+  convertedAt, expiresAt}}`.
 
 ### Admin (`ADMIN`, `/admin/promotions/**`)
 
@@ -192,7 +216,7 @@ All times are epoch milliseconds, UTC.
 - `GET /admin/promotions/{id}/stats` — `budgetUsd, budgetUsedUsd,
   budgetLeftUsd, participants, attemptsStarted / InProgress / Captured /
   Promoted, tiers[] {tier, configuredKind, issueCap, issuedCash, issuedTrophy,
-  fallbacks, paidUsd}`.
+  issuedCredits, fallbacks, paidUsd, creditsGranted}`.
 
 No STOMP destination is added; the winners feed is read with the page.
 
@@ -225,7 +249,8 @@ No STOMP destination is added; the winners feed is read with the page.
     { "tier": "GIFT | KNIGHT | BISHOP | ROOK | QUEEN | KING",
       "kind": "CASH | TROPHY",
       "amountUsd": "whole cents, required for CASH",
-      "issueCap": null }
+      "issueCap": null,
+      "fallbackCredits": null }   // 1..1000; credits paid once the cap or budget is spent, null = trophy
   ],
   "pawnPromotion": {
     "steps": [ { "captureBps": 0, "giftBps": 0 } ],   // exactly 6, rank 2→3 first; capture + gift ≤ 10000
@@ -234,6 +259,7 @@ No STOMP destination is added; the winners feed is read with the page.
   "budgetUsd": "whole cents; > 0 when any tier is CASH",
   "payoutType": "BONUS",
   "wageringMultiplier": 0,    // 0..100
+  "bonusExpiryDays": 30,      // 1..365
   "allowedCountries": ["DE"], // ISO alpha-2; empty = wherever GeoGuard allows
   "blockedCountries": []
 }
@@ -268,12 +294,12 @@ Also refused: a piece with weight > 0 and no prize line, gift odds with no
     "campaignCap": 10
   },
   "prizes": [
-    { "tier": "GIFT",   "kind": "CASH", "amountUsd": 0.25 },
-    { "tier": "KNIGHT", "kind": "CASH", "amountUsd": 1.00 },
-    { "tier": "BISHOP", "kind": "CASH", "amountUsd": 2.00 },
-    { "tier": "ROOK",   "kind": "CASH", "amountUsd": 5.00, "issueCap": 200 },
-    { "tier": "QUEEN",  "kind": "CASH", "amountUsd": 25.00, "issueCap": 20 },
-    { "tier": "KING",   "kind": "CASH", "amountUsd": 500.00, "issueCap": 1 }
+    { "tier": "GIFT",   "kind": "CASH", "amountUsd": 0.25, "fallbackCredits": 1 },
+    { "tier": "KNIGHT", "kind": "CASH", "amountUsd": 1.00, "fallbackCredits": 1 },
+    { "tier": "BISHOP", "kind": "CASH", "amountUsd": 2.00, "fallbackCredits": 2 },
+    { "tier": "ROOK",   "kind": "CASH", "amountUsd": 5.00, "issueCap": 200, "fallbackCredits": 3 },
+    { "tier": "QUEEN",  "kind": "CASH", "amountUsd": 25.00, "issueCap": 20, "fallbackCredits": 5 },
+    { "tier": "KING",   "kind": "CASH", "amountUsd": 500.00, "issueCap": 1, "fallbackCredits": 20 }
   ],
   "pawnPromotion": {
     "steps": [
@@ -289,6 +315,7 @@ Also refused: a piece with weight > 0 and no prize line, gift odds with no
   "budgetUsd": 1500.00,
   "payoutType": "BONUS",
   "wageringMultiplier": 5,
+  "bonusExpiryDays": 30,
   "allowedCountries": [],
   "blockedCountries": ["GB"]
 }
@@ -298,14 +325,25 @@ Its published odds: promotion = 0.9 × 0.85 × 0.8 × 0.75 × 0.7 × 0.65 ≈ 0.
 a king ≈ 0.209 × 1/1000 ≈ 1 in 4 790 attempts; a queen ≈ 0.209 × 39/1000 ≈
 0.8 %. A player who finishes 80 counted games has 3 + 3 = 6 pawns, at most 3
 a day. A $25 queen lands as a $25 bonus and becomes withdrawable after $125 of
-staked rounds settle.
+staked rounds settle within 30 days. The second king of the week, past its
+cap of one, pays 20 analysis credits.
 
 ## Storage (V162)
 
 `promotion_campaigns`, `promotion_participants`, `promotion_attempts`,
-`promotion_steps`, `promotion_prizes`, `bonus_grants`, `bonus_wagers`; and the
-`balance_transactions.type` CHECK widened with `PROMO_BONUS` (it lists EG-807's
-`AI_ANALYSIS_PURCHASE` too, so it stays right once V161 lands before it).
+`promotion_steps`, `promotion_prizes`, `bonus_grants`, `bonus_wagers`; the
+`balance_transactions.type` CHECK widened with `PROMO_BONUS` (V161's list
+plus it); `analysis_credit_entries.kind` widened with `PROMO`; and
+`user_settings.show_in_promo_winners` (boolean, default false).
 
 Lock order: participant (a start) or attempt (a step) → campaign (a prize) →
-bonus grant (wagering, oldest first). An admin write takes the campaign alone.
+bonus grant (wagering, oldest first) or AI credit account (a credits
+fallback). An admin write takes the campaign alone.
+
+## Decided rules (owner, EG-815)
+
+- `minMoves` counts full moves: a round counts from `2 × minMoves` half-moves.
+- An attempt already in progress may finish after `endsAt`, but not after an
+  admin closes the campaign.
+- Only settled staked game rounds count toward wagering — not tournament
+  entries, puzzles or anything else.

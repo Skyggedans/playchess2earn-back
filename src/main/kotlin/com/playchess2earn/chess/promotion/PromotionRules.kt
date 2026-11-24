@@ -100,17 +100,29 @@ data class TierPrize(
     val amountUsd: BigDecimal? = null,
     @param:JsonProperty("issueCap")
     val issueCap: Int? = null,
+    /**
+     * AI analysis credits paid instead of the cash once [issueCap] or the
+     * budget is spent; null = a trophy instead.
+     */
+    @param:JsonProperty("fallbackCredits")
+    val fallbackCredits: Int? = null,
 ) {
     fun validate() {
+        require(kind != PrizeKind.AI_CREDITS) { "$tier: a tier pays CASH or TROPHY; credits are its fallbackCredits" }
+
         if (kind == PrizeKind.CASH) {
             require(amountUsd != null && amountUsd > BigDecimal.ZERO) { "$tier: a cash prize needs a positive amountUsd" }
             require(amountUsd.stripTrailingZeros().scale() <= CENT_SCALE) { "$tier: amounts are in whole cents" }
         }
         require(issueCap == null || issueCap >= 0) { "$tier: issueCap cannot be negative" }
+        require(fallbackCredits == null || fallbackCredits in 1..MAX_CREDITS) {
+            "$tier: fallbackCredits must be between 1 and $MAX_CREDITS"
+        }
     }
 
     private companion object {
         const val CENT_SCALE = 2
+        const val MAX_CREDITS = 1_000
     }
 }
 

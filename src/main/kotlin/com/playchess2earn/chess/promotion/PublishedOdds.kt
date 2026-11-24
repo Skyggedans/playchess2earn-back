@@ -18,6 +18,8 @@ data class TierOddsView(
     val tier: PrizeTier,
     val kind: PrizeKind,
     val amountUsd: BigDecimal?,
+    /** Credits paid instead once the tier's cap or the budget is spent; null = a trophy. */
+    val fallbackCredits: Int?,
     /** Per attempt: reaching the eighth rank times this piece's weight share. */
     val probability: Double,
 )
@@ -78,6 +80,7 @@ object PublishedOdds {
                         tier = tier,
                         kind = prize?.kind ?: PrizeKind.TROPHY,
                         amountUsd = prize?.takeIf { it.kind == PrizeKind.CASH }?.amountUsd,
+                        fallbackCredits = prize?.fallbackCredits,
                         probability = promotion * (config.promotionWeights[tier] ?: 0) / config.totalWeight,
                     )
                 }

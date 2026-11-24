@@ -93,12 +93,14 @@ class PromotionService(
             endsAt = campaign.endsAt.toEpochMilli(),
             live = campaign.isLive(clock.instant()),
             wageringMultiplier = campaign.wageringMultiplier,
+            bonusExpiryDays = campaign.bonusExpiryDays,
             prizes =
                 prizes.map {
                     PrizeLineDto(
                         tier = it.tier.name,
                         kind = it.kind.name,
                         amountUsd = it.amountUsd.takeIf { _ -> it.kind == PrizeKind.CASH },
+                        fallbackCredits = it.fallbackCredits,
                     )
                 },
             odds = PublishedOdds.of(campaign.pawnPromotion, prizes),
@@ -361,9 +363,11 @@ class PromotionService(
     private fun winners(campaignId: Long): List<WinnerDto> =
         prizeRepository.recentWinners(campaignId, WINNERS_FEED).map {
             WinnerDto(
-                nickname = it.getNickname().takeUnless { _ -> it.getHidden() },
+                nickname = if (it.getShown()) it.getNickname() else PromotionNickname.mask(it.getNickname()),
+                masked = !it.getShown(),
                 tier = it.getTier(),
                 amountUsd = it.getPaidUsd(),
+                credits = it.getCredits(),
                 wonAt = it.getWonAt().time,
             )
         }
@@ -400,6 +404,7 @@ class PromotionService(
             tier = tier.name,
             kind = kind.name,
             amountUsd = paidAmountUsd,
+            credits = credits,
             fallbackReason = fallbackReason?.name,
             bonusGrantId = bonusGrantId,
         )

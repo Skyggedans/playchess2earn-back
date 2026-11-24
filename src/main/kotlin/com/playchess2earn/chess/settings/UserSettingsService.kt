@@ -89,6 +89,7 @@ private fun UserSettings.toDto(): UserSettingsDto =
             ),
         weeklyDigest = weeklyDigest,
         showToSpectators = showToSpectators,
+        showInPromoWinners = showInPromoWinners,
     )
 
 private fun UserSettingsDto.toEntity(
@@ -128,4 +129,5 @@ private fun UserSettingsDto.toEntity(
         notifyTribunalEmail = notifications.tribunal.email,
         weeklyDigest = weeklyDigest,
         showToSpectators = showToSpectators,
+        showInPromoWinners = showInPromoWinners,
     )

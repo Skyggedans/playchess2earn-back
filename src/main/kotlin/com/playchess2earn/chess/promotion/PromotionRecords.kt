@@ -165,8 +165,8 @@ class PromotionStep(
 
 /**
  * A prize as it was issued: the tier, what the table said it was worth, and
- * what was actually paid — less when a cap or the budget turned cash into a
- * trophy ([fallbackReason]).
+ * what was actually paid — credits or a trophy when a cap or the budget
+ * turned the cash away ([fallbackReason]).
  */
 @Entity
 @Table(
@@ -207,6 +207,9 @@ class PromotionPrize(
     val fallbackReason: PrizeFallbackReason? = null,
     @Column(name = "bonus_grant_id")
     val bonusGrantId: Long? = null,
+    /** AI analysis credits paid; set only for [PrizeKind.AI_CREDITS]. */
+    @Column
+    val credits: Int? = null,
 ) : AbstractEntity()
 
 fun PromotionPrize.copy(
@@ -225,6 +228,7 @@ fun PromotionPrize.copy(
         paidAmountUsd = this.paidAmountUsd,
         fallbackReason = this.fallbackReason,
         bonusGrantId = bonusGrantId,
+        credits = this.credits,
     ).apply {
         this.createdAt = createdAt
     }

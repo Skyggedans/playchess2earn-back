@@ -79,4 +79,11 @@ data class UserSettingsDto(
      */
     @param:JsonProperty("showToSpectators")
     val showToSpectators: Boolean = false,
+    /**
+     * "Show my name in promotion winners" (EG-815). Off, the public winners
+     * feed masks the nickname. Defaulted like [showToSpectators], so a client
+     * that does not send it still saves — with the switch off.
+     */
+    @param:JsonProperty("showInPromoWinners")
+    val showInPromoWinners: Boolean = false,
 )

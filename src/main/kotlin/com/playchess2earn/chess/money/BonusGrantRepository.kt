@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import jakarta.persistence.PersistenceContext
 import org.springframework.data.jpa.repository.JpaRepository
+import java.time.Instant
 
 interface BonusGrantRepository :
     JpaRepository<BonusGrant, Long>,
@@ -25,6 +26,12 @@ interface BonusGrantRepository :
     ): List<BonusGrant>
 
     fun findAllByUserIdOrderByCreatedAtDescIdDesc(userId: Long): List<BonusGrant>
+
+    /** Held grants past their expiry, oldest first: what the sweep voids. */
+    fun findAllByStatusAndExpiresAtLessThanEqualOrderByCreatedAtAscIdAsc(
+        status: BonusGrantStatus,
+        expiresAt: Instant,
+    ): List<BonusGrant>
 }
 
 /** A bonus grant read under its row lock. */

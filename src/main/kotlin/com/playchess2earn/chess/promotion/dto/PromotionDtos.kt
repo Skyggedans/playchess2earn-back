@@ -5,6 +5,7 @@ import com.playchess2earn.chess.promotion.AttemptsRule
 import com.playchess2earn.chess.promotion.EligibilityRule
 import com.playchess2earn.chess.promotion.OddsView
 import com.playchess2earn.chess.promotion.PawnPromotionConfig
+import com.playchess2earn.chess.promotion.PromotionCampaign
 import com.playchess2earn.chess.promotion.PromotionMechanic
 import com.playchess2earn.chess.promotion.PromotionPayoutType
 import com.playchess2earn.chess.promotion.TierPrize
@@ -57,14 +58,22 @@ data class PrizeLineDto(
     val tier: String,
     val kind: String,
     val amountUsd: BigDecimal?,
+    /** AI analysis credits paid instead once the tier's cap or the budget is spent; null = a trophy. */
+    val fallbackCredits: Int?,
 )
 
-/** A recent promotion, for the feed. The nickname is withheld from a player who hides their online status. */
+/** A recent promotion, for the feed. */
 data class WinnerDto(
-    /** Null when the winner keeps their profile out of sight. */
-    val nickname: String?,
+    /**
+     * Masked ("Mo***n") unless the winner turned on `showInPromoWinners` in
+     * their settings.
+     */
+    val nickname: String,
+    val masked: Boolean,
     val tier: String,
     val amountUsd: BigDecimal,
+    /** AI analysis credits, when a cap or the budget paid those instead of cash. */
+    val credits: Int?,
     val wonAt: Long,
 )
 
@@ -79,6 +88,7 @@ data class PromotionDetailDto(
     val endsAt: Long,
     val live: Boolean,
     val wageringMultiplier: Int,
+    val bonusExpiryDays: Int,
     val prizes: List<PrizeLineDto>,
     /** Computed from the draw's own config. */
     val odds: OddsView,
@@ -99,10 +109,12 @@ data class PromotionStepDto(
 
 data class PromotionPrizeDto(
     val tier: String,
-    /** `CASH` or `TROPHY`. */
+    /** `CASH`, `AI_CREDITS` or `TROPHY`. */
     val kind: String,
     val amountUsd: BigDecimal,
-    /** Why a cash tier paid a trophy: `TIER_CAP` or `BUDGET_EXHAUSTED`. */
+    /** AI analysis credits paid; null unless [kind] is `AI_CREDITS`. */
+    val credits: Int?,
+    /** Why a cash tier paid credits or a trophy: `TIER_CAP` or `BUDGET_EXHAUSTED`. */
     val fallbackReason: String?,
     /** The bonus on the bonus balance it was paid as. */
     val bonusGrantId: Long?,
@@ -181,6 +193,9 @@ data class PromotionCampaignRequest(
     val payoutType: PromotionPayoutType = PromotionPayoutType.BONUS,
     @param:JsonProperty("wageringMultiplier")
     val wageringMultiplier: Int = 0,
+    /** Days a prize's bonus stays held before an unconverted one is voided, 1..365. */
+    @param:JsonProperty("bonusExpiryDays")
+    val bonusExpiryDays: Int = PromotionCampaign.DEFAULT_BONUS_EXPIRY_DAYS,
     @param:JsonProperty("allowedCountries")
     val allowedCountries: List<String> = emptyList(),
     @param:JsonProperty("blockedCountries")
@@ -205,6 +220,7 @@ data class AdminPromotionCampaignDto(
     val budgetUsedUsd: BigDecimal,
     val payoutType: PromotionPayoutType,
     val wageringMultiplier: Int,
+    val bonusExpiryDays: Int,
     val allowedCountries: List<String>,
     val blockedCountries: List<String>,
     val odds: OddsView,
@@ -219,9 +235,11 @@ data class PromotionTierStatsDto(
     val issueCap: Int?,
     val issuedCash: Long,
     val issuedTrophy: Long,
-    /** Trophies that were configured as cash: a cap or the budget turned them. */
+    val issuedCredits: Long,
+    /** Credits and trophies that were configured as cash: a cap or the budget turned them. */
     val fallbacks: Long,
     val paidUsd: BigDecimal,
+    val creditsGranted: Long,
 )
 
 data class PromotionStatsDto(

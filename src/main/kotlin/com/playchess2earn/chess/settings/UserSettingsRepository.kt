@@ -58,7 +58,8 @@ interface UserSettingsRepository : JpaRepository<UserSettings, Long> {
             s.notifyTournamentStartingEmail = false,
             s.notifyPairingsEmail = false,
             s.notifyStakeSettledEmail = false,
-            s.notifyTribunalEmail = false
+            s.notifyTribunalEmail = false,
+            s.showInPromoWinners = false
         where s.userId = :userId
         """,
     )

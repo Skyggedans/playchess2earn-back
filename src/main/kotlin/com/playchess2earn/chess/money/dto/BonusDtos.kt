@@ -8,7 +8,7 @@ data class BonusGrantDto(
     val amountUsd: BigDecimal,
     val wageringRequiredUsd: BigDecimal,
     val wageredUsd: BigDecimal,
-    /** `ACTIVE` while held, `CONVERTED` once it reached available. */
+    /** `ACTIVE` while held, `CONVERTED` once it reached available, `EXPIRED` if voided unconverted. */
     val status: String,
     /** What paid it, e.g. `PromotionPrize`. */
     val source: String,
@@ -16,6 +16,8 @@ data class BonusGrantDto(
     val grantedAt: Long?,
     /** Epoch milliseconds; null while held. */
     val convertedAt: Long?,
+    /** Epoch milliseconds: when a held grant is voided; null = never. */
+    val expiresAt: Long?,
 )
 
 /** The bonus balance: what is held, and each grant behind it. */

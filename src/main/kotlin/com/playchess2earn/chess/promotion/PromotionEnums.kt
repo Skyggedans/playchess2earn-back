@@ -69,12 +69,19 @@ enum class PrizeKind {
 
     /**
      * Nothing that moves money: the win is recorded and shown, and that is
-     * all. Also what a cash prize becomes when its cap or the budget is spent.
+     * all. What a cash prize becomes when its cap or the budget is spent and
+     * its tier names no fallback credits.
      */
     TROPHY,
+
+    /**
+     * AI analysis credits (EG-807's), what a cash prize becomes when its cap
+     * or the budget is spent and its tier names `fallbackCredits`.
+     */
+    AI_CREDITS,
 }
 
-/** Why a cash prize was issued as a [PrizeKind.TROPHY] instead. */
+/** Why a cash prize was issued as credits or a trophy instead. */
 enum class PrizeFallbackReason {
     /** The tier's issue cap for the campaign was already reached. */
     TIER_CAP,

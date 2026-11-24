@@ -73,6 +73,9 @@ class PromotionCampaign(
     val payoutType: PromotionPayoutType = PromotionPayoutType.BONUS,
     @Column(name = "wagering_multiplier", nullable = false)
     val wageringMultiplier: Int = 0,
+    /** Days a cash prize's bonus stays on the bonus balance before an unconverted one is voided. */
+    @Column(name = "bonus_expiry_days", nullable = false)
+    val bonusExpiryDays: Int = DEFAULT_BONUS_EXPIRY_DAYS,
     /** ISO alpha-2 codes, comma-separated; empty = every country GeoGuard allows. */
     @Column(name = "allowed_countries", nullable = false, length = 1024)
     val allowedCountries: String = "",
@@ -108,6 +111,10 @@ class PromotionCampaign(
             .map { it.trim().uppercase() }
             .filter { it.isNotEmpty() }
             .toSet()
+
+    companion object {
+        const val DEFAULT_BONUS_EXPIRY_DAYS = 30
+    }
 }
 
 fun PromotionCampaign.copy(
@@ -126,6 +133,7 @@ fun PromotionCampaign.copy(
     budgetUsedUsd: BigDecimal = this.budgetUsedUsd,
     payoutType: PromotionPayoutType = this.payoutType,
     wageringMultiplier: Int = this.wageringMultiplier,
+    bonusExpiryDays: Int = this.bonusExpiryDays,
     allowedCountries: String = this.allowedCountries,
     blockedCountries: String = this.blockedCountries,
     activatedAt: Instant? = this.activatedAt,
@@ -149,6 +157,7 @@ fun PromotionCampaign.copy(
         budgetUsedUsd = budgetUsedUsd,
         payoutType = payoutType,
         wageringMultiplier = wageringMultiplier,
+        bonusExpiryDays = bonusExpiryDays,
         allowedCountries = allowedCountries,
         blockedCountries = blockedCountries,
         createdByUserId = this.createdByUserId,
