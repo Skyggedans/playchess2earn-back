@@ -5,7 +5,9 @@ import com.playchess2earn.chess.crypto.dto.CryptoWithdrawalRequestDto
 import com.playchess2earn.chess.money.MoneyService
 import com.playchess2earn.chess.money.UserBalance
 import com.playchess2earn.chess.shared.event.AutoWithdrawalFiledEvent
+import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.exception.CodedApiException
 import com.playchess2earn.chess.user.AccountLockKind
 import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.AccountLockSnapshot
@@ -24,6 +26,7 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.http.HttpStatus
 import java.math.BigDecimal
 import java.util.Date
 
@@ -223,6 +226,32 @@ class CryptoAutoWithdrawalServiceTest {
         assertThat(saved.enabled).isTrue()
         assertThat(saved.thresholdUsd).isEqualByComparingTo(BigDecimal("50"))
         assertThat(saved.toAddress).isEqualTo("0xa")
+    }
+
+    @Test
+    fun `an instruction is never stored for an account without a verified identity`() {
+        // No scheduler passes an identity check, so an instruction that could
+        // only ever be refused is not taken in the first place (EG-843).
+        whitelist("0xa")
+        given(withdrawalService.requireIdentityFor(user, BigDecimal("50.00")))
+            .willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.KYC_REQUIRED, "Verify your identity to withdraw"))
+
+        assertThatThrownBy { save() }
+            .isInstanceOfSatisfying(CodedApiException::class.java) {
+                assertThat(it.code).isEqualTo(ApiErrorCode.KYC_REQUIRED)
+            }
+
+        verify(autoWithdrawalRepository, never()).save(nn(any()))
+    }
+
+    @Test
+    fun `turning an instruction off needs no identity`() {
+        given(withdrawalService.requireIdentityFor(nn(any()), nn(any())))
+            .willThrow(CodedApiException(HttpStatus.FORBIDDEN, ApiErrorCode.KYC_REQUIRED, "Verify your identity to withdraw"))
+        given(autoWithdrawalRepository.save(nn(any(CryptoAutoWithdrawal::class.java))))
+            .willAnswer { it.getArgument<CryptoAutoWithdrawal>(0) }
+
+        assertThat(save(enabled = false).enabled).isFalse()
     }
 
     @Test

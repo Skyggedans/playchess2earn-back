@@ -522,31 +522,19 @@ class CryptoWalletControllerTest {
     }
 
     @Test
-    fun `a deferred withdrawal gets a confirmation code`() {
-        // $420 out without verification and $100 asked: past the $500
-        // allowance and nothing else in the way. A request that waits for the
-        // check is confirmed like any other, so it needs its code first.
-        val repository = pastTheAllowance()
+    fun `an account without a verified identity is refused with KYC_REQUIRED before a code is sent`() {
+        // A code for a withdrawal the server will refuse is a code for nothing,
+        // and the refusal is a different screen, so it travels as a 403 with a
+        // code rather than a sentence (EG-843).
         val codes = mock(CryptoWithdrawalConfirmationService::class.java)
-        val issued = CryptoWithdrawalCodeDto(sentTo = "u***@example.com", expiresAt = 1L, resendAvailableAt = 1L, codeLength = 6, attemptsAllowed = 5)
+        val controller = codeController(confirmationOn(), pastTheAllowance(), codes)
 
-        given(codes.issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))).willReturn(issued)
+        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), hundred()) }
+            .isInstanceOf(CodedApiException::class.java)
+            .hasFieldOrPropertyWithValue("status", HttpStatus.FORBIDDEN)
+            .hasFieldOrPropertyWithValue("code", ApiErrorCode.KYC_REQUIRED)
 
-        val controller = codeController(confirmationOn(), repository, codes)
-
-        assertThat(controller.requestWithdrawalCode(mock(Authentication::class.java), deferred())).isEqualTo(issued)
-
-        // Without the flag the same request is refused, as before.
-        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred().copy(awaitVerification = false)) }
-            .isInstanceOf(ApiException::class.java)
-            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
-        // And the flag lifts no other refusal: under the minimum is under the minimum.
-        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred().copy(amount = BigDecimal("2"))) }
-            .isInstanceOf(ApiException::class.java)
-            .hasFieldOrPropertyWithValue("status", HttpStatus.BAD_REQUEST)
-            .hasMessageContaining("Minimum withdrawal")
-
-        verify(codes, times(1)).issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))
+        verify(codes, times(0)).issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))
     }
 
     @Test
@@ -558,30 +546,9 @@ class CryptoWalletControllerTest {
         val properties = CryptoProperties(networks = CryptoProperties.Networks(eth = CryptoProperties.Network(enabled = true)))
         val controller = codeController(properties, pastTheAllowance(), codes)
 
-        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred().copy(amount = BigDecimal("20"), awaitVerification = false)) }
+        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), hundred().copy(amount = BigDecimal("20"))) }
             .isInstanceOf(ApiException::class.java)
             .hasFieldOrPropertyWithValue("status", HttpStatus.NOT_FOUND)
-
-        verify(codes, times(0)).issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))
-    }
-
-    @Test
-    fun `a deferred request for an account that already waits is refused before a code is sent`() {
-        // create would refuse it with this very 409, so a code for it would be
-        // a code for nothing.
-        val user = User(id = 1L, email = "u@example.com", nickname = "u", roles = listOf(UserRole.USER))
-        val repository = pastTheAllowance()
-        val codes = mock(CryptoWithdrawalConfirmationService::class.java)
-
-        given(repository.findAllByUserIdAndStatus(1L, CryptoWithdrawalStatus.AWAITING_KYC))
-            .willReturn(listOf(withdrawalOf(user, CryptoWithdrawalStatus.AWAITING_KYC)))
-
-        val controller = codeController(confirmationOn(), repository, codes, user)
-
-        assertThatThrownBy { controller.requestWithdrawalCode(mock(Authentication::class.java), deferred()) }
-            .isInstanceOf(CodedApiException::class.java)
-            .hasFieldOrPropertyWithValue("status", HttpStatus.CONFLICT)
-            .hasFieldOrPropertyWithValue("code", ApiErrorCode.WITHDRAWAL_AWAITING_KYC)
 
         verify(codes, times(0)).issue(nn(any(User::class.java)), nn(any(CryptoWithdrawalRequestDto::class.java)))
     }
@@ -603,14 +570,13 @@ class CryptoWalletControllerTest {
         return repository
     }
 
-    /** $100 to wait for the identity check. */
-    private fun deferred() =
+    /** $100 out. */
+    private fun hundred() =
         CryptoWithdrawalRequestDto(
             network = CryptoNetwork.ETH,
             token = CryptoToken.USDT,
             toAddress = "0xdest",
             amount = BigDecimal("100"),
-            awaitVerification = true,
         )
 
     /** The wallet as Spring wires it for the code endpoint, with the allowance enforced. */
@@ -633,7 +599,7 @@ class CryptoWalletControllerTest {
                 mock(PayoutHoldPort::class.java),
                 mock(AutoWithdrawalPauseService::class.java),
                 notStarted(),
-                KycProperties(allowance = KycProperties.Allowance(enforce = true)),
+                KycProperties(),
                 codes,
             ),
             codes,
