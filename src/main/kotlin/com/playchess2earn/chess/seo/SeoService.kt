@@ -544,6 +544,7 @@ class SeoService(
             appendLine(metaProperty("og:url", canonical))
             appendLine(metaProperty("og:image", image))
             appendLine(metaName("twitter:card", "summary_large_image"))
+            appendLine(metaName("twitter:site", X_HANDLE))
             appendLine(metaName("twitter:title", meta.title))
             appendLine(metaName("twitter:description", meta.description))
             appendLine(metaName("twitter:image", image))
@@ -724,6 +725,9 @@ class SeoService(
         const val SITE_NAME = "PlayInChess"
 
         const val SUPPORT_EMAIL = "info@playinchess.com"
+
+        /** Our X account, the site a shared link's card is attributed to. */
+        const val X_HANDLE = "@playinchess_com"
 
         val SOCIAL_PROFILES =
             listOf(
