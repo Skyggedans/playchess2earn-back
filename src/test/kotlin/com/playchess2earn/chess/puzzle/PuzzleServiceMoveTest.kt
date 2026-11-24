@@ -393,6 +393,29 @@ class PuzzleServiceMoveTest {
         assertThat(saved.allValues.last().telemetryWebdriver).isNull()
     }
 
+    @Test
+    fun `a client stopwatch far from the server's is kept on the attempt as clock drift`() {
+        given(attemptRepository.findByPlayerIdAndOrdinal(3L, 0))
+            .willReturn(
+                PuzzleAttempt(
+                    id = 5L,
+                    player = player,
+                    puzzle = puzzle,
+                    user = user,
+                    ordinal = 0,
+                    servedAt = Instant.now().minusSeconds(20),
+                ),
+            )
+
+        service.move(user, "s1", PuzzleMoveDto(ordinal = 0, ply = 0, uci = "a1a8", clientElapsedMs = 2_000))
+
+        val saved = ArgumentCaptor.forClass(PuzzleAttempt::class.java)
+
+        verify(attemptRepository, org.mockito.Mockito.atLeastOnce()).save(nn(saved.capture()))
+
+        assertThat(saved.allValues.last().clockDriftMs).isBetween(17_000L, 20_000L)
+    }
+
     private fun telemetry(
         blurCount: Int,
         hiddenMs: Long,

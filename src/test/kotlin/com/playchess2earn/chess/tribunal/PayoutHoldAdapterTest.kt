@@ -260,4 +260,25 @@ class PayoutHoldAdapterTest {
 
         assertThat(adapter().hold(1L)).isNull()
     }
+
+    @Test
+    fun `an open puzzle fair-play report holds the payout (EG-818)`() {
+        knownUser()
+        openCase(false)
+        risk(0.0)
+
+        given(riskService.isHeldForPuzzles(1L)).willReturn(true)
+
+        assertThat(adapter().hold(1L)).isNotNull()
+    }
+
+    @Test
+    fun `a puzzle report holds nobody in shadow mode`() {
+        knownUser()
+        openCase(false)
+
+        given(riskService.isHeldForPuzzles(1L)).willReturn(true)
+
+        assertThat(adapter(autodetect = false).hold(1L)).isNull()
+    }
 }
