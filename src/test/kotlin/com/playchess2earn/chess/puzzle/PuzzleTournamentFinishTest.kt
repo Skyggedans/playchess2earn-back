@@ -69,6 +69,7 @@ class PuzzleTournamentFinishTest {
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
             transformPicker = PuzzleTransformPicker(java.util.Random(1)),
+            consentService = consentingPlayers(),
         )
 
     private val you = user(1L)

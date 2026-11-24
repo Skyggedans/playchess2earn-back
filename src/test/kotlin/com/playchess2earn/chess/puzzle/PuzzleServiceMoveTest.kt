@@ -61,6 +61,7 @@ class PuzzleServiceMoveTest {
             properties = properties,
             moneyProperties = MoneyProperties(enforce = true),
             transformPicker = PuzzleTransformPicker(java.util.Random(1)),
+            consentService = consentingPlayers(),
         )
 
     private val user = user(1L)

@@ -220,6 +220,10 @@ class WebSecurityConfigTest {
         @JvmStatic
         fun signedInRoutes(): List<Arguments> =
             listOf(
+                // Fair-play consent (EG-825): a player's own, never a guest's.
+                Arguments.of("GET", "/fair-play/consent/@me"),
+                Arguments.of("POST", "/fair-play/consent"),
+                Arguments.of("DELETE", "/fair-play/consent/PROCTORING"),
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),
