@@ -17,6 +17,12 @@ import java.time.Duration
 data class CryptoProperties(
     val masterMnemonic: String = "",
     val mnemonicPassphrase: String = "",
+    /**
+     * TESTNET or MAINNET; required while either network is enabled, and held
+     * to the chain settings and the database's own mark by
+     * [CryptoNetworkModeGuard] (EG-851).
+     */
+    val networkMode: CryptoNetworkMode? = null,
     val networks: Networks = Networks(),
     val withdrawal: Withdrawal = Withdrawal(),
     val autoWithdrawal: AutoWithdrawal = AutoWithdrawal(),

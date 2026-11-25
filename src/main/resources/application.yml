@@ -322,6 +322,10 @@ tournament:
 crypto:
   master-mnemonic: ${CRYPTO_MASTER_MNEMONIC:}
   mnemonic-passphrase: ${CRYPTO_MNEMONIC_PASSPHRASE:}
+  # TESTNET or MAINNET (EG-851). Required while CRYPTO_ETH_ENABLED or
+  # CRYPTO_TRX_ENABLED is on: boot refuses a mode its chain settings contradict,
+  # and the first boot writes it into the database, which then refuses the other.
+  network-mode: ${CRYPTO_NETWORK_MODE:}
   networks:
     eth:
       enabled: ${CRYPTO_ETH_ENABLED:false}
