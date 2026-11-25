@@ -267,6 +267,13 @@ up but is slower for those minutes. The first pipelines are cold: they build
 the two CI images and fill the Gradle and pub caches. The front's scheduled web
 E2E needs a green back pipeline to have run here first.
 
+## The test-money site
+
+`test.playinchess.com` runs beside the real site on this VM as the compose
+project `pc2e-test`, on Sepolia and Nile, with a database of its own (EG-853).
+How to bring it up, what it shares with the real site and what it does not,
+and every money setting on both sites: [money-setup.md](money-setup.md).
+
 ## Backups and restore
 
 The database is a bind mount at `<checkout>/data` on the boot disk. It is
