@@ -106,6 +106,9 @@ class WebSecurityConfig(
                 authorize("/admin/event-publications/**", hasAuthority(UserRole.ADMIN.name))
                 // The jurisdiction wall is the first thing a blocked visitor sees,
                 // before any account exists.
+                // Which money the chains carry (EG-851): the test site's ribbon
+                // shows before anyone signs in.
+                authorize("/crypto/network", permitAll)
                 authorize("/geo/status", permitAll)
                 authorize("/geo/jurisdictions", permitAll)
                 authorize("/geo/notify", permitAll)
