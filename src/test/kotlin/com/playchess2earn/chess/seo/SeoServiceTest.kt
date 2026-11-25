@@ -249,6 +249,26 @@ class SeoServiceTest {
     }
 
     @Test
+    fun `a shared link previews the PlayInChess card, sized, described and in the site's voice`() {
+        // EG-847: the old og-default.png still said PlayChess2Earn, and the
+        // description sold play-to-earn. A new URL so platform caches miss.
+        listOf("/", "/watch", "/terms", "/no-such-page").forEach { path ->
+            val head = service.renderHead(path)
+
+            assertThat(head).describedAs(path).contains("""<meta property="og:image" content="$origin/og-image-v2.png">""")
+            assertThat(head).describedAs(path).contains("""<meta property="og:image:width" content="1200">""")
+            assertThat(head).describedAs(path).contains("""<meta property="og:image:height" content="630">""")
+            assertThat(head).describedAs(path).contains("og:image:alt")
+            assertThat(head).describedAs(path).contains("""<meta property="og:locale" content="en_US">""")
+            assertThat(head).describedAs(path).doesNotContain("og-default.png")
+            assertThat(head).describedAs(path).doesNotContainIgnoringCase("play-to-earn")
+        }
+
+        assertThat(service.renderHead("/")).contains("for money or for free")
+        assertThat(service.renderBody("/")).doesNotContainIgnoringCase("play-to-earn")
+    }
+
+    @Test
     fun `every head names our X account as the card's site`() {
         // How X attributes a shared link's card to @playinchess_com.
         listOf("/", "/watch", "/terms").forEach { path ->
