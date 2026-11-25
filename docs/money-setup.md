@@ -159,6 +159,11 @@ Nothing here is done by an agent. moykin decides, after the legal pass.
 6. Sanctions screening of deposits and payout addresses works (EG-856).
 7. KYC on cumulative deposits and the 18+ confirmation work (EG-857).
 8. The test site has walked the whole money path green (EG-854).
+9. The real database has no chain history: `crypto_sync_state`,
+   `crypto_addresses`, `crypto_deposits`, `crypto_deposit_intents` and
+   `crypto_withdrawals` are empty. Boot refuses a first MAINNET mark otherwise
+   (`CryptoNetworkModeGuard`): whose chain those rows came from cannot be told,
+   so such a database starts real money only after it is replaced.
 
 **Steps:**
 
@@ -172,8 +177,8 @@ Nothing here is done by an agent. moykin decides, after the legal pass.
    `EMAIL_CONFIRMATION_REQUIRED=true`. Set paid RPC endpoints.
 5. Test balances: the real database must hold none. Admin test credits were
    on there before (the stand flag table, 2026-11-25). Zero every
-   `user_balances` row and record the reason in the ledger. This is the one
-   step to do with a second pair of eyes.
+   `user_balances` row and record the reason in the ledger. Check go/no-go 9
+   in the same sitting. This is the one step to do with a second pair of eyes.
 6. `scripts/deploy.sh --maintenance`. The first boot writes `MAINNET` into
    `crypto_network_marker`, and from then on this database can only be
    mainnet.
