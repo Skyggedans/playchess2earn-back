@@ -252,6 +252,7 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/game/g1/narrative"),
                 // The live promotions and a campaign's page, with its odds and
                 // winners, are what a guest reads before signing up (EG-815).
+                Arguments.of("GET", "/crypto/network"),
                 Arguments.of("GET", "/promotions"),
                 Arguments.of("GET", "/promotions/3"),
             )
