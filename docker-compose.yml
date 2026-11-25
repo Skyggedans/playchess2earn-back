@@ -289,6 +289,8 @@ services:
       - WALLET_AUTH_CHAIN_ID
       - WALLET_AUTH_EMAIL_DOMAIN
       - WALLET_AUTH_NONCE_RATE_LIMIT
+      # Telegram Mini App sign-in (EG-848). Unset, /auth/telegram answers 404.
+      - TELEGRAM_MINIAPP_BOT_TOKEN
       # Identity verification. GCP_KYC_BUCKET_NAME names a SEPARATE, private
       # bucket -- never GCP_BUCKET_NAME above, whose objects are written
       # world-readable. Unset, the app still boots and only a document upload

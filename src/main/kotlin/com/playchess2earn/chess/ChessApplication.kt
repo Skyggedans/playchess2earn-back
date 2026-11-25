@@ -45,6 +45,7 @@ import com.playchess2earn.chess.sponsor.SponsorProperties
 import com.playchess2earn.chess.user.AuthRateLimitProperties
 import com.playchess2earn.chess.user.SignupProperties
 import com.playchess2earn.chess.user.ServiceAccountsProperties
+import com.playchess2earn.chess.telegramauth.TelegramAuthProperties
 import com.playchess2earn.chess.tournament.PlatformArenaProperties
 import com.playchess2earn.chess.tournament.TournamentProperties
 import com.playchess2earn.chess.tribunal.TribunalAutoDetectProperties
@@ -116,6 +117,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     ServiceAccountsProperties::class,
     StompRelayProperties::class,
     PlatformArenaProperties::class,
+    TelegramAuthProperties::class,
     TournamentProperties::class,
     TribunalProperties::class,
     TribunalModeratorProperties::class,

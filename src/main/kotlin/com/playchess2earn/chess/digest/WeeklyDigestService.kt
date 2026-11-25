@@ -107,14 +107,15 @@ class WeeklyDigestService(
     /**
      * Open, proven, opted in, and an inbox a person reads. The opt-in is read
      * again here because the recipient list is a snapshot from the start of
-     * the run. A wallet account's address is a made-up one on an `.invalid`
-     * domain, and a service account is the deploy canary.
+     * the run. A wallet or Telegram account's address is a made-up one on an
+     * `.invalid` domain, and a service account is the deploy canary.
      */
     private fun isMailable(user: User): Boolean =
         user.enabled &&
             user.emailConfirmedAt != null &&
             !user.isService &&
             user.provider != AuthProvider.WALLET &&
+            user.provider != AuthProvider.TELEGRAM &&
             userSettingsRepository.findByUserId(user.id!!)?.weeklyDigest == true
 
     private fun email(

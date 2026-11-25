@@ -391,6 +391,24 @@ class UserService(
             ),
         )
 
+    fun createTelegramUser(
+        email: String,
+        nickname: String,
+    ): User =
+        userRepository.save(
+            User(
+                email = email,
+                nickname = nickname,
+                // No password: Telegram's signature is the only way in, as the
+                // wallet's is for a wallet account.
+                password = null,
+                provider = AuthProvider.TELEGRAM,
+                roles = listOf(UserRole.USER),
+                enabled = true,
+                emailConfirmedAt = Date(),
+            ),
+        )
+
     fun existsByNickname(nickname: String): Boolean = userRepository.existsByNicknameIgnoreCase(nickname)
 
     /**
@@ -945,7 +963,7 @@ class UserService(
         return TokenDto(accessToken, refreshToken)
     }
 
-    private companion object {
+    internal companion object {
         /**
          * An avatar is drawn at 34–64 logical pixels. Two megabytes is already
          * far more than that needs; the point of the cap is that the bucket is

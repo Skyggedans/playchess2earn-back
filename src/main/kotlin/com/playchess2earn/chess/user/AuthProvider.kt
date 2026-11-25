@@ -14,4 +14,10 @@ enum class AuthProvider {
      * needs a Flyway migration too -- see V77.
      */
     WALLET,
+
+    /**
+     * Signed up inside the Telegram Mini App, by `initData` the bot token
+     * signed (EG-848). Free play only; widened in V171.
+     */
+    TELEGRAM,
 }

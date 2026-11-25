@@ -464,6 +464,12 @@ wallet-auth:
   synthetic-email-domain: ${WALLET_AUTH_EMAIL_DOMAIN:wallet.playchess2earn.invalid}
   nonce-rate-limit: ${WALLET_AUTH_NONCE_RATE_LIMIT:30}
 
+telegram-miniapp:
+  # The Mini App bot's token (@playinchess_app), NOT the alert bot's. It signs
+  # the initData the Mini App posts to /auth/telegram; blank turns that off.
+  bot-token: ${TELEGRAM_MINIAPP_BOT_TOKEN:}
+  max-age: ${TELEGRAM_MINIAPP_MAX_AGE:PT24H}
+
 auth:
   # Budgets for sign-in, sign-up and the reset / confirmation mails, counted in
   # Redis across replicas (EG-695). Off only in the E2E stacks, which sign
