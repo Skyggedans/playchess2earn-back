@@ -331,9 +331,8 @@ class SeoService(
         HeadMeta(
             title = "$SITE_NAME — Play Live Chess for Stakes",
             description =
-                "$SITE_NAME is a play-to-earn chess platform: play live video chess " +
-                    "matches for real stakes, climb Glicko-2 ratings and compete on the " +
-                    "global leaderboard.",
+                "Live video chess with real opponents — for money or for free. " +
+                    "Fair-play checks, Glicko-2 ratings, tournaments and a global leaderboard.",
             path = "/",
             jsonLd = homeJsonLd(),
         )
@@ -441,7 +440,7 @@ class SeoService(
             """"headline":${jsonString(post.title)},"description":${jsonString(post.summary)},""" +
             """"datePublished":${jsonString(post.publishedOn)},"url":${jsonString(url)},""" +
             """"mainEntityOfPage":${jsonString(url)},""" +
-            """"image":${jsonString("$origin/og-default.png")},""" +
+            """"image":${jsonString("$origin/$DEFAULT_OG_IMAGE")},""" +
             """"author":{"@type":"Organization","name":"$SITE_NAME","url":${jsonString("$origin/")}},""" +
             """"publisher":{"@type":"Organization","name":"$SITE_NAME",""" +
             """"logo":{"@type":"ImageObject","url":${jsonString("$origin/icons/Icon-512.png")}}}}"""
@@ -462,7 +461,7 @@ class SeoService(
         HeadMeta(
             title = SITE_NAME,
             description =
-                "$SITE_NAME — play-to-earn chess with live video matches, Glicko-2 " +
+                "$SITE_NAME — live video chess for money or for free, with Glicko-2 " +
                     "ratings and a global leaderboard.",
             path = path,
             index = false,
@@ -533,8 +532,8 @@ class SeoService(
     private fun homeBody() =
         seoContent(
             "<h1>$SITE_NAME — play live chess for stakes</h1>" +
-                "<p>$SITE_NAME is a play-to-earn chess platform with live video matches, " +
-                "Glicko-2 ratings and a global leaderboard.</p>" +
+                "<p>$SITE_NAME is live video chess with real opponents, for money or for free, " +
+                "with fair-play checks, Glicko-2 ratings and a global leaderboard.</p>" +
                 """<p><a href="/players">Players leaderboard</a></p>""",
         )
 
@@ -582,7 +581,8 @@ class SeoService(
 
     private fun buildHead(meta: HeadMeta): String {
         val canonical = "$origin${meta.path}"
-        val image = meta.ogImage?.takeIf { it.isNotBlank() } ?: "$origin/og-default.png"
+        val ownImage = meta.ogImage?.takeIf { it.isNotBlank() }
+        val image = ownImage ?: "$origin/$DEFAULT_OG_IMAGE"
 
         return buildString {
             appendLine(metaName("description", meta.description))
@@ -596,7 +596,18 @@ class SeoService(
             appendLine(metaProperty("og:title", meta.title))
             appendLine(metaProperty("og:description", meta.description))
             appendLine(metaProperty("og:url", canonical))
+            appendLine(metaProperty("og:locale", "en_US"))
             appendLine(metaProperty("og:image", image))
+
+            // The card's own size, so a platform lays the preview out on the
+            // first share instead of after fetching it (EG-847). Only for the
+            // default card: a page's own image has a size of its own.
+            if (ownImage == null) {
+                appendLine(metaProperty("og:image:width", "1200"))
+                appendLine(metaProperty("og:image:height", "630"))
+                appendLine(metaProperty("og:image:alt", DEFAULT_OG_IMAGE_ALT))
+            }
+
             appendLine(metaName("twitter:card", "summary_large_image"))
             appendLine(metaName("twitter:site", X_HANDLE))
             appendLine(metaName("twitter:title", meta.title))
@@ -794,6 +805,15 @@ class SeoService(
 
         /** Our X account, the site a shared link's card is attributed to. */
         const val X_HANDLE = "@playinchess_com"
+
+        /**
+         * The link-preview card, served by the web client (EG-847). A new name
+         * rather than new bytes under the old one, so the caches Facebook, X and
+         * LinkedIn keep per URL miss it. The client must deploy it first.
+         */
+        const val DEFAULT_OG_IMAGE = "og-image-v2.png"
+
+        const val DEFAULT_OG_IMAGE_ALT = "PlayInChess — live video chess, for money or for free"
 
         val SOCIAL_PROFILES =
             listOf(
