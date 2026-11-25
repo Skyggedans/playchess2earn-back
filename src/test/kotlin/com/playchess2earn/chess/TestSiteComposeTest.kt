@@ -65,7 +65,8 @@ class TestSiteComposeTest {
 
     @Test
     fun `the backend cannot boot without the test site's own buckets`() {
-        val environment = ((services.values.map { it as Map<*, *> }.single { "env_file" in it })["environment"] as List<*>).map { it.toString() }
+        val backend = services.values.map { it as Map<*, *> }.single { "env_file" in it }
+        val environment = (backend["environment"] as List<*>).map { it.toString() }
 
         assertThat(environment).anyMatch { it.startsWith("GCP_BUCKET_NAME=\${GCP_BUCKET_NAME:?") }
         assertThat(environment).anyMatch { it.startsWith("GCP_KYC_BUCKET_NAME=\${GCP_KYC_BUCKET_NAME:?") }
@@ -78,6 +79,11 @@ class TestSiteComposeTest {
         assertThat(ignored).contains(".env.test*", "secrets-test/")
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun load(path: String): Map<String, Any?> = Yaml().load<Map<String, Any?>>(File(path).readText())
+    /** Compose's own merge tags (`!reset`, `!override`) mean nothing to SnakeYAML; the keys are what is read. */
+    private fun load(path: String): Map<String, Any?> =
+        Yaml().load(
+            File(path)
+                .readText()
+                .replace(Regex("!(reset|override)\\b"), ""),
+        )
 }

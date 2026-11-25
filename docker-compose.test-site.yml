@@ -17,6 +17,14 @@
 # own, built with CONFIG_TARGET=test so it calls test-api.playinchess.com.
 # Video, push, monitoring and the broker cluster are not here — see
 # deploy/gcp-stand/env.test.example.
+#
+# Two locks against a command typed without `-p pc2e-test` in this directory,
+# beside the real .env: the file names its own project, and no service is named
+# like a real one (compose recreates containers by service name). The names the
+# images expect — `pc2e` for the web nginx, `analysis-engine(-lb)` for the
+# engine — are network aliases on this project's own network only.
+# TestSiteComposeTest pins all of it.
+name: pc2e-test
 
 x-logging: &default-logging
   driver: json-file
@@ -25,7 +33,7 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
-  postgres:
+  test-postgres:
     image: postgres:18
     environment:
       - POSTGRES_DB=chess
@@ -43,7 +51,7 @@ services:
     logging: *default-logging
     restart: always
 
-  redis:
+  test-redis:
     image: redis:8
     healthcheck:
       test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
@@ -54,7 +62,7 @@ services:
     logging: *default-logging
     restart: always
 
-  analysis-engine:
+  test-engine:
     image: ${TEST_ENGINE_IMAGE:-playchess2earn-back-analysis-engine:latest}
     environment:
       - ENGINE_THREADS=1
@@ -66,20 +74,26 @@ services:
       timeout: 3s
       retries: 6
       start_period: 5s
+    networks:
+      default:
+        aliases: [ analysis-engine ]
     logging: *default-logging
     restart: always
 
-  analysis-engine-lb:
+  test-engine-lb:
     image: nginx:1.30-alpine
     volumes:
       - ./analysis-lb/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      analysis-engine:
+      test-engine:
         condition: service_healthy
+    networks:
+      default:
+        aliases: [ analysis-engine-lb ]
     logging: *default-logging
     restart: always
 
-  pc2e:
+  test-api:
     image: ${TEST_PC2E_IMAGE:-playchess2earn-back-pc2e:latest}
     # Every key of .env.test reaches the JVM as it is; the lines below are the
     # ones the file cannot know (service names) or must not decide.
@@ -87,13 +101,17 @@ services:
       - ${TEST_ENV_FILE:-.env.test}
     environment:
       - JAVA_TOOL_OPTIONS=-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=0 -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/chess
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://test-postgres:5432/chess
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:?missing}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?missing}
-      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_HOST=test-redis
       - SPRING_DATA_REDIS_PORT=6379
       - ANALYSIS_ENGINE_URL=http://analysis-engine-lb:8080
       - GCP_CREDENTIALS_LOCATION=file:/app/credentials.json
+      # Required here, not defaulted: application.yml's default is the real
+      # site's public bucket, which the mounted credentials can write.
+      - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:?set the test site's own bucket in .env.test}
+      - GCP_KYC_BUCKET_NAME=${GCP_KYC_BUCKET_NAME:?set the test site's own private bucket in .env.test}
       # The money this database carries, said twice on purpose: a .env.test
       # edited to MAINNET still boots as TESTNET here, and the guard refuses it.
       - CRYPTO_NETWORK_MODE=TESTNET
@@ -121,16 +139,20 @@ services:
       start_period: 180s
     stop_grace_period: 40s
     depends_on:
-      postgres:
+      test-postgres:
         condition: service_healthy
-      redis:
+      test-redis:
         condition: service_healthy
-      analysis-engine-lb:
+      test-engine-lb:
         condition: service_started
+    networks:
+      default:
+        # The front nginx.conf's upstream: here it can only be this backend.
+        aliases: [ pc2e ]
     logging: *default-logging
     restart: always
 
-  web:
+  test-web:
     build:
       context: ${WEB_CHECKOUT:-../playchess2earn-front}
       target: runner
@@ -139,13 +161,14 @@ services:
         # scripts/deploy.sh --test checks the built bundle says so.
         - CONFIG_TARGET=test
         - BUILD_ID=${BUILD_ID:-}
-    image: pc2e-test-web:latest
+    # deploy.sh builds `candidate`, checks it, then tags it `latest`.
+    image: pc2e-test-web:${TEST_WEB_TAG:-latest}
     ports:
       - "127.0.0.1:${TEST_WEB_PORT:-19000}:8000"
     # The default network only: its nginx resolves `pc2e` to THIS project's
     # backend. Never pc2e_edge, where `pc2e` is the real one.
     depends_on:
-      pc2e:
+      test-api:
         condition: service_started
     logging: *default-logging
     restart: unless-stopped

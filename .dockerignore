@@ -3,6 +3,9 @@
 **/credentials.json
 client_secret_*.json
 .env
+# The test-money site's env and key files (EG-853).
+.env.test*
+secrets-test/
 
 # Heap dumps: ~870 MB each, never wanted in the build context.
 *.hprof

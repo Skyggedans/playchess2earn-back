@@ -89,11 +89,19 @@ deploy_test_site() {
         # as it does with .env); nobody else may.
         [[ -z "$(find "$env_file" -maxdepth 0 -perm -o=r)" ]] || die "$env_file is world-readable: chmod 660 $env_file"
         [[ -d secrets-test ]] || die "secrets-test/ is missing: the testnet mnemonic and hot keys live there, one file each (env.test.example)"
+        [[ -z "$(find secrets-test -perm -o=r)" ]] || die "secrets-test/ has world-readable entries: chmod 750 secrets-test && chmod 440 secrets-test/*"
     fi
     # The guard in the app refuses a mismatch with the database too; this
     # refuses it before anything is started.
     grep -qx 'CRYPTO_NETWORK_MODE=TESTNET' "$env_file" || die "$env_file must say CRYPTO_NETWORK_MODE=TESTNET: the test site never carries real money"
     grep -qx 'COMPOSE_PROJECT_NAME=pc2e-test' "$env_file" || die "$env_file must say COMPOSE_PROJECT_NAME=pc2e-test"
+    # The real site's buckets, which the mounted credentials can write: the
+    # public one is application.yml's default, the private one holds real KYC.
+    for bucket in GCP_BUCKET_NAME GCP_KYC_BUCKET_NAME; do
+        case "$(grep -E "^$bucket=" "$env_file" | tail -1 | cut -d= -f2-)" in
+            ''|playchess2earn|pc2e-stand-private-files) die "$env_file must set $bucket to a bucket of the test site's own, never the real site's" ;;
+        esac
+    done
 
     test_value() { grep -E "^$1=" "$env_file" | tail -1 | cut -d= -f2-; }
     port_api="$(test_value TEST_API_PORT)"
@@ -114,12 +122,14 @@ deploy_test_site() {
     done
 
     [[ -d "$web_checkout" ]] || $DRY_RUN || die "no front checkout at $web_checkout (WEB_CHECKOUT in $env_file)"
+    # Built under a candidate tag and promoted only once checked: a front
+    # checkout from before CONFIG_TARGET existed builds the PROD config without
+    # a word, and `latest` must never point at a test site calling the real API.
     log "Test site: build the web image with CONFIG_TARGET=test ($web_checkout)"
-    BUILD_ID="$(git -C "$web_checkout" rev-parse --short HEAD 2>/dev/null || echo dev)" run tc build web
-    # A front checkout from before CONFIG_TARGET existed builds the PROD config
-    # without a word: a test site whose pages call the real API.
+    TEST_WEB_TAG=candidate BUILD_ID="$(git -C "$web_checkout" rev-parse --short HEAD 2>/dev/null || echo dev)" run tc build test-web
     log "Test site: the bundle must call test-api.playinchess.com"
-    run docker run --rm --entrypoint grep pc2e-test-web:latest -q 'test-api.playinchess.com' /usr/share/nginx/html/main.dart.js
+    run docker run --rm --entrypoint grep pc2e-test-web:candidate -q 'test-api.playinchess.com' /usr/share/nginx/html/main.dart.js
+    run docker tag pc2e-test-web:candidate pc2e-test-web:latest
 
     log "Test site: start or recreate what changed"
     run tc up -d --remove-orphans
@@ -127,18 +137,18 @@ deploy_test_site() {
     if ! $DRY_RUN; then
         log "Test site: wait for the backend's readiness"
         deadline=$((SECONDS + 420))
-        until tc exec -T pc2e wget -qO- http://127.0.0.1:8080/actuator/health/readiness 2>/dev/null | grep -q '"UP"'; do
-            if tc logs --since 10m pc2e 2>/dev/null | grep -qE 'APPLICATION FAILED TO START|Application run failed'; then
-                tc logs --since 10m pc2e | grep -B2 -A20 -E 'APPLICATION FAILED TO START|Application run failed' | tail -40
+        until tc exec -T test-api wget -qO- http://127.0.0.1:8080/actuator/health/readiness 2>/dev/null | grep -q '"UP"'; do
+            if tc logs --since 10m test-api 2>/dev/null | grep -qE 'APPLICATION FAILED TO START|Application run failed'; then
+                tc logs --since 10m test-api | grep -B2 -A20 -E 'APPLICATION FAILED TO START|Application run failed' | tail -40
                 die "the test backend failed to start; see the log above"
             fi
-            [[ $SECONDS -lt $deadline ]] || die "the test backend is not ready after 7 minutes: docker compose -p pc2e-test logs pc2e"
+            [[ $SECONDS -lt $deadline ]] || die "the test backend is not ready after 7 minutes: docker compose -p pc2e-test logs test-api"
             sleep 5
         done
     fi
 
     log "Test site: restart its nginx so \`pc2e\` re-resolves to the new backend"
-    run tc restart web
+    run tc restart test-web
 
     log "Test site: verify on loopback"
     if ! $DRY_RUN; then
