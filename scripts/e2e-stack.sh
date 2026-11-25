@@ -322,6 +322,7 @@ boot_jar() {
         mkdir -m 700 "$RUN_DIR/private"
         chain_env=(
             CRYPTO_ETH_ENABLED=true
+            CRYPTO_NETWORK_MODE=TESTNET
             ETH_RPC_URL="http://127.0.0.1:$ANVIL_PORT"
             ETH_CHAIN_ID=31337
             ETH_CONFIRMATIONS=1

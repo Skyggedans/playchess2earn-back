@@ -32,6 +32,8 @@ crypto:
   # m/44'/60'/0'/0/{userId} — i.e. Anvil account #userId — so every user's
   # deposit address is a funded account with a known key, and sweeps sign too.
   master-mnemonic: "test test test test test test test test test test test junk"
+  # Anvil is a test chain, so the local database is a testnet one (EG-851).
+  network-mode: ${CRYPTO_NETWORK_MODE:TESTNET}
   networks:
     eth:
       enabled: ${CRYPTO_ETH_ENABLED:true}

@@ -458,6 +458,7 @@ What `up` adds, in this order:
 | variable | value |
 |---|---|
 | `CRYPTO_ETH_ENABLED` | `true` |
+| `CRYPTO_NETWORK_MODE` | `TESTNET`: Anvil is a test chain, and a network switched on without a mode refuses to boot |
 | `ETH_RPC_URL` | `http://127.0.0.1:18545` (the `E2E_ANVIL_PORT`) |
 | `ETH_CHAIN_ID` / `ETH_CONFIRMATIONS` / `ETH_POLL_INTERVAL_SECONDS` | `31337` / `1` / `1` |
 | `ETH_HOT_WALLET_ADDRESS` / `ETH_HOT_WALLET_PRIVATE_KEY` | Anvil account #0 |

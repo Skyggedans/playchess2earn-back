@@ -38,7 +38,7 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
         jdbc = JdbcTemplate(dataSource)
         val migration =
             PathMatchingResourcePatternResolver()
-                .getResources("classpath:db/migration/V*__crypto_network_marker.sql")
+                .getResources("classpath*:db/migration/V*__crypto_network_marker.sql")
                 .single()
         jdbc.execute(migration.getContentAsString(Charsets.UTF_8))
         jdbc.update("delete from crypto_network_marker")

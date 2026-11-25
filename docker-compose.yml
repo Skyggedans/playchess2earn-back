@@ -232,6 +232,9 @@ services:
       # deposit address at once — treat it like the database itself.
       - CRYPTO_MASTER_MNEMONIC
       - CRYPTO_MNEMONIC_PASSPHRASE
+      # TESTNET or MAINNET, required once a network is on (EG-851). The first
+      # boot writes it into the database, which then refuses the other.
+      - CRYPTO_NETWORK_MODE
       - CRYPTO_ETH_ENABLED
       - ETH_RPC_URL
       - ETH_CHAIN_ID
