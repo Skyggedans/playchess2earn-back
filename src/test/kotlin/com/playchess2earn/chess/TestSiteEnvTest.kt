@@ -77,6 +77,14 @@ class TestSiteEnvTest {
     }
 
     @Test
+    fun `uploads and identity documents go to the test site's own buckets`() {
+        val bucket = binder.bind("gcp.bucket.name", String::class.java).orElse("")
+        val kycBucket = binder.bind("gcp.private-bucket.name", String::class.java).orElse("")
+
+        assertThat(listOf(bucket, kycBucket)).doesNotContain("", REAL_BUCKET, REAL_KYC_BUCKET)
+    }
+
+    @Test
     fun `sign-ins the test site cannot serve are off`() {
         assertThat(binder.bind("wallet-auth.enabled", Boolean::class.java).get()).isFalse()
         assertThat(binder.bind("telegram-miniapp.bot-token", String::class.java).orElse("")).isEmpty()
@@ -104,6 +112,10 @@ class TestSiteEnvTest {
     private companion object {
         const val TEST_WEB = "https://test.playinchess.com"
         const val TEST_API = "https://test-api.playinchess.com"
+
+        /** application.yml's default bucket and the real stand's KYC bucket. */
+        const val REAL_BUCKET = "playchess2earn"
+        const val REAL_KYC_BUCKET = "pc2e-stand-private-files"
 
         /** application.yml's defaults: real USDT and USDC on Ethereum and TRON. */
         val MAINNET_CONTRACTS =
