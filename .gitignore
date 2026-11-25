@@ -89,3 +89,7 @@ CLAUDE.local.md
 # Secrets as files for the app container (EG-698), and crash dumps of .env.
 /secrets/
 _env*
+# The test-money site's env and key files (EG-853): testnet, but still keys.
+/.env.test
+/.env.test.*
+/secrets-test/

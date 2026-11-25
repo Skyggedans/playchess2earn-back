@@ -1,0 +1,154 @@
+# The test-money site (EG-853): test.playinchess.com on Sepolia and Nile.
+#
+# A compose project of its own, `pc2e-test`, that shares NOTHING stateful with
+# the real site. It is deliberately NOT layered on docker-compose.yml: that file
+# binds Postgres to ./data — the real site's database directory in this same
+# checkout — pins `container_name: pc2e`, publishes 8080/8088/7880 and joins
+# pc2e_edge, where the real web container resolves `pc2e`. A test backend on
+# that network would take a share of the real site's API traffic.
+#
+#   scripts/deploy.sh --test      # the only supported way to run it
+#
+# Under the hood: docker compose -p pc2e-test --env-file .env.test \
+#   -f docker-compose.test-site.yml <command>
+#
+# The backend and engine images are the real site's, by tag: the same checkout,
+# the same commit, built once by scripts/deploy.sh. Only the web image is its
+# own, built with CONFIG_TARGET=test so it calls test-api.playinchess.com.
+# Video, push, monitoring and the broker cluster are not here — see
+# deploy/gcp-stand/env.test.example.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      - POSTGRES_DB=chess
+      - POSTGRES_USER=${POSTGRES_USER:?missing}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?missing}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d chess" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    volumes:
+      # A named volume of this project: never ./data, the real site's.
+      - test_pg_data:/var/lib/postgresql
+    logging: *default-logging
+    restart: always
+
+  redis:
+    image: redis:8
+    healthcheck:
+      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    logging: *default-logging
+    restart: always
+
+  analysis-engine:
+    image: ${TEST_ENGINE_IMAGE:-playchess2earn-back-analysis-engine:latest}
+    environment:
+      - ENGINE_THREADS=1
+      - ENGINE_HASH_MB=64
+      - ENGINE_POOL_SIZE=1
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://localhost:8080/health >/dev/null" ]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    logging: *default-logging
+    restart: always
+
+  analysis-engine-lb:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./analysis-lb/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      analysis-engine:
+        condition: service_healthy
+    logging: *default-logging
+    restart: always
+
+  pc2e:
+    image: ${TEST_PC2E_IMAGE:-playchess2earn-back-pc2e:latest}
+    # Every key of .env.test reaches the JVM as it is; the lines below are the
+    # ones the file cannot know (service names) or must not decide.
+    env_file:
+      - ${TEST_ENV_FILE:-.env.test}
+    environment:
+      - JAVA_TOOL_OPTIONS=-Dsun.net.inetaddr.ttl=30 -Dsun.net.inetaddr.negative.ttl=0 -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/chess
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:?missing}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:?missing}
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - ANALYSIS_ENGINE_URL=http://analysis-engine-lb:8080
+      - GCP_CREDENTIALS_LOCATION=file:/app/credentials.json
+      # The money this database carries, said twice on purpose: a .env.test
+      # edited to MAINNET still boots as TESTNET here, and the guard refuses it.
+      - CRYPTO_NETWORK_MODE=TESTNET
+      - MONEY_TEST_CREDITS_ENABLED=true
+      - SPRING_PROFILES_ACTIVE=
+    dns:
+      - ${DOCKER_DNS_1:-8.8.8.8}
+      - ${DOCKER_DNS_2:-1.1.1.1}
+    volumes:
+      - ./credentials.json:/app/credentials.json:ro
+      # The testnet mnemonic and hot keys as files (EG-698), mode 400.
+      - ./secrets-test:/run/secrets:ro
+    ports:
+      # Loopback only: the host nginx (TLS) is the one client.
+      - "127.0.0.1:${TEST_API_PORT:-19080}:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q '\"UP\"' || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      analysis-engine-lb:
+        condition: service_started
+    logging: *default-logging
+    restart: always
+
+  web:
+    build:
+      context: ${WEB_CHECKOUT:-../playchess2earn-front}
+      target: runner
+      args:
+        # tool/gen_config.dart test: the API is test-api.playinchess.com.
+        # scripts/deploy.sh --test checks the built bundle says so.
+        - CONFIG_TARGET=test
+        - BUILD_ID=${BUILD_ID:-}
+    image: pc2e-test-web:latest
+    ports:
+      - "127.0.0.1:${TEST_WEB_PORT:-19000}:8000"
+    # The default network only: its nginx resolves `pc2e` to THIS project's
+    # backend. Never pc2e_edge, where `pc2e` is the real one.
+    depends_on:
+      pc2e:
+        condition: service_started
+    logging: *default-logging
+    restart: unless-stopped
+
+volumes:
+  test_pg_data:

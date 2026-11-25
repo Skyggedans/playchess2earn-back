@@ -92,7 +92,11 @@ class TestSiteEnvTest {
         val yaml = YamlPropertySourceLoader().load("application.yml", FileSystemResource("src/main/resources/application.yml"))
 
         return StandardEnvironment().apply {
-            propertySources.addFirst(SystemEnvironmentPropertySource("env.test.example", variables))
+            // Named as the OS environment is: only under that name does Spring
+            // map FOO_BAR to foo-bar and foo.bar.
+            propertySources.addFirst(
+                SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, variables),
+            )
             yaml.forEach { propertySources.addLast(it) }
         }
     }

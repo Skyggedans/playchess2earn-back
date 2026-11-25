@@ -19,6 +19,7 @@
 #   scripts/deploy.sh --no-canary     # …without the canary game (and without its rollback)
 #   scripts/deploy.sh --dry-run       # print what would run; only read-only checks execute
 #   scripts/deploy.sh --rollback <tag>  # put a previous image back (tags are printed by every deploy)
+#   scripts/deploy.sh --test          # the test-money site (pc2e-test, .env.test) on the images deployed now
 #
 # Environment / .env keys it reads: COMPOSE_FILE (defaults to the prod file
 # set), API_DOMAIN (default api.playinchess.com), BACKUP_DIR (default
@@ -39,8 +40,9 @@ SKIP_BUILD=false
 ALWAYS_BACKUP=false
 CANARY=true
 ROLLBACK_TAG=""
+TEST_SITE=false
 
-usage() { sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -52,6 +54,7 @@ while [[ $# -gt 0 ]]; do
         --always-backup) ALWAYS_BACKUP=true ;;
         --no-canary) CANARY=false ;;
         --rollback) shift; ROLLBACK_TAG="${1:?--rollback needs a tag}" ;;
+        --test) TEST_SITE=true ;;
         -h|--help) usage ;;
         *) echo "unknown option: $1" >&2; usage 2 ;;
     esac
@@ -65,6 +68,94 @@ run()  { printf '   $ %s\n' "$*"; if ! $DRY_RUN; then "$@"; fi; }
 
 # A key from the host .env, without exporting the whole file.
 env_value() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true; }
+
+# --- The test-money site (EG-853) ------------------------------------------------
+# test.playinchess.com: compose project pc2e-test, docker-compose.test-site.yml,
+# .env.test, keys in secrets-test/. It runs the backend and engine images the
+# real site runs now (same checkout, same commit: this script builds them, the
+# test site only reuses them) and builds only its own web image, with
+# CONFIG_TARGET=test. No pull, no canary, no maintenance wall, no dump: its
+# database holds test money only. It never touches a container, a network or a
+# volume of the real site, and never reads .env.
+deploy_test_site() {
+    local env_file=.env.test port_api port_web web_checkout deadline
+
+    if [[ ! -f "$env_file" ]]; then
+        $DRY_RUN || die "$env_file is missing: copy deploy/gcp-stand/env.test.example to $CHECKOUT/$env_file (mode 660, group pc2e) and fill it"
+        warn "$env_file is missing; the dry run reads deploy/gcp-stand/env.test.example instead"
+        env_file=deploy/gcp-stand/env.test.example
+    else
+        # Group pc2e reads it (the CI runner deploys as gitlab-runner, a member,
+        # as it does with .env); nobody else may.
+        [[ -z "$(find "$env_file" -maxdepth 0 -perm -o=r)" ]] || die "$env_file is world-readable: chmod 660 $env_file"
+        [[ -d secrets-test ]] || die "secrets-test/ is missing: the testnet mnemonic and hot keys live there, one file each (env.test.example)"
+    fi
+    # The guard in the app refuses a mismatch with the database too; this
+    # refuses it before anything is started.
+    grep -qx 'CRYPTO_NETWORK_MODE=TESTNET' "$env_file" || die "$env_file must say CRYPTO_NETWORK_MODE=TESTNET: the test site never carries real money"
+    grep -qx 'COMPOSE_PROJECT_NAME=pc2e-test' "$env_file" || die "$env_file must say COMPOSE_PROJECT_NAME=pc2e-test"
+
+    test_value() { grep -E "^$1=" "$env_file" | tail -1 | cut -d= -f2-; }
+    port_api="$(test_value TEST_API_PORT)"
+    port_web="$(test_value TEST_WEB_PORT)"
+    web_checkout="$(test_value WEB_CHECKOUT)"
+    web_checkout="${web_checkout:-../playchess2earn-front}"
+
+    # -f and -p pin the file set and the project: a COMPOSE_FILE in the
+    # environment (the real site's) is ignored when -f is given.
+    tc() { TEST_ENV_FILE="$env_file" docker compose -p pc2e-test --env-file "$env_file" -f docker-compose.test-site.yml "$@"; }
+
+    log "Test site: pre-flight the compose config (project pc2e-test, $env_file)"
+    tc config -q || die "docker compose config failed for the test site (a :?missing variable in $env_file?)"
+    ! tc config 2>/dev/null | grep -q 'pc2e_edge' || die "the test site's config joins pc2e_edge, where pc2e is the real backend"
+
+    for image in "${TEST_PC2E_IMAGE:-playchess2earn-back-pc2e:latest}" "${TEST_ENGINE_IMAGE:-playchess2earn-back-analysis-engine:latest}"; do
+        docker image inspect "$image" >/dev/null 2>&1 || $DRY_RUN || die "no image $image: deploy the real site first (scripts/deploy.sh), the test site runs its images"
+    done
+
+    [[ -d "$web_checkout" ]] || $DRY_RUN || die "no front checkout at $web_checkout (WEB_CHECKOUT in $env_file)"
+    log "Test site: build the web image with CONFIG_TARGET=test ($web_checkout)"
+    BUILD_ID="$(git -C "$web_checkout" rev-parse --short HEAD 2>/dev/null || echo dev)" run tc build web
+    # A front checkout from before CONFIG_TARGET existed builds the PROD config
+    # without a word: a test site whose pages call the real API.
+    log "Test site: the bundle must call test-api.playinchess.com"
+    run docker run --rm --entrypoint grep pc2e-test-web:latest -q 'test-api.playinchess.com' /usr/share/nginx/html/main.dart.js
+
+    log "Test site: start or recreate what changed"
+    run tc up -d --remove-orphans
+
+    if ! $DRY_RUN; then
+        log "Test site: wait for the backend's readiness"
+        deadline=$((SECONDS + 420))
+        until tc exec -T pc2e wget -qO- http://127.0.0.1:8080/actuator/health/readiness 2>/dev/null | grep -q '"UP"'; do
+            if tc logs --since 10m pc2e 2>/dev/null | grep -qE 'APPLICATION FAILED TO START|Application run failed'; then
+                tc logs --since 10m pc2e | grep -B2 -A20 -E 'APPLICATION FAILED TO START|Application run failed' | tail -40
+                die "the test backend failed to start; see the log above"
+            fi
+            [[ $SECONDS -lt $deadline ]] || die "the test backend is not ready after 7 minutes: docker compose -p pc2e-test logs pc2e"
+            sleep 5
+        done
+    fi
+
+    log "Test site: restart its nginx so \`pc2e\` re-resolves to the new backend"
+    run tc restart web
+
+    log "Test site: verify on loopback"
+    if ! $DRY_RUN; then
+        curl -fsS "http://127.0.0.1:${port_api:-19080}/crypto/network" | grep -q '"TESTNET"' \
+            || die "GET /crypto/network on the test backend does not answer TESTNET"
+        curl -fsS -o /dev/null "http://127.0.0.1:${port_web:-19000}/" || die "the test web does not answer on 127.0.0.1:${port_web:-19000}"
+        echo "   the test backend answers TESTNET; the test web answers"
+    fi
+
+    log "Test site deployed at $(git rev-parse --short HEAD)"
+}
+
+if $TEST_SITE; then
+    [[ -z "$ROLLBACK_TAG" ]] || die "--test takes no --rollback: redeploy the real site's tag, then --test"
+    deploy_test_site
+    exit 0
+fi
 
 # --- The file-set guard --------------------------------------------------------
 # A bare `docker compose` in this directory auto-loads docker-compose.override.yml
