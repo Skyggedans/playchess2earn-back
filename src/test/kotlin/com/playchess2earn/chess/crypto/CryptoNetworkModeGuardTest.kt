@@ -3,6 +3,7 @@ package com.playchess2earn.chess.crypto
 import com.playchess2earn.chess.PostgresRepositoryTest
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -31,6 +32,9 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
     @Autowired
     lateinit var dataSource: DataSource
 
+    @Autowired
+    lateinit var syncStateRepository: CryptoSyncStateRepository
+
     private lateinit var jdbc: JdbcTemplate
 
     @BeforeEach
@@ -42,6 +46,12 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
                 .single()
         jdbc.execute(migration.getContentAsString(Charsets.UTF_8))
         jdbc.update("delete from crypto_network_marker")
+        syncStateRepository.deleteAll()
+    }
+
+    @AfterEach
+    fun noHistoryLeftBehind() {
+        syncStateRepository.deleteAll()
     }
 
     @Test
@@ -108,6 +118,35 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `a first mainnet mark on a database with chain history from before the mark is refused`() {
+        chainHistory()
+
+        assertThatThrownBy { guard(crypto(CryptoNetworkMode.MAINNET, eth = ethMainnet)).verify() }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("crypto_sync_state")
+        assertThat(marker()).isNull()
+    }
+
+    @Test
+    fun `a first testnet mark on such a database is allowed, the safe way round`() {
+        chainHistory()
+
+        guard(crypto(CryptoNetworkMode.TESTNET)).verify()
+
+        assertThat(marker()).isEqualTo("TESTNET")
+    }
+
+    @Test
+    fun `a mainnet database keeps booting once it has history of its own`() {
+        guard(crypto(CryptoNetworkMode.MAINNET, eth = ethMainnet)).verify()
+        chainHistory()
+
+        guard(crypto(CryptoNetworkMode.MAINNET, eth = ethMainnet)).verify()
+
+        assertThat(marker()).isEqualTo("MAINNET")
+    }
+
+    @Test
     fun `turning crypto off on a marked database still boots`() {
         guard(crypto(CryptoNetworkMode.TESTNET)).verify()
 
@@ -120,6 +159,13 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
         crypto: CryptoProperties,
         testCreditsEnabled: Boolean = false,
     ) = CryptoNetworkModeGuard(jdbc, crypto, testCreditsEnabled)
+
+    /** A block cursor, as a monitor leaves one: the trace of a chain this database has read. */
+    private fun chainHistory() {
+        syncStateRepository.saveAndFlush(
+            CryptoSyncState(network = CryptoNetwork.ETH, lastProcessedBlock = 7_000_000, latestKnownBlock = 7_000_010),
+        )
+    }
 
     private fun marker(): String? = jdbc.queryForList("select mode from crypto_network_marker", String::class.java).singleOrNull()
 
