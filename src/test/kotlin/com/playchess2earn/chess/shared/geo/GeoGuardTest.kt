@@ -2,6 +2,10 @@ package com.playchess2earn.chess.shared.geo
 
 import com.playchess2earn.chess.shared.exception.ApiErrorCode
 import com.playchess2earn.chess.shared.exception.CodedApiException
+import com.playchess2earn.chess.shared.security.UserPrincipal
+import com.playchess2earn.chess.user.AuthProvider
+import com.playchess2earn.chess.user.User
+import com.playchess2earn.chess.user.UserRole
 import jakarta.servlet.http.HttpServletRequest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -14,6 +18,8 @@ import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.http.HttpStatus
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import java.math.BigDecimal
@@ -136,5 +142,73 @@ class GeoGuardTest {
         guard().requireStakesAllowed(BigDecimal("5"))
 
         verify(countryResolver).countryOf("203.0.113.7")
+    }
+
+    /**
+     * A Telegram account plays free only, wherever it is (EG-848): Telegram
+     * sells digital goods for Stars alone, so the Mini App carries no money.
+     * Such an account has no password and signs in only through Telegram, so
+     * the account is the Mini App session.
+     */
+    @Test
+    fun `a Telegram account is refused a staked game even from an allowed country`() {
+        bindRequest()
+        signIn(AuthProvider.TELEGRAM)
+        given(countryResolver.countryOf("203.0.113.7")).willReturn("FR")
+
+        val ex = assertThrows(CodedApiException::class.java) {
+            guard().requireStakesAllowed(BigDecimal("5"))
+        }
+
+        assertThat(ex.code).isEqualTo(ApiErrorCode.GEO_FREE_PLAY_ONLY)
+    }
+
+    @Test
+    fun `a Telegram account is refused a deposit`() {
+        bindRequest()
+        signIn(AuthProvider.TELEGRAM)
+
+        val ex = assertThrows(CodedApiException::class.java) { guard().requireRealMoneyAllowed() }
+
+        assertThat(ex.code).isEqualTo(ApiErrorCode.GEO_FREE_PLAY_ONLY)
+    }
+
+    @Test
+    fun `a Telegram account still plays free games`() {
+        bindRequest()
+        signIn(AuthProvider.TELEGRAM)
+
+        guard().requireStakesAllowed(BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `a Google account from an allowed country still plays for money`() {
+        bindRequest()
+        signIn(AuthProvider.GOOGLE)
+        given(countryResolver.countryOf("203.0.113.7")).willReturn("FR")
+
+        guard().requireStakesAllowed(BigDecimal("5"))
+    }
+
+    private fun signIn(provider: AuthProvider) {
+        val principal =
+            UserPrincipal(
+                User(
+                    id = 7,
+                    email = "7@example.invalid",
+                    nickname = "seven",
+                    provider = provider,
+                    roles = listOf(UserRole.USER),
+                    enabled = true,
+                ),
+            )
+
+        SecurityContextHolder.getContext().authentication =
+            UsernamePasswordAuthenticationToken(principal, "", principal.authorities)
+    }
+
+    @AfterEach
+    fun clearAuthentication() {
+        SecurityContextHolder.clearContext()
     }
 }

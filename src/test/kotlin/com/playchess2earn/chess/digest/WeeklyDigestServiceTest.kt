@@ -198,6 +198,14 @@ class WeeklyDigestServiceTest {
     }
 
     @Test
+    fun `a Telegram account's made-up address is not mailed`() {
+        player(zoe().copyOf(provider = AuthProvider.TELEGRAM, email = "424242@telegram.playinchess.invalid"))
+        playedThisWeek()
+
+        assertThat(service.sendTo(ZOE, week, now)).isEqualTo(WeeklyDigestOutcome.NOT_ELIGIBLE)
+    }
+
+    @Test
     fun `an account the platform runs for itself is not mailed`() {
         player(zoe().copyOf(roles = listOf(UserRole.USER, UserRole.SERVICE)))
         playedThisWeek()
