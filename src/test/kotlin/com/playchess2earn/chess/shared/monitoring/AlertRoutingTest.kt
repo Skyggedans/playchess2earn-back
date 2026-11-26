@@ -141,5 +141,14 @@ class AlertRoutingTest {
         assertThat(stalled["expr"].toString()).contains("pc2e_crypto_sync_age_seconds")
         assertThat((stalled["labels"] as Map<*, *>)["severity"]).isEqualTo("critical")
     }
+
+    /** A deposit the second chain source contradicts is never credited, and a person must look (EG-860). */
+    @Test
+    fun `a deposit the second chain source contradicts is a critical alert`() {
+        val mismatch = rules().single { it["alert"] == "CryptoDepositContradicted" }
+
+        assertThat(mismatch["expr"].toString()).contains("pc2e_crypto_deposit_verifications_total").contains("MISMATCH")
+        assertThat((mismatch["labels"] as Map<*, *>)["severity"]).isEqualTo("critical")
+    }
 }
 

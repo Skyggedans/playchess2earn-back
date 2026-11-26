@@ -89,14 +89,46 @@ class CryptoNetworkModeCheckTest {
         assertThat(crypto(mode = null, trx = nile).anyNetworkEnabled()).isTrue()
     }
 
+    /** One node's word is not enough for real money (EG-860). */
+    @Test
+    fun `mainnet without a second ETH source names ETH_VERIFY_RPC_URL`() {
+        val violations = CryptoNetworkModeCheck.violations(crypto(MAINNET, eth = ethMainnet.copy(verifyUrl = "")), testCreditsEnabled = false)
+
+        assertThat(violations).anyMatch { it.contains("ETH_VERIFY_RPC_URL") }
+    }
+
+    @Test
+    fun `mainnet without a second TRON source names TRX_VERIFY_API_URL`() {
+        val violations = CryptoNetworkModeCheck.violations(crypto(MAINNET, trx = trxMainnet.copy(verifyUrl = " ")), testCreditsEnabled = false)
+
+        assertThat(violations).anyMatch { it.contains("TRX_VERIFY_API_URL") }
+    }
+
+    @Test
+    fun `a second source on the first one's host is no second source`() {
+        val eth = ethMainnet.copy(verifyUrl = "https://ethereum-rpc.publicnode.com/")
+        val trx = trxMainnet.copy(verifyUrl = "https://api.trongrid.io")
+        val violations = CryptoNetworkModeCheck.violations(crypto(MAINNET, eth, trx), testCreditsEnabled = false)
+
+        assertThat(violations).anyMatch { it.contains("ETH_VERIFY_RPC_URL") }
+        assertThat(violations).anyMatch { it.contains("TRX_VERIFY_API_URL") }
+    }
+
+    @Test
+    fun `testnet asks for no second source`() {
+        val violations = CryptoNetworkModeCheck.violations(crypto(TESTNET, sepolia, nile), testCreditsEnabled = false)
+
+        assertThat(violations).isEmpty()
+    }
+
     private companion object {
         val TESTNET = CryptoNetworkMode.TESTNET
         val MAINNET = CryptoNetworkMode.MAINNET
 
         val sepolia = CryptoProperties.Network(enabled = true, chainId = 11_155_111)
-        val ethMainnet = CryptoProperties.Network(enabled = true, chainId = 1)
+        val ethMainnet = CryptoProperties.Network(enabled = true, chainId = 1, rpcUrl = "https://ethereum-rpc.publicnode.com", verifyUrl = "https://eth.drpc.org")
         val nile = CryptoProperties.Network(enabled = true, apiUrl = "https://nile.trongrid.io")
-        val trxMainnet = CryptoProperties.Network(enabled = true, apiUrl = "https://api.trongrid.io")
+        val trxMainnet = CryptoProperties.Network(enabled = true, apiUrl = "https://api.trongrid.io", verifyUrl = "https://tron-rpc.publicnode.com")
 
         fun crypto(
             mode: CryptoNetworkMode?,

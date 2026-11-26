@@ -171,7 +171,7 @@ class CryptoNetworkModeGuardTest : PostgresRepositoryTest() {
 
     private companion object {
         val sepolia = CryptoProperties.Network(enabled = true, chainId = 11_155_111)
-        val ethMainnet = CryptoProperties.Network(enabled = true, chainId = 1)
+        val ethMainnet = CryptoProperties.Network(enabled = true, chainId = 1, rpcUrl = "https://ethereum-rpc.publicnode.com", verifyUrl = "https://eth.drpc.org")
         val off = CryptoProperties.Network()
 
         fun crypto(
