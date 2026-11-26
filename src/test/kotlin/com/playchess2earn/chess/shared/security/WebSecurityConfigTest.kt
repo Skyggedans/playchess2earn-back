@@ -138,6 +138,22 @@ class WebSecurityConfigTest {
     }
 
     /**
+     * The withdrawal review (EG-862): which accounts share a wallet address,
+     * and where a player's money came from (EG-861), are other people's
+     * wallets and deposits. A wildcard, so an endpoint added there later is
+     * closed until somebody opens it.
+     */
+    @ParameterizedTest(name = "{0} may read the withdrawal review: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin reads the shared wallet addresses and a withdrawal's funding`(
+        role: String,
+        open: Boolean,
+    ) {
+        assertThat(statusAs("/admin/withdrawals/shared-addresses", "USER", role)).isEqualTo(if (open) 404 else 403)
+        assertThat(statusAs("/admin/withdrawals/5/funding", "USER", role)).isEqualTo(if (open) 404 else 403)
+    }
+
+    /**
      * The promotions engine's admin side (EG-815): a player publishing a
      * campaign, or editing its odds, would be paying themselves.
      */
