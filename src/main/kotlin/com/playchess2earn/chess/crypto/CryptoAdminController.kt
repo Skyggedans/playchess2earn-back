@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController
 class CryptoAdminController(
     private val cryptoWithdrawalService: CryptoWithdrawalService,
     private val userService: UserService,
+    private val cryptoWithdrawalFunding: CryptoWithdrawalFunding,
 ) {
     @GetMapping
     fun list(
@@ -35,6 +36,16 @@ class CryptoAdminController(
      */
     @GetMapping("/shared-addresses")
     fun sharedAddresses(): List<CryptoSharedAddress> = cryptoWithdrawalService.sharedAddresses()
+
+    /**
+     * Where the player's money came from (EG-861): read this before approving.
+     * Every deposit with its public explorer link and what the second chain
+     * source says about it now; `contradicted` true means do not approve yet.
+     */
+    @GetMapping("/{id}/funding")
+    fun funding(
+        @PathVariable id: Long,
+    ): CryptoWithdrawalFundingDto = cryptoWithdrawalFunding.of(id)
 
     @PostMapping("/{id}/approve")
     fun approve(
