@@ -95,6 +95,7 @@ built yet.
 | `CRYPTO_ETH_ENABLED` | false | true | true |
 | `ETH_CHAIN_ID` | 1 | 11155111 | 1 |
 | `ETH_RPC_URL` | (none) | ethereum-sepolia-rpc.publicnode.com | a paid endpoint (Infura / Alchemy) that serves `eth_getLogs` over 500 blocks |
+| `ETH_VERIFY_RPC_URL` | (none) | – | **required**: another operator than `ETH_RPC_URL`, e.g. eth.drpc.org; every deposit is re-read there before it is credited (EG-860) |
 | `ETH_CONFIRMATIONS` | 12 | 3 | 12 |
 | `ETH_HOT_WALLET_ADDRESS` / `_PRIVATE_KEY` | (none) | fresh, file in `secrets-test/` | fresh, the key from KMS (EG-698) |
 | `ETH_USDC_CONTRACT` | mainnet USDC | 0x1c7D…7238 (Circle Sepolia) | the default |
@@ -104,6 +105,7 @@ built yet.
 | `CRYPTO_TRX_ENABLED` | false | true | true |
 | `TRX_API_URL` | api.trongrid.io | nile.trongrid.io | the default |
 | `TRX_API_KEY` | (none) | – | a TronGrid key (the free rate limit bites) |
+| `TRX_VERIFY_API_URL` | (none) | – | **required**: a TRON node with the solidity API, not TronGrid, e.g. tron-rpc.publicnode.com (EG-860) |
 | `TRX_CONFIRMATIONS` | 20 | 5 | 20 |
 | `TRX_HOT_WALLET_ADDRESS` / `_PRIVATE_KEY` | (none) | fresh, file in `secrets-test/` | fresh, the key from KMS |
 | `TRX_USDT_CONTRACT` | mainnet USDT | TXYZ…eBf (Nile) | the default |

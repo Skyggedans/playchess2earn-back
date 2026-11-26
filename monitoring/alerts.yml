@@ -168,6 +168,26 @@ groups:
             switch the URL to another provider and redeploy. The monitor
             catches up by itself once the node answers.
 
+      # A deposit the second chain source contradicts (EG-860): the monitor's
+      # node reported a transfer the other operator's node holds differently
+      # or not at all as a successful transfer. It is not credited; a person
+      # decides which node lied.
+      - alert: CryptoDepositContradicted
+        expr: sum by (network) (increase(pc2e_crypto_deposit_verifications_total{verdict="MISMATCH"}[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A {{ $labels.network }} deposit is contradicted by the second chain source and was not credited"
+          description: >-
+            Find it: crypto_deposits where status = 'CONFIRMED' and
+            failure_reason mentions EG-860. Open its tx_hash on the public
+            explorer (etherscan.io / tronscan.org). The transfer is there as
+            the row says: the second source (ETH_VERIFY_RPC_URL or
+            TRX_VERIFY_API_URL) is wrong, replace it and the next tick
+            credits the deposit. It is not there: the monitor's node
+            (ETH_RPC_URL or TRX_API_URL) reported a transfer that never
+            happened; switch that node and treat the account with care.
+
       # Behind by more blocks than a tick or two can explain (EG-859): the
       # node answers but slowly, or the monitor's scan is failing part way.
       - alert: CryptoChainSyncLagging

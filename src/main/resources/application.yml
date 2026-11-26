@@ -330,6 +330,9 @@ crypto:
     eth:
       enabled: ${CRYPTO_ETH_ENABLED:false}
       rpc-url: ${ETH_RPC_URL:}
+      # Another operator's node a deposit is checked against before it is
+      # credited (EG-860); required on MAINNET.
+      verify-url: ${ETH_VERIFY_RPC_URL:}
       chain-id: ${ETH_CHAIN_ID:1}
       confirmations-required: ${ETH_CONFIRMATIONS:12}
       hot-wallet-address: ${ETH_HOT_WALLET_ADDRESS:}
@@ -352,6 +355,8 @@ crypto:
       enabled: ${CRYPTO_TRX_ENABLED:false}
       api-url: ${TRX_API_URL:https://api.trongrid.io}
       api-key: ${TRX_API_KEY:}
+      # Another operator's TRON node, solidity API (EG-860); required on MAINNET.
+      verify-url: ${TRX_VERIFY_API_URL:}
       confirmations-required: ${TRX_CONFIRMATIONS:20}
       hot-wallet-address: ${TRX_HOT_WALLET_ADDRESS:}
       hot-wallet-private-key: ${TRX_HOT_WALLET_PRIVATE_KEY:}

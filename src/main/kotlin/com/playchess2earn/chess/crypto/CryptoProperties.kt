@@ -49,6 +49,13 @@ data class CryptoProperties(
         val rpcUrl: String = "",
         val apiUrl: String = "",
         val apiKey: String = "",
+        /**
+         * A second, independent source a deposit is checked against before it
+         * is credited (EG-860): ETH_VERIFY_RPC_URL, an Ethereum JSON-RPC node,
+         * or TRX_VERIFY_API_URL, a TRON node with the solidity API. Blank
+         * credits on the monitor's node alone, which MAINNET refuses.
+         */
+        val verifyUrl: String = "",
         val chainId: Long = 1,
         val confirmationsRequired: Int = 12,
         val hotWalletAddress: String = "",

@@ -237,6 +237,10 @@ services:
       - CRYPTO_NETWORK_MODE
       - CRYPTO_ETH_ENABLED
       - ETH_RPC_URL
+      # The second operator's nodes a deposit is checked against before it
+      # is credited (EG-860); MAINNET refuses to boot without them.
+      - ETH_VERIFY_RPC_URL
+      - TRX_VERIFY_API_URL
       - ETH_CHAIN_ID
       - ETH_CONFIRMATIONS
       - ETH_HOT_WALLET_ADDRESS
