@@ -114,5 +114,32 @@ class AlertRoutingTest {
         assertThat(sendsResolved(warning!!["receiver"].toString())).isFalse()
         assertThat(sendsResolved(route["receiver"].toString())).describedAs("the default (critical) receiver").isTrue()
     }
+
+    /**
+     * The stand went down for two hours on 2026-11-26 because something on the
+     * host ate its memory over sixteen hours, and no rule could see the host
+     * (EG-858, EG-859). node-exporter is that eye.
+     */
+    @Test
+    fun `the host itself is scraped, and running out of memory or disk is an alert`() {
+        val compose = load("docker-compose.monitoring.yml")["services"] as Map<*, *>
+        val scrapes = (load("monitoring/prometheus.prod.yml")["scrape_configs"] as List<*>).map { it as Map<*, *> }
+        val byName = rules().associateBy { it["alert"] }
+
+        assertThat(compose.keys).contains("node-exporter")
+        assertThat(scrapes.single { it["job_name"] == "node" }.toString()).contains("node-exporter:9100")
+        assertThat(byName["HostMemoryLow"]?.get("expr").toString()).contains("node_memory_MemAvailable_bytes")
+        assertThat((byName["HostMemoryLow"]?.get("labels") as Map<*, *>?)?.get("severity")).isEqualTo("critical")
+        assertThat(byName["HostDiskLow"]?.get("expr").toString()).contains("node_filesystem_avail_bytes")
+    }
+
+    /** Deposits stop when the chain's node does; players should not be first to notice (EG-859). */
+    @Test
+    fun `a deposit monitor that stopped moving is an alert`() {
+        val stalled = rules().single { it["alert"] == "CryptoChainSyncStalled" }
+
+        assertThat(stalled["expr"].toString()).contains("pc2e_crypto_sync_age_seconds")
+        assertThat((stalled["labels"] as Map<*, *>)["severity"]).isEqualTo("critical")
+    }
 }
 
