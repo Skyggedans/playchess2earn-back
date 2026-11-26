@@ -320,16 +320,15 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/tribunal/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // Other people's wallets, deposits and payouts. A wildcard like
+                // KYC's above: listed one by one, the shared-addresses read of
+                // EG-844 was left open to any signed-in player (EG-862).
                 authorize(
-                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/withdrawals"),
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/withdrawals"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
                 authorize(
-                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/withdrawals/{id}/approve"),
-                    hasAuthority(UserRole.ADMIN.name),
-                )
-                authorize(
-                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/admin/withdrawals/{id}/reject"),
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/withdrawals/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
                 // Verifying a brand is a human decision — there is no KYB
