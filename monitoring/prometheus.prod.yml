@@ -24,3 +24,8 @@ scrape_configs:
       - names: ['pc2e']
         type: A
         port: 8080
+
+  # The host the whole stack runs on (EG-859), through node-exporter.
+  - job_name: node
+    static_configs:
+      - targets: ['node-exporter:9100']

@@ -148,6 +148,82 @@ groups:
             pay again. Never fail it by hand while its transaction can still
             be mined: that pays twice too.
 
+      # A deposit monitor that has not saved its sync point for ten minutes
+      # (EG-859): its node is down, refusing us (TronGrid's 429 without an API
+      # key) or answering garbage. Deposits stop being seen until it recovers,
+      # and nothing is lost: the monitor resumes from the saved block. The lag
+      # gauge cannot show this, it keeps the last head the node reported.
+      - alert: CryptoChainSyncStalled
+        expr: max by (network) (pc2e_crypto_sync_age_seconds) > 600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The {{ $labels.network }} deposit monitor has not moved for {{ $value | humanizeDuration }}"
+          description: >-
+            Deposits on this chain are not being seen. Look for "deposit
+            monitor tick failed" in the pc2e log for the node's error. Check
+            the node (ETH_RPC_URL or TRX_API_URL in .env) by hand with curl;
+            a 429 means a rate limit, so set an API key (TRX_API_KEY) or
+            switch the URL to another provider and redeploy. The monitor
+            catches up by itself once the node answers.
+
+      # Behind by more blocks than a tick or two can explain (EG-859): the
+      # node answers but slowly, or the monitor's scan is failing part way.
+      - alert: CryptoChainSyncLagging
+        expr: max by (network) (pc2e_crypto_sync_lag) > 600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The {{ $labels.network }} deposit monitor is {{ $value }} blocks behind the chain"
+          description: >-
+            Deposits arrive late on this chain. A scan covers up to 500 ETH
+            blocks a tick, so a lag that does not shrink means each tick
+            fails part way: read the pc2e log around "deposit monitor" for
+            the error.
+
+  - name: pc2e-host
+    rules:
+      # The host running out of memory (EG-858): on 2026-11-26 a leftover E2E
+      # chain ate it over sixteen hours, swap filled, and the site, the API
+      # and ssh went dark for two hours. Fires hours before that point.
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.15
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The host has {{ $value | humanizePercentage }} of its memory left"
+          description: >-
+            ssh in and find the eater: docker stats --no-stream, then free -g.
+            A container that is not part of the site (an E2E leftover named
+            pc2e-e2e-*, a test project) can go: docker rm -f it. If ssh no
+            longer answers, reset the VM from the GCP console.
+
+      - alert: HostSwapFilling
+        expr: (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The host's swap is {{ $value | humanizePercentage }} full"
+          description: >-
+            The host is short of memory and paging. Same steps as
+            HostMemoryLow; a full swap is where the host stops answering.
+
+      - alert: HostDiskLow
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.10
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The host's disk has {{ $value | humanizePercentage }} free"
+          description: >-
+            Postgres stops writing on a full disk, and with it every balance.
+            Free space: docker image prune -a, docker builder prune, old dumps
+            in /var/backups/pc2e, then journalctl --vacuum-size=500M.
+
   - name: pc2e-kyc
     rules:
       # A wallet address more than one account withdrew to or deposited from

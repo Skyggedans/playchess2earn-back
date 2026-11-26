@@ -11,6 +11,11 @@ import java.time.Duration
  * DB (small tables) on scrape, never the chain, so scraping is cheap and safe.
  *
  * - `pc2e.crypto.sync.lag{network}` — chain head minus last processed block.
+ * - `pc2e.crypto.sync.age.seconds{network}` — how long ago the deposit monitor
+ *   last saved its sync point. It saves on every tick that reached the node,
+ *   so this climbs when the node is down or refusing us, while the lag, which
+ *   still reads the last head seen, stays put; the alert CryptoChainSyncStalled
+ *   reads it (EG-859). Zero for a network that never synced.
  * - `pc2e.crypto.deposits.pending` — detected/confirmed deposits not yet credited;
  *   a steady climb means the confirm → credit path is stuck.
  * - `pc2e.crypto.addresses.shared` — wallet addresses more than one account has
@@ -77,12 +82,27 @@ class CryptoMetrics(
 
         CryptoNetwork.entries.forEach { network ->
             Gauge
+                .builder("pc2e.crypto.sync.age.seconds") { syncAgeSeconds(network) }
+                .description("How long ago the deposit monitor last saved its sync point")
+                .tag("network", network.name)
+                .strongReference(true)
+                .register(registry)
+        }
+
+        CryptoNetwork.entries.forEach { network ->
+            Gauge
                 .builder("pc2e.crypto.withdrawals.processing.oldest.seconds") { oldestProcessingSeconds(network) }
                 .description("How long the oldest PROCESSING withdrawal has waited for its receipt")
                 .tag("network", network.name)
                 .strongReference(true)
                 .register(registry)
         }
+    }
+
+    private fun syncAgeSeconds(network: CryptoNetwork): Double {
+        val saved = cryptoSyncStateRepository.findByNetwork(network)?.updatedAt ?: return 0.0
+
+        return Duration.between(saved.toInstant(), clock.instant()).seconds.toDouble()
     }
 
     private fun oldestProcessingSeconds(network: CryptoNetwork): Double {
