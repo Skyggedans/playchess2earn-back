@@ -58,6 +58,14 @@
 #   E2E_KYC_ALLOWANCE_USD  the lifetime withdrawal allowance without KYC under
 #                   E2E_CHAIN=anvil (KYC_ALLOWANCE_LIFETIME_USD), default 100
 #   ANVIL_IMAGE     default ghcr.io/foundry-rs/foundry pinned by digest (1.7.1)
+#   E2E_CONTAINER_MEMORY  the memory ceiling of each container, default 1g
+#   ANVIL_MEMORY    the chain's own ceiling, default 1g
+#
+# The ceilings are for the stand's CI runner, which shares its host with the
+# real site (EG-858): a job that timed out on 2026-11-25 left its stack running,
+# and Anvil, which keeps every block it mines in memory, filled the host over
+# sixteen hours and took the site down. A leftover stack now dies of its own
+# ceiling instead; a test run needs a fraction of it.
 set -euo pipefail
 
 CHECKOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -80,6 +88,8 @@ ANVIL_PORT="${E2E_ANVIL_PORT:-18545}"
 KYC_ALLOWANCE_USD="${E2E_KYC_ALLOWANCE_USD:-100}"
 # By digest, not the dev stack's `latest`: a pull must not change the EVM under
 # a test between two runs. This one is the dev Anvil's of 2026-05-08.
+CONTAINER_MEMORY="${E2E_CONTAINER_MEMORY:-1g}"
+ANVIL_MEMORY="${ANVIL_MEMORY:-1g}"
 ANVIL_IMAGE="${ANVIL_IMAGE:-ghcr.io/foundry-rs/foundry@sha256:8347b728d5d393dac1c018691b36f506d23b9dcd78341d40ea0fcb11c3a19cdd}"
 
 # Fixed on purpose: `down` removes containers by these names, and the prefix is
@@ -181,7 +191,8 @@ start_container() {
     esac
     port_busy "$port" && die "port $port is taken by something that is not $name; pick another (see the header)"
     log "starting $name on :$port"
-    docker run -d --name "$name" -p "127.0.0.1:$port:$inner" "${opts[@]}" "$image" "${command[@]}" > /dev/null
+    # The default ceiling first: a --memory among the options comes later and wins.
+    docker run -d --name "$name" --memory "$CONTAINER_MEMORY" -p "127.0.0.1:$port:$inner" "${opts[@]}" "$image" "${command[@]}" > /dev/null
 }
 
 wait_for_postgres() {
@@ -223,7 +234,7 @@ start_chain() {
     # to that directory once its in-memory window is full, and nothing ever
     # reads it back (docker-compose.override.yml).
     start_container "$ANVIL_NAME" "$ANVIL_PORT" 8545 "$ANVIL_IMAGE" \
-        --entrypoint anvil --tmpfs /home/foundry/.foundry/anvil/tmp \
+        --entrypoint anvil --tmpfs /home/foundry/.foundry/anvil/tmp --memory "$ANVIL_MEMORY" \
         -- --host 0.0.0.0 --chain-id 31337 --block-time 1 --mnemonic "$ANVIL_MNEMONIC"
     for _ in $(seq 1 30); do
         chain_cast block-number > /dev/null 2>&1 && return
