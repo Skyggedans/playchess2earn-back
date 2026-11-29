@@ -3,6 +3,7 @@ package com.playchess2earn.chess.email
 import com.playchess2earn.chess.shared.config.AsyncConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.scheduling.annotation.Async
 import java.io.File
 
@@ -33,5 +34,16 @@ class MailIsolationTest {
         assertThat(smtp).contains("connectiontimeout: \${SPRING_MAIL_TIMEOUT_MS:10000}")
         assertThat(smtp).contains("timeout: \${SPRING_MAIL_TIMEOUT_MS:10000}")
         assertThat(smtp).contains("writetimeout: \${SPRING_MAIL_TIMEOUT_MS:10000}")
+    }
+
+    @Test
+    fun `the timeouts reach the sender that actually talks to the SMTP server`() {
+        val props = MailProperties("https://playinchess.com", "smtp.example.com", 587, "login", "secret")
+        val sender = EmailConfig(props, smtpTimeoutMs = 7000).javaMailSender() as JavaMailSenderImpl
+
+        assertThat(sender.javaMailProperties)
+            .containsEntry("mail.smtp.connectiontimeout", "7000")
+            .containsEntry("mail.smtp.timeout", "7000")
+            .containsEntry("mail.smtp.writetimeout", "7000")
     }
 }

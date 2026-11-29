@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.email
 
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Primary
@@ -14,7 +15,9 @@ import org.thymeleaf.templateresolver.ITemplateResolver
 
 @Configuration
 class EmailConfig(
-    private val mailProps: MailProperties
+    private val mailProps: MailProperties,
+    @param:Value("\${spring.mail.properties.mail.smtp.timeout:10000}")
+    private val smtpTimeoutMs: Long = 10_000,
 ) {
     @Bean
     @Primary
