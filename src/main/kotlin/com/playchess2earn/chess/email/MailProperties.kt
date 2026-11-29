@@ -10,4 +10,7 @@ data class MailProperties(
     val port: Int?,
     val username: String?,
     val password: String?,
+    /** The From of every mail; a relay refuses its own login there (EG-863). */
+    val from: String? = null,
+    val replyTo: String? = null,
 )
