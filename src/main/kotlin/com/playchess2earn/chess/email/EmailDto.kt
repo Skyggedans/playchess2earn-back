@@ -24,4 +24,8 @@ data class EmailDto(
      */
     @param:JsonProperty("variables")
     val variables: Map<String, Any> = emptyMap(),
+
+    /** Extra MIME headers, such as the digest's List-Unsubscribe (EG-864). */
+    @param:JsonProperty("headers")
+    val headers: Map<String, String> = emptyMap(),
 )
