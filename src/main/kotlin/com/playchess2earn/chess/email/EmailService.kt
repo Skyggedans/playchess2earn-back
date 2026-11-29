@@ -3,6 +3,7 @@ package com.playchess2earn.chess.email
 import com.playchess2earn.chess.shared.config.AsyncConfig
 import com.playchess2earn.chess.shared.exception.ApiException
 import jakarta.mail.MessagingException
+import jakarta.mail.internet.InternetAddress
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.http.HttpStatus
 import org.springframework.mail.javamail.JavaMailSender
@@ -38,7 +39,9 @@ class EmailService(
             val htmlContent = htmlTemplateEngine.process(email.templateName, ctx)
 
             mimeMessageHelper = MimeMessageHelper(mimeMessage, true).apply {
-                setFrom(mailProps.username!!)
+                // Never the SMTP login: a relay refuses its own account as a sender (EG-863).
+                setFrom(InternetAddress(mailProps.from ?: DEFAULT_FROM))
+                mailProps.replyTo?.takeIf { it.isNotBlank() }?.let { setReplyTo(it) }
                 setTo(email.recipient)
                 setText(htmlContent, true)
                 setSubject(email.subject)
@@ -48,5 +51,9 @@ class EmailService(
         } catch (e: MessagingException) {
             throw ApiException(HttpStatus.BAD_REQUEST, e.message ?: "Error sending email")
         }
+    }
+
+    private companion object {
+        const val DEFAULT_FROM = "PlayInChess <noreply@playinchess.com>"
     }
 }

@@ -43,7 +43,12 @@ class EmailConfig(
         javaMailProperties = mapOf(
             "mail.transport.protocol" to "smtp",
             "mail.smtp.auth" to "true",
-            "mail.smtp.starttls.enable" to "true"
+            "mail.smtp.starttls.enable" to "true",
+            // This bean bypasses Boot's mail auto-configuration, so
+            // spring.mail.properties never reach it (EG-863).
+            "mail.smtp.connectiontimeout" to smtpTimeoutMs.toString(),
+            "mail.smtp.timeout" to smtpTimeoutMs.toString(),
+            "mail.smtp.writetimeout" to smtpTimeoutMs.toString(),
         ).toProperties()
     }
 }

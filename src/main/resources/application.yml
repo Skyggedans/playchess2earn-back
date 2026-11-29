@@ -99,6 +99,10 @@ spring:
     port: ${SPRING_MAIL_PORT:587}
     username: ${SPRING_MAIL_USERNAME:}
     password: ${SPRING_MAIL_PASSWORD:}
+    # The From and Reply-To of every mail. Never the SMTP login: a relay such
+    # as Brevo refuses its own account as a sender (EG-863).
+    from: ${SPRING_MAIL_FROM:PlayInChess <noreply@playinchess.com>}
+    reply-to: ${SPRING_MAIL_REPLY_TO:info@playinchess.com}
     properties:
       mail:
         smtp:

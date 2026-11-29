@@ -140,6 +140,8 @@ services:
       - SPRING_MAIL_PORT=${SPRING_MAIL_PORT:-587}
       - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME:-}
       - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:-}
+      - SPRING_MAIL_FROM=${SPRING_MAIL_FROM:-PlayInChess <noreply@playinchess.com>}
+      - SPRING_MAIL_REPLY_TO=${SPRING_MAIL_REPLY_TO:-info@playinchess.com}
       - GCP_PROJECT_ID=${GCP_PROJECT_ID:-playchess2earn}
       - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:-playchess2earn}
       - GCP_CREDENTIALS_LOCATION=file:/app/credentials.json
