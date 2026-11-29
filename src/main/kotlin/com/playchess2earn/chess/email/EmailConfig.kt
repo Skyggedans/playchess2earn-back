@@ -17,7 +17,7 @@ import org.thymeleaf.templateresolver.ITemplateResolver
 class EmailConfig(
     private val mailProps: MailProperties,
     @param:Value("\${spring.mail.properties.mail.smtp.timeout:10000}")
-    private val smtpTimeoutMs: Long = 10_000,
+    private val smtpTimeoutMs: Long,
 ) {
     @Bean
     @Primary

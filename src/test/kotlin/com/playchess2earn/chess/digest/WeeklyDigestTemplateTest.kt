@@ -14,7 +14,7 @@ import java.util.Locale
  */
 class WeeklyDigestTemplateTest {
     private val engine =
-        EmailConfig(MailProperties(domain = "https://playinchess.com", host = null, port = 587, username = null, password = null))
+        EmailConfig(MailProperties(domain = "https://playinchess.com", host = null, port = 587, username = null, password = null), smtpTimeoutMs = 10_000)
             .emailTemplateEngine()
 
     @Test

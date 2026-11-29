@@ -16,7 +16,7 @@ import java.util.Locale
  */
 class MailTemplatesTest {
     private val engine =
-        EmailConfig(MailProperties("https://playinchess.com", null, 587, null, null)).emailTemplateEngine()
+        EmailConfig(MailProperties("https://playinchess.com", null, 587, null, null), smtpTimeoutMs = 10_000).emailTemplateEngine()
 
     @Test
     fun `registration asks to confirm the address with a button and the raw link`() {
