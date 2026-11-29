@@ -1,78 +1,71 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
-<head>
-    <title th:remove="all">Weekly digest</title>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
-    <style type="text/css">
-        body {
-            font-family: calibri, 'DejaVu Sans', Arial, Helvetica, sans-serif;
-        }
-
-        table.stats td {
-            padding: 4px 16px 4px 0;
-        }
-
-        a.link {
-            border: solid 1px #000;
-            background-color: #000;
-            text-decoration: none;
-            color: #fff;
-            font-weight: bold;
-            display: block;
-            width: 360px;
-            text-align: center;
-            padding: 10px 0;
-        }
-
-        p.small {
-            font-size: 12px;
-            color: #666;
-        }
-    </style>
-</head>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Your week on PlayInChess', preheader=|Your week on PlayInChess, ${weekLabel}|, content=~{::content}, footer=~{::footer})}">
 <body>
-<h1>Your week on PlayInChess</h1>
-<p>Hi <span th:text="${nickname}">player</span>, here is how <span th:text="${weekLabel}">last week</span> went.</p>
-
-<th:block th:if="${played > 0}">
-    <table class="stats">
+<th:block th:fragment="content">
+    <h1 style="margin:0 0 16px 0;font-size:24px;line-height:32px;font-weight:700;color:#F8EFE9;">Your week on PlayInChess</h1>
+    <p style="margin:0 0 16px 0;">
+        Hi <span th:text="${nickname}">player</span>, here is how
+        <span th:text="${weekLabel}">last week</span> went.
+    </p>
+    <table th:if="${played > 0}" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="margin:0 0 20px 0;">
         <tr>
-            <td>Games played</td>
-            <td><strong th:text="${played}">0</strong></td>
-        </tr>
-        <tr>
-            <td>Results</td>
-            <td><strong th:text="|${wins}W · ${losses}L · ${draws}D|">0W · 0L · 0D</strong></td>
-        </tr>
-        <tr>
-            <td>Rating</td>
-            <td><strong th:text="${rating}">1500</strong> (<span th:text="${ratingChange}">0</span> this week)</td>
+            <td width="50%" valign="top" style="padding:0 6px 12px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr><td bgcolor="#0A0F29" style="background-color:#0A0F29;border-radius:12px;padding:14px 16px;">
+                        <div style="font-size:13px;line-height:18px;color:#B6B1AC;">Games</div>
+                        <div style="font-size:26px;line-height:34px;font-weight:700;color:#F8EFE9;" th:text="${played}">0</div>
+                        <div style="font-size:13px;line-height:18px;color:#B6B1AC;" th:text="|${wins}W · ${losses}L · ${draws}D|">0W · 0L · 0D</div>
+                    </td></tr>
+                </table>
+            </td>
+            <td width="50%" valign="top" style="padding:0 0 12px 6px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr><td bgcolor="#0A0F29" style="background-color:#0A0F29;border-radius:12px;padding:14px 16px;">
+                        <div style="font-size:13px;line-height:18px;color:#B6B1AC;">Rating</div>
+                        <div style="font-size:26px;line-height:34px;font-weight:700;color:#F8EFE9;" th:text="${rating}">1500</div>
+                        <div style="font-size:13px;line-height:18px;color:#E3B172;"><span th:text="${ratingChange}">0</span> this week</div>
+                    </td></tr>
+                </table>
+            </td>
         </tr>
         <tr th:if="${net != null}">
-            <td>Net winnings</td>
-            <td><strong th:text="${net}">$0</strong></td>
+            <td colspan="2" style="padding:0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr><td bgcolor="#0A0F29" style="background-color:#0A0F29;border-radius:12px;padding:14px 16px;">
+                        <span style="font-size:13px;line-height:18px;color:#B6B1AC;">Net winnings</span>
+                        <strong style="float:right;font-size:18px;color:#38CC5D;"
+                                th:style="${net.startsWith('-')} ? 'float:right;font-size:18px;color:#FD6746;' : 'float:right;font-size:18px;color:#38CC5D;'"
+                                th:text="${net}">$0</strong>
+                    </td></tr>
+                </table>
+            </td>
         </tr>
     </table>
+    <p th:unless="${played > 0}" style="margin:0 0 16px 0;">You did not play last week. The board is waiting.</p>
+    <th:block th:unless="${#lists.isEmpty(tournaments)}">
+        <h2 style="margin:8px 0 12px 0;font-size:18px;line-height:26px;font-weight:700;color:#F8EFE9;">Coming up</h2>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">
+            <tr th:each="t : ${tournaments}">
+                <td style="padding:10px 0;border-bottom:1px solid #1D2870;font-size:15px;line-height:22px;">
+                    <a href="#" th:href="${t.url}" th:text="${t.name}"
+                       style="color:#E3B172;font-weight:700;text-decoration:none;">Tournament</a><br/>
+                    <span style="font-size:13px;color:#B6B1AC;">
+                        <span th:text="${t.startsAt}">soon</span><span th:if="${t.prizeFund != null}"> · <span
+                            th:text="${t.prizeFund}">prize fund</span></span>
+                    </span>
+                </td>
+            </tr>
+        </table>
+    </th:block>
+    <th:block th:replace="~{fragments/parts :: button(${ctaUrl}, 'Play now')}"></th:block>
 </th:block>
-<p th:unless="${played > 0}">You did not play last week. The board is waiting.</p>
-
-<th:block th:unless="${#lists.isEmpty(tournaments)}">
-    <h2>Coming up</h2>
-    <ul>
-        <li th:each="t : ${tournaments}">
-            <a href="#" th:href="${t.url}" th:text="${t.name}">Tournament</a>
-            — <span th:text="${t.startsAt}">soon</span>
-            <span th:if="${t.prizeFund != null}"> · <span th:text="${t.prizeFund}">prize fund</span></span>
-        </li>
-    </ul>
+<th:block th:fragment="footer">
+    <p style="margin:0 0 8px 0;">
+        You get this because the weekly digest is on in your settings.
+        <a href="#" th:href="${settingsUrl}" style="color:#B6B1AC;">Turn it off</a>.
+    </p>
 </th:block>
-
-<p style="text-align: left;">
-    <a class="link" href="#" th:href="${ctaUrl}">Play on PlayInChess</a>
-</p>
-<p class="small">
-    You get this because the weekly digest is on in your settings.
-    <a href="#" th:href="${settingsUrl}">Turn it off</a>.
-</p>
 </body>
 </html>

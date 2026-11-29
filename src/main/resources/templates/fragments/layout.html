@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--/*
+  The one layout every mail is drawn in (EG-864).
+
+  Mail clients are not browsers: Gmail drops <style> in some views and Outlook
+  renders with Word, so the layout is nested tables with every style inline,
+  560px wide, and the button is a table cell, not a styled link alone. The
+  colours are the site's own (Palette in the front): navy ground, gold accent.
+
+  A template calls it as
+    page(title='…', preheader='…', content=~{::content}, footer=~{::footer})
+  where footer may be ~{} for none. Anything between the "skip" and "/skip" comment markers is left
+  out of the plain-text part EmailService derives from the HTML.
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:fragment="page(title, preheader, content, footer)">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="color-scheme" content="dark"/>
+    <meta name="supported-color-schemes" content="dark"/>
+    <title th:text="${title}">PlayInChess</title>
+</head>
+<body style="margin:0;padding:0;background-color:#080C22;">
+<!--skip--><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#080C22;"
+     th:text="${preheader}">Preheader</div><!--/skip-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#080C22"
+       style="background-color:#080C22;">
+    <tr>
+        <td align="center" style="padding:32px 16px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                   style="max-width:560px;">
+                <tr>
+                    <td style="padding:0 4px 20px 4px;">
+                        <!--skip--><a href="https://playinchess.com" style="text-decoration:none;">
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                                <tr>
+                                    <td style="padding-right:12px;vertical-align:middle;">
+                                        <img src="https://playinchess.com/icons/Icon-192.png" width="40" height="40"
+                                             alt="" style="display:block;border:0;border-radius:10px;"/>
+                                    </td>
+                                    <td style="vertical-align:middle;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#F8EFE9;letter-spacing:0.2px;">
+                                        Play<span style="color:#E3B172;">In</span>Chess
+                                    </td>
+                                </tr>
+                            </table>
+                        </a><!--/skip-->
+                    </td>
+                </tr>
+                <tr>
+                    <td bgcolor="#121638"
+                        style="background-color:#121638;border:1px solid #1D2870;border-radius:16px;padding:32px 28px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:24px;color:#F8EFE9;">
+                        <th:block th:replace="${content}">Content</th:block>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:24px 4px 0 4px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#6E7494;">
+                        <th:block th:replace="${footer}"></th:block>
+                        <p style="margin:0 0 8px 0;">
+                            Questions? Reply to this email or write to
+                            <a href="mailto:info@playinchess.com" style="color:#B6B1AC;">info@playinchess.com</a>.
+                        </p>
+                        <p style="margin:0;">
+                            <a href="https://playinchess.com" style="color:#B6B1AC;">playinchess.com</a>
+                        </p>
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

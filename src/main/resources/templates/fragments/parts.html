@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!--/* Small pieces shared by the mail templates (EG-864). */-->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!--/* The primary action: a table cell, so Outlook draws the gold box too. */-->
+<table th:fragment="button(href, label)" role="presentation" cellpadding="0" cellspacing="0" border="0"
+       style="margin:8px 0 8px 0;">
+    <tr>
+        <td bgcolor="#E3B172" style="background-color:#E3B172;border-radius:10px;">
+            <a href="#" th:href="${href}" th:text="${label}" target="_blank"
+               style="display:inline-block;padding:14px 28px;font-family:'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;line-height:20px;color:#2A1D0C;text-decoration:none;border-radius:10px;">Action</a>
+        </td>
+    </tr>
+</table>
+
+<!--/* The raw link under a button, for a client that blocks the button; the
+     plain-text part already carries the link, so it skips this. */-->
+<th:block th:fragment="fallback(href)"><!--skip--><p
+   style="margin:16px 0 0 0;font-size:13px;line-height:20px;color:#B6B1AC;">
+    Button not working? Paste this link into your browser:<br/>
+    <a href="#" th:href="${href}" th:text="${href}"
+       style="color:#E3B172;word-break:break-all;">https://playinchess.com</a>
+</p><!--/skip--></th:block>
+
+</body>
+</html>

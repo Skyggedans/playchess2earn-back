@@ -43,9 +43,12 @@ class EmailService(
                 setFrom(InternetAddress(mailProps.from ?: DEFAULT_FROM))
                 mailProps.replyTo?.takeIf { it.isNotBlank() }?.let { setReplyTo(it) }
                 setTo(email.recipient)
-                setText(htmlContent, true)
+                // A plain-text part beside the HTML (EG-864).
+                setText(MailText.from(htmlContent), htmlContent)
                 setSubject(email.subject)
             }
+
+            email.headers.forEach { (name, value) -> mimeMessage.setHeader(name, value) }
 
             javaMailSender.send(mimeMessageHelper.mimeMessage)
         } catch (e: MessagingException) {

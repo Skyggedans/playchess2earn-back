@@ -1,32 +1,13 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
-<head>
-    <title th:remove="all">Notification</title>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
-    <style type="text/css">
-        body {
-            font-family: calibri, 'DejaVu Sans', Arial, Helvetica, sans-serif;
-        }
-
-        a.link {
-            border: solid 1px #000;
-            background-color: #000;
-            text-decoration: none;
-            color: #fff;
-            font-weight: bold;
-            display: block;
-            width: 360px;
-            text-align: center;
-            padding: 10px 0;
-        }
-    </style>
-</head>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title=${title}, preheader=${body}, content=~{::content}, footer=~{})}">
 <body>
-<h1 th:text="${title}">Notification</h1>
-<p th:text="${body}">You have a new notification on PlayInChess.</p>
-<p style="text-align: left;">
-    <a class="link" href="#" th:href="${ctaUrl}" th:text="${ctaLabel}">Open PlayInChess</a>
-</p>
-<br>
+<th:block th:fragment="content">
+    <h1 style="margin:0 0 16px 0;font-size:24px;line-height:32px;font-weight:700;color:#F8EFE9;" th:text="${title}">Notification</h1>
+    <p style="margin:0 0 16px 0;" th:text="${body}">You have a new notification on PlayInChess.</p>
+    <th:block th:if="${ctaUrl != null}">
+        <th:block th:replace="~{fragments/parts :: button(${ctaUrl}, ${ctaLabel ?: 'Open PlayInChess'})}"></th:block>
+    </th:block>
+</th:block>
 </body>
 </html>

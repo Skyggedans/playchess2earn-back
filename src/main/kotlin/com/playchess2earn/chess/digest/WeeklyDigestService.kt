@@ -147,6 +147,12 @@ class WeeklyDigestService(
             subject = subject(games),
             templateName = TEMPLATE,
             variables = variables,
+            // Gmail files a recurring mail without it as spam (EG-864).
+            headers =
+                mapOf(
+                    "List-Unsubscribe" to
+                        "<$webClientBaseUrl/settings>, <mailto:info@playinchess.com?subject=unsubscribe%20digest>",
+                ),
         )
     }
 

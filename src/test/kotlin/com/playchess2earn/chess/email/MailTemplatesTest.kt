@@ -122,6 +122,28 @@ class MailTemplatesTest {
     }
 
     @Test
+    fun `a losing week shows its net in red, not in the winning green`() {
+        val html =
+            render(
+                "weekly-digest",
+                "nickname" to "zugzwang_zoe",
+                "weekLabel" to "Nov 9 – Nov 15, 2026",
+                "played" to 2,
+                "wins" to 0,
+                "losses" to 2,
+                "draws" to 0,
+                "rating" to 1490,
+                "ratingChange" to "-10",
+                "net" to "-\$5.00",
+                "tournaments" to emptyList<WeeklyDigestTournamentLine>(),
+                "ctaUrl" to "https://playinchess.com/",
+                "settingsUrl" to "https://playinchess.com/settings",
+            )
+
+        assertThat(html).contains("color:#FD6746;\">-\$5.00<")
+    }
+
+    @Test
     fun `the plain-text part keeps every link and drops what only the HTML needs`() {
         val text = MailText.from(render("registration", "url" to CONFIRM_URL))
 
