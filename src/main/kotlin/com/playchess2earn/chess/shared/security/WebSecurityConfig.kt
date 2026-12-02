@@ -239,6 +239,12 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/reach"),
                     permitAll,
                 )
+                // The crowd's "Who wins?" split under each live board (EG-870);
+                // casting a call stays behind sign-in.
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/tournaments/{tournamentId}/votes"),
+                    permitAll,
+                )
                 // The one anonymous read on an otherwise per-player controller: an
                 // aggregate teaches a farm account nothing it could act on, and it
                 // is drawn on a page a guest can already open.
