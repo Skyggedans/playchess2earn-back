@@ -348,6 +348,9 @@ class WebSocketMessageAuthorizationTest {
                     "/topic/lobby/filter/3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e0f2a6b",
                     "/topic/tournament/t1",
                     "/topic/tournament/t1/chat",
+                    "/topic/tournament/t1/reactions",
+                    // The crowd's "Who wins?" tallies (EG-870).
+                    "/topic/tournament/t1/votes",
                 ),
             )
 

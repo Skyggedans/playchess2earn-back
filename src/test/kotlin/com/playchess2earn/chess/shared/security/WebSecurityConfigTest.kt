@@ -271,6 +271,9 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/crypto/network"),
                 Arguments.of("GET", "/promotions"),
                 Arguments.of("GET", "/promotions/3"),
+                // The crowd's "Who wins?" split is drawn under every live board
+                // of a page a guest can open (EG-870).
+                Arguments.of("GET", "/tournaments/t1/votes"),
             )
 
         /**
@@ -293,6 +296,8 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/fair-play/consent/@me"),
                 Arguments.of("POST", "/fair-play/consent"),
                 Arguments.of("DELETE", "/fair-play/consent/PROCTORING"),
+                // A vote is one per account, so a guest cannot cast one (EG-870).
+                Arguments.of("POST", "/tournaments/t1/boards/g1/vote"),
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),
