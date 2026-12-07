@@ -99,23 +99,21 @@ class KickstarterAdminController(
     @GetMapping("/admin/kickstarter/subscriptions.csv")
     fun subscriptionsCsv(): ResponseEntity<String> {
         val rows =
-            subscriptions.findAllByConfirmedAtIsNotNullOrderByIdAsc().map {
-                listOf(it.email, it.refTag.orEmpty(), it.confirmedAt?.toInstant()?.toString().orEmpty()).joinToString(",") { cell -> csv(cell) }
+            subscriptions.findAllByConfirmedAtIsNotNullOrderByConfirmedAtAscIdAsc().map {
+                listOf(it.email, it.refTag.orEmpty(), it.confirmedAt?.toInstant()?.toString().orEmpty()).joinToString(",") { cell -> Csv.cell(cell) }
             }
 
-        return ResponseEntity
-            .ok()
-            .contentType(MediaType("text", "csv"))
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"launch-subscribers.csv\"")
-            .body((listOf("email,ref_tag,confirmed_at") + rows).joinToString("\n", postfix = "\n"))
-    }
-
-    private companion object {
-        /** Quotes a cell, and defuses a leading `=+-@` a spreadsheet would run as a formula. */
-        fun csv(cell: String): String {
-            val safe = if (cell.firstOrNull() in setOf('=', '+', '-', '@')) "'$cell" else cell
-
-            return "\"" + safe.replace("\"", "\"\"") + "\""
-        }
+        return csvFile("launch-subscribers.csv", Csv.document("email,ref_tag,confirmed_at", rows))
     }
 }
+
+/** A CSV body the browser saves as [name]. */
+fun csvFile(
+    name: String,
+    body: String,
+): ResponseEntity<String> =
+    ResponseEntity
+        .ok()
+        .contentType(MediaType("text", "csv"))
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"$name\"")
+        .body(body)

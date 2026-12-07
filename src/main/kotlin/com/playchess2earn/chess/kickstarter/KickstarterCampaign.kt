@@ -34,9 +34,24 @@ class KickstarterCampaign(
     val pledgedCents: Long? = null,
     @Column(name = "backers_count")
     val backersCount: Int? = null,
+    /**
+     * What Kickstarter actually collected once the campaign closed, after
+     * pledges that failed to collect — the creator pool's base (EG-875).
+     */
+    @Column(name = "collected_cents")
+    val collectedCents: Long? = null,
+    /** The creator pool as basis points of [collectedCents]: 200 is 2%. */
+    @Column(name = "pool_basis_points", nullable = false)
+    val poolBasisPoints: Int = DEFAULT_POOL_BASIS_POINTS,
+    @Column(name = "payout_threshold_cents", nullable = false)
+    val payoutThresholdCents: Long = 0,
+    /** Whether pledges at the cheapest reward tier stay out of the pool's split. */
+    @Column(name = "exclude_minimum_tier", nullable = false)
+    val excludeMinimumTier: Boolean = false,
 ) : AbstractEntity() {
     companion object {
         const val SINGLETON_ID = 1L
+        const val DEFAULT_POOL_BASIS_POINTS = 200
     }
 }
 
@@ -49,6 +64,9 @@ enum class KickstarterCampaignStatus {
 
     /** Whether outgoing links go to Kickstarter rather than to our landing. */
     val isOnKickstarter: Boolean get() = this != PRELAUNCH
+
+    /** Funded is the one status the creator pool pays out in. */
+    val isSuccessful: Boolean get() = this == FUNDED
 }
 
 interface KickstarterCampaignRepository : JpaRepository<KickstarterCampaign, Long>
@@ -70,6 +88,10 @@ class KickstarterCampaignService(
                 goalCents = dto.goalCents,
                 pledgedCents = dto.pledgedCents,
                 backersCount = dto.backersCount,
+                collectedCents = dto.collectedCents,
+                poolBasisPoints = dto.poolBasisPoints ?: KickstarterCampaign.DEFAULT_POOL_BASIS_POINTS,
+                payoutThresholdCents = dto.payoutThresholdCents ?: 0,
+                excludeMinimumTier = dto.excludeMinimumTier ?: false,
             ),
         )
 }

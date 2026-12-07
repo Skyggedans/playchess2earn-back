@@ -73,7 +73,7 @@ interface LaunchSubscriptionRepository : JpaRepository<LaunchSubscription, Long>
 
     fun findByConfirmTokenHash(confirmTokenHash: String): LaunchSubscription?
 
-    fun findAllByConfirmedAtIsNotNullOrderByIdAsc(): List<LaunchSubscription>
+    fun findAllByConfirmedAtIsNotNullOrderByConfirmedAtAscIdAsc(): List<LaunchSubscription>
 
     @Query(
         "select new com.playchess2earn.chess.kickstarter.TagCount(s.refTag, count(s)) " +

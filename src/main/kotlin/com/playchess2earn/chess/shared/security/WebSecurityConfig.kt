@@ -440,6 +440,11 @@ class WebSecurityConfig(
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/kickstarter/campaign"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/subscriptions"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/subscriptions/confirm"), permitAll)
+                // A creator applies and confirms without an account; the
+                // dashboard under /kickstarter/creators/me falls to the
+                // authenticated catch-all (EG-875).
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/creators"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/creators/confirm"), permitAll)
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/kickstarter/**"),
                     hasAuthority(UserRole.ADMIN.name),
