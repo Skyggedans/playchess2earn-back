@@ -53,7 +53,7 @@ class FakeLaunchSubscriptionRepository : LaunchSubscriptionRepository by mock(La
             .eachCount()
             .map { (tag, count) -> TagCount(tag, count.toLong()) }
 
-    override fun findAllByConfirmedAtIsNotNullOrderByIdAsc(): List<LaunchSubscription> = rows.filter { it.confirmedAt != null }
+    override fun findAllByConfirmedAtIsNotNullOrderByConfirmedAtAscIdAsc(): List<LaunchSubscription> = rows.filter { it.confirmedAt != null }
 
     override fun <S : LaunchSubscription> save(entity: S): S {
         rows.removeIf { it.email == entity.email }
@@ -98,4 +98,129 @@ object KickstarterFakes {
             influencerId = influencerId,
             platform = platform,
         )
+}
+
+class FakeInfluencerRepository : InfluencerRepository by mock(InfluencerRepository::class.java) {
+    val rows = mutableListOf<Influencer>()
+    private var nextId = 1L
+
+    override fun findByEmail(email: String): Influencer? = rows.firstOrNull { it.email == email }
+
+    override fun findByConfirmTokenHash(confirmTokenHash: String): Influencer? = rows.firstOrNull { it.confirmTokenHash == confirmTokenHash }
+
+    override fun findAllByOrderByCreatedAtDescIdDesc(): List<Influencer> = rows.sortedByDescending { it.id }
+
+    override fun findAll(): List<Influencer> = rows.toList()
+
+    override fun findById(id: Long): Optional<Influencer> = Optional.ofNullable(rows.firstOrNull { it.id == id })
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <S : Influencer> save(entity: S): S {
+        val saved = if (entity.id == null) entity.withId(nextId++) else entity
+
+        rows.removeIf { it.id == saved.id }
+        rows += saved
+
+        return saved as S
+    }
+
+    private fun Influencer.withId(id: Long): Influencer =
+        Influencer(
+            id = id,
+            nickname = nickname,
+            email = email,
+            status = status,
+            displayName = displayName,
+            country = country,
+            contentLanguage = contentLanguage,
+            comment = comment,
+            confirmTokenHash = confirmTokenHash,
+            emailConfirmedAt = emailConfirmedAt,
+            agreedAt = agreedAt,
+        )
+}
+
+class FakeInfluencerPlatformRepository : InfluencerPlatformRepository by mock(InfluencerPlatformRepository::class.java) {
+    val rows = mutableListOf<InfluencerPlatform>()
+
+    override fun findAllByInfluencerId(influencerId: Long): List<InfluencerPlatform> = rows.filter { it.influencerId == influencerId }
+
+    override fun <S : InfluencerPlatform> save(entity: S): S {
+        rows += entity
+
+        return entity
+    }
+}
+
+class FakePublicationRepository : InfluencerPublicationRepository by mock(InfluencerPublicationRepository::class.java) {
+    val rows = mutableListOf<InfluencerPublication>()
+
+    override fun findAllByInfluencerIdOrderByPublishedOnDesc(influencerId: Long): List<InfluencerPublication> =
+        rows.filter { it.influencerId == influencerId }.sortedByDescending { it.publishedOn }
+
+    override fun findAllByVerifiedTrue(): List<InfluencerPublication> = rows.filter { it.verified }
+
+    private var nextId = 1L
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <S : InfluencerPublication> save(entity: S): S {
+        val saved =
+            if (entity.id == null) {
+                InfluencerPublication(
+                    id = nextId++,
+                    influencerId = entity.influencerId,
+                    url = entity.url,
+                    platform = entity.platform,
+                    publishedOn = entity.publishedOn,
+                    verified = entity.verified,
+                )
+            } else {
+                entity
+            }
+
+        rows.removeIf { it.id == saved.id }
+        rows += saved
+
+        return saved as S
+    }
+}
+
+class FakeTagResultRepository : KickstarterTagResultRepository by mock(KickstarterTagResultRepository::class.java) {
+    val rows = mutableListOf<KickstarterTagResult>()
+
+    override fun findByTag(tag: String): KickstarterTagResult? = rows.firstOrNull { it.tag == tag }
+
+    override fun findAll(): List<KickstarterTagResult> = rows.toList()
+
+    override fun <S : KickstarterTagResult> save(entity: S): S {
+        rows.removeIf { it.tag == entity.tag }
+        rows += entity
+
+        return entity
+    }
+}
+
+class FakePayoutRepository : KickstarterPayoutRepository by mock(KickstarterPayoutRepository::class.java) {
+    val rows = mutableListOf<KickstarterPayout>()
+    private var nextId = 1L
+
+    override fun findByInfluencerId(influencerId: Long): KickstarterPayout? = rows.firstOrNull { it.influencerId == influencerId }
+
+    override fun findAll(): List<KickstarterPayout> = rows.toList()
+
+    override fun findById(id: Long): Optional<KickstarterPayout> = Optional.ofNullable(rows.firstOrNull { it.id == id })
+
+    override fun delete(entity: KickstarterPayout) {
+        rows.removeIf { it.influencerId == entity.influencerId }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <S : KickstarterPayout> save(entity: S): S {
+        val saved = if (entity.id == null) KickstarterPayout(id = nextId++, influencerId = entity.influencerId, amountCents = entity.amountCents) else entity
+
+        rows.removeIf { it.influencerId == saved.influencerId }
+        rows += saved
+
+        return saved as S
+    }
 }

@@ -202,6 +202,17 @@ class WebSecurityConfigTest {
             HttpMethod.PUT to "/admin/kickstarter/campaign",
             HttpMethod.GET to "/admin/kickstarter/funnel",
             HttpMethod.GET to "/admin/kickstarter/subscriptions.csv",
+            HttpMethod.GET to "/admin/kickstarter/creators",
+            HttpMethod.POST to "/admin/kickstarter/creators/3/approve",
+            HttpMethod.POST to "/admin/kickstarter/creators/3/reject",
+            HttpMethod.PUT to "/admin/kickstarter/publications/3/verified",
+            HttpMethod.GET to "/admin/kickstarter/tags.csv",
+            HttpMethod.PUT to "/admin/kickstarter/results",
+            HttpMethod.POST to "/admin/kickstarter/results/import",
+            HttpMethod.GET to "/admin/kickstarter/pool",
+            HttpMethod.POST to "/admin/kickstarter/payouts/generate",
+            HttpMethod.PUT to "/admin/kickstarter/payouts/3",
+            HttpMethod.GET to "/admin/kickstarter/payouts.csv",
         ).forEach { (method, path) ->
             val status =
                 mvc
@@ -309,6 +320,8 @@ class WebSecurityConfigTest {
                 Arguments.of("GET", "/kickstarter/campaign"),
                 Arguments.of("POST", "/kickstarter/subscriptions"),
                 Arguments.of("POST", "/kickstarter/subscriptions/confirm"),
+                Arguments.of("POST", "/kickstarter/creators"),
+                Arguments.of("POST", "/kickstarter/creators/confirm"),
             )
 
         /**
@@ -333,6 +346,9 @@ class WebSecurityConfigTest {
                 Arguments.of("DELETE", "/fair-play/consent/PROCTORING"),
                 // A vote is one per account, so a guest cannot cast one (EG-870).
                 Arguments.of("POST", "/tournaments/t1/boards/g1/vote"),
+                // A creator's dashboard is their own numbers (EG-875).
+                Arguments.of("GET", "/kickstarter/creators/me"),
+                Arguments.of("POST", "/kickstarter/creators/me/publications"),
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),
