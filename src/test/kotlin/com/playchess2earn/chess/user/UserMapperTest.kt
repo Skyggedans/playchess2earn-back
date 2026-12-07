@@ -1,6 +1,7 @@
 package com.playchess2earn.chess.user
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.playchess2earn.chess.shared.config.JacksonMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.util.Date
@@ -131,5 +132,23 @@ class UserMapperTest {
             )
 
         assertThat(mapper.mapToDto(user).title).isNull()
+    }
+
+    /**
+     * A bot is always flagged as one (EG-882): `isBot` on the REST projection,
+     * `bt` on the realtime one, both overloads. A human's frame leaves `bt`
+     * out, as it leaves out a backer badge it does not wear.
+     */
+    @Test
+    fun `a bot is flagged on both projections and a human's frame carries no bt`() {
+        val bot = User(email = "bot_knight@bots.invalid", nickname = "bot_knight", roles = listOf(UserRole.USER, UserRole.BOT))
+        val human = User(email = "zoe@example.com", nickname = "zoe", roles = listOf(UserRole.USER))
+        val json = JacksonMapper().mapper()
+
+        assertThat(mapper.mapToDto(bot).isBot).isTrue()
+        assertThat(mapper.mapToDto(human).isBot).isFalse()
+        assertThat(json.readTree(json.writeValueAsString(mapper.mapToStompDto(bot)))["bt"].asBoolean()).isTrue()
+        assertThat(json.readTree(json.writeValueAsString(mapper.mapToStompDto(mapper.mapToDto(bot))))["bt"].asBoolean()).isTrue()
+        assertThat(json.readTree(json.writeValueAsString(mapper.mapToStompDto(human))).has("bt")).isFalse()
     }
 }
