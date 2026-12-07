@@ -6,13 +6,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 /**
  * S3 / S3-compatible storage config.
  *
- * - Production: AWS S3. Leave [endpoint] blank, set [region] and [bucket].
- *   Credentials come from the default AWS provider chain (IAM role preferred).
- * - Dev: MinIO. Set [endpoint] to `http://minio:9000`, [pathStyleAccess] = true,
- *   and supply [accessKey] / [secretKey] explicitly.
+ * - Self-hosted MinIO (production and dev): [endpoint] = `http://minio:9000`,
+ *   [publicEndpoint] = the browser-reachable origin, [pathStyleAccess] = true,
+ *   and [accessKey] / [secretKey] explicitly.
+ * - AWS S3: leave [endpoint] blank and set [region]; credentials come from the
+ *   default AWS provider chain (IAM role preferred).
  *
- * Currently dedicated to recording uploads (game replays). The existing
- * user-avatar storage continues to use GCP Cloud Storage.
+ * Two buckets on one endpoint and one key pair: [bucket] for the recordings
+ * Egress uploads, and [privateBucket] for identity documents and appeal
+ * attachments (EG-885). Both are private; a reader only ever gets a
+ * short-lived presigned link, signed on [publicEndpoint]. Avatars and brand
+ * logos still use GCP Cloud Storage (`FileService`).
  */
 @ConfigurationProperties(prefix = "s3")
 data class S3Properties(
@@ -38,6 +42,12 @@ data class S3Properties(
 
     /** Bucket name where Egress uploads recordings. */
     val bucket: String,
+
+    /**
+     * Bucket for identity documents and appeal attachments (`PrivateFileService`),
+     * never readable anonymously. Blank refuses uploads with 503.
+     */
+    val privateBucket: String = "playinchess-private-files",
 
     /** Force path-style addressing (`<endpoint>/<bucket>/<key>`). Required for MinIO. */
     val pathStyleAccess: Boolean = false,

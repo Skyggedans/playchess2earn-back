@@ -96,10 +96,11 @@ deploy_test_site() {
     grep -qx 'CRYPTO_NETWORK_MODE=TESTNET' "$env_file" || die "$env_file must say CRYPTO_NETWORK_MODE=TESTNET: the test site never carries real money"
     grep -qx 'COMPOSE_PROJECT_NAME=pc2e-test' "$env_file" || die "$env_file must say COMPOSE_PROJECT_NAME=pc2e-test"
     # The real site's buckets, which the mounted credentials can write: the
-    # public one is application.yml's default, the private one holds real KYC.
-    for bucket in GCP_BUCKET_NAME GCP_KYC_BUCKET_NAME; do
+    # public one and the private one are application.yml's defaults, and the
+    # private one holds real KYC.
+    for bucket in GCP_BUCKET_NAME S3_PRIVATE_BUCKET; do
         case "$(grep -E "^$bucket=" "$env_file" | tail -1 | cut -d= -f2-)" in
-            ''|playchess2earn|pc2e-stand-private-files) die "$env_file must set $bucket to a bucket of the test site's own, never the real site's" ;;
+            ''|playchess2earn|playinchess-private-files|pc2e-stand-private-files) die "$env_file must set $bucket to a bucket of the test site's own, never the real site's" ;;
         esac
     done
 
@@ -351,11 +352,11 @@ fi
 if grep -q 'SPRING_PROFILES_ACTIVE' <<<"$RENDERED"; then
     die "SPRING_PROFILES_ACTIVE reaches pc2e — the dev override is in the file set"
 fi
-# `docker compose config` honours COMPOSE_PROFILES from .env, so the minio
-# service is rendered only when the minio profile is on — and then its root
-# pair must not be the image's default.
+# MinIO always runs in production (it holds identity documents, EG-885) and
+# the prod overlay refuses an unset root pair, so `config -q` above already
+# died on one. This catches the pair set to the image's default by hand.
 if grep -q 'MINIO_ROOT_PASSWORD: minioadmin' <<<"$RENDERED"; then
-    $FORCE || die "the minio profile is on and MINIO_ROOT_USER/PASSWORD are still minioadmin (set them in .env, or --force)"
+    $FORCE || die "MINIO_ROOT_USER/PASSWORD are still minioadmin (set them in .env, or --force)"
 fi
 
 log "Keep rollback tags for the images currently deployed ($OLD_SHA)"

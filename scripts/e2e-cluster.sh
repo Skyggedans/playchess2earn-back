@@ -194,6 +194,10 @@ render_env() {
         echo "JWT_SECRET_KEY=$(cat "$STATE_DIR/jwt.key")"
         # The relay's client login (EG-534); the system login stays prod's default.
         echo "STOMP_RELAY_CLIENT_PASS=$(cat "$STATE_DIR/stomp-client.password")"
+        # MinIO is profiled off here; prod's overlay still demands a root pair
+        # to interpolate (EG-885). Nothing ever starts with it.
+        echo "MINIO_ROOT_USER=e2e-cluster-unused"
+        echo "MINIO_ROOT_PASSWORD=e2e-cluster-unused"
         echo "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=e2e-client-id.apps.googleusercontent.com"
         echo "SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_SECRET=e2e"
         echo "LIVEKIT_URL=http://127.0.0.1:7880"

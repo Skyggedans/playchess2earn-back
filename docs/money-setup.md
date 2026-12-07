@@ -80,7 +80,7 @@ site is where that gets walked.
 | `KYC_ALLOWANCE_ENFORCE` | true | – | true |
 | `KYC_ALLOWANCE_LIFETIME_USD` | 0.00 | – | 0.00, so the first withdrawal needs KYC (EG-843) |
 | `KYC_DOCUMENT_PEPPER` | (none) | its own | its own, set once, never changed |
-| `GCP_KYC_BUCKET_NAME` | (none) | `pc2e-test-private-files` | `pc2e-stand-private-files`, or a production bucket |
+| `S3_PRIVATE_BUCKET` | `playinchess-private-files` | `pc2e-test-private-files` | `playinchess-private-files`, in the self-hosted MinIO beside the recordings (EG-885) |
 | `KYC_APPROVED_RETENTION` / `KYC_REJECTED_RETENTION` | P30D / P7D | – | after the legal pass (GDPR) |
 
 KYC on deposits above €2,000 and the 18+ confirmation are EG-857. They are not

@@ -133,19 +133,12 @@ spring:
 gcp:
   bucket:
     name: ${GCP_BUCKET_NAME:playchess2earn}
-  # A SEPARATE bucket, private. Never the one above: objects there are written
-  # with an allUsers:READER ACL, which for an identity document is a published
-  # passport. Provision it with uniform bucket-level access ON and public access
-  # prevention ENFORCED, so the ACL mistake is impossible rather than avoided,
-  # and with object versioning OFF, or a purge does not purge.
-  #
-  # Left blank by default: without it the app boots and reads normally, and only
-  # a document upload answers 503.
-  private-bucket:
-    name: ${GCP_KYC_BUCKET_NAME:}
-    # Dev and E2E only: keep documents on the local disk instead of the bucket.
-    # Setting this together with a name refuses to start.
-    local-dir: ${PRIVATE_FILES_LOCAL_DIR:}
+
+# Identity documents and appeal attachments live in the S3 store's private
+# bucket (s3.private-bucket below, EG-885). Dev and E2E only: keep them on the
+# local disk instead. When set, the bucket is not touched at all.
+private-files:
+  local-dir: ${PRIVATE_FILES_LOCAL_DIR:}
 
 kyc:
   allowance:
@@ -941,16 +934,30 @@ gemini:
   request-timeout-ms: ${GEMINI_REQUEST_TIMEOUT_MS:30000}
 
 s3:
-  # Leave endpoint blank in prod to use AWS S3 default.
-  # Set to http://minio:9000 (or similar) for local MinIO.
+  # The self-hosted MinIO, in production as in dev: http://minio:9000 (the
+  # Docker-internal name pc2e uploads, deletes and lists through). Blank
+  # selects AWS S3.
   endpoint: ${S3_ENDPOINT:}
-  # Browser-reachable endpoint for presigned URLs. Leave blank in prod.
+  # The browser-reachable origin every presigned link (recording, identity
+  # document, appeal attachment) is signed on; blank falls back to endpoint.
+  # Dev: http://localhost:9000. Production: a host of its own, e.g.
+  # https://files.playinchess.com, proxied by nginx to minio:9000 with the Host
+  # header passed through unchanged and NO path prefix: the host and the path
+  # are both inside the V4 signature, so a rewritten Host or a stripped prefix
+  # turns every link into 403 SignatureDoesNotMatch.
   public-endpoint: ${S3_PUBLIC_ENDPOINT:}
   region: ${S3_REGION:us-east-1}
   # Static credentials. Leave blank in prod to use the default AWS credential
   # chain (IAM role, instance profile, env vars).
   access-key: ${S3_ACCESS_KEY:}
   secret-key: ${S3_SECRET_KEY:}
+  # The recordings bucket. Production's existing recordings live in
+  # pc2e-recordings; keep it env-driven, never rename it under live objects.
   bucket: ${S3_BUCKET:pc2e-recordings}
+  # Identity documents and appeal attachments (EG-885): a SEPARATE bucket on
+  # the same endpoint and keys, private, no anonymous policy, no lifecycle
+  # rule (the KYC and appeal retention sweeps delete what has to go), and
+  # versioning OFF, or a purge does not purge.
+  private-bucket: ${S3_PRIVATE_BUCKET:playinchess-private-files}
   # Required for MinIO; AWS works with both.
   path-style-access: ${S3_PATH_STYLE_ACCESS:false}

@@ -174,6 +174,9 @@ services:
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-}
       - S3_SECRET_KEY=${S3_SECRET_KEY:-}
       - S3_BUCKET=${S3_BUCKET:-pc2e-recordings}
+      # Identity documents and appeal attachments (EG-885): the same store and
+      # keys, a private bucket of their own that minio-init creates.
+      - S3_PRIVATE_BUCKET=${S3_PRIVATE_BUCKET:-playinchess-private-files}
       - S3_PATH_STYLE_ACCESS=${S3_PATH_STYLE_ACCESS:-false}
       - ANALYSIS_ENABLED=${ANALYSIS_ENABLED:-true}
       - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine-lb:8080}
@@ -305,11 +308,9 @@ services:
       - WALLET_AUTH_NONCE_RATE_LIMIT
       # Telegram Mini App sign-in (EG-848). Unset, /auth/telegram answers 404.
       - TELEGRAM_MINIAPP_BOT_TOKEN
-      # Identity verification. GCP_KYC_BUCKET_NAME names a SEPARATE, private
-      # bucket -- never GCP_BUCKET_NAME above, whose objects are written
-      # world-readable. Unset, the app still boots and only a document upload
-      # answers 503.
-      - GCP_KYC_BUCKET_NAME
+      # Identity verification. The documents go to S3_PRIVATE_BUCKET in the S3
+      # store above (EG-885), never to GCP_BUCKET_NAME, whose objects are
+      # written world-readable.
       - KYC_ALLOWANCE_ENFORCE
       - KYC_ALLOWANCE_LIFETIME_USD
       - KYC_REVIEW_ETA_HOURS
@@ -606,23 +607,40 @@ services:
       - "traefik.http.services.minio.loadbalancer.server.port=9001"
     restart: unless-stopped
 
-  # One-shot init: create the recordings bucket with no anonymous access. A
-  # recording carries the players' cameras (and soon their screens), so it is
-  # served only through the short-lived presigned URL the server hands out
-  # (RecordingService.presignGet), which needs no bucket policy. The prod
-  # overlay overrides only this service's profile and image, so production's
-  # MinIO route gets the same policy. `none` is set on every run, which closes
-  # a bucket an older init opened to anonymous download (EG-639).
+  # One-shot init: create the recordings bucket and the private files bucket
+  # (identity documents, appeal attachments; EG-885), both with no anonymous
+  # access. A recording carries the players' cameras (and soon their screens)
+  # and a document a passport, so either is served only through the
+  # short-lived presigned URL the server hands out, which needs no bucket
+  # policy. The prod overlay keeps this command and only demands a real root
+  # pair, so production's MinIO gets the same policy. `none` is set on every
+  # run, which closes a bucket an older init opened to anonymous download
+  # (EG-639).
+  #
+  # No lifecycle rule on either bucket: recordings retention is the app's own
+  # sweep (RecordingRetentionService), which keeps a recording past 30 days
+  # while a Tribunal case still holds its game, and a bucket-wide expiry would
+  # delete it regardless. Documents are purged by the KYC and appeal sweeps.
+  #
+  # The values reach the shell as this container's environment (`$$`), so the
+  # command itself carries no credential and no default.
   minio-init:
     image: minio/mc:latest
     depends_on:
       minio:
         condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      S3_BUCKET: ${S3_BUCKET:-pc2e-recordings}
+      S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:-playinchess-private-files}
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin} &&
-        mc mb --ignore-existing local/pc2e-recordings &&
-        mc anonymous set none local/pc2e-recordings
+        mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+        mc mb --ignore-existing local/$$S3_BUCKET &&
+        mc mb --ignore-existing local/$$S3_PRIVATE_BUCKET &&
+        mc anonymous set none local/$$S3_BUCKET &&
+        mc anonymous set none local/$$S3_PRIVATE_BUCKET
       "
     restart: "no"
 

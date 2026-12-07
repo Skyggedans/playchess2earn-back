@@ -1,61 +1,62 @@
 package com.playchess2earn.chess.file
 
-import com.google.cloud.storage.BlobId
-import com.google.cloud.storage.BlobInfo
-import com.google.cloud.storage.Storage
 import com.playchess2earn.chess.shared.exception.ApiException
+import com.playchess2earn.chess.shared.storage.S3Properties
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.services.s3.S3Client
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
+import software.amazon.awssdk.services.s3.model.S3Exception
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 
 /**
- * Object storage for files that must never be publicly readable.
+ * Object storage for files that must never be publicly readable: identity
+ * documents and appeal attachments.
  *
- * The whole difference from [FileService] is one thing this class does NOT do:
- * it never calls `setAcl`. [FileService] writes every object with an
- * `allUsers:READER` ACL, which is right for an avatar and a brand logo and would
- * be a published passport here. That service is left exactly as it is — its
- * public reads are a shipped contract for two other features, and quietly
- * tightening it from over here would be an unreviewed change to both.
+ * They live in the self-hosted S3 store the recordings use (EG-885), on the
+ * same endpoint and keys, in a bucket of their own ([S3Properties.privateBucket])
+ * that `minio-init` creates with no anonymous policy. Nothing here ever sets an
+ * ACL or a grant on an object, so the bucket's private default is all there is.
  *
- * The bucket is a SEPARATE one, provisioned with uniform bucket-level access on
- * and public access prevention enforced, so the ACL mistake is impossible rather
- * than merely avoided.
+ * A reader reaches a file through [signedUrl] or [signedDownloadUrl] and nothing
+ * else: a presigned GET, signed on [S3Properties.publicEndpoint] by the same
+ * [S3Presigner] that signs recording links, so the host in the link is the one
+ * the browser can reach.
  *
- * A reader reaches a file through [signedUrl] and nothing else. Note that V4
- * signing needs credentials that can sign — a service-account private key, which
- * every current deployment mounts. On Workload Identity there is no key and
- * `signUrl` fails at call time rather than at startup; that migration needs
- * `SignUrlOption.signWith(...)` or the IAM `signBlob` permission.
- *
- * For development and E2E runs there is no bucket: when `gcp.private-bucket.local-dir`
- * is set, files live under that directory instead and there are no signed links.
- * A directory and a bucket together are refused at construction, so a production
- * deployment can never half-use the disk.
+ * For development and E2E runs there may be no store: when
+ * `private-files.local-dir` is set, files live under that directory instead,
+ * the bucket is never touched, and there are no signed links.
  */
 @Service
 class PrivateFileService(
-    @param:Value("\${gcp.private-bucket.name:}") private val bucketName: String,
-    @param:Value("\${gcp.private-bucket.local-dir:}") private val localDir: String,
-    private val storage: Storage,
+    private val s3: S3Client,
+    private val presigner: S3Presigner,
+    private val props: S3Properties,
+    @param:Value("\${private-files.local-dir:}") private val localDir: String,
 ) {
     private val localRoot: Path? =
         localDir.takeIf { it.isNotBlank() }?.let {
-            require(bucketName.isBlank()) {
-                "gcp.private-bucket.name and gcp.private-bucket.local-dir are both set; use one"
-            }
-
             Path.of(it).toAbsolutePath().normalize().also { root ->
                 log.warn("Private documents are stored on the local disk at {}; never in production", root)
             }
         }
 
-    fun upload(key: String, bytes: ByteArray, contentType: String): String {
+    fun upload(
+        key: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): String {
         localRoot?.let { root ->
             val target = resolveLocal(root, key)
 
@@ -65,32 +66,24 @@ class PrivateFileService(
             return key
         }
 
-        val blobInfo =
-            BlobInfo
-                .newBuilder(BlobId.of(requireBucket(), key))
-                .setContentType(contentType)
-                // No .setAcl(...). Deliberately, and permanently.
+        val request =
+            PutObjectRequest
+                .builder()
+                .bucket(requireBucket())
+                .key(key)
+                .contentType(contentType)
+                // No .acl(...) and no grants. Deliberately, and permanently.
                 .build()
-
-        storage.create(blobInfo, bytes)
+        val _ = s3.putObject(request, RequestBody.fromBytes(bytes))
 
         return key
     }
 
     /** A time-limited link to one object. It is a bearer credential: do not log it. */
-    fun signedUrl(key: String, ttl: Duration): String {
-        if (localRoot != null) {
-            throw ApiException(HttpStatus.NOT_IMPLEMENTED, "Signed links are not available on local storage")
-        }
-
-        return storage
-            .signUrl(
-                BlobInfo.newBuilder(BlobId.of(requireBucket(), key)).build(),
-                ttl.seconds,
-                TimeUnit.SECONDS,
-                Storage.SignUrlOption.withV4Signature(),
-            ).toString()
-    }
+    fun signedUrl(
+        key: String,
+        ttl: Duration,
+    ): String = presign(key, ttl, attachment = false)
 
     /**
      * Like [signedUrl], but the link downloads the object instead of opening it.
@@ -102,38 +95,68 @@ class PrivateFileService(
     fun signedDownloadUrl(
         key: String,
         ttl: Duration,
-    ): String {
-        if (localRoot != null) {
-            throw ApiException(HttpStatus.NOT_IMPLEMENTED, "Signed links are not available on local storage")
-        }
-
-        return storage
-            .signUrl(
-                BlobInfo.newBuilder(BlobId.of(requireBucket(), key)).build(),
-                ttl.seconds,
-                TimeUnit.SECONDS,
-                Storage.SignUrlOption.withV4Signature(),
-                Storage.SignUrlOption.withQueryParams(mapOf("response-content-disposition" to "attachment")),
-            ).toString()
-    }
+    ): String = presign(key, ttl, attachment = true)
 
     /**
      * Removes one object; false when there was nothing there.
      *
-     * Not [FileService.deleteFile]'s shape, which resolves the blob and calls
-     * `delete()` on it and so throws when the object is already gone. A purge
-     * must be safe to run twice.
+     * S3's DeleteObject answers 204 whether or not the key existed, so the
+     * object is looked up first. A purge must be safe to run twice.
      */
     fun delete(key: String): Boolean {
         localRoot?.let { root ->
             return Files.deleteIfExists(resolveLocal(root, key))
         }
 
-        return storage.delete(BlobId.of(requireBucket(), key))
+        val bucket = requireBucket()
+
+        try {
+            val _ = s3.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build())
+        } catch (e: S3Exception) {
+            if (e is NoSuchKeyException || e.statusCode() == HttpStatus.NOT_FOUND.value()) return false
+
+            throw e
+        }
+
+        val _ = s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build())
+
+        return true
+    }
+
+    private fun presign(
+        key: String,
+        ttl: Duration,
+        attachment: Boolean,
+    ): String {
+        if (localRoot != null) {
+            throw ApiException(HttpStatus.NOT_IMPLEMENTED, "Signed links are not available on local storage")
+        }
+
+        val get =
+            GetObjectRequest
+                .builder()
+                .bucket(requireBucket())
+                .key(key)
+                .apply { if (attachment) responseContentDisposition("attachment") }
+                .build()
+        val request =
+            GetObjectPresignRequest
+                .builder()
+                .signatureDuration(ttl)
+                .getObjectRequest(get)
+                .build()
+
+        return presigner
+            .presignGetObject(request)
+            .url()
+            .toString()
     }
 
     /** A key is a relative path under the root; anything that resolves outside it is refused. */
-    private fun resolveLocal(root: Path, key: String): Path {
+    private fun resolveLocal(
+        root: Path,
+        key: String,
+    ): Path {
         val target = root.resolve(key).normalize()
 
         require(target != root && target.startsWith(root)) { "Storage key escapes the local directory" }
@@ -142,7 +165,7 @@ class PrivateFileService(
     }
 
     private fun requireBucket(): String =
-        bucketName.ifBlank {
+        props.privateBucket.ifBlank {
             // At use, not at startup: a deployment without the bucket still
             // boots, still reports standing, and only refuses uploads.
             throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Document storage is not configured")

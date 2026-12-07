@@ -111,7 +111,8 @@ services:
       # Required here, not defaulted: application.yml's default is the real
       # site's public bucket, which the mounted credentials can write.
       - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:?set the test site's own bucket in .env.test}
-      - GCP_KYC_BUCKET_NAME=${GCP_KYC_BUCKET_NAME:?set the test site's own private bucket in .env.test}
+      # Identity documents go to the S3 store .env.test's S3_* name (EG-885).
+      - S3_PRIVATE_BUCKET=${S3_PRIVATE_BUCKET:?set the test site's own private bucket in .env.test}
       # The money this database carries, said twice on purpose: a .env.test
       # edited to MAINNET still boots as TESTNET here, and the guard refuses it.
       - CRYPTO_NETWORK_MODE=TESTNET
