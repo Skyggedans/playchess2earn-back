@@ -433,6 +433,17 @@ class WebSecurityConfig(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/users/**"),
                     hasAuthority(UserRole.ADMIN.name),
                 )
+                // The Kickstarter campaign (EG-874): a creator's link, the
+                // campaign's state and the launch sign-up are for anyone, the
+                // admin side by a wildcard so a route added later is closed.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/r/{tag}"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/kickstarter/campaign"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/subscriptions"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/subscriptions/confirm"), permitAll)
+                authorize(
+                    PathPatternRequestMatcher.withDefaults().matcher("/admin/kickstarter/**"),
+                    hasAuthority(UserRole.ADMIN.name),
+                )
                 authorize("/ws/**", permitAll)
                 authorize("/oauth2/authorization/**", permitAll)
                 authorize("/login/oauth2/code/**", permitAll)
