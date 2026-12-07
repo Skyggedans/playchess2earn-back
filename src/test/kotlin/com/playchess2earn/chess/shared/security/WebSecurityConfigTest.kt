@@ -213,6 +213,8 @@ class WebSecurityConfigTest {
             HttpMethod.POST to "/admin/kickstarter/payouts/generate",
             HttpMethod.PUT to "/admin/kickstarter/payouts/3",
             HttpMethod.GET to "/admin/kickstarter/payouts.csv",
+            HttpMethod.GET to "/admin/kickstarter/content",
+            HttpMethod.PUT to "/admin/kickstarter/content",
         ).forEach { (method, path) ->
             val status =
                 mvc
@@ -322,6 +324,8 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/kickstarter/subscriptions/confirm"),
                 Arguments.of("POST", "/kickstarter/creators"),
                 Arguments.of("POST", "/kickstarter/creators/confirm"),
+                Arguments.of("GET", "/kickstarter/page"),
+                Arguments.of("POST", "/kickstarter/poll/vote"),
             )
 
         /**
@@ -349,6 +353,8 @@ class WebSecurityConfigTest {
                 // A creator's dashboard is their own numbers (EG-875).
                 Arguments.of("GET", "/kickstarter/creators/me"),
                 Arguments.of("POST", "/kickstarter/creators/me/publications"),
+                // A personal share link is made for the account asking (EG-876).
+                Arguments.of("POST", "/kickstarter/share-link"),
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),

@@ -13,6 +13,8 @@ class FakeRefTagRepository : KickstarterRefTagRepository by mock(KickstarterRefT
 
     override fun findAllByInfluencerId(influencerId: Long): List<KickstarterRefTag> = rows.filter { it.influencerId == influencerId }
 
+    override fun findByUserId(userId: Long): KickstarterRefTag? = rows.firstOrNull { it.userId == userId }
+
     override fun findAll(): List<KickstarterRefTag> = rows.toList()
 
     override fun <S : KickstarterRefTag> save(entity: S): S {
@@ -54,6 +56,8 @@ class FakeLaunchSubscriptionRepository : LaunchSubscriptionRepository by mock(La
             .map { (tag, count) -> TagCount(tag, count.toLong()) }
 
     override fun findAllByConfirmedAtIsNotNullOrderByConfirmedAtAscIdAsc(): List<LaunchSubscription> = rows.filter { it.confirmedAt != null }
+
+    override fun countByConfirmedAtIsNotNull(): Long = rows.count { it.confirmedAt != null }.toLong()
 
     override fun <S : LaunchSubscription> save(entity: S): S {
         rows.removeIf { it.email == entity.email }
@@ -224,3 +228,46 @@ class FakePayoutRepository : KickstarterPayoutRepository by mock(KickstarterPayo
         return saved as S
     }
 }
+
+class FakeKickstarterContentRepository : KickstarterContentRepository by mock(KickstarterContentRepository::class.java) {
+    private var row: KickstarterContent? = null
+
+    fun current(): KickstarterContent? = row
+
+    override fun findById(id: Long): Optional<KickstarterContent> = Optional.ofNullable(row)
+
+    override fun <S : KickstarterContent> save(entity: S): S {
+        row = entity
+
+        return entity
+    }
+}
+
+class FakeKickstarterVoteRepository : KickstarterVoteRepository by mock(KickstarterVoteRepository::class.java) {
+    val rows = mutableListOf<KickstarterVote>()
+
+    override fun findByPollKeyAndVoterKey(
+        pollKey: String,
+        voterKey: String,
+    ): KickstarterVote? = rows.firstOrNull { it.pollKey == pollKey && it.voterKey == voterKey }
+
+    override fun findAllByPollKey(pollKey: String): List<KickstarterVote> = rows.filter { it.pollKey == pollKey }
+
+    override fun <S : KickstarterVote> save(entity: S): S {
+        rows += entity
+
+        return entity
+    }
+}
+
+/** The campaign row with the landing's subscriber counter set. */
+fun KickstarterCampaign.withCounter(
+    isShown: Boolean,
+    threshold: Long,
+): KickstarterCampaign =
+    KickstarterCampaign(
+        status = status,
+        kickstarterUrl = kickstarterUrl,
+        showSubscriberCount = isShown,
+        subscriberCountThreshold = threshold,
+    )
