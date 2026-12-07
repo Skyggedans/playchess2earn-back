@@ -13,30 +13,30 @@ import java.io.File
  * `minio-init` used to set the bucket to anonymous download, and the prod
  * overlay overrides only that service's profile and image, so MinIO in
  * production served every object to anyone who could name its key.
+ *
+ * Since EG-885 there is no `minio-init`: MinIO publishes no `mc` image any
+ * more, and the backend creates both buckets itself and takes any policy off
+ * them (`S3BucketInitializer`, against a real MinIO in
+ * `PrivateFileServiceMinioTest`). What stays here is that no compose file
+ * opens a bucket or expires one behind the app's back.
  */
 class RecordingBucketPolicyTest {
     @Test
-    fun `minio-init takes anonymous access off the recordings bucket and the private files bucket`() {
-        val policyLines =
-            File("docker-compose.yml")
-                .readLines()
-                .map { it.trim().removeSuffix("&&").trim() }
-                .filter { it.startsWith("mc anonymous") }
+    fun `no compose file opens a bucket to anonymous readers`() {
+        val policies =
+            composeFiles()
+                .flatMap { it.readLines() }
+                .flatMap { line -> ANONYMOUS_POLICY.findAll(line).map { it.groupValues[1] } }
 
-        assertThat(policyLines).containsExactly(
-            "mc anonymous set none local/\$\$S3_BUCKET",
-            "mc anonymous set none local/\$\$S3_PRIVATE_BUCKET",
-        )
+        assertThat(policies).allMatch { it == "none" }
     }
 
     @Test
-    fun `minio-init creates both buckets, named as the app and Egress name them`() {
-        val text = File("docker-compose.yml").readText()
+    fun `no compose file runs a bucket init of its own any more`() {
+        val lines = composeFiles().flatMap { it.readLines() }.filterNot { it.trimStart().startsWith("#") }
 
-        assertThat(text).contains("mc mb --ignore-existing local/\$\$S3_BUCKET")
-        assertThat(text).contains("mc mb --ignore-existing local/\$\$S3_PRIVATE_BUCKET")
-        assertThat(text).contains("S3_BUCKET: \${S3_BUCKET:-pc2e-recordings}")
-        assertThat(text).contains("S3_PRIVATE_BUCKET: \${S3_PRIVATE_BUCKET:-playinchess-private-files}")
+        assertThat(lines).noneMatch { it.trim().startsWith("minio-init:") }
+        assertThat(lines).noneMatch { "mc mb" in it || "mc alias" in it }
     }
 
     @Test
@@ -47,19 +47,9 @@ class RecordingBucketPolicyTest {
         val lifecycle =
             composeFiles()
                 .flatMap { it.readLines() }
-                .filter { "mc ilm" in it || "mc lifecycle" in it }
+                .filter { "mc ilm" in it || "mc lifecycle" in it || "put-bucket-lifecycle" in it }
 
         assertThat(lifecycle).isEmpty()
-    }
-
-    @Test
-    fun `no compose file opens a bucket to anonymous readers`() {
-        val policies =
-            composeFiles()
-                .flatMap { it.readLines() }
-                .flatMap { line -> ANONYMOUS_POLICY.findAll(line).map { it.groupValues[1] } }
-
-        assertThat(policies).containsOnly("none")
     }
 
     private fun composeFiles(): List<File> =

@@ -19,6 +19,7 @@ import org.springframework.core.env.StandardEnvironment
 import org.springframework.core.env.SystemEnvironmentPropertySource
 import org.springframework.core.io.FileSystemResource
 import org.springframework.http.HttpStatus
+import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
@@ -95,6 +96,18 @@ class PrivateFileServiceTest {
         assertThatThrownBy { service(props.copy(privateBucket = "")).upload("k", byteArrayOf(1), "image/jpeg") }
             .isInstanceOf(ApiException::class.java)
             .hasMessageContaining("Document storage is not configured")
+            .extracting { (it as ApiException).statusCode }
+            .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
+    }
+
+    @Test
+    fun `a store that cannot be reached refuses the upload with 503, not a 500`() {
+        given(s3.putObject(nn(any(PutObjectRequest::class.java)), nn(any(RequestBody::class.java))))
+            .willThrow(SdkClientException.create("Connection refused"))
+
+        assertThatThrownBy { service().upload("kyc/1/selfie/abc", byteArrayOf(1), "image/jpeg") }
+            .isInstanceOf(ApiException::class.java)
+            .hasMessageContaining("Document storage is unavailable")
             .extracting { (it as ApiException).statusCode }
             .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
     }

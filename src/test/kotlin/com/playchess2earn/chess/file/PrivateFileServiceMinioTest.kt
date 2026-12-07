@@ -1,12 +1,15 @@
 package com.playchess2earn.chess.file
 
+import com.playchess2earn.chess.shared.storage.S3BucketInitializer
 import com.playchess2earn.chess.shared.storage.S3Config
 import com.playchess2earn.chess.shared.storage.S3Properties
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
-import software.amazon.awssdk.services.s3.model.CreateBucketRequest
+import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.services.s3.model.PutBucketPolicyRequest
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -42,9 +45,8 @@ class PrivateFileServiceMinioTest {
     private val http = HttpClient.newHttpClient()
 
     init {
-        if (s3.listBuckets().buckets().none { it.name() == PRIVATE_BUCKET }) {
-            s3.createBucket(CreateBucketRequest.builder().bucket(PRIVATE_BUCKET).build())
-        }
+        // The backend's own start-up step, as production runs it (no mc).
+        assertThat(S3BucketInitializer(s3, props).ensureBuckets()).isTrue()
     }
 
     private fun get(url: String): HttpResponse<ByteArray> =
@@ -104,16 +106,38 @@ class PrivateFileServiceMinioTest {
         assertThat(get(service.signedUrl("kyc/2/selfie/gone", Duration.ofMinutes(5))).statusCode()).isEqualTo(404)
     }
 
+    @Test
+    fun `the start-up step creates both buckets private`() {
+        val names = s3.listBuckets().buckets().map { it.name() }
+
+        assertThat(names).contains("pc2e-recordings", PRIVATE_BUCKET)
+        assertThat(get("$endpoint/pc2e-recordings/").statusCode()).isEqualTo(403)
+        assertThat(get("$endpoint/$PRIVATE_BUCKET/").statusCode()).isEqualTo(403)
+    }
+
+    @Test
+    fun `a recordings bucket an older init opened to anonymous reads is closed again at start-up`() {
+        s3.putObject(PutObjectRequest.builder().bucket("pc2e-recordings").key("r/1.mp4").build(), RequestBody.fromBytes(byteArrayOf(7)))
+        s3.putBucketPolicy(PutBucketPolicyRequest.builder().bucket("pc2e-recordings").policy(publicRead("pc2e-recordings")).build())
+        assertThat(get("$endpoint/pc2e-recordings/r/1.mp4").statusCode()).isEqualTo(200)
+
+        assertThat(S3BucketInitializer(s3, props).ensureBuckets()).isTrue()
+
+        assertThat(get("$endpoint/pc2e-recordings/r/1.mp4").statusCode()).isEqualTo(403)
+    }
+
+    private fun publicRead(bucket: String): String =
+        """
+        {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},
+        "Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$bucket/*"]}]}
+        """.trimIndent()
+
     private companion object {
         const val ROOT_USER = "eg885-test"
         const val ROOT_PASSWORD = "eg885-test-password"
         const val PRIVATE_BUCKET = "playinchess-private-files"
 
-        /**
-         * MinIO no longer publishes images (quay.io/minio and Docker Hub both
-         * refuse a pull now), so the test runs Chainguard's build of the same
-         * server, pinned by digest.
-         */
+        /** The image every compose file runs (EG-885): MinIO publishes none any more. */
         val minio: GenericContainer<*> =
             GenericContainer(
                 "cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c",

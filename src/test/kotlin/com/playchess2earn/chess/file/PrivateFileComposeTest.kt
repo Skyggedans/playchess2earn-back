@@ -39,29 +39,53 @@ class PrivateFileComposeTest {
     }
 
     @Test
-    fun `production runs MinIO and its bucket init without a profile`() {
+    fun `production runs MinIO without a profile`() {
         assertThat(prod.getValue("minio")).doesNotContainKey("profiles")
-        assertThat(prod.getValue("minio-init")).doesNotContainKey("profiles")
     }
 
     @Test
     fun `production MinIO refuses to start without a root pair of its own`() {
-        listOf("minio", "minio-init").forEach { service ->
-            val environment = prod.getValue(service)["environment"] as Map<*, *>
+        val environment = prod.getValue("minio")["environment"] as Map<*, *>
 
-            assertThat(environment["MINIO_ROOT_USER"].toString()).startsWith("\${MINIO_ROOT_USER:?")
-            assertThat(environment["MINIO_ROOT_PASSWORD"].toString()).startsWith("\${MINIO_ROOT_PASSWORD:?")
-        }
+        assertThat(environment["MINIO_ROOT_USER"].toString()).startsWith("\${MINIO_ROOT_USER:?")
+        assertThat(environment["MINIO_ROOT_PASSWORD"].toString()).startsWith("\${MINIO_ROOT_PASSWORD:?")
         assertThat(File("docker-compose.prod.yml").readLines().filterNot { it.trimStart().startsWith("#") })
             .noneMatch { "minioadmin" in it && "MINIO_ROOT" in it }
     }
 
     @Test
-    fun `the bucket init reads its root pair from its environment, never from a default in its command`() {
-        val entrypoint = base.getValue("minio-init")["entrypoint"].toString()
+    fun `every MinIO runs an image that can still be pulled, pinned by digest`() {
+        // MinIO stopped publishing images: quay.io/minio/* and minio/* on
+        // Docker Hub refuse every pull, and the prod host had none cached.
+        val files =
+            listOf("docker-compose.yml", "docker-compose.prod.yml", "docker-compose.override.yml", "docker-compose.e2e-cluster.yml")
+        val images = files.mapNotNull { services(it)["minio"]?.get("image")?.toString() }
 
-        assertThat(entrypoint).contains("\$\$MINIO_ROOT_USER", "\$\$MINIO_ROOT_PASSWORD")
-        assertThat(entrypoint).doesNotContain("minioadmin")
+        assertThat(images).isNotEmpty().allMatch { it == MINIO_IMAGE }
+        assertThat(files.flatMap { File(it).readLines() }.filterNot { it.trimStart().startsWith("#") })
+            .noneMatch { "quay.io/minio/" in it || "image: minio/" in it }
+    }
+
+    @Test
+    fun `nothing waits on MinIO, so a sick MinIO cannot hold the stack back`() {
+        listOf("docker-compose.yml", "docker-compose.prod.yml").forEach { file ->
+            services(file).forEach { (name, service) ->
+                val dependsOn = service["depends_on"] as? Map<*, *> ?: return@forEach
+                val minio = dependsOn["minio"] as? Map<*, *>
+
+                assertThat(dependsOn.keys).describedAs("$file $name").doesNotContain("minio-init")
+                if (name == "pc2e") assertThat(dependsOn.keys).describedAs("$file pc2e").doesNotContain("minio")
+                if (minio != null) assertThat(minio["condition"]).describedAs("$file $name").isEqualTo("service_started")
+            }
+        }
+    }
+
+    @Test
+    fun `the deploy hands a root-owned data directory to the image's own user once`() {
+        val deploy = File("scripts/deploy.sh").readText()
+
+        assertThat(deploy).contains("65532:65532")
+        assertThat(deploy).contains("minio_data")
     }
 
     @Test
@@ -69,7 +93,10 @@ class PrivateFileComposeTest {
         val cluster = services("docker-compose.e2e-cluster.yml")
 
         assertThat(cluster.getValue("minio")["profiles"] as List<*>).containsExactly("e2e-cluster-off")
-        assertThat(cluster.getValue("minio-init")["profiles"] as List<*>).containsExactly("e2e-cluster-off")
+    }
+
+    private companion object {
+        const val MINIO_IMAGE = "cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c"
     }
 
     /** Compose's own merge tags (`!reset`, `!override`) mean nothing to SnakeYAML; the keys are what is read. */
