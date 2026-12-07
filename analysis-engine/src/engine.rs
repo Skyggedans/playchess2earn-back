@@ -254,7 +254,53 @@ fn token_after<'a>(tokens: &'a [&str], needle: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_score, principal_variation};
+    use super::{parse_score, principal_variation, search_commands};
+    use crate::models::AnalyzePositionRequest;
+
+    fn request(skill_level: Option<u8>, depth: Option<u32>, move_time_ms: Option<u64>) -> AnalyzePositionRequest {
+        AnalyzePositionRequest {
+            fen: "8/8/8/8/8/8/8/K6k w - - 0 1".to_string(),
+            variant: "chess".to_string(),
+            move_time_ms,
+            skill_level,
+            depth,
+        }
+    }
+
+    #[test]
+    fn an_analysis_request_searches_at_full_strength_for_its_movetime() {
+        let commands = search_commands(&request(None, None, Some(700)), 1000);
+
+        assert!(commands.setup.is_empty());
+        assert_eq!(commands.go, "go movetime 700");
+        assert_eq!(commands.reset, None);
+    }
+
+    #[test]
+    fn a_bot_request_weakens_the_engine_caps_the_depth_and_puts_the_strength_back() {
+        let commands = search_commands(&request(Some(3), Some(4), Some(150)), 1000);
+
+        assert_eq!(commands.setup, ["setoption name Skill Level value 3"]);
+        assert_eq!(commands.go, "go depth 4 movetime 150");
+        assert_eq!(
+            commands.reset.as_deref(),
+            Some("setoption name Skill Level value 20")
+        );
+    }
+
+    #[test]
+    fn a_depth_without_a_movetime_is_still_bounded_by_the_default_movetime() {
+        let commands = search_commands(&request(None, Some(8), None), 1000);
+
+        assert_eq!(commands.go, "go depth 8 movetime 1000");
+    }
+
+    #[test]
+    fn a_skill_level_past_the_engine_range_is_clamped() {
+        let commands = search_commands(&request(Some(42), None, None), 1000);
+
+        assert_eq!(commands.setup, ["setoption name Skill Level value 20"]);
+    }
 
     #[test]
     fn parses_cp_score_with_depth() {
