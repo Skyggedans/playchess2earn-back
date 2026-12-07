@@ -355,6 +355,8 @@ class WebSecurityConfigTest {
                 Arguments.of("DELETE", "/fair-play/consent/PROCTORING"),
                 // A vote is one per account, so a guest cannot cast one (EG-870).
                 Arguments.of("POST", "/tournaments/t1/boards/g1/vote"),
+                // A bot game is the signed-in player's own (EG-882).
+                Arguments.of("POST", "/bot-games"),
                 // A creator's dashboard is their own numbers (EG-875).
                 Arguments.of("GET", "/kickstarter/creators/me"),
                 Arguments.of("POST", "/kickstarter/creators/me/publications"),

@@ -2,6 +2,7 @@ package com.playchess2earn.chess.game
 
 import com.playchess2earn.chess.GameRule
 import com.playchess2earn.chess.game.dto.StompGameDto
+import com.playchess2earn.chess.game.dto.StompGameInteractionDto
 import com.playchess2earn.chess.game.dto.StompGameMoveDto
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.money.MoneyService
@@ -186,6 +187,52 @@ class GameServiceMoveGuardsTest {
         move("e7", "e5", 2)
 
         assertThat(savedGame().status).isEqualTo(GameStatus.PROGRESS)
+    }
+
+    @Test
+    fun `a server-side player moves as the user it is given, with no session to read`() {
+        // A bot (EG-882) has no STOMP session: it plays as its seat's user.
+        given(gameRepository.findById(GAME)).willReturn(Optional.of(board(GameStatus.START, plies = listOf(e4))))
+
+        service.persistMoveAs(
+            bob,
+            GAME,
+            StompGameMoveDto(fromSquare = "e7", toSquare = "e5", uci = "e7e5", time = 0L, number = 2, roundNumber = 1),
+        )
+
+        assertThat(savedGame().moves).hasSize(2)
+        verify(userService, never()).getAuthenticatedUser(nn(any(Authentication::class.java)))
+    }
+
+    @Test
+    fun `a server-side player is held to the turn and the ply like anyone`() {
+        given(gameRepository.findById(GAME)).willReturn(Optional.of(board(GameStatus.START, plies = listOf(e4))))
+
+        refusedWith(StompErrorCode.NOT_YOUR_TURN) {
+            service.persistMoveAs(alice, GAME, StompGameMoveDto(fromSquare = "d2", toSquare = "d4", uci = "d2d4", time = 0L, number = 2))
+        }
+        refusedWith(StompErrorCode.MOVE_OUT_OF_ORDER) {
+            service.persistMoveAs(bob, GAME, StompGameMoveDto(fromSquare = "e7", toSquare = "e5", uci = "e7e5", time = 0L, number = 1))
+        }
+    }
+
+    @Test
+    fun `a server-side player answers an offer as the user it is given`() {
+        // The bot declines the draw alice offered after 1.e4 e5.
+        given(gameRepository.findById(GAME)).willReturn(
+            Optional.of(board(GameStatus.OFFER_DRAW, offerNickname = "alice", plies = listOf(e4, e5))),
+        )
+
+        service.persistInteractionAs(
+            bob,
+            GAME,
+            StompGameInteractionDto(action = GameAction.CANCEL, interaction = GameInteraction.DRAW, roundNumber = 1),
+        )
+
+        val saved = savedGame()
+        assertThat(saved.status).isEqualTo(GameStatus.PROGRESS)
+        assertThat(saved.offerNickname).isNull()
+        verify(userService, never()).getAuthenticatedUser(nn(any(Authentication::class.java)))
     }
 
     private fun stub(
