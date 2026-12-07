@@ -31,6 +31,9 @@ data class WatchPoolRowDto(
     val variant: GameVariant,
     val pool: BigDecimal,
     val live: Boolean,
+    /** Whether a seat is one of the platform's bots (EG-882); bot games stake nothing, so this rail rarely sees one. */
+    val whiteIsBot: Boolean = false,
+    val blackIsBot: Boolean = false,
 )
 
 /**

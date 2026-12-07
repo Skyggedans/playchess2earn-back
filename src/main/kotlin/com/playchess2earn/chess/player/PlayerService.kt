@@ -16,6 +16,7 @@ import com.playchess2earn.chess.shared.chess.GameType
 import com.playchess2earn.chess.shared.privacy.AudiencePolicy
 import com.playchess2earn.chess.shared.rating.playerTitleLabel
 import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.isBot
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Pageable
 import org.springframework.data.domain.Sort
@@ -129,6 +130,7 @@ class PlayerService(
                 title = playerTitleLabel(user.title, user.rating),
                 backerBadgeLabel = user.backerBadgeLabel,
                 backerBadgeIcon = user.backerBadgeIcon,
+                isBot = user.isBot,
                 joinedAt = user.createdAt?.time,
                 games = row?.games ?: 0,
                 wins = row?.wins ?: 0,

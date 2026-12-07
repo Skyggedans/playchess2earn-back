@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.player.dto
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.playchess2earn.chess.player.PlayerPresence
 import java.math.BigDecimal
 
@@ -30,6 +31,13 @@ data class PlayerDto(
     /** The Kickstarter backer badge's label and icon key (EG-877). */
     val backerBadgeLabel: String? = null,
     val backerBadgeIcon: String? = null,
+    /**
+     * Whether the row is one of the platform's bots (EG-882). The catalog
+     * leaves bots out, so this reads false there; carried for uniformity with
+     * `UserDto.isBot`.
+     */
+    @param:JsonProperty("isBot")
+    val isBot: Boolean = false,
     val joinedAt: Long?,
     val games: Int,
     val wins: Int,

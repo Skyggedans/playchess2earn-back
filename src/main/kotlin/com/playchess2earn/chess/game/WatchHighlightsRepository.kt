@@ -14,6 +14,8 @@ interface WatchPoolRow {
     val variant: String
     val pool: BigDecimal
     val live: Boolean
+    val whiteIsBot: Boolean
+    val blackIsBot: Boolean
 }
 
 /** One row of the hub's "Top earners" rail. */
@@ -60,7 +62,9 @@ interface WatchHighlightsRepository : Repository<Game, String> {
                    g.black_player_nickname AS "blackNickname",
                    l.variant               AS "variant",
                    l.bet * 2               AS "pool",
-                   (g.status IN (:runningStatuses)) AS "live"
+                   (g.status IN (:runningStatuses)) AS "live",
+                   EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = l.white_player_id AND ur.roles = 'BOT') AS "whiteIsBot",
+                   EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = l.black_player_id AND ur.roles = 'BOT') AS "blackIsBot"
             FROM games g
             JOIN lobby l ON l.id = g.id
             WHERE l.bet > 0

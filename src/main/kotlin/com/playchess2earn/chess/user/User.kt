@@ -120,6 +120,10 @@ class User(
 val User.isService: Boolean
     get() = UserRole.SERVICE in roles
 
+/** Whether this is one of the platform's computer opponents — see [UserRole.BOT]. */
+val User.isBot: Boolean
+    get() = UserRole.BOT in roles
+
 fun User.copy(
     email: String = this.email,
     nickname: String = this.nickname,

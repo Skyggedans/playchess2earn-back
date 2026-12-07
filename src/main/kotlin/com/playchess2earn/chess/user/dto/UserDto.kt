@@ -135,6 +135,12 @@ data class UserDto(
     @param:JsonProperty("backerBadgeIcon")
     val backerBadgeIcon: String? = null,
     /**
+     * Whether this account is one of the platform's bots (EG-882). Mapped by
+     * an expression off the roles, so MapStruct always has a source for it.
+     */
+    @param:JsonProperty("isBot")
+    val isBot: Boolean = false,
+    /**
      * Whether this account is connected, and when it last was — or null when
      * the viewer may not see that, which is not the same as being offline.
      *

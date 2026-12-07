@@ -76,6 +76,13 @@ data class StompUserDto(
     @param:JsonProperty("bi")
     val backerBadgeIcon: String? = null,
     /**
+     * True for one of the platform's bots (EG-882), so a seat, a lobby row or
+     * a live board can say so. Null — and absent from the frame — for
+     * everybody else, as [backerBadgeLabel] is for a player without a badge.
+     */
+    @param:JsonProperty("bt")
+    val isBot: Boolean? = null,
+    /**
      * When this account was last at the board, epoch millis.
      *
      * Flattened rather than nested the way [UserDto.presence] is, because the

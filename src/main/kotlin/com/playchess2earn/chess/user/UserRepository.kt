@@ -104,13 +104,14 @@ interface UserRepository :
 
     /**
      * Active players — the leaderboard "players total". Enabled, and not an
-     * account the platform runs for itself ([UserRole.SERVICE]).
+     * account the platform runs for itself ([UserRole.SERVICE]) nor one of its
+     * bots ([UserRole.BOT]).
      */
     @Query(
         """
         select count(u) from User u
         where u.enabled = true
-          and not exists (select 1 from User s join s.roles r where s = u and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+          and not exists (select 1 from User s join s.roles r where s = u and r in (com.playchess2earn.chess.user.UserRole.SERVICE, com.playchess2earn.chess.user.UserRole.BOT))
         """,
     )
     fun countVisible(): Long
@@ -120,7 +121,7 @@ interface UserRepository :
         """
         select u.nickname from User u
         where u.enabled = true
-          and not exists (select 1 from User s join s.roles r where s = u and r = com.playchess2earn.chess.user.UserRole.SERVICE)
+          and not exists (select 1 from User s join s.roles r where s = u and r in (com.playchess2earn.chess.user.UserRole.SERVICE, com.playchess2earn.chess.user.UserRole.BOT))
         order by u.rating desc
         """,
     )

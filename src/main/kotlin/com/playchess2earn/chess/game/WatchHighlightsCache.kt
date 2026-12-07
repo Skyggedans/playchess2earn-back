@@ -53,6 +53,8 @@ class WatchHighlightsCache(
                         variant = GameVariant.valueOf(row.variant),
                         pool = row.pool,
                         live = row.live,
+                        whiteIsBot = row.whiteIsBot,
+                        blackIsBot = row.blackIsBot,
                     )
                 }
 

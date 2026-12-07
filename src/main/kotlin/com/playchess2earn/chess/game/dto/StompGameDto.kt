@@ -143,4 +143,14 @@ data class StompGameDto(
     val concludedBy: String? = null,
     @param:JsonProperty("cr")
     val conclusionReason: GameConclusionReason? = null,
+    /**
+     * Whether the white and the black seat are one of the platform's bots
+     * (EG-882), so the board, the live feed and the Watch listing can say so
+     * without reading the seats' users. Written by `GameMapper` from the
+     * seats; false for a human.
+     */
+    @param:JsonProperty("whiteIsBot")
+    val whiteIsBot: Boolean = false,
+    @param:JsonProperty("blackIsBot")
+    val blackIsBot: Boolean = false,
 )

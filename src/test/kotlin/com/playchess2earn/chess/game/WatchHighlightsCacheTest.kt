@@ -43,6 +43,8 @@ class WatchHighlightsCacheTest {
             override val variant = "CRAZY_HOUSE"
             override val pool: BigDecimal = BigDecimal(pool)
             override val live = isLive
+            override val whiteIsBot = false
+            override val blackIsBot = false
         }
 
     private fun earnerRow(nickname: String, profit: String) =

@@ -34,6 +34,8 @@ object PlayerSpecifications {
             predicates += cb.isTrue(root.get<Boolean>("enabled"))
             // The platform's own service accounts (the deploy canary) are not players.
             predicates += cb.isNotMember(UserRole.SERVICE, root.get<Collection<UserRole>>("roles"))
+            // Nor are the bots (EG-882): their games show, they are not ranked.
+            predicates += cb.isNotMember(UserRole.BOT, root.get<Collection<UserRole>>("roles"))
 
             filter.ratingMin?.let {
                 predicates += cb.greaterThanOrEqualTo(root.get<Int>("rating"), it)

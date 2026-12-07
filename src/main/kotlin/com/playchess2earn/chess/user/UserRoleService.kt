@@ -113,7 +113,8 @@ class UserRoleService(
         if (action == UserRoleChangeAction.GRANT) {
             if (role in held) return dtoOf(user, held)
 
-            if (UserRole.SERVICE in held) {
+            // A bot (EG-882) is an account the platform runs too.
+            if (UserRole.SERVICE in held || UserRole.BOT in held) {
                 throw CodedApiException(
                     HttpStatus.CONFLICT,
                     ApiErrorCode.ROLE_SERVICE_ACCOUNT,

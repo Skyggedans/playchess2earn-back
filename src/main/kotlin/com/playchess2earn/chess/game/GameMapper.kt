@@ -5,6 +5,7 @@ import com.playchess2earn.chess.game.dto.StompGameShortDto
 import com.playchess2earn.chess.lobby.LobbyMapper
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.chess.positionEvaluationDto
+import com.playchess2earn.chess.user.isBot
 import org.mapstruct.*
 import org.springframework.beans.factory.annotation.Autowired
 
@@ -58,6 +59,10 @@ abstract class GameMapper {
                 // put back by what the wall took of its window (EG-505).
                 firstMoveDueAt = game.firstMoveDeadline?.time?.let { it + wallMs(it - firstMoveWindowMs(), System.currentTimeMillis()) },
                 firstMoveSeconds = frameSettings?.firstMoveSeconds,
+                // Folded in here: only the first value-returning
+                // @AfterMapping is ever called (EG-882).
+                whiteIsBot = game.lobby.whitePlayer?.isBot == true,
+                blackIsBot = game.lobby.blackPlayer?.isBot == true,
             ).let {
                 if (game.timeLimit == GameTimeLimit.LIMITED && game.status.isInProgress && game.moves.size > 1) {
                     val currentTime = System.currentTimeMillis()

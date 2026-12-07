@@ -19,6 +19,7 @@ interface UserMapper {
      * being mapped by name into every one of them.
      */
     @Mapping(target = "email", ignore = true)
+    @Mapping(target = "isBot", expression = "java(com.playchess2earn.chess.user.UserKt.isBot(user))")
     fun mapToDto(user: User): UserDto
 
     /**
@@ -27,11 +28,16 @@ interface UserMapper {
      * `email` is ignored on purpose -- see [StompUserDto.email]. Both overloads
      * need the annotation: MapStruct matches by name, so either one would carry
      * the address through on its own.
+     *
+     * `bt` is set for a bot only (EG-882), and left null — out of the frame —
+     * for everybody else.
      */
     @Mapping(target = "email", ignore = true)
+    @Mapping(target = "isBot", expression = "java(com.playchess2earn.chess.user.UserKt.isBot(user) ? Boolean.TRUE : null)")
     fun mapToStompDto(user: User): StompUserDto
 
     @Mapping(target = "email", ignore = true)
+    @Mapping(target = "isBot", expression = "java(user.isBot() ? Boolean.TRUE : null)")
     fun mapToStompDto(user: UserDto): StompUserDto
 
     fun mapToEntity(dto: UserDto): User
