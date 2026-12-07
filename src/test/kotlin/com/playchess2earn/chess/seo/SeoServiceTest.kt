@@ -1,5 +1,6 @@
 package com.playchess2earn.chess.seo
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.playchess2earn.chess.shared.chess.GameVariant
 import com.playchess2earn.chess.shared.chess.Speed
 import org.assertj.core.api.Assertions.assertThat
@@ -455,6 +456,45 @@ class SeoServiceTest {
             assertThat(head).describedAs(path).contains("""<link rel="canonical" href="$origin$path">""")
             assertThat(head).describedAs(path).doesNotContain("noindex")
             assertThat(head).describedAs(path).doesNotContain("play-to-earn chess with live video")
+        }
+    }
+
+    @Test
+    fun `the fair-play explainer carries its video as a VideoObject and the body links the watch page`() {
+        // EG-887: the explainer video sits at the top of /fair-play. The same
+        // values as the front's poster, so a search result can show it.
+        val head = service.renderHead("/fair-play")
+        val jsonLd =
+            head
+                .substringAfter("""<script type="application/ld+json">""", "")
+                .substringBefore("</script>")
+        val video = ObjectMapper().readTree(jsonLd)
+
+        assertThat(video.path("@context").asText()).isEqualTo("https://schema.org")
+        assertThat(video.path("@type").asText()).isEqualTo("VideoObject")
+        assertThat(video.path("name").asText()).isEqualTo("How PlayInChess Works: Fair Play, Anti-Cheat & Payments")
+        assertThat(video.path("description").asText()).isEqualTo(
+            "Chess for real stakes, where only the board decides. This video explains, honestly, " +
+                "how your money is held, how we fight cheating, where that protection ends",
+        )
+        assertThat(video.path("thumbnailUrl").asText()).isEqualTo("https://i.ytimg.com/vi/pwswQLXS2a8/maxresdefault.jpg")
+        assertThat(video.path("uploadDate").asText()).isEqualTo("2026-11-24T16:57:06-08:00")
+        assertThat(video.path("duration").asText()).isEqualTo("PT3M59S")
+        assertThat(video.path("embedUrl").asText()).isEqualTo("https://www.youtube-nocookie.com/embed/pwswQLXS2a8")
+        assertThat(video.path("contentUrl").asText()).isEqualTo("https://www.youtube.com/watch?v=pwswQLXS2a8")
+        assertThat(head).doesNotContain("noindex")
+
+        val body = service.renderBody("/fair-play")
+
+        assertThat(body).contains("""<a href="https://www.youtube.com/watch?v=pwswQLXS2a8">""")
+        assertThat(body).contains("How PlayInChess Works: Fair Play, Anti-Cheat &amp; Payments")
+    }
+
+    @Test
+    fun `no other content page carries the fair-play video`() {
+        listOf("/terms", "/privacy", "/variants").forEach { path ->
+            assertThat(service.renderHead(path)).describedAs(path).doesNotContain("VideoObject")
+            assertThat(service.renderBody(path)).describedAs(path).doesNotContain("pwswQLXS2a8")
         }
     }
 
