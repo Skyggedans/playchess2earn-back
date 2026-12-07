@@ -18,6 +18,11 @@ reference and fallback. Docker Compose uses this Rust implementation by default.
 }
 ```
 
+A bot's move (EG-882) adds `"skillLevel": 0-20` (Fairy-Stockfish's `Skill
+Level`, set for that search only and put back to 20 after it) and `"depth": N`
+(`go depth N movetime M`, the movetime still bounding the search). Without
+them the engine searches at full strength for the movetime.
+
 ## Runtime knobs
 
 - `ENGINE_POOL_SIZE`: number of independent Fairy-Stockfish processes.

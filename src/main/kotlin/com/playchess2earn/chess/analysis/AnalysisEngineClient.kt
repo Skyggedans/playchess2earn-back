@@ -12,6 +12,14 @@ data class AnalyzePositionRequest(
     val fen: String,
     val variant: String,
     val moveTimeMs: Int,
+    /**
+     * The engine's Skill Level, 0-20, for this one search — a bot playing
+     * weaker than the engine can (EG-882). Null: full strength, as an analysis
+     * always asks.
+     */
+    val skillLevel: Int? = null,
+    /** A depth cap for this one search, still bounded by [moveTimeMs]. */
+    val depth: Int? = null,
 )
 
 data class AnalyzePositionResponse(

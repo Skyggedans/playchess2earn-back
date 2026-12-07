@@ -102,7 +102,7 @@ impl UciEngine {
         request: &AnalyzePositionRequest,
         default_movetime_ms: u64,
     ) -> Result<AnalyzePositionResponse> {
-        let movetime_ms = request.move_time_ms.unwrap_or(default_movetime_ms);
+        let commands = search_commands(request, default_movetime_ms);
 
         self.send("ucinewgame").await?;
 
@@ -114,8 +114,12 @@ impl UciEngine {
 
         self.send("isready").await?;
         self.wait_for("readyok").await?;
+        for command in &commands.setup {
+            self.send(command).await?;
+        }
+
         self.send(&format!("position fen {}", request.fen)).await?;
-        self.send(&format!("go movetime {movetime_ms}")).await?;
+        self.send(&commands.go).await?;
 
         let mut cp = None;
         let mut mate = None;
@@ -139,6 +143,12 @@ impl UciEngine {
                     .map(ToString::to_string);
             }
         };
+
+        // The engines are pooled: the next request, an analysis perhaps, must
+        // not inherit a bot's handicap.
+        if let Some(reset) = &commands.reset {
+            self.send(reset).await?;
+        }
 
         let pv = principal_variation(pv, best_move.as_deref());
 
@@ -183,6 +193,43 @@ impl UciEngine {
             }
         }
     }
+}
+
+/// The top of Fairy-Stockfish's `Skill Level` range: full strength.
+pub const MAX_SKILL_LEVEL: u8 = 20;
+
+/// What one search sends around `position`: the options to set before it, the
+/// `go` line, and the option that puts the engine back afterwards.
+#[derive(Debug, PartialEq)]
+struct SearchCommands {
+    setup: Vec<String>,
+    go: String,
+    reset: Option<String>,
+}
+
+/// A request with no skill level and no depth is an analysis: a plain
+/// `go movetime`. A bot's request weakens the engine for this search only and
+/// caps its depth, the movetime still bounding the search so a slow position
+/// cannot keep a bot's clock running.
+fn search_commands(request: &AnalyzePositionRequest, default_movetime_ms: u64) -> SearchCommands {
+    let movetime_ms = request.move_time_ms.unwrap_or(default_movetime_ms);
+    let skill = request.skill_level.map(|level| level.min(MAX_SKILL_LEVEL));
+    let go = match request.depth {
+        Some(depth) => format!("go depth {depth} movetime {movetime_ms}"),
+        None => format!("go movetime {movetime_ms}"),
+    };
+
+    SearchCommands {
+        setup: skill
+            .map(|level| vec![skill_level_command(level)])
+            .unwrap_or_default(),
+        go,
+        reset: skill.map(|_| skill_level_command(MAX_SKILL_LEVEL)),
+    }
+}
+
+fn skill_level_command(level: u8) -> String {
+    format!("setoption name Skill Level value {level}")
 }
 
 /// How many plies of the engine's principal variation are kept: enough to

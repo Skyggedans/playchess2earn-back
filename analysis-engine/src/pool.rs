@@ -107,6 +107,8 @@ impl EnginePool {
                 fen: fen.clone(),
                 variant: request.variant.clone(),
                 move_time_ms: Some(movetime),
+                skill_level: None,
+                depth: None,
             };
 
             let eval = match timeout(

@@ -7,6 +7,13 @@ pub struct AnalyzePositionRequest {
     #[serde(default = "default_variant")]
     pub variant: String,
     pub move_time_ms: Option<u64>,
+    /// The engine's `Skill Level` (0-20) for this one search, for a bot that
+    /// must play weaker than the engine can. Absent: full strength.
+    #[serde(default)]
+    pub skill_level: Option<u8>,
+    /// A depth cap for this one search, still bounded by the movetime.
+    #[serde(default)]
+    pub depth: Option<u32>,
 }
 
 fn default_variant() -> String {
