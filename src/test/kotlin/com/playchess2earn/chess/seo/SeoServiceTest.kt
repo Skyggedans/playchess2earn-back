@@ -38,16 +38,22 @@ class SeoServiceTest {
     }
 
     @Test
-    fun `the puzzle hub is noindex by decision, and says what it is`() {
-        // A signed-out visitor is redirected to /signin, so there is nothing
-        // for a crawler to read: `noindex` is the right answer, and it is now
-        // this branch's answer rather than the catch-all's accident. The head
-        // still names the page, because a link to it is shared in chats.
+    fun `the puzzles showcase is indexable and has crawlable content`() {
+        // EG-881: a signed-out visitor now reads a showcase at /puzzles in the
+        // normal shell instead of being bounced to /signin, so the page is
+        // worth indexing. Its head agrees with the app's own resolver.
         val head = service.renderHead("/puzzles")
 
         assertThat(head).contains("<title>Chess puzzles")
-        assertThat(head).contains("noindex")
-        assertThat(service.renderBody("/puzzles")).isEmpty()
+        assertThat(head).doesNotContain("noindex")
+        assertThat(head).contains("free daily puzzle")
+
+        val body = service.renderBody("/puzzles")
+
+        assertThat(body).contains("<h1>")
+        listOf("daily puzzle", "duel", "race", "rush", "tournament").forEach { mode ->
+            assertThat(body.lowercase()).describedAs(mode).contains(mode)
+        }
     }
 
     @Test

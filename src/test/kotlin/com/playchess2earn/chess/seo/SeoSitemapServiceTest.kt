@@ -145,10 +145,10 @@ class SeoSitemapServiceTest {
     }
 
     @Test
-    fun `the puzzle hub is not in the static sitemap`() {
-        // It bounces a signed-out visitor to /signin; listing it would send a
-        // crawler to a redirect.
-        assertThat(service.staticSitemap()).doesNotContain("$origin/puzzles")
+    fun `the puzzles showcase is in the static sitemap`() {
+        // EG-881: a signed-out visitor reads a showcase there now rather than
+        // a redirect to /signin, so it is a page worth listing.
+        assertThat(service.staticSitemap()).contains("<loc>$origin/puzzles</loc>")
     }
 
     @Test
