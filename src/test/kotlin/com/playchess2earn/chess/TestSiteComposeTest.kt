@@ -69,7 +69,8 @@ class TestSiteComposeTest {
         val environment = (backend["environment"] as List<*>).map { it.toString() }
 
         assertThat(environment).anyMatch { it.startsWith("GCP_BUCKET_NAME=\${GCP_BUCKET_NAME:?") }
-        assertThat(environment).anyMatch { it.startsWith("GCP_KYC_BUCKET_NAME=\${GCP_KYC_BUCKET_NAME:?") }
+        assertThat(environment).anyMatch { it.startsWith("S3_PRIVATE_BUCKET=\${S3_PRIVATE_BUCKET:?") }
+        assertThat(environment).noneMatch { it.startsWith("GCP_KYC_BUCKET_NAME") }
     }
 
     @Test

@@ -16,14 +16,40 @@ import java.io.File
  */
 class RecordingBucketPolicyTest {
     @Test
-    fun `minio-init takes anonymous access off the recordings bucket`() {
+    fun `minio-init takes anonymous access off the recordings bucket and the private files bucket`() {
         val policyLines =
             File("docker-compose.yml")
                 .readLines()
-                .map { it.trim() }
+                .map { it.trim().removeSuffix("&&").trim() }
                 .filter { it.startsWith("mc anonymous") }
 
-        assertThat(policyLines).containsExactly("mc anonymous set none local/pc2e-recordings")
+        assertThat(policyLines).containsExactly(
+            "mc anonymous set none local/\$\$S3_BUCKET",
+            "mc anonymous set none local/\$\$S3_PRIVATE_BUCKET",
+        )
+    }
+
+    @Test
+    fun `minio-init creates both buckets, named as the app and Egress name them`() {
+        val text = File("docker-compose.yml").readText()
+
+        assertThat(text).contains("mc mb --ignore-existing local/\$\$S3_BUCKET")
+        assertThat(text).contains("mc mb --ignore-existing local/\$\$S3_PRIVATE_BUCKET")
+        assertThat(text).contains("S3_BUCKET: \${S3_BUCKET:-pc2e-recordings}")
+        assertThat(text).contains("S3_PRIVATE_BUCKET: \${S3_PRIVATE_BUCKET:-playinchess-private-files}")
+    }
+
+    @Test
+    fun `no compose file puts a lifecycle rule on a bucket`() {
+        // Recordings retention is the app's sweep (RecordingRetentionService):
+        // a recording a Tribunal case still holds outlives its 30 days, which
+        // a bucket-wide expiry rule would delete regardless (EG-639, EG-885).
+        val lifecycle =
+            composeFiles()
+                .flatMap { it.readLines() }
+                .filter { "mc ilm" in it || "mc lifecycle" in it }
+
+        assertThat(lifecycle).isEmpty()
     }
 
     @Test

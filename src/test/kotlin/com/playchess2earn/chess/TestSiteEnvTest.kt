@@ -79,7 +79,7 @@ class TestSiteEnvTest {
     @Test
     fun `uploads and identity documents go to the test site's own buckets`() {
         val bucket = binder.bind("gcp.bucket.name", String::class.java).orElse("")
-        val kycBucket = binder.bind("gcp.private-bucket.name", String::class.java).orElse("")
+        val kycBucket = binder.bind("s3.private-bucket", String::class.java).orElse("")
 
         assertThat(listOf(bucket, kycBucket)).doesNotContain("", REAL_BUCKET, REAL_KYC_BUCKET)
     }
@@ -113,9 +113,9 @@ class TestSiteEnvTest {
         const val TEST_WEB = "https://test.playinchess.com"
         const val TEST_API = "https://test-api.playinchess.com"
 
-        /** application.yml's default bucket and the real stand's KYC bucket. */
+        /** application.yml's default buckets, public and private: the real site's. */
         const val REAL_BUCKET = "playchess2earn"
-        const val REAL_KYC_BUCKET = "pc2e-stand-private-files"
+        const val REAL_KYC_BUCKET = "playinchess-private-files"
 
         /** application.yml's defaults: real USDT and USDC on Ethereum and TRON. */
         val MAINNET_CONTRACTS =
