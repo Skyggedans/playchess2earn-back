@@ -53,7 +53,7 @@ class SeoService(
             is SeoRoute.Watch -> watchBody()
             is SeoRoute.Tournaments -> tournamentsBody()
             // Nothing a crawler may read: the hub itself is behind sign-in.
-            is SeoRoute.Puzzles -> ""
+            is SeoRoute.Puzzles -> puzzlesBody()
             is SeoRoute.Profile -> profileBody(route.nickname)
             is SeoRoute.Game -> gameBody(route.id)
             is SeoRoute.Sponsors -> sponsorsBody()
@@ -85,10 +85,8 @@ class SeoService(
 
         if (path == "/tournaments") return SeoRoute.Tournaments
 
-        // The opposite case, and deliberate: the hub is one player's rating,
-        // streak and earnings, so `_requiresAuth` bounces a signed-out
-        // visitor to /signin. It gets `noindex` by this branch rather than by
-        // falling through, and the app's own resolver no longer advertises it.
+        // The puzzles showcase a signed-out visitor reads in the shell
+        // (EG-881); a member's hub at the same address is client-side only.
         if (path == "/puzzles") return SeoRoute.Puzzles
 
         if (path == "/sponsors") return SeoRoute.Sponsors
@@ -383,18 +381,18 @@ class SeoService(
         )
 
     /**
-     * Named, so a link shared in a chat is not a bare site name, and
-     * `noindex` on purpose: the page redirects a signed-out visitor to
-     * /signin, so there is nothing to index (EG-325).
+     * The puzzles showcase a signed-out visitor reads in the normal shell
+     * (EG-881). Indexable, and worded exactly as the app's own resolver words
+     * it, so a crawler that runs JS and one that does not read the same head.
      */
     private fun puzzlesMeta() =
         HeadMeta(
             title = "Chess puzzles — $SITE_NAME",
             description =
-                "Solve tactics for real stakes on $SITE_NAME. Sign in to play the " +
-                    "daily puzzle, duels, races and puzzle tournaments.",
+                "Solve chess puzzles on $SITE_NAME: a free daily puzzle that keeps " +
+                    "your streak and puzzle rating, plus duels, live races, rush and " +
+                    "puzzle tournaments, with or without a stake.",
             path = "/puzzles",
-            index = false,
         )
 
     private fun contentMeta(
@@ -575,6 +573,24 @@ class SeoService(
                 "<p>Arena tournaments on $SITE_NAME: continuous pairing, live " +
                 "standings and real prize pools — join a scheduled event or run " +
                 "your own with a guaranteed prize fund.</p>",
+        )
+
+    private fun puzzlesBody() =
+        seoContent(
+            "<h1>Chess puzzles</h1>" +
+                "<p>Solve tactics on $SITE_NAME with or without a stake.</p>" +
+                "<ul>" +
+                "<li>Free daily puzzle — one rated puzzle a day that keeps your day " +
+                "streak and calibrates your puzzle rating.</li>" +
+                "<li>Puzzle Duel — both players race the same puzzle; the first correct " +
+                "solution wins.</li>" +
+                "<li>Puzzle Race — everyone solves the same stream against the clock; " +
+                "the podium splits the pot.</li>" +
+                "<li>Target Rush — solve against the clock, three misses end the run; " +
+                "reach the target to win.</li>" +
+                "<li>Puzzle Tournament — solve as many puzzles as you can in the " +
+                "window; the highest scores share the fund.</li>" +
+                "</ul>",
         )
 
     // --- builders / helpers ---

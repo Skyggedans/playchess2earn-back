@@ -55,9 +55,7 @@ class SeoSitemapService(
      * The literal pages worth crawling. `/welcome` is the promo landing a
      * signed-out visitor is redirected to from `/`, so it is the entry point
      * search sees — listing it is the point of having a static sitemap at all.
-     *
-     * `/puzzles` is deliberately absent: it bounces a signed-out visitor to
-     * /signin, so listing it would send a crawler to a redirect (EG-325).
+     * `/puzzles` is the showcase a signed-out visitor reads (EG-881).
      */
     fun staticSitemap(): String =
         urlset(
@@ -66,6 +64,7 @@ class SeoSitemapService(
                 "$origin/welcome",
                 "$origin/players",
                 "$origin/watch",
+                "$origin/puzzles",
                 "$origin/tournaments",
                 "$origin/sponsors",
             ) + (SeoService.CONTENT_PAGE_PATHS + SeoService.BLOG_POST_PATHS).map { "$origin$it" },
