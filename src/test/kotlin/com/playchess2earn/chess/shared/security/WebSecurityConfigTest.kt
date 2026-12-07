@@ -185,6 +185,35 @@ class WebSecurityConfigTest {
     }
 
     /**
+     * The Kickstarter campaign's admin side (EG-874): its status decides where
+     * every creator's link sends people, and the sign-up export is a list of
+     * email addresses.
+     */
+    @ParameterizedTest(name = "{0} may run the Kickstarter campaign: {1}")
+    @MethodSource("pendingQueueCallers")
+    fun `only an admin edits the Kickstarter campaign, reads its funnel and exports its sign-ups`(
+        role: String,
+        open: Boolean,
+    ) {
+        val expected = if (open) 404 else 403
+
+        listOf(
+            HttpMethod.GET to "/admin/kickstarter/campaign",
+            HttpMethod.PUT to "/admin/kickstarter/campaign",
+            HttpMethod.GET to "/admin/kickstarter/funnel",
+            HttpMethod.GET to "/admin/kickstarter/subscriptions.csv",
+        ).forEach { (method, path) ->
+            val status =
+                mvc
+                    .perform(request(method, path).signedInAs("USER", role))
+                    .andReturn()
+                    .response.status
+
+            assertThat(status).`as`("%s %s", method, path).isEqualTo(expected)
+        }
+    }
+
+    /**
      * The paid-puzzle payout review queue (EG-824): an admin approves or
      * refuses winnings, never a player and never the Tribunal panel.
      */
@@ -274,6 +303,12 @@ class WebSecurityConfigTest {
                 // The crowd's "Who wins?" split is drawn under every live board
                 // of a page a guest can open (EG-870).
                 Arguments.of("GET", "/tournaments/t1/votes"),
+                // A creator's link, the campaign's state and the launch sign-up
+                // are opened by people who have no account (EG-874).
+                Arguments.of("GET", "/r/chessqueen-yt"),
+                Arguments.of("GET", "/kickstarter/campaign"),
+                Arguments.of("POST", "/kickstarter/subscriptions"),
+                Arguments.of("POST", "/kickstarter/subscriptions/confirm"),
             )
 
         /**
