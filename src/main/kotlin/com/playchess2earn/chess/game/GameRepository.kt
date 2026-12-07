@@ -673,4 +673,94 @@ interface GameRepository : JpaRepository<Game, String> {
         """
     )
     fun findOpponentNicknamesSince(nickname: String, since: Date): List<String?>
+
+    /**
+     * Boards in [statuses] where one of the platform's bots has the move
+     * (EG-882) — what the bots' tick plays. The seat is the lobby's, which a
+     * rematch swaps with the game's names.
+     */
+    @Query(
+        """
+        select g from Game g
+        where g.status in :statuses
+          and (
+            (g.currentSide = com.playchess2earn.chess.game.GameSide.WHITE
+              and exists (select 1 from User u join u.roles r where u = g.lobby.whitePlayer and r = com.playchess2earn.chess.user.UserRole.BOT))
+            or (g.currentSide = com.playchess2earn.chess.game.GameSide.BLACK
+              and exists (select 1 from User u join u.roles r where u = g.lobby.blackPlayer and r = com.playchess2earn.chess.user.UserRole.BOT))
+          )
+        """,
+    )
+    fun findAwaitingBotMove(statuses: List<GameStatus>): List<Game>
+
+    /**
+     * Boards where a human's offer waits on a bot's answer (EG-882): a draw or
+     * a takeback on a live board in [offerStatuses], or a rematch on a
+     * finished one. A bot declines them all.
+     */
+    @Query(
+        """
+        select g from Game g
+        where g.offerNickname is not null
+          and (g.status in :offerStatuses or g.rematchOffered = true)
+          and (
+            (g.offerNickname <> g.whitePlayerNickname
+              and exists (select 1 from User u join u.roles r where u = g.lobby.whitePlayer and r = com.playchess2earn.chess.user.UserRole.BOT))
+            or (g.offerNickname <> g.blackPlayerNickname
+              and exists (select 1 from User u join u.roles r where u = g.lobby.blackPlayer and r = com.playchess2earn.chess.user.UserRole.BOT))
+          )
+        """,
+    )
+    fun findAwaitingBotAnswer(offerStatuses: List<GameStatus>): List<Game>
+
+    /**
+     * The bot game [userId] still has on, if any (EG-882): one in
+     * [inProgress], or one accepted since [openedSince] whose game is not
+     * there yet — the moment between the lobby row and the game it starts.
+     */
+    @Query(
+        value = """
+            SELECT l.id
+            FROM lobby l
+            LEFT JOIN games g ON g.id = l.id
+            WHERE l.status = 'ACCEPTED'
+              AND (l.white_player_id = :userId OR l.black_player_id = :userId)
+              AND EXISTS (
+                    SELECT 1 FROM user_roles ur
+                    WHERE ur.roles = 'BOT' AND ur.user_id IN (l.white_player_id, l.black_player_id)
+              )
+              AND ((g.id IS NULL AND l.created_at >= :openedSince) OR g.status IN (:inProgress))
+            ORDER BY l.created_at DESC
+            LIMIT 1
+        """,
+        nativeQuery = true,
+    )
+    fun findActiveBotGameId(
+        userId: Long,
+        inProgress: List<String>,
+        openedSince: Date,
+    ): String?
+
+    /**
+     * Showcase boards of [variant] running (EG-882): a bot on both seats, in
+     * [inProgress] or accepted since [openedSince] and not started yet.
+     */
+    @Query(
+        value = """
+            SELECT count(*)
+            FROM lobby l
+            LEFT JOIN games g ON g.id = l.id
+            WHERE l.status = 'ACCEPTED'
+              AND l.variant = :variant
+              AND EXISTS (SELECT 1 FROM user_roles ur WHERE ur.roles = 'BOT' AND ur.user_id = l.white_player_id)
+              AND EXISTS (SELECT 1 FROM user_roles ur WHERE ur.roles = 'BOT' AND ur.user_id = l.black_player_id)
+              AND ((g.id IS NULL AND l.created_at >= :openedSince) OR g.status IN (:inProgress))
+        """,
+        nativeQuery = true,
+    )
+    fun countLiveBotShowcases(
+        variant: String,
+        inProgress: List<String>,
+        openedSince: Date,
+    ): Long
 }

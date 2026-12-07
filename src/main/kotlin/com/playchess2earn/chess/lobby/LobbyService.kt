@@ -22,6 +22,7 @@ import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserRepository
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.user.isBot
 import com.playchess2earn.chess.user.isService
 import com.playchess2earn.chess.shared.geo.GeoGuard
 import org.springframework.context.ApplicationEventPublisher
@@ -270,6 +271,23 @@ class LobbyService(
                 lobbyMapper.mapToDto(it)
             }
 
+    /**
+     * The bots (EG-882) are played from the bot page, for nothing and
+     * unrated: a bot posts no board, and a challenge naming one — which would
+     * be a game with a stake, a rating band and an acceptance a bot never
+     * gives — is refused.
+     */
+    private fun requireNoBot(
+        user: User,
+        createDto: LobbyGameCreateDto,
+    ) {
+        if (user.isBot) throw ApiException(HttpStatus.BAD_REQUEST, BOTS_PLAY_FROM_THE_BOT_PAGE)
+
+        val challenged = createDto.nicknameToChallenge?.let { userRepository.findByNickname(it) } ?: return
+
+        if (challenged.isBot) throw ApiException(HttpStatus.BAD_REQUEST, BOTS_PLAY_FROM_THE_BOT_PAGE)
+    }
+
     @Transactional
     fun createGame(
         user: User,
@@ -277,6 +295,7 @@ class LobbyService(
     ): LobbyGameDto {
         requireUnlocked(user)
         requireServicePairing(user, createDto)
+        requireNoBot(user, createDto)
 
         geoGuard.requireStakesAllowed(createDto.bet)
         responsibleGuard.requireStakeAllowed(user.id, createDto.bet)
@@ -573,6 +592,54 @@ class LobbyService(
         return lobbyRepository.saveAndFlush(lobbyGame).also {
             declareSeat(it, white, whiteScreenCapable)
             declareSeat(it, black, blackScreenCapable)
+            eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
+        }
+    }
+
+    /**
+     * Opens a game against one of the platform's bots, or between two of them
+     * for the showcase (EG-882).
+     *
+     * A lobby game for the reason a tournament pairing is one: everything
+     * that has to happen when two players sit down hangs off
+     * [LobbyGameReadyToStartEvent]. Free — nothing is escrowed, and with no
+     * stake and no arena it is unrated ([isRated]) — unrecorded, and a
+     * [GameType.CHALLENGE] born [LobbyGameStatus.ACCEPTED], so it is never
+     * listed on the board and nobody else can take a seat. [creator] is the
+     * player who asked (the white bot on a showcase board); the challenge
+     * names the other seat, and the side stored is the creator's.
+     */
+    @Transactional
+    fun createBotPairing(
+        white: User,
+        black: User,
+        creator: User,
+        variant: GameVariant,
+        timeLimit: GameTimeLimit,
+        timeMs: Int,
+        timeIncrementMs: Int,
+    ): LobbyGame {
+        val creatorIsWhite = creator.nickname == white.nickname
+        val lobbyGame =
+            LobbyGame(
+                bet = BigDecimal.ZERO,
+                creator = creator,
+                creatorNickname = creator.nickname,
+                nicknameToChallenge = if (creatorIsWhite) black.nickname else white.nickname,
+                acceptedNickname = if (creatorIsWhite) black.nickname else white.nickname,
+                recordable = false,
+                side = if (creatorIsWhite) GameSideSelection.WHITE else GameSideSelection.BLACK,
+                time = timeMs,
+                timeIncrement = timeIncrementMs,
+                timeLimit = timeLimit,
+                variant = variant,
+                whitePlayer = white,
+                blackPlayer = black,
+                status = LobbyGameStatus.ACCEPTED,
+                type = GameType.CHALLENGE,
+            )
+
+        return lobbyRepository.saveAndFlush(lobbyGame).also {
             eventPublisher.publishEvent(LobbyGameReadyToStartEvent(it.id))
         }
     }
@@ -938,6 +1005,7 @@ class LobbyService(
         private const val STALE_SWEEP_PAGE = 200
 
         const val SERVICE_ACCOUNTS_ONLY = "Service accounts play only each other"
+        const val BOTS_PLAY_FROM_THE_BOT_PAGE = "Bots are played from the bot page, not challenged"
         private const val TOPIC_LOBBY = "/topic/lobby"
         private const val TOPIC_LOBBY_FILTER_ID = "/topic/lobby/filter/%s"
         private const val CACHE_FILTER_NAME = "filters"

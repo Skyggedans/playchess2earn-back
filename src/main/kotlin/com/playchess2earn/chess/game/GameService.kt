@@ -41,6 +41,7 @@ import com.playchess2earn.chess.shared.redis.incrementInWindow
 import com.playchess2earn.chess.shared.web.StompErrorCode
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserService
+import com.playchess2earn.chess.user.isBot
 import com.playchess2earn.scalachesswrapper.LichessGame
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.persistence.EntityManager
@@ -1085,9 +1086,32 @@ class GameService(
         authentication: Authentication,
         gameId: String,
         interaction: StompGameInteractionDto,
-    ) {
-        val outcome = refusingStaleState(gameId) { self.persistInteraction(authentication, gameId, interaction) }
+    ) = afterInteraction(
+        gameId,
+        interaction,
+        refusingStaleState(gameId) { self.persistInteraction(authentication, gameId, interaction) },
+    )
 
+    /**
+     * [processInteraction] for a player the server plays itself — a bot
+     * (EG-882), which has no session to read a user from. Every rule a
+     * player's command meets, it meets.
+     */
+    fun processInteractionAs(
+        user: User,
+        gameId: String,
+        interaction: StompGameInteractionDto,
+    ) = afterInteraction(
+        gameId,
+        interaction,
+        refusingStaleState(gameId) { self.persistInteractionAs(user, gameId, interaction) },
+    )
+
+    private fun afterInteraction(
+        gameId: String,
+        interaction: StompGameInteractionDto,
+        outcome: InteractionOutcome,
+    ) {
         // Lost on time before the command came (EG-516): told and refused as
         // a late move is.
         if (outcome.flagFell) {
@@ -1137,8 +1161,15 @@ class GameService(
         authentication: Authentication,
         gameId: String,
         interaction: StompGameInteractionDto,
+    ): InteractionOutcome = persistInteractionAs(userService.getAuthenticatedUser(authentication), gameId, interaction)
+
+    /** [persistInteraction] for a user already resolved — see [processInteractionAs]. */
+    @Transactional
+    fun persistInteractionAs(
+        authenticatedUser: User,
+        gameId: String,
+        interaction: StompGameInteractionDto,
     ): InteractionOutcome {
-        val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
@@ -1216,9 +1247,23 @@ class GameService(
         authentication: Authentication,
         gameId: String,
         gameMoveDto: StompGameMoveDto,
-    ) {
-        val outcome = refusingStaleState(gameId) { self.persistMove(authentication, gameId, gameMoveDto) }
+    ) = afterMove(gameId, refusingStaleState(gameId) { self.persistMove(authentication, gameId, gameMoveDto) })
 
+    /**
+     * [move] for a player the server plays itself — a bot (EG-882), which has
+     * no session to read a user from. The move meets every rule a player's
+     * does: the turn, the ply and round it names, the clock, the board.
+     */
+    fun moveAs(
+        user: User,
+        gameId: String,
+        gameMoveDto: StompGameMoveDto,
+    ) = afterMove(gameId, refusingStaleState(gameId) { self.persistMoveAs(user, gameId, gameMoveDto) })
+
+    private fun afterMove(
+        gameId: String,
+        outcome: MoveOutcome,
+    ) {
         // Lost on time before the move came (EG-516): the table hears how the
         // round ended, and the mover is refused as the sweep's loser is --
         // GAME_NOT_STARTED, met by the client with a silent resync. No clock,
@@ -1271,6 +1316,9 @@ class GameService(
         val toPlayId = toPlay?.id ?: return
         val justMovedId = justMoved?.id ?: return
 
+        // A bot (EG-882) reads no notifications; it moves on its own tick.
+        if (toPlay.isBot) return
+
         eventPublisher.publishEvent(YourMoveEvent(toPlayId, game.id, justMovedId, game.currentRoundNumber, game.moves.size))
     }
 
@@ -1279,8 +1327,15 @@ class GameService(
         authentication: Authentication,
         gameId: String,
         gameMoveDto: StompGameMoveDto,
+    ): MoveOutcome = persistMoveAs(userService.getAuthenticatedUser(authentication), gameId, gameMoveDto)
+
+    /** [persistMove] for a user already resolved — see [moveAs]. */
+    @Transactional
+    fun persistMoveAs(
+        authenticatedUser: User,
+        gameId: String,
+        gameMoveDto: StompGameMoveDto,
     ): MoveOutcome {
-        val authenticatedUser = userService.getAuthenticatedUser(authentication)
         val game = loadGame(gameId)
 
         checkAccess(authenticatedUser, game)
@@ -1872,6 +1927,7 @@ class GameService(
                 variant = game.lobby.variant,
                 staked = game.lobby.bet > BigDecimal.ZERO,
                 plies = game.moves.size,
+                botGame = game.lobby.whitePlayer?.isBot == true || game.lobby.blackPlayer?.isBot == true,
             ),
         )
     }

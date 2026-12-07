@@ -19,6 +19,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyList
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -134,7 +135,9 @@ class BotPlayerTest {
 
     @Test
     fun `a bot declines a draw a human offers`() {
-        waitingAnswer(botBoard(zoe, knight, sans = listOf("e2e4" to "e4", "e7e5" to "e5"), status = GameStatus.OFFER_DRAW, offerNickname = "zoe", offerId = "o1"))
+        waitingAnswer(
+            botBoard(zoe, knight, sans = OPENING, status = GameStatus.OFFER_DRAW, offerNickname = "zoe", offerId = "o1"),
+        )
 
         player().tick()
 
@@ -146,7 +149,7 @@ class BotPlayerTest {
     @Test
     fun `a bot declines a takeback a human asks for`() {
         waitingAnswer(
-            botBoard(zoe, knight, sans = listOf("e2e4" to "e4", "e7e5" to "e5"), status = GameStatus.OFFER_REVERT_MOVE, offerNickname = "zoe", offerId = "o2"),
+            botBoard(zoe, knight, sans = OPENING, status = GameStatus.OFFER_REVERT_MOVE, offerNickname = "zoe", offerId = "o2"),
         )
 
         player().tick()
@@ -158,7 +161,15 @@ class BotPlayerTest {
     @Test
     fun `a bot declines a rematch`() {
         waitingAnswer(
-            botBoard(zoe, knight, sans = listOf("e2e4" to "e4", "e7e5" to "e5"), status = GameStatus.RESIGN, offerNickname = "zoe", offerId = "o3", rematchOffered = true),
+            botBoard(
+                zoe,
+                knight,
+                sans = OPENING,
+                status = GameStatus.RESIGN,
+                offerNickname = "zoe",
+                offerId = "o3",
+                rematchOffered = true,
+            ),
         )
 
         player().tick()
@@ -190,7 +201,7 @@ class BotPlayerTest {
     private fun movedAs(bot: User): StompGameMoveDto {
         val move = ArgumentCaptor.forClass(StompGameMoveDto::class.java)
 
-        verify(gameService).moveAs(nn(org.mockito.ArgumentMatchers.eq(bot)), org.mockito.ArgumentMatchers.eq("g1"), nn(move.capture()))
+        verify(gameService).moveAs(nn(eq(bot)), nn(eq("g1")), nn(move.capture()))
 
         return move.value
     }
@@ -198,7 +209,7 @@ class BotPlayerTest {
     private fun answeredAs(bot: User): StompGameInteractionDto {
         val answer = ArgumentCaptor.forClass(StompGameInteractionDto::class.java)
 
-        verify(gameService).processInteractionAs(nn(org.mockito.ArgumentMatchers.eq(bot)), org.mockito.ArgumentMatchers.eq("g1"), nn(answer.capture()))
+        verify(gameService).processInteractionAs(nn(eq(bot)), nn(eq("g1")), nn(answer.capture()))
 
         return answer.value
     }
@@ -208,6 +219,7 @@ class BotPlayerTest {
 
     private companion object {
         const val START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val OPENING = listOf("e2e4" to "e4", "e7e5" to "e5")
         const val AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
     }
 }

@@ -449,4 +449,17 @@ enum class ApiErrorCode {
      * Carried on a 409.
      */
     ROLE_SERVICE_ACCOUNT,
+
+    /**
+     * `POST /bot-games` while the player's previous bot game is still on
+     * (EG-882). Carried on a 409 with that game's `gameId`; the client takes
+     * the player back to it.
+     */
+    BOT_GAME_ACTIVE,
+
+    /**
+     * `POST /bot-games` for a variant the bots do not play — anything but
+     * CLASSIC and ANTICHESS (EG-882). Carried on a 400.
+     */
+    BOT_VARIANT_UNSUPPORTED,
 }

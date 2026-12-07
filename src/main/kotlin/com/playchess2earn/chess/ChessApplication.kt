@@ -7,6 +7,7 @@ import com.playchess2earn.chess.analysis.AnthropicProperties
 import com.playchess2earn.chess.analysis.CoachProperties
 import com.playchess2earn.chess.analysis.GeminiProperties
 import com.playchess2earn.chess.backfill.BackfillProperties
+import com.playchess2earn.chess.bot.BotProperties
 import com.playchess2earn.chess.chat.ChatLimitsProperties
 import com.playchess2earn.chess.clienterror.ClientErrorProperties
 import com.playchess2earn.chess.collusion.CollusionProperties
@@ -78,6 +79,7 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
     AuthRateLimitProperties::class,
     SignupProperties::class,
     BackfillProperties::class,
+    BotProperties::class,
     ChatLimitsProperties::class,
     ClientErrorProperties::class,
     CollusionProperties::class,

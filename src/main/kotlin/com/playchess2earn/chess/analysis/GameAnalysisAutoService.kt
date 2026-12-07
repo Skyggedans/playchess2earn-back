@@ -118,6 +118,9 @@ class GameAnalysisAutoService(
             properties.enabled &&
             auto.enabled &&
             (!auto.stakedOnly || event.staked) &&
+            // A bot's game (EG-882) is no evidence about anyone, and the
+            // engine time is the bots' own moves'.
+            !event.botGame &&
             event.variant in auto.variants &&
             event.plies >= auto.minPlies
 

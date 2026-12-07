@@ -68,6 +68,8 @@ data class GameConcludedEvent(
     val variant: GameVariant,
     val staked: Boolean,
     val plies: Int,
+    /** A seat is one of the platform's bots (EG-882): no deep analysis, no fair-play input. */
+    val botGame: Boolean = false,
 )
 
 /** A round's deep analysis reached READY, so its per-ply data can be read. */

@@ -53,8 +53,8 @@ class BotShowcaseServiceTest {
         val opened = showcase().topUp()
 
         assertThat(opened).isEqualTo(3)
-        verify(lobbyService, times(1)).createBotPairing(nn(any()), nn(any()), nn(any()), eq(GameVariant.CLASSIC), nn(any()), anyInt(), anyInt())
-        verify(lobbyService, times(2)).createBotPairing(nn(any()), nn(any()), nn(any()), eq(GameVariant.ANTICHESS), nn(any()), anyInt(), anyInt())
+        verifyOpened(GameVariant.CLASSIC, count = 1)
+        verifyOpened(GameVariant.ANTICHESS, count = 2)
     }
 
     @Test
@@ -115,8 +115,15 @@ class BotShowcaseServiceTest {
         classic: Long,
         antichess: Long,
     ) {
-        given(gameRepository.countLiveBotShowcases(eq(GameVariant.CLASSIC.name), anyList(), nn(any()))).willReturn(classic)
-        given(gameRepository.countLiveBotShowcases(eq(GameVariant.ANTICHESS.name), anyList(), nn(any()))).willReturn(antichess)
+        given(gameRepository.countLiveBotShowcases(nn(eq(GameVariant.CLASSIC.name)), anyList(), nn(any()))).willReturn(classic)
+        given(gameRepository.countLiveBotShowcases(nn(eq(GameVariant.ANTICHESS.name)), anyList(), nn(any()))).willReturn(antichess)
+    }
+
+    private fun verifyOpened(
+        variant: GameVariant,
+        count: Int,
+    ) {
+        verify(lobbyService, times(count)).createBotPairing(nn(any()), nn(any()), nn(any()), nn(eq(variant)), nn(any()), anyInt(), anyInt())
     }
 
     @Suppress("UNCHECKED_CAST")

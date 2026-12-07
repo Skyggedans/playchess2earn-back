@@ -64,7 +64,15 @@ class BotGameRepositoryTest : PostgresRepositoryTest() {
     @Test
     fun `a human's offer to a bot waits on its answer, and the bot's own offer does not`() {
         board("draw", zoe, knight, side = GameSide.WHITE, status = GameStatus.OFFER_DRAW, offerNickname = "zugzwang_zoe")
-        board("rematch", knight, zoe, side = GameSide.WHITE, status = GameStatus.RESIGN, offerNickname = "zugzwang_zoe", rematchOffered = true)
+        board(
+            "rematch",
+            knight,
+            zoe,
+            side = GameSide.WHITE,
+            status = GameStatus.RESIGN,
+            offerNickname = "zugzwang_zoe",
+            rematchOffered = true,
+        )
         board("humans", zoe, rook, side = GameSide.WHITE, status = GameStatus.OFFER_DRAW, offerNickname = "zugzwang_zoe")
         board("staleName", zoe, knight, side = GameSide.WHITE, status = GameStatus.FINISH, offerNickname = "zugzwang_zoe")
 

@@ -49,6 +49,7 @@ class BotGameServiceTest {
     private val gameRepository = mock(GameRepository::class.java)
     private val accountLocks = mock(AccountLockProvider::class.java)
     private val claims = FakeBotClaims()
+    private val bots = BotLevel.entries.associateWith { botUser(it) }
 
     private fun service(random: Random = Random(7)) =
         BotGameService(
@@ -62,7 +63,7 @@ class BotGameServiceTest {
 
     @BeforeEach
     fun bots() {
-        BotLevel.entries.forEach { given(botAccounts.account(it)).willReturn(botUser(it)) }
+        BotLevel.entries.forEach { given(botAccounts.account(it)).willReturn(bots.getValue(it)) }
         given(
             lobbyService.createBotPairing(
                 nn(any()),
@@ -96,7 +97,7 @@ class BotGameServiceTest {
 
         assertThat(created.gameId).isEqualTo("botGame1")
         verify(lobbyService).createBotPairing(
-            white = botUser(BotLevel.HARD),
+            white = bots.getValue(BotLevel.HARD),
             black = zoe,
             creator = zoe,
             variant = GameVariant.CLASSIC,

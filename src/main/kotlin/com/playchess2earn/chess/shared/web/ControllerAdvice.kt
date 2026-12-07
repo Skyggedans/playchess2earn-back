@@ -68,6 +68,7 @@ class ControllerAdvice(
                 exception.reason ?: exception.message,
                 null,
                 (exception as? CodedApiException)?.code?.name,
+                (exception as? CodedApiException)?.gameId,
             )
 
         return ResponseEntity

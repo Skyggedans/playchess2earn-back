@@ -14,6 +14,12 @@ class CodedApiException(
     status: HttpStatusCode,
     val code: ApiErrorCode,
     message: String,
+    /**
+     * The game the refusal is about, when the client needs it to act — the
+     * bot game still on behind a `BOT_GAME_ACTIVE` (EG-882). Sent as the
+     * body's `gameId`; null, and absent, everywhere else.
+     */
+    val gameId: String? = null,
 ) : ApiException(status, message) {
     companion object {
         /**

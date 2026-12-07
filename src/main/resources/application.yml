@@ -791,6 +791,19 @@ tribunal:
 matchmaking:
   repeat-pairing-cooldown: ${MATCHMAKING_REPEAT_COOLDOWN:PT20M}
 
+# The bots (EG-882): free, unrated computer opponents offered when matchmaking
+# finds nobody, and bot-against-bot showcase boards that keep the Watch page
+# alive. The tick plays due turns and declines offers; the showcase keeps
+# `classic` + `antichess` boards running, checked every `check-rate`.
+bots:
+  enabled: ${BOTS_ENABLED:true}
+  tick-ms: ${BOTS_TICK_MS:1000}
+  showcase:
+    enabled: ${BOTS_SHOWCASE_ENABLED:true}
+    classic: ${BOTS_SHOWCASE_CLASSIC:2}
+    antichess: ${BOTS_SHOWCASE_ANTICHESS:2}
+    check-rate: ${BOTS_SHOWCASE_CHECK_RATE:PT20S}
+
 lobby:
   # Rate limits on how much two accounts may transact with each other. Not
   # detectors — they decide nobody is cheating, they make the industrial version

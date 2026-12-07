@@ -20,6 +20,7 @@ import com.playchess2earn.chess.user.AccountLockProvider
 import com.playchess2earn.chess.user.User
 import com.playchess2earn.chess.user.UserMapper
 import com.playchess2earn.chess.user.UserRepository
+import com.playchess2earn.chess.user.isBot
 import com.playchess2earn.chess.user.isService
 import org.redisson.api.RedissonClient
 import org.springframework.context.ApplicationEventPublisher
@@ -109,6 +110,12 @@ class MatchmakingService(
         // pairing with a real player would be a game that player cannot find.
         if (user.isService) {
             throw ApiException(HttpStatus.BAD_REQUEST, LobbyService.SERVICE_ACCOUNTS_ONLY)
+        }
+
+        // A bot (EG-882) is offered to a player the pool found nobody for; it
+        // is never in the pool itself.
+        if (user.isBot) {
+            throw ApiException(HttpStatus.BAD_REQUEST, LobbyService.BOTS_PLAY_FROM_THE_BOT_PAGE)
         }
 
         geoGuard.requireStakesAllowed(search.bet)
