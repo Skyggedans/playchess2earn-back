@@ -15,7 +15,10 @@
 # MinIO always runs here: identity documents and appeal attachments live in
 # its private bucket (EG-885), so it is no longer an extra of the recordings
 # feature, and its root pair has no default (MINIO_ROOT_USER / _PASSWORD must
-# be in .env, or `docker compose config` fails). Egress stays behind a profile:
+# be in .env, or `docker compose config` fails). It runs as uid 65532: a
+# minio_data written by the old root image is chowned once by
+# scripts/deploy.sh. Nothing depends on it, and pc2e creates both buckets
+# itself. Egress stays behind a profile:
 #   COMPOSE_PROFILES=recordings        Egress, uploading to the same MinIO
 
 # Log rotation per container, independent of the host's daemon.json. pc2e alone
@@ -241,9 +244,9 @@ services:
   egress:
     profiles: [ "recordings" ]
     logging: *default-logging
-    # The base file makes Egress wait for minio-init; on the AWS route there is
-    # no MinIO, and Egress only touches the bucket when a recording ends, so
-    # the SFU is the only start-up dependency here.
+    # The base file makes Egress wait for MinIO to start; Egress only touches
+    # the bucket when a recording ends, so the SFU is the only start-up
+    # dependency here.
     depends_on: !override
       livekit:
         condition: service_started
@@ -289,15 +292,6 @@ services:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     labels: !reset []
-
-  # The base file's command: both buckets, no anonymous access, no lifecycle
-  # rule (recordings retention is the app's sweep; see the base file).
-  minio-init:
-    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
-    logging: *default-logging
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
 
   # --- Artemis HA (EG-101): replication pair + ZooKeeper quorum ---------------
   # The single base `artemis` broker is a SPOF for all realtime fan-out. In prod

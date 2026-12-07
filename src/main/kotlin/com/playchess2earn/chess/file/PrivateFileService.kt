@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
@@ -74,7 +75,15 @@ class PrivateFileService(
                 .contentType(contentType)
                 // No .acl(...) and no grants. Deliberately, and permanently.
                 .build()
-        val _ = s3.putObject(request, RequestBody.fromBytes(bytes))
+        try {
+            val _ = s3.putObject(request, RequestBody.fromBytes(bytes))
+        } catch (e: SdkException) {
+            // MinIO down or unreachable: the rest of the app runs on, and the
+            // uploader is told to try later rather than handed a 500.
+            log.warn("Private file upload failed: {}", e.message)
+
+            throw ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Document storage is unavailable")
+        }
 
         return key
     }

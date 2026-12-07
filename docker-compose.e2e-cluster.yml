@@ -19,7 +19,7 @@
 #  - Postgres on a named volume (the base mounts ./data, the dev database),
 #    Redis without its host port (the dev Redis has 6379);
 #  - what the scenarios do not use is profiled off: gorush, the analysis
-#    engine and its balancer, LiveKit, MinIO and its init (Egress and
+#    engine and its balancer, LiveKit, MinIO (Egress and
 #    geoipupdate already are). Prod runs MinIO unprofiled on a root pair it may
 #    not default, so scripts/e2e-cluster.sh writes a throwaway pair into the
 #    env file for interpolation alone.
@@ -104,9 +104,6 @@ services:
     profiles: [ "e2e-cluster-off" ]
 
   minio:
-    profiles: [ "e2e-cluster-off" ]
-
-  minio-init:
     profiles: [ "e2e-cluster-off" ]
 
 volumes:

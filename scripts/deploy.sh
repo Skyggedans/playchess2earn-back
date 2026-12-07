@@ -358,6 +358,21 @@ fi
 if grep -q 'MINIO_ROOT_PASSWORD: minioadmin' <<<"$RENDERED"; then
     $FORCE || die "MINIO_ROOT_USER/PASSWORD are still minioadmin (set them in .env, or --force)"
 fi
+# The MinIO image runs as uid 65532, not root (EG-885: MinIO publishes no
+# images any more, compose runs Chainguard's build). A minio_data the old root
+# image wrote, or one Docker would create root-owned at `up`, is handed over
+# once, through the image itself so no sudo is needed — the equivalent of
+# `sudo chown -R 65532:65532 minio_data`. Idempotent: an owner already 65532
+# skips it.
+MINIO_UID=65532
+if [[ ! -d minio_data ]]; then
+    run mkdir minio_data
+fi
+if $DRY_RUN || [[ "$(stat -c %u minio_data)" != "$MINIO_UID" ]]; then
+    minio_image="$(docker compose config --format json | jq -r '.services.minio.image')"
+    log "Hand minio_data to the MinIO image's user ($MINIO_UID:$MINIO_UID)"
+    run docker run --rm --user 0 --entrypoint chown -v "$CHECKOUT/minio_data:/data" "$minio_image" -R "$MINIO_UID:$MINIO_UID" /data
+fi
 
 log "Keep rollback tags for the images currently deployed ($OLD_SHA)"
 for image in "$IMAGE_APP" "$IMAGE_ENGINE"; do

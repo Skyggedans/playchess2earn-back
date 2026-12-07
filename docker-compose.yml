@@ -175,7 +175,7 @@ services:
       - S3_SECRET_KEY=${S3_SECRET_KEY:-}
       - S3_BUCKET=${S3_BUCKET:-pc2e-recordings}
       # Identity documents and appeal attachments (EG-885): the same store and
-      # keys, a private bucket of their own that minio-init creates.
+      # keys, a private bucket of their own that pc2e creates at start-up.
       - S3_PRIVATE_BUCKET=${S3_PRIVATE_BUCKET:-playinchess-private-files}
       - S3_PATH_STYLE_ACCESS=${S3_PATH_STYLE_ACCESS:-false}
       - ANALYSIS_ENABLED=${ANALYSIS_ENABLED:-true}
@@ -574,19 +574,32 @@ services:
 
         insecure_outbound: ${EGRESS_INSECURE_OUTBOUND:-true}
         log_level: ${EGRESS_LOG_LEVEL:-info}
+    # Egress touches the bucket only when a recording ends; the backend creates
+    # the bucket (S3BucketInitializer), so MinIO merely has to have started.
     depends_on:
       livekit:
         condition: service_started
-      minio-init:
-        condition: service_completed_successfully
+      minio:
+        condition: service_started
     restart: unless-stopped
 
-  # S3-compatible storage for recordings. API on 9000, console on 9001.
+  # S3-compatible storage for recordings and, since EG-885, identity documents
+  # and appeal attachments. API on 9000, console on 9001.
+  #
+  # Chainguard's build of MinIO, pinned by digest: MinIO itself publishes no
+  # images any more (quay.io/minio/* and minio/* on Docker Hub refuse every
+  # pull). It runs as uid 65532, not root, so a data directory an older root
+  # image wrote must be handed over once: scripts/deploy.sh does it, and by
+  # hand it is `sudo chown -R 65532:65532 minio_data`. The image still ships
+  # `mc`, which the healthcheck uses.
+  #
+  # Nothing waits on it being healthy: pc2e boots without it (file features
+  # answer 503 meanwhile) and creates the buckets itself once it answers.
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c
     command: server /data --console-address ":9001"
-    # Dev defaults. The prod overlay puts MinIO behind the `minio` profile,
-    # binds it to loopback and expects real values in .env.
+    # Dev defaults. The prod overlay binds MinIO to loopback and requires a
+    # real root pair in .env.
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
@@ -607,42 +620,14 @@ services:
       - "traefik.http.services.minio.loadbalancer.server.port=9001"
     restart: unless-stopped
 
-  # One-shot init: create the recordings bucket and the private files bucket
-  # (identity documents, appeal attachments; EG-885), both with no anonymous
-  # access. A recording carries the players' cameras (and soon their screens)
-  # and a document a passport, so either is served only through the
-  # short-lived presigned URL the server hands out, which needs no bucket
-  # policy. The prod overlay keeps this command and only demands a real root
-  # pair, so production's MinIO gets the same policy. `none` is set on every
-  # run, which closes a bucket an older init opened to anonymous download
-  # (EG-639).
-  #
-  # No lifecycle rule on either bucket: recordings retention is the app's own
-  # sweep (RecordingRetentionService), which keeps a recording past 30 days
-  # while a Tribunal case still holds its game, and a bucket-wide expiry would
-  # delete it regardless. Documents are purged by the KYC and appeal sweeps.
-  #
-  # The values reach the shell as this container's environment (`$$`), so the
-  # command itself carries no credential and no default.
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      S3_BUCKET: ${S3_BUCKET:-pc2e-recordings}
-      S3_PRIVATE_BUCKET: ${S3_PRIVATE_BUCKET:-playinchess-private-files}
-    entrypoint: >
-      /bin/sh -c "
-        mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
-        mc mb --ignore-existing local/$$S3_BUCKET &&
-        mc mb --ignore-existing local/$$S3_PRIVATE_BUCKET &&
-        mc anonymous set none local/$$S3_BUCKET &&
-        mc anonymous set none local/$$S3_PRIVATE_BUCKET
-      "
-    restart: "no"
+  # There is no `minio-init` any more (EG-885): MinIO no longer publishes the
+  # `mc` image it ran on. The backend creates the recordings bucket and the
+  # private files bucket when they are missing and takes any anonymous policy
+  # off both (S3BucketInitializer), so either is served only through the
+  # short-lived presigned URL the server hands out. No lifecycle rule on
+  # either: recordings retention is the app's own sweep
+  # (RecordingRetentionService), which keeps a recording past 30 days while a
+  # Tribunal case still holds its game.
 
   # Keeps the GeoLite2 country database current on a volume the app reads.
   #
