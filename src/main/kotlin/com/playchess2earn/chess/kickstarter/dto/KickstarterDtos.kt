@@ -44,6 +44,13 @@ data class KickstarterCampaignDto(
     val payoutThresholdCents: Long? = null,
     @param:JsonProperty("excludeMinimumTier")
     val excludeMinimumTier: Boolean? = null,
+    @param:JsonProperty("showSubscriberCount")
+    val showSubscriberCount: Boolean? = null,
+    @param:JsonProperty("subscriberCountThreshold")
+    @field:PositiveOrZero
+    val subscriberCountThreshold: Long? = null,
+    @param:JsonProperty("isEmbedEnabled")
+    val isEmbedEnabled: Boolean? = null,
 )
 
 fun KickstarterCampaign.toDto(): KickstarterCampaignDto =
@@ -57,6 +64,9 @@ fun KickstarterCampaign.toDto(): KickstarterCampaignDto =
         poolBasisPoints = poolBasisPoints,
         payoutThresholdCents = payoutThresholdCents,
         excludeMinimumTier = excludeMinimumTier,
+        showSubscriberCount = showSubscriberCount,
+        subscriberCountThreshold = subscriberCountThreshold,
+        isEmbedEnabled = isEmbedEnabled,
     )
 
 data class TagFunnelDto(

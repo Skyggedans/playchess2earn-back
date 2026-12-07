@@ -27,7 +27,10 @@ import org.springframework.data.jpa.repository.JpaRepository
 @Table(
     name = "kickstarter_ref_tags",
     uniqueConstraints = [UniqueConstraint(name = "uq_kickstarter_ref_tags_tag", columnNames = ["tag"])],
-    indexes = [Index(name = "idx_kickstarter_ref_tags_influencer", columnList = "influencer_id")],
+    indexes = [
+        Index(name = "idx_kickstarter_ref_tags_influencer", columnList = "influencer_id"),
+        Index(name = "idx_kickstarter_ref_tags_user", columnList = "user_id"),
+    ],
 )
 class KickstarterRefTag(
     @Id
@@ -41,6 +44,9 @@ class KickstarterRefTag(
     @Column(length = 16)
     @Enumerated(EnumType.STRING)
     val platform: RefTagPlatform? = null,
+    /** The account whose Share button this tag is (EG-876); null for a creator's or the site's. */
+    @Column(name = "user_id")
+    val userId: Long? = null,
 ) : AbstractEntity()
 
 /** Where a creator publishes; the suffix is what the platform's tag ends in. */
@@ -60,6 +66,8 @@ interface KickstarterRefTagRepository : JpaRepository<KickstarterRefTag, Long> {
     fun findByTag(tag: String): KickstarterRefTag?
 
     fun findAllByInfluencerId(influencerId: Long): List<KickstarterRefTag>
+
+    fun findByUserId(userId: Long): KickstarterRefTag?
 }
 
 /** A count per tag, as the aggregate queries return it. */

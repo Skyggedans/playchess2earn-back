@@ -829,6 +829,28 @@ class SeoService(
          */
         private val CONTENT_PAGES =
             mapOf(
+                // The PlayInChess Board's Kickstarter landing (EG-876).
+                "kickstarter" to
+                    ContentPage(
+                        "PlayInChess Board — Coming to Kickstarter",
+                        "A real chessboard that records every move and puts your over-the-board games on " +
+                            "PlayInChess. Get notified at launch.",
+                    ),
+                // The PlayInChess Board's creator program (EG-875): public, so
+                // creators can find it; the dashboard under it is not listed.
+                "kickstarter/creators" to
+                    ContentPage(
+                        "Creator program — PlayInChess Board on Kickstarter",
+                        "Chess creators: help launch the PlayInChess Board, the smart chessboard that records " +
+                            "your over-the-board games. Get personal links and share a creator pool if the " +
+                            "campaign is funded.",
+                    ),
+                "kickstarter/creators/terms" to
+                    ContentPage(
+                        "Creator program terms",
+                        "The terms of the PlayInChess Board creator program: links, ad disclosure, how the " +
+                            "creator pool is shared and paid.",
+                    ),
                 "promotions" to
                     ContentPage(
                         "Promotions",

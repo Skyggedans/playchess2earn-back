@@ -75,6 +75,8 @@ interface LaunchSubscriptionRepository : JpaRepository<LaunchSubscription, Long>
 
     fun findAllByConfirmedAtIsNotNullOrderByConfirmedAtAscIdAsc(): List<LaunchSubscription>
 
+    fun countByConfirmedAtIsNotNull(): Long
+
     @Query(
         "select new com.playchess2earn.chess.kickstarter.TagCount(s.refTag, count(s)) " +
             "from LaunchSubscription s where s.confirmedAt is not null and s.refTag is not null group by s.refTag",

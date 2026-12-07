@@ -62,6 +62,18 @@ class RefTagService(
         return family.map { tags.save(it) }
     }
 
+    /** One tag for an account's Share button, from its nickname, numbered like a creator's. */
+    @Transactional
+    fun issueForUser(
+        userId: Long,
+        nickname: String,
+    ): KickstarterRefTag {
+        val stem = RefTagSlug.of(nickname)
+        val tag = generateSequence(1) { it + 1 }.map { stemFor(stem, it) }.first { isFree(it, emptyList()) }
+
+        return tags.save(KickstarterRefTag(tag = tag, userId = userId))
+    }
+
     private fun stemFor(
         stem: String,
         number: Int,

@@ -48,6 +48,15 @@ class KickstarterCampaign(
     /** Whether pledges at the cheapest reward tier stay out of the pool's split. */
     @Column(name = "exclude_minimum_tier", nullable = false)
     val excludeMinimumTier: Boolean = false,
+    /** Whether the landing shows how many have asked to be told at launch (EG-876). */
+    @Column(name = "show_subscriber_count", nullable = false)
+    val showSubscriberCount: Boolean = false,
+    /** The count stays hidden below this, so a small number never reads as a weak one. */
+    @Column(name = "subscriber_count_threshold", nullable = false)
+    val subscriberCountThreshold: Long = 0,
+    /** Whether the landing embeds Kickstarter's own project widget once the campaign is live. */
+    @Column(name = "embed_enabled", nullable = false)
+    val isEmbedEnabled: Boolean = false,
 ) : AbstractEntity() {
     companion object {
         const val SINGLETON_ID = 1L
@@ -92,6 +101,9 @@ class KickstarterCampaignService(
                 poolBasisPoints = dto.poolBasisPoints ?: KickstarterCampaign.DEFAULT_POOL_BASIS_POINTS,
                 payoutThresholdCents = dto.payoutThresholdCents ?: 0,
                 excludeMinimumTier = dto.excludeMinimumTier ?: false,
+                showSubscriberCount = dto.showSubscriberCount ?: false,
+                subscriberCountThreshold = dto.subscriberCountThreshold ?: 0,
+                isEmbedEnabled = dto.isEmbedEnabled ?: false,
             ),
         )
 }

@@ -445,6 +445,11 @@ class WebSecurityConfig(
                 // authenticated catch-all (EG-875).
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/creators"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/creators/confirm"), permitAll)
+                // The landing's read and its poll take guests (EG-876); the Share
+                // button's personal link is an account's and falls to the
+                // authenticated catch-all.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/kickstarter/page"), permitAll)
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/poll/vote"), permitAll)
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/kickstarter/**"),
                     hasAuthority(UserRole.ADMIN.name),
