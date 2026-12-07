@@ -217,6 +217,26 @@ class UserRoleServiceTest : PostgresRepositoryTest() {
     }
 
     @Test
+    fun `the backers filter lists only accounts wearing a backer badge, narrowed by a nickname prefix (EG-877)`() {
+        val ana = user("Ana", UserRole.USER)
+        val anton = user("Anton", UserRole.USER)
+        user("Bo", UserRole.USER)
+
+        users.updateBackerBadge(ana.id!!, "Kickstarter Backer", "rocket")
+        users.updateBackerBadge(anton.id!!, "Early Bird", "bird")
+        em.clear()
+
+        assertThat(service.findBackers("").map { it.nickname }).containsExactly("Ana", "Anton")
+        assertThat(service.findBackers("ant").map { it.nickname }).containsExactly("Anton")
+        assertThat(users.findById(anton.id!!).get().backerBadgeIcon).isEqualTo("bird")
+
+        users.updateBackerBadge(ana.id!!, null, null)
+        em.clear()
+
+        assertThat(service.findBackers("").map { it.nickname }).containsExactly("Anton")
+    }
+
+    @Test
     fun `the lookup treats percent and underscore as plain characters`() {
         user("a_b", UserRole.USER)
         user("axb", UserRole.USER)

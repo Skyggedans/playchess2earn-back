@@ -271,3 +271,78 @@ fun KickstarterCampaign.withCounter(
         showSubscriberCount = isShown,
         subscriberCountThreshold = threshold,
     )
+
+class FakeBackerRepository : BackerRepository by mock(BackerRepository::class.java) {
+    val rows = mutableListOf<Backer>()
+    private var nextId = 1L
+
+    override fun findByEmail(email: String): Backer? = rows.firstOrNull { it.email == email }
+
+    override fun findByLinkedUserId(linkedUserId: Long): Backer? = rows.firstOrNull { it.linkedUserId == linkedUserId }
+
+    override fun findAllByLinkedUserIdIn(linkedUserIds: Collection<Long>): List<Backer> = rows.filter { it.linkedUserId in linkedUserIds }
+
+    override fun findAllByIsActiveTrueAndShowPubliclyTrue(): List<Backer> = rows.filter { it.isActive && it.showPublicly }
+
+    override fun findAll(): List<Backer> = rows.toList()
+
+    override fun findById(id: Long): Optional<Backer> = Optional.ofNullable(rows.firstOrNull { it.id == id })
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <S : Backer> save(entity: S): S {
+        val saved =
+            if (entity.id == null) {
+                Backer(
+                    id = nextId++,
+                    email = entity.email,
+                    name = entity.name,
+                    tier = entity.tier,
+                    amountCents = entity.amountCents,
+                    pledgeStatus = entity.pledgeStatus,
+                    isActive = entity.isActive,
+                    backedAt = entity.backedAt,
+                    linkedUserId = entity.linkedUserId,
+                    showPublicly = entity.showPublicly,
+                    publicName = entity.publicName,
+                )
+            } else {
+                entity
+            }
+
+        rows.removeIf { it.id == saved.id }
+        rows += saved
+
+        return saved as S
+    }
+}
+
+class FakeBackerLinkCodeRepository : BackerLinkCodeRepository by mock(BackerLinkCodeRepository::class.java) {
+    val rows = mutableListOf<BackerLinkCode>()
+
+    override fun findByUserId(userId: Long): BackerLinkCode? = rows.firstOrNull { it.userId == userId }
+
+    override fun delete(entity: BackerLinkCode) {
+        rows.removeIf { it.userId == entity.userId }
+    }
+
+    override fun <S : BackerLinkCode> save(entity: S): S {
+        rows.removeIf { it.userId == entity.userId }
+        rows += entity
+
+        return entity
+    }
+}
+
+class FakeBackerBadgeTierRepository : BackerBadgeTierRepository by mock(BackerBadgeTierRepository::class.java) {
+    val rows = mutableListOf<BackerBadgeTier>()
+
+    override fun findAll(): List<BackerBadgeTier> = rows.toList()
+
+    override fun deleteAll() = rows.clear()
+
+    override fun <S : BackerBadgeTier> save(entity: S): S {
+        rows += entity
+
+        return entity
+    }
+}

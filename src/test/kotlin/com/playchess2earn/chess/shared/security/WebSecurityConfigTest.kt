@@ -215,6 +215,10 @@ class WebSecurityConfigTest {
             HttpMethod.GET to "/admin/kickstarter/payouts.csv",
             HttpMethod.GET to "/admin/kickstarter/content",
             HttpMethod.PUT to "/admin/kickstarter/content",
+            HttpMethod.POST to "/admin/kickstarter/backers/import",
+            HttpMethod.GET to "/admin/kickstarter/backers",
+            HttpMethod.GET to "/admin/kickstarter/badge-tiers",
+            HttpMethod.PUT to "/admin/kickstarter/badge-tiers",
         ).forEach { (method, path) ->
             val status =
                 mvc
@@ -326,6 +330,7 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/kickstarter/creators/confirm"),
                 Arguments.of("GET", "/kickstarter/page"),
                 Arguments.of("POST", "/kickstarter/poll/vote"),
+                Arguments.of("GET", "/kickstarter/backers"),
             )
 
         /**
@@ -355,6 +360,11 @@ class WebSecurityConfigTest {
                 Arguments.of("POST", "/kickstarter/creators/me/publications"),
                 // A personal share link is made for the account asking (EG-876).
                 Arguments.of("POST", "/kickstarter/share-link"),
+                // A backer links their own pledge, by a code mailed to it (EG-877).
+                Arguments.of("GET", "/kickstarter/backer/me"),
+                Arguments.of("POST", "/kickstarter/backer/link"),
+                Arguments.of("POST", "/kickstarter/backer/link/confirm"),
+                Arguments.of("PUT", "/kickstarter/backer/me/wall"),
                 Arguments.of("GET", "/brands/mission-templates"),
                 Arguments.of("GET", "/brands/nordwing-aviation"),
                 Arguments.of("POST", "/sponsors/nordwing-aviation"),
