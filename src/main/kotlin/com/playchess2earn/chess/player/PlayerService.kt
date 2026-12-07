@@ -127,6 +127,8 @@ class PlayerService(
                 rating = if (hasCategory) user.id?.let { categoryRatings[it] } else user.rating,
                 trend = row?.lastTrend ?: 0,
                 title = playerTitleLabel(user.title, user.rating),
+                backerBadgeLabel = user.backerBadgeLabel,
+                backerBadgeIcon = user.backerBadgeIcon,
                 joinedAt = user.createdAt?.time,
                 games = row?.games ?: 0,
                 wins = row?.wins ?: 0,

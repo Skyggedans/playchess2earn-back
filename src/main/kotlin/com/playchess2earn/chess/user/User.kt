@@ -69,6 +69,18 @@ class User(
     @Column
     val title: String? = null,
     /**
+     * The Kickstarter backer badge this account wears (EG-877) — its label and
+     * the client's icon key — or null. Written by the `kickstarter` module
+     * through [UserRepository.updateBackerBadge] when a pledge is linked,
+     * re-imported or its tier's badge renamed, and stored here so every surface
+     * that already maps a `User` (lobby rows, realtime frames, the players
+     * list, a game's seats) shows it without a lookup per row.
+     */
+    @Column(name = "backer_badge_label", length = 60)
+    val backerBadgeLabel: String? = null,
+    @Column(name = "backer_badge_icon", length = 32)
+    val backerBadgeIcon: String? = null,
+    /**
      * Whether the account is OPEN. False means closed -- `delete()` is a soft
      * delete and flips this.
      *
@@ -128,6 +140,8 @@ fun User.copy(
     lichess: String? = this.lichess,
     chessdotcom: String? = this.chessdotcom,
     title: String? = this.title,
+    backerBadgeLabel: String? = this.backerBadgeLabel,
+    backerBadgeIcon: String? = this.backerBadgeIcon,
     enabled: Boolean = this.enabled,
     emailConfirmedAt: Date? = this.emailConfirmedAt,
     avatarUrl: String? = this.avatarUrl,
@@ -158,6 +172,8 @@ fun User.copy(
         lichess = lichess,
         chessdotcom = chessdotcom,
         title = title,
+        backerBadgeLabel = backerBadgeLabel,
+        backerBadgeIcon = backerBadgeIcon,
         enabled = enabled,
         emailConfirmedAt = emailConfirmedAt,
         avatarUrl = avatarUrl,

@@ -29,8 +29,9 @@ class UserRoleAdminController(
     /** Accounts whose nickname starts with [nickname], with their roles. */
     @GetMapping
     fun find(
-        @RequestParam nickname: String,
-    ): List<UserRolesDto> = roleService.find(nickname)
+        @RequestParam(defaultValue = "") nickname: String,
+        @RequestParam(defaultValue = "false") backer: Boolean,
+    ): List<UserRolesDto> = if (backer) roleService.findBackers(nickname) else roleService.find(nickname)
 
     @GetMapping("/role-changes")
     fun changes(

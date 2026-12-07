@@ -27,6 +27,9 @@ data class PlayerDto(
      * never disagree about the same player.
      */
     val title: String?,
+    /** The Kickstarter backer badge's label and icon key (EG-877). */
+    val backerBadgeLabel: String? = null,
+    val backerBadgeIcon: String? = null,
     val joinedAt: Long?,
     val games: Int,
     val wins: Int,

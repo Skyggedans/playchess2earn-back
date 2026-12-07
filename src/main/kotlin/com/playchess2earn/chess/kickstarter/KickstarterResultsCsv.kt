@@ -20,7 +20,7 @@ object KickstarterResultsCsv {
 
         require(lines.isNotEmpty()) { "The file is empty" }
 
-        val header = cells(lines.first()).map(::key)
+        val header = KickstarterResultsCsvCells.of(lines.first()).map(::key)
         val missing = REQUIRED.filter { it !in header && !(it == "reftag" && "tag" in header) }
 
         require(missing.isEmpty()) { "Missing column(s): ${missing.joinToString { if (it == "reftag") "refTag" else it }}" }
@@ -34,7 +34,7 @@ object KickstarterResultsCsv {
         val rows =
             lines.drop(1).mapIndexed { offset, line ->
                 val number = offset + 2
-                val cells = cells(line)
+                val cells = KickstarterResultsCsvCells.of(line)
 
                 fun cell(at: Int?): String? = at?.let { cells.getOrNull(it)?.trim()?.ifEmpty { null } }
 
@@ -68,9 +68,11 @@ object KickstarterResultsCsv {
             .setScale(0, RoundingMode.DOWN)
             .longValueExact()
             .also { require(it >= 0) { "negative amount" } }
+}
 
-    /** One CSV line, honouring double quotes and doubled quotes inside them. */
-    private fun cells(line: String): List<String> {
+/** One CSV line, honouring double quotes and doubled quotes inside them. */
+object KickstarterResultsCsvCells {
+    fun of(line: String): List<String> {
         val out = mutableListOf<String>()
         val current = StringBuilder()
         var isQuoted = false

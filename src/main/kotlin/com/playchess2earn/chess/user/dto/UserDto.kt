@@ -129,6 +129,11 @@ data class UserDto(
      */
     @param:JsonProperty("title")
     val title: String? = null,
+    /** The Kickstarter backer badge (EG-877): mapped from the entity by name. */
+    @param:JsonProperty("backerBadgeLabel")
+    val backerBadgeLabel: String? = null,
+    @param:JsonProperty("backerBadgeIcon")
+    val backerBadgeIcon: String? = null,
     /**
      * Whether this account is connected, and when it last was — or null when
      * the viewer may not see that, which is not the same as being offline.

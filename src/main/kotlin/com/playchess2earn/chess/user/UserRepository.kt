@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
+import org.springframework.transaction.annotation.Transactional
 
 interface UserRepository :
     JpaRepository<User, Long>,
@@ -43,6 +44,17 @@ interface UserRepository :
      * linked account (EG-508). Leaves the persistence context alone, so an
      * instance it holds keeps the old figure until it is [refreshed].
      */
+    /** Sets or clears the Kickstarter backer badge (EG-877). */
+    @IgnorableReturnValue
+    @Transactional
+    @Modifying(flushAutomatically = true)
+    @Query("update User u set u.backerBadgeLabel = :label, u.backerBadgeIcon = :icon where u.id = :id")
+    fun updateBackerBadge(
+        id: Long,
+        label: String?,
+        icon: String?,
+    ): Int
+
     @IgnorableReturnValue
     @Modifying(flushAutomatically = true)
     @Query("update User u set u.rating = :rating, u.updatedAt = current_timestamp where u.id = :id and u.rating <> :rating")
@@ -76,6 +88,9 @@ interface UserRepository :
         prefix: String,
         pageable: Pageable,
     ): List<User>
+
+    /** Accounts wearing a Kickstarter backer badge (EG-877), by nickname. */
+    fun findByBackerBadgeLabelIsNotNullOrderByNicknameAsc(pageable: Pageable): List<User>
 
     /**
      * Case-insensitive, because the unique indexes are not: `Alex@x.com` and

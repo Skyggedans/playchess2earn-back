@@ -450,6 +450,9 @@ class WebSecurityConfig(
                 // authenticated catch-all.
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/kickstarter/page"), permitAll)
                 authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/kickstarter/poll/vote"), permitAll)
+                // The public backers wall (EG-877); linking a pledge is an
+                // account's and falls to the authenticated catch-all.
+                authorize(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/kickstarter/backers"), permitAll)
                 authorize(
                     PathPatternRequestMatcher.withDefaults().matcher("/admin/kickstarter/**"),
                     hasAuthority(UserRole.ADMIN.name),

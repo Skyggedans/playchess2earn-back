@@ -70,6 +70,11 @@ data class StompUserDto(
      */
     @param:JsonProperty("ti")
     val title: String? = null,
+    /** The Kickstarter backer badge's label and icon key (EG-877). */
+    @param:JsonProperty("bb")
+    val backerBadgeLabel: String? = null,
+    @param:JsonProperty("bi")
+    val backerBadgeIcon: String? = null,
     /**
      * When this account was last at the board, epoch millis.
      *

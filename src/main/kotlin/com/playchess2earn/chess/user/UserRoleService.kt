@@ -165,6 +165,20 @@ class UserRoleService(
             roles = roles.distinct().sortedBy { it.ordinal },
         )
 
+    /**
+     * Accounts wearing a Kickstarter backer badge (EG-877), the admin users
+     * list's Backers filter — narrowed by a nickname prefix when one is given.
+     */
+    @Transactional(readOnly = true)
+    fun findBackers(nickname: String): List<UserRolesDto> {
+        val prefix = nickname.trim().lowercase()
+
+        return userRepository
+            .findByBackerBadgeLabelIsNotNullOrderByNicknameAsc(PageRequest.of(0, MAX_MATCHES))
+            .filter { prefix.isEmpty() || it.nickname.lowercase().startsWith(prefix) }
+            .map { dtoOf(it) }
+    }
+
     private companion object {
         val GRANTABLE = listOf(UserRole.ADMIN, UserRole.MODERATOR)
 
