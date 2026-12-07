@@ -35,6 +35,11 @@ data class GameHistoryDto(
     val timeIncrement: Int,
     val opponentNickname: String?,
     val opponentRating: Int?,
+    /**
+     * The opponent was one of the platform's bots (EG-882): a free game kept
+     * in the history, counted toward no stat, trophy or record.
+     */
+    val opponentIsBot: Boolean = false,
     val side: GameSide,
     val winnerSide: GameSide?,
     /** This round's own change; 0 for a casual round or one settled before V115. */

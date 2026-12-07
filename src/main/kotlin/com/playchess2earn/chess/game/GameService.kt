@@ -1927,7 +1927,7 @@ class GameService(
                 variant = game.lobby.variant,
                 staked = game.lobby.bet > BigDecimal.ZERO,
                 plies = game.moves.size,
-                botGame = game.lobby.whitePlayer?.isBot == true || game.lobby.blackPlayer?.isBot == true,
+                botGame = game.hasBot,
             ),
         )
     }
@@ -1960,6 +1960,8 @@ class GameService(
      */
     private fun creditTrophies(game: Game) {
         if (game.status !in GameStatus.FINISHED) return
+        // Beating a bot (EG-882) earns no trophy.
+        if (game.hasBot) return
 
         listOfNotNull(game.lobby.whitePlayer?.id, game.lobby.blackPlayer?.id)
             .forEach { trophyPort.recordGameFinished(it) }
@@ -3631,6 +3633,11 @@ class GameService(
         moveNumber: Int?,
     ) {
         val fen = game.fen ?: return
+
+        // No engine runs during live play of a bot's game (EG-882): the bot's
+        // own moves are the engine's work there, and the showcase must not
+        // double it.
+        if (game.hasBot) return
 
         eventPublisher.publishEvent(
             EvaluatePositionEvent(

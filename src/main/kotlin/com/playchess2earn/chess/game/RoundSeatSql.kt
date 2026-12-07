@@ -96,11 +96,24 @@ private const val SEAT_COLUMNS_COMMON = """
            g.duration_ms
 """
 
-private const val SEAT_FROM = """
+private const val SEAT_FROM_WITH_BOTS = """
     FROM game_rounds r
     JOIN games g ON g.id = r.game_id
     JOIN lobby l ON l.id = r.game_id
     WHERE r.status IN (:statuses)
+"""
+
+/*
+ * A round against one of the platform's bots (EG-882) counts for nothing: no
+ * game played, no result, no trophy metric, no money. Only the history reads
+ * it, through [ROUND_MONEY_OF_USER_WITH_BOTS].
+ */
+private const val SEAT_FROM = """
+    $SEAT_FROM_WITH_BOTS
+      AND NOT EXISTS (
+          SELECT 1 FROM user_roles ub
+           WHERE ub.roles = 'BOT' AND ub.user_id IN (r.white_player_id, r.black_player_id)
+      )
 """
 
 /** Every round of a game that has a round ended at or after `:since`, or one with no end on record. */
@@ -117,6 +130,16 @@ private const val SEAT_OF_USER = """
            AND r.white_player_id = :userId
         UNION ALL
         SELECT $SEAT_COLUMNS_BLACK $SEAT_COLUMNS_COMMON $SEAT_FROM
+           AND r.black_player_id = :userId
+    )
+"""
+
+private const val SEAT_OF_USER_WITH_BOTS = """
+    seat AS (
+        SELECT $SEAT_COLUMNS_WHITE $SEAT_COLUMNS_COMMON $SEAT_FROM_WITH_BOTS
+           AND r.white_player_id = :userId
+        UNION ALL
+        SELECT $SEAT_COLUMNS_BLACK $SEAT_COLUMNS_COMMON $SEAT_FROM_WITH_BOTS
            AND r.black_player_id = :userId
     )
 """
@@ -226,6 +249,12 @@ const val ROUND_SEATS_ALL = SEAT_ALL
 
 /** `seat`, `ledger`, `priced`, `money` for one player: `:statuses`, `:userId`. */
 const val ROUND_MONEY_OF_USER = "$SEAT_OF_USER, $MONEY"
+
+/**
+ * [ROUND_MONEY_OF_USER] with the rounds against a bot kept (EG-882): the game
+ * history's, which shows every game played, counted or not.
+ */
+const val ROUND_MONEY_OF_USER_WITH_BOTS = "$SEAT_OF_USER_WITH_BOTS, $MONEY"
 
 /** `seat` … `money` for the caller's `players(user_id)` CTE: `:statuses`. */
 const val ROUND_MONEY_OF_PLAYERS = "$SEAT_OF_PLAYERS, $MONEY"

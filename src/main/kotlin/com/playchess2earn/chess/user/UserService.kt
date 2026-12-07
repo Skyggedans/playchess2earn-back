@@ -412,6 +412,14 @@ class UserService(
     fun existsByNickname(nickname: String): Boolean = userRepository.existsByNicknameIgnoreCase(nickname)
 
     /**
+     * `bot_` is the bots' prefix (EG-882). The DTOs refuse it as a field
+     * error; this repeats the rule for any caller that is not a controller.
+     */
+    private fun requireNotBotNickname(nickname: String) {
+        if (isBotNickname(nickname)) throw ApiException(HttpStatus.BAD_REQUEST, "That username is reserved")
+    }
+
+    /**
      * The nickname a Google sign-up starts from: the display name Google
      * reports, its whitespace collapsed and cut to [DERIVED_NICKNAME_MAX] so a
      * suffix still fits the 16 characters a nickname may have.
@@ -431,7 +439,7 @@ class UserService(
             ?: NICKNAME_PLACEHOLDER
 
     /**
-     * [stem], or [stem] with a short random suffix when somebody already holds
+     * [requested], or it with a short random suffix when somebody already holds
      * it.
      *
      * Nicknames are unique, and a derived one collides as a matter of course: a
@@ -443,7 +451,10 @@ class UserService(
      * The check and the insert are not atomic: two sign-ups racing for one stem
      * can still meet the index, and the callers turn that into a refusal.
      */
-    fun availableNickname(stem: String): String {
+    fun availableNickname(requested: String): String {
+        // A display name or a Telegram handle that looks like a bot's (EG-882).
+        val stem = if (isBotNickname(requested)) NICKNAME_PLACEHOLDER else requested
+
         if (!userRepository.existsByNicknameIgnoreCase(stem)) return stem
 
         return generateSequence { UUID.randomUUID().toString().take(NICKNAME_SUFFIX_LENGTH) }
@@ -512,6 +523,8 @@ class UserService(
      */
     @Transactional
     fun create(createDto: UserCreateDto) {
+        requireNotBotNickname(createDto.nickname)
+
         val email = normalizedEmail(createDto.email)
 
         if (userRepository.existsByEmailIgnoreCase(email)) {
@@ -573,6 +586,9 @@ class UserService(
     ): UserDto {
         val authenticatedUser = getAuthenticatedUser(authentication)
         val nickname = updateDto.nickname ?: authenticatedUser.nickname
+
+        // A name already held stays; a new one may not look like a bot's.
+        if (nickname != authenticatedUser.nickname) requireNotBotNickname(nickname)
 
         // A board names its players by the nickname they sat down with, and
         // every check of who may move, resign, chat or boost compares against

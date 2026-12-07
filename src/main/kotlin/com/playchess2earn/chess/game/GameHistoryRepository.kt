@@ -31,6 +31,7 @@ interface HistoryRoundRow {
     val lastMove: String?
     val plyCount: Int
     val conclusionReason: String?
+    val opponentIsBot: Boolean
 }
 
 /**
@@ -45,7 +46,7 @@ interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
     @Query(
         nativeQuery = true,
         value = """
-            WITH $ROUND_MONEY_OF_USER
+            WITH $ROUND_MONEY_OF_USER_WITH_BOTS
             SELECT m.game_id                                    AS "gameId",
                    m.round_number                               AS "roundNumber",
                    m.round_count                                AS "roundCount",
@@ -69,7 +70,11 @@ interface GameHistoryRepository : Repository<GameRound, GameRoundId> {
                    gr.fen                                       AS "finalFen",
                    mv.last_uci                                  AS "lastMove",
                    cast(mv.plies AS int)                        AS "plyCount",
-                   gr.conclusion_reason                         AS "conclusionReason"
+                   gr.conclusion_reason                         AS "conclusionReason",
+                   EXISTS (
+                       SELECT 1 FROM user_roles ub
+                        WHERE ub.user_id = m.opponent_id AND ub.roles = 'BOT'
+                   )                                            AS "opponentIsBot"
               FROM money m
               LEFT JOIN users u ON u.id = m.opponent_id
               -- The lobby again, for the one column the seat CTE does not

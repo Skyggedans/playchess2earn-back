@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotEmpty
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 import com.playchess2earn.chess.shared.validation.StrongPassword
 
@@ -22,6 +23,8 @@ data class UserCreateDto(
     @param:JsonProperty("nickname")
     @field:NotEmpty(message = "required")
     @field:Size(min = 2, max = 16, message = "length")
+    // The bots' prefix (EG-882), in any case.
+    @field:Pattern(regexp = "^(?i)(?!bot_).*$", message = "reserved")
     val nickname: String,
 
     @param:JsonProperty("password")

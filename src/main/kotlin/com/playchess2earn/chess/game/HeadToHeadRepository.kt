@@ -37,6 +37,10 @@ interface HeadToHeadRepository : Repository<GameRound, GameRoundId> {
         where r.status in :statuses
           and ((g.lobby.whitePlayer.id = :playerId and g.lobby.blackPlayer.id = :opponentId)
             or (g.lobby.whitePlayer.id = :opponentId and g.lobby.blackPlayer.id = :playerId))
+          and not exists (
+            select 1 from User u join u.roles ro
+            where u.id in (:playerId, :opponentId) and ro = com.playchess2earn.chess.user.UserRole.BOT
+          )
         order by r.endedAt desc nulls last, r.gameId desc, r.number desc
         """
     )
@@ -76,6 +80,10 @@ interface HeadToHeadRepository : Repository<GameRound, GameRoundId> {
         where r.status in :statuses
           and ((g.lobby.whitePlayer.id = :playerId and g.lobby.blackPlayer.id = :opponentId)
             or (g.lobby.whitePlayer.id = :opponentId and g.lobby.blackPlayer.id = :playerId))
+          and not exists (
+            select 1 from User u join u.roles ro
+            where u.id in (:playerId, :opponentId) and ro = com.playchess2earn.chess.user.UserRole.BOT
+          )
         """
     )
     fun findOutcomes(

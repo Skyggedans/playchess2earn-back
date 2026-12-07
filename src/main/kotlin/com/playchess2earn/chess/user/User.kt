@@ -120,6 +120,12 @@ class User(
 val User.isService: Boolean
     get() = UserRole.SERVICE in roles
 
+/** The prefix every bot's nickname has (EG-882), and no new human's may. */
+const val BOT_NICKNAME_PREFIX = "bot_"
+
+/** Whether [nickname] starts with [BOT_NICKNAME_PREFIX], whatever the case. */
+fun isBotNickname(nickname: String): Boolean = nickname.startsWith(BOT_NICKNAME_PREFIX, ignoreCase = true)
+
 /** Whether this is one of the platform's computer opponents — see [UserRole.BOT]. */
 val User.isBot: Boolean
     get() = UserRole.BOT in roles

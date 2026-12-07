@@ -3,6 +3,7 @@ package com.playchess2earn.chess.game
 import com.playchess2earn.chess.lobby.LobbyGame
 import com.playchess2earn.chess.shared.chess.GameTimeLimit
 import com.playchess2earn.chess.shared.persistence.AbstractEntity
+import com.playchess2earn.chess.user.isBot
 import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -314,3 +315,7 @@ fun Game.copy(
         this.createdAt = createdAt
         this.updatedAt = updatedAt
     }
+
+/** Whether a seat is one of the platform's bots (EG-882): free, unrated, and counted for nothing. */
+val Game.hasBot: Boolean
+    get() = lobby.whitePlayer?.isBot == true || lobby.blackPlayer?.isBot == true

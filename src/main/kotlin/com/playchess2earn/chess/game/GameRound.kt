@@ -327,13 +327,18 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
     /**
      * How many rounds in one of [statuses] [userId] sat in, from either seat —
      * the games a profile says were played (EG-490): a staked series of four
-     * rounds is four games, not one. Matched on the round's own seats.
+     * rounds is four games, not one. Matched on the round's own seats. A
+     * round against a bot (EG-882) is not counted.
      */
     @Query(
         """
         select count(r) from GameRound r
         where r.status in :statuses
           and (r.whitePlayerId = :userId or r.blackPlayerId = :userId)
+          and not exists (
+            select 1 from User u join u.roles ro
+            where u.id in (r.whitePlayerId, r.blackPlayerId) and ro = com.playchess2earn.chess.user.UserRole.BOT
+          )
         """,
     )
     fun countRoundsOfPlayer(
@@ -353,6 +358,10 @@ interface GameRoundRepository : JpaRepository<GameRound, GameRoundId> {
             select r.gameId from GameRound r
             where r.status in :statuses
               and (r.whitePlayerId = :userId or r.blackPlayerId = :userId)
+              and not exists (
+                select 1 from User u join u.roles ro
+                where u.id in (r.whitePlayerId, r.blackPlayerId) and ro = com.playchess2earn.chess.user.UserRole.BOT
+              )
         )
         """,
     )

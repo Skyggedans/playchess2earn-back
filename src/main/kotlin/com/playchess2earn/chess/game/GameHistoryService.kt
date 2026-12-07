@@ -74,6 +74,7 @@ class GameHistoryService(
                 fairPlayRatingRestored = refund?.ratingRestored,
                 fairPlayRefundPaidAt = refund?.paidAt?.time,
                 opponentTitle = row.opponentTitle,
+                opponentIsBot = row.opponentIsBot,
                 finalFen = row.finalFen,
                 lastMove = row.lastMove,
                 moveCount = (row.plyCount + 1) / 2,

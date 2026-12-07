@@ -2,6 +2,7 @@ package com.playchess2earn.chess.user.dto
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
+import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
 
 
@@ -14,6 +15,8 @@ import jakarta.validation.constraints.Size
 data class UserUpdateDto(
     @param:JsonProperty("nickname")
     @field:Size(min = 2, max = 16, message = "length")
+    // The bots' prefix (EG-882), in any case.
+    @field:Pattern(regexp = "^(?i)(?!bot_).*$", message = "reserved")
     val nickname: String? = null,
 
     @param:JsonProperty("country")
