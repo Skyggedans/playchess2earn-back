@@ -51,7 +51,6 @@ springBoot {
 }
 
 extra["awsSdkVersion"] = "2.31.0"
-extra["springCloudGcpVersion"] = "7.4.6" // 8.x requires Spring Boot 4.0
 extra["springCloudVersion"] = "2025.0.0" // 2025.1.x requires Spring Boot 4.0
 extra["springModulithVersion"] = "1.4.11"
 
@@ -100,7 +99,6 @@ dependencies {
     // The post-game recap and coach (EG-794): the official Anthropic SDK.
     implementation("com.anthropic:anthropic-java:3.12.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
-    implementation("com.google.cloud:spring-cloud-gcp-starter-storage")
     implementation("com.playchess2earn:scalachess-wrapper_3:0.0.1")
     implementation("io.jsonwebtoken:jjwt:0.12.3")
     implementation("io.livekit:livekit-server:0.8.0")
@@ -140,7 +138,6 @@ dependencies {
 
 dependencyManagement {
     imports {
-        mavenBom("com.google.cloud:spring-cloud-gcp-dependencies:${property("springCloudGcpVersion")}")
         mavenBom("org.springframework.cloud:spring-cloud-dependencies:${property("springCloudVersion")}")
         mavenBom("org.springframework.modulith:spring-modulith-bom:${property("springModulithVersion")}")
         mavenBom("software.amazon.awssdk:bom:${property("awsSdkVersion")}")

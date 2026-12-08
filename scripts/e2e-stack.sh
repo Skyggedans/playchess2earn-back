@@ -284,22 +284,12 @@ deploy_token() {
     chain_cast send --private-key "$HOT_WALLET_KEY" --create "$bin${args#0x}" > /dev/null
 }
 
-# The two files the context refuses to start without, generated fresh, as the
-# CI job does: nothing here is a secret worth keeping.
+# The signing key the context refuses to start without, generated fresh, as
+# the CI job does: nothing here is a secret worth keeping.
 generate_secrets() {
     (
         umask 077
         openssl rand -hex 32 > "$RUN_DIR/jwt.key"
-        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUN_DIR/gcp-key.pem" 2>/dev/null
-        jq -n --arg key "$(cat "$RUN_DIR/gcp-key.pem")" '{
-            type: "service_account",
-            project_id: "pc2e-e2e",
-            private_key_id: "e2e0000000000000000000000000000000000000",
-            private_key: $key,
-            client_email: "e2e@pc2e-e2e.iam.gserviceaccount.com",
-            client_id: "000000000000000000000",
-            token_uri: "https://oauth2.googleapis.com/token"
-        }' > "$RUN_DIR/gcp.json"
     )
 }
 
@@ -375,7 +365,6 @@ boot_jar() {
             LIVEKIT_URL=http://127.0.0.1:7880 \
             LIVEKIT_KEY=e2e \
             LIVEKIT_SECRET=e2e \
-            GCP_CREDENTIALS_LOCATION="file:$RUN_DIR/gcp.json" \
             STOMP_RELAY_ENABLED=false \
             AUTH_RATE_LIMIT_ENABLED=false \
             ANALYSIS_ENABLED=false \

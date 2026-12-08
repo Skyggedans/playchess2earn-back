@@ -107,10 +107,10 @@ services:
       - SPRING_DATA_REDIS_HOST=test-redis
       - SPRING_DATA_REDIS_PORT=6379
       - ANALYSIS_ENGINE_URL=http://analysis-engine-lb:8080
-      - GCP_CREDENTIALS_LOCATION=file:/app/credentials.json
       # Required here, not defaulted: application.yml's default is the real
-      # site's public bucket, which the mounted credentials can write.
-      - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:?set the test site's own bucket in .env.test}
+      # site's public bucket (avatars and logos, EG-888), which the S3 keys in
+      # .env.test may well be able to write.
+      - S3_PUBLIC_BUCKET=${S3_PUBLIC_BUCKET:?set the test site's own public bucket in .env.test}
       # Identity documents go to the S3 store .env.test's S3_* name (EG-885).
       - S3_PRIVATE_BUCKET=${S3_PRIVATE_BUCKET:?set the test site's own private bucket in .env.test}
       # The money this database carries, said twice on purpose: a .env.test
@@ -122,7 +122,6 @@ services:
       - ${DOCKER_DNS_1:-8.8.8.8}
       - ${DOCKER_DNS_2:-1.1.1.1}
     volumes:
-      - ./credentials.json:/app/credentials.json:ro
       # The testnet mnemonic and hot keys as files (EG-698), mode 400.
       - ./secrets-test:/run/secrets:ro
     ports:

@@ -195,8 +195,9 @@ Nothing here is done by an agent. moykin decides, after the legal pass.
 2. Google Cloud console, the web OAuth client: redirect URI
    `https://test-api.playinchess.com/login/oauth2/code/google`, JS origin
    `https://test.playinchess.com` (moykin).
-3. Buckets `pc2e-test-files` and `pc2e-test-private-files`. The service
-   account in `credentials.json` needs object admin on both.
+3. Buckets `pc2e-test-public-files` and `pc2e-test-private-files` on a MinIO
+   the test site may write (`S3_*` in `.env.test`); pc2e creates them at
+   start-up when the keys allow it (EG-885, EG-888).
 4. Fill `.env.test` from `deploy/gcp-stand/env.test.example` (mode 660, group
    pc2e). Put the keys in `secrets-test/`, generated on the stand and never
    printed.

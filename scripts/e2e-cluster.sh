@@ -165,18 +165,7 @@ generate_secrets() {
         [[ -s "$STATE_DIR/jwt.key" ]] || openssl rand -hex 32 > "$STATE_DIR/jwt.key"
         [[ -s "$STATE_DIR/pg.password" ]] || openssl rand -hex 16 > "$STATE_DIR/pg.password"
         [[ -s "$STATE_DIR/stomp-client.password" ]] || openssl rand -hex 16 > "$STATE_DIR/stomp-client.password"
-        if [[ ! -s "$STATE_DIR/gcp.json" ]]; then
-            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$STATE_DIR/gcp-key.pem" 2> /dev/null
-            jq -n --arg key "$(cat "$STATE_DIR/gcp-key.pem")" '{
-                type: "service_account", project_id: "pc2e-e2e",
-                private_key_id: "e2e0000000000000000000000000000000000000",
-                private_key: $key, client_email: "e2e@pc2e-e2e.iam.gserviceaccount.com",
-                client_id: "000000000000000000000", token_uri: "https://oauth2.googleapis.com/token"
-            }' > "$STATE_DIR/gcp.json"
-        fi
     )
-    # Read by the JVM inside the container (another uid).
-    chmod 644 "$STATE_DIR/gcp.json"
 }
 
 render_env() {
@@ -185,7 +174,6 @@ render_env() {
         echo "# rendered by scripts/e2e-cluster.sh up; edits are overwritten"
         echo "E2E_CLUSTER_PROJECT=$PROJECT"
         echo "PC2E_IMAGE=$image"
-        echo "E2E_CLUSTER_GCP_JSON=$STATE_DIR/gcp.json"
         echo "API_DOMAIN=$API_DOMAIN"
         echo "TRAEFIK_HTTP_PORT=127.0.0.1:$HTTP_PORT"
         echo "PC2E_MEMORY_LIMIT=${PC2E_MEMORY_LIMIT:-1536m}"

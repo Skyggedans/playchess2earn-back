@@ -12,11 +12,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  * - AWS S3: leave [endpoint] blank and set [region]; credentials come from the
  *   default AWS provider chain (IAM role preferred).
  *
- * Two buckets on one endpoint and one key pair: [bucket] for the recordings
+ * Three buckets on one endpoint and one key pair: [bucket] for the recordings
  * Egress uploads, and [privateBucket] for identity documents and appeal
- * attachments (EG-885). Both are private; a reader only ever gets a
- * short-lived presigned link, signed on [publicEndpoint]. Avatars and brand
- * logos still use GCP Cloud Storage (`FileService`).
+ * attachments (EG-885), both private, so a reader only ever gets a
+ * short-lived presigned link, signed on [publicEndpoint]; and [publicBucket]
+ * for avatars and brand logos (EG-888), whose objects anyone may read at
+ * `<publicEndpoint>/<publicBucket>/<key>` (`FileService`).
  */
 @ConfigurationProperties(prefix = "s3")
 data class S3Properties(
@@ -48,6 +49,13 @@ data class S3Properties(
      * never readable anonymously. Blank refuses uploads with 503.
      */
     val privateBucket: String = "playinchess-private-files",
+
+    /**
+     * Bucket for avatars and brand logos (`FileService`). Its objects, and
+     * only its objects, are readable anonymously; nobody may list or write it
+     * without the keys. Never point it at [bucket] or [privateBucket].
+     */
+    val publicBucket: String = "playinchess-public-files",
 
     /** Force path-style addressing (`<endpoint>/<bucket>/<key>`). Required for MinIO. */
     val pathStyleAccess: Boolean = false,

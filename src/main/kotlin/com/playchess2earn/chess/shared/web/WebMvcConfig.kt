@@ -23,16 +23,15 @@ class WebMvcConfig(
     }
 
     /**
-     * `jackson-dataformat-xml` is pulled in transitively by google-cloud-storage
-     * (it needs an XmlMapper for GCS API responses). Spring Boot's autoconfig
-     * sees it on the classpath and registers a `MappingJackson2XmlHttpMessageConverter`,
-     * which then wins content negotiation for any browser that sends
-     * Accept headers preferring application/xml — our REST endpoints
-     * start returning XML.
+     * `jackson-dataformat-xml` came in transitively with google-cloud-storage,
+     * gone since EG-888, and any other library may bring it back. Spring Boot's
+     * autoconfig sees it on the classpath and registers a
+     * `MappingJackson2XmlHttpMessageConverter`, which then wins content
+     * negotiation for any browser that sends Accept headers preferring
+     * application/xml — our REST endpoints start returning XML.
      *
-     * Remove that converter from the HTTP pipeline. JSON becomes the only
-     * structured response format. The XmlMapper bean is untouched, so GCS
-     * keeps working internally.
+     * Remove that converter from the HTTP pipeline, whether or not it is there:
+     * JSON is the only structured response format.
      */
     override fun extendMessageConverters(converters: MutableList<HttpMessageConverter<*>>) {
         converters.removeIf { it is MappingJackson2XmlHttpMessageConverter }

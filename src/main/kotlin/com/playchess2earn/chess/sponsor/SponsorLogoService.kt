@@ -124,11 +124,10 @@ class SponsorLogoService(
     /**
      * Removes the blob the brand just replaced.
      *
-     * Wrapped, because `FileService.deleteFile` resolves the blob and calls
-     * `delete()` on it — which throws when the blob is already gone.
-     * `UserService.uploadAvatar` has the same call unguarded; that is a latent
-     * bug there, and copying it here would make a successful upload fail on the
-     * tidy-up afterwards.
+     * Wrapped, because `FileService.deleteFile` throws when the store is
+     * unreachable (on Google Cloud Storage, before EG-888, also when the blob
+     * was already gone), and a successful upload must not fail on the tidy-up
+     * afterwards.
      */
     private fun deleteQuietly(previousUrl: String?) {
         val name = previousUrl?.let(FileUtil::fileNameFromUrl) ?: return

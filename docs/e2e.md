@@ -85,16 +85,10 @@ docker run -d --name pc2e-ci-pg -p 55432:5432 -e POSTGRES_DB=chess \
 docker run -d --name pc2e-ci-redis -p 56379:6379 mirror.gcr.io/library/redis:8-alpine
 ./gradlew bootJar
 mkdir -p /tmp/pc2e-local && cd /tmp/pc2e-local && cp <checkout>/build/libs/playchess2earn-back-*-SNAPSHOT.jar .
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out gcp-key.pem
-jq -n --arg key "$(cat gcp-key.pem)" '{type:"service_account",project_id:"pc2e-e2e",
-  private_key_id:"e2e0000000000000000000000000000000000000",private_key:$key,
-  client_email:"e2e@pc2e-e2e.iam.gserviceaccount.com",client_id:"000000000000000000000",
-  token_uri:"https://oauth2.googleapis.com/token"}' > gcp.json
 SERVER_PORT=8090 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:55432/chess \
 SPRING_DATA_REDIS_PORT=56379 JWT_SECRET_KEY="$(openssl rand -hex 32)" \
 SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENT_ID=e2e-client-id.apps.googleusercontent.com \
 LIVEKIT_URL=http://127.0.0.1:7880 LIVEKIT_KEY=e2e LIVEKIT_SECRET=e2e \
-GCP_CREDENTIALS_LOCATION=file:/tmp/pc2e-local/gcp.json \
 STOMP_RELAY_ENABLED=false ANALYSIS_ENABLED=false GEO_ENABLED=false GORUSH_URL= SPRING_MAIL_HOST= \
 CORS_SUBDOMAINS=http://localhost:8090 \
 SERVICE_ACCOUNTS='e2e-white@ci.invalid:ci-white-9f2c1a7b,e2e-black@ci.invalid:ci-black-4d8e3f60' \
@@ -106,9 +100,9 @@ then the `docker run … k6 …` above with `HTTP_URL=http://localhost:8090`.
 What the context refuses to start without, and what this boot gives it: a
 JWT secret of 32+ bytes, a non-blank Google client id, a LiveKit URL with an
 http(s) scheme (blank is fatal, `ws://` is rejected by the client, unreachable
-is fine — nothing dials it at boot), and a Google service-account JSON that
-parses (the throwaway key above; nothing calls Google). Everything else has
-a safe default.
+is fine — nothing dials it at boot). Everything else has a safe default; the
+Google service-account JSON it once needed went with Google Cloud Storage
+(EG-888).
 
 ## What it found on its first runs
 

@@ -107,9 +107,7 @@ services:
       - ${DOCKER_DNS_1:-213.133.98.98}
       - ${DOCKER_DNS_2:-213.133.99.99}
       - ${DOCKER_DNS_3:-213.133.100.100}
-    # Mount a credentials file only when GCP features need it.
     volumes:
-      - ./credentials.json:/app/credentials.json:ro
       # Secrets as files, one per variable name (EG-698; docs/gcp-stand.md).
       - ./secrets:/run/secrets:ro
       # Read-only: the sidecar owns this file, the app only reads it.
@@ -142,9 +140,6 @@ services:
       - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:-}
       - SPRING_MAIL_FROM=${SPRING_MAIL_FROM:-PlayInChess <noreply@playinchess.com>}
       - SPRING_MAIL_REPLY_TO=${SPRING_MAIL_REPLY_TO:-info@playinchess.com}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-playchess2earn}
-      - GCP_BUCKET_NAME=${GCP_BUCKET_NAME:-playchess2earn}
-      - GCP_CREDENTIALS_LOCATION=file:/app/credentials.json
       - LIVEKIT_URL=${LIVEKIT_URL:-}
       - LIVEKIT_KEY=${LIVEKIT_KEY:-}
       - LIVEKIT_SECRET=${LIVEKIT_SECRET:-}
@@ -177,6 +172,9 @@ services:
       # Identity documents and appeal attachments (EG-885): the same store and
       # keys, a private bucket of their own that pc2e creates at start-up.
       - S3_PRIVATE_BUCKET=${S3_PRIVATE_BUCKET:-playinchess-private-files}
+      # Avatars and brand logos (EG-888): the same store and keys, a bucket
+      # whose objects anyone may read, created and policed by pc2e at start-up.
+      - S3_PUBLIC_BUCKET=${S3_PUBLIC_BUCKET:-playinchess-public-files}
       - S3_PATH_STYLE_ACCESS=${S3_PATH_STYLE_ACCESS:-false}
       - ANALYSIS_ENABLED=${ANALYSIS_ENABLED:-true}
       - ANALYSIS_ENGINE_URL=${ANALYSIS_ENGINE_URL:-http://analysis-engine-lb:8080}
@@ -309,8 +307,8 @@ services:
       # Telegram Mini App sign-in (EG-848). Unset, /auth/telegram answers 404.
       - TELEGRAM_MINIAPP_BOT_TOKEN
       # Identity verification. The documents go to S3_PRIVATE_BUCKET in the S3
-      # store above (EG-885), never to GCP_BUCKET_NAME, whose objects are
-      # written world-readable.
+      # store above (EG-885), never to S3_PUBLIC_BUCKET, whose objects anyone
+      # may read.
       - KYC_ALLOWANCE_ENFORCE
       - KYC_ALLOWANCE_LIFETIME_USD
       - KYC_REVIEW_ETA_HOURS
@@ -624,8 +622,9 @@ services:
   # `mc` image it ran on. The backend creates the recordings bucket and the
   # private files bucket when they are missing and takes any anonymous policy
   # off both (S3BucketInitializer), so either is served only through the
-  # short-lived presigned URL the server hands out. No lifecycle rule on
-  # either: recordings retention is the app's own sweep
+  # short-lived presigned URL the server hands out. It creates the public files
+  # bucket too (EG-888) and allows anonymous GetObject on its objects, nothing
+  # more. No lifecycle rule on any: recordings retention is the app's own sweep
   # (RecordingRetentionService), which keeps a recording past 30 days while a
   # Tribunal case still holds its game.
 

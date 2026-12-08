@@ -191,8 +191,9 @@ While a variable is still set, it wins over the file. Once the keys have
 lived in a plaintext `.env`, rotate them before real money moves. A KMS or
 Secret Manager provider is the next step after files.
 
-Also copy `credentials.json` across (the GCP service account the app mounts at
-`/app/credentials.json`); `.dockerignore` keeps it out of the image on purpose.
+Also copy `credentials.json` across: gorush mounts it for FCM (the backend
+itself no longer reads it, EG-888); `.dockerignore` keeps it out of the image on
+purpose.
 
 ### 5. TLS
 

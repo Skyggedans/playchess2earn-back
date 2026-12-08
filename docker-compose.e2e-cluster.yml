@@ -44,8 +44,9 @@ services:
       - GAME_STALE_ABANDONAFTER
       - LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_MESSAGING_SIMP_STOMP
       - LOGGING_LEVEL_COM_PLAYCHESS2EARN_CHESS
-    volumes: !override
-      - ${E2E_CLUSTER_GCP_JSON:?set by scripts/e2e-cluster.sh}:/app/credentials.json:ro
+    # Nothing of the host's: no secrets/ and no GeoIP volume (EG-888 removed
+    # the one mount it had, the Google service account).
+    volumes: !reset []
     networks: !override
       - default
     depends_on: !override

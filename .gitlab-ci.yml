@@ -154,25 +154,11 @@ e2e:
     FIRST_MOVE_MS: '5000'
   script:
     - mkdir -p "$APP_DIR" && mv build/libs/playchess2earn-back-*-SNAPSHOT.jar "$APP_DIR/"
-    # The context refuses to start without a signing key and a parseable
-    # Google service-account file; both are generated here, not stored.
+    # The context refuses to start without a signing key; it is generated
+    # here, not stored.
     - |
-      umask 077
       # jjwt wants 32+ bytes of key material; hex 32 is 64 ASCII bytes.
       export JWT_SECRET_KEY="$(openssl rand -hex 32)"
-      # spring-cloud-gcp parses this at context refresh and never calls
-      # Google; genpkey emits PKCS#8, the one form the parser accepts.
-      openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$APP_DIR/gcp-key.pem" 2> /dev/null
-      jq -n --arg key "$(cat "$APP_DIR/gcp-key.pem")" '{
-          type: "service_account",
-          project_id: "pc2e-e2e",
-          private_key_id: "e2e0000000000000000000000000000000000000",
-          private_key: $key,
-          client_email: "e2e@pc2e-e2e.iam.gserviceaccount.com",
-          client_id: "000000000000000000000",
-          token_uri: "https://oauth2.googleapis.com/token"
-        }' > "$APP_DIR/gcp.json"
-      umask 022
     - |
       cd "$APP_DIR"
       JAR="$(ls playchess2earn-back-*-SNAPSHOT.jar)"
@@ -186,7 +172,6 @@ e2e:
       LIVEKIT_URL=http://127.0.0.1:7880 \
       LIVEKIT_KEY=e2e \
       LIVEKIT_SECRET=e2e \
-      GCP_CREDENTIALS_LOCATION="file:$APP_DIR/gcp.json" \
       STOMP_RELAY_ENABLED=false \
       AUTH_RATE_LIMIT_ENABLED=false \
       ANALYSIS_ENABLED=false \

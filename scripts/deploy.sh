@@ -41,6 +41,8 @@ ALWAYS_BACKUP=false
 CANARY=true
 ROLLBACK_TAG=""
 TEST_SITE=false
+# Kept for a re-exec once the pull has replaced this script (see below).
+ORIGINAL_ARGS=("$@")
 
 usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
@@ -95,12 +97,12 @@ deploy_test_site() {
     # refuses it before anything is started.
     grep -qx 'CRYPTO_NETWORK_MODE=TESTNET' "$env_file" || die "$env_file must say CRYPTO_NETWORK_MODE=TESTNET: the test site never carries real money"
     grep -qx 'COMPOSE_PROJECT_NAME=pc2e-test' "$env_file" || die "$env_file must say COMPOSE_PROJECT_NAME=pc2e-test"
-    # The real site's buckets, which the mounted credentials can write: the
+    # The real site's buckets, which the S3 keys may be able to write: the
     # public one and the private one are application.yml's defaults, and the
     # private one holds real KYC.
-    for bucket in GCP_BUCKET_NAME S3_PRIVATE_BUCKET; do
+    for bucket in S3_PUBLIC_BUCKET S3_PRIVATE_BUCKET; do
         case "$(grep -E "^$bucket=" "$env_file" | tail -1 | cut -d= -f2-)" in
-            ''|playchess2earn|playinchess-private-files|pc2e-stand-private-files) die "$env_file must set $bucket to a bucket of the test site's own, never the real site's" ;;
+            ''|playinchess-public-files|playinchess-private-files|playchess2earn|pc2e-stand-private-files) die "$env_file must set $bucket to a bucket of the test site's own, never the real site's" ;;
         esac
     done
 
@@ -297,6 +299,26 @@ canary_play() {
     TOKEN_A="$CANARY_TOKEN_A" TOKEN_B="$CANARY_TOKEN_B" scripts/canary.sh --base "https://$API_DOMAIN"
 }
 
+# The MinIO image runs as uid 65532, not root (EG-885: MinIO publishes no
+# images any more, compose runs Chainguard's build). A minio_data the old root
+# image wrote, or one Docker would create root-owned at `up`, is handed over
+# through the image itself so no sudo is needed — the equivalent of
+# `sudo chown -R 65532:65532 minio_data`. Idempotent: an owner already 65532
+# skips it. Called before EVERY `docker compose up`, the rollback's included:
+# a MinIO started on a root-owned directory crash-loops until it is fixed
+# (EG-888 — ten minutes of it during EG-885's rollout).
+prepare_minio_data() {
+    local minio_uid=65532 minio_image
+    if [[ ! -d minio_data ]]; then
+        run mkdir minio_data
+    fi
+    if $DRY_RUN || [[ "$(stat -c %u minio_data)" != "$minio_uid" ]]; then
+        minio_image="$(docker compose config --format json | jq -r '.services.minio.image')"
+        log "Hand minio_data to the MinIO image's user ($minio_uid:$minio_uid)"
+        run docker run --rm --user 0 --entrypoint chown -v "$CHECKOUT/minio_data:/data" "$minio_image" -R "$minio_uid:$minio_uid" /data
+    fi
+}
+
 # --- Rollback ---------------------------------------------------------------------
 if [[ -n "$ROLLBACK_TAG" ]]; then
     log "Rollback to image tag $ROLLBACK_TAG"
@@ -306,6 +328,7 @@ if [[ -n "$ROLLBACK_TAG" ]]; then
         run docker tag "$IMAGE_ENGINE:$ROLLBACK_TAG" "$IMAGE_ENGINE:latest"
     fi
     warn "migrations applied by the newer build stay applied; Flyway ignores future versions but the old code must tolerate the schema"
+    prepare_minio_data
     run docker compose up -d --no-build
     $DRY_RUN || wait_ready
     if [[ -n "$CANARY_TOKEN_A" ]]; then
@@ -329,13 +352,24 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     warn "deploying with local modifications (--force)"
 fi
 
-OLD_SHA="$(git rev-parse --short HEAD)"
+# Set when this run is the re-exec below: the sha deployed before the pull.
+OLD_SHA="${PC2E_DEPLOY_OLD_SHA:-$(git rev-parse --short HEAD)}"
 
 log "Pull main and refresh the scalachess-wrapper submodule"
 run git pull --ff-only origin main
 run git submodule update --init --recursive
 NEW_SHA="$(git rev-parse --short HEAD)"
 test -s scalachess-wrapper/build.sbt || die "scalachess-wrapper submodule is empty — the image build would fail"
+
+# Bash keeps reading the file it was started on, and git replaced it under a
+# new inode: without this, the steps the pull just brought (EG-885's minio_data
+# handover, for one) would first run on the NEXT deploy (EG-888). Once only:
+# the re-exec carries the old sha, so its rollback tag and migration diff are
+# this deploy's.
+if ! $DRY_RUN && [[ -z "${PC2E_DEPLOY_OLD_SHA:-}" ]] && ! git diff --quiet "$OLD_SHA" "$NEW_SHA" -- scripts/deploy.sh; then
+    log "The pull changed scripts/deploy.sh; continuing as the new script"
+    PC2E_DEPLOY_OLD_SHA="$OLD_SHA" exec "$CHECKOUT/scripts/deploy.sh" ${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}
+fi
 
 log "Pre-flight the merged compose config"
 docker compose config -q || die "docker compose config failed (a :?missing variable or a broken file)"
@@ -358,21 +392,7 @@ fi
 if grep -q 'MINIO_ROOT_PASSWORD: minioadmin' <<<"$RENDERED"; then
     $FORCE || die "MINIO_ROOT_USER/PASSWORD are still minioadmin (set them in .env, or --force)"
 fi
-# The MinIO image runs as uid 65532, not root (EG-885: MinIO publishes no
-# images any more, compose runs Chainguard's build). A minio_data the old root
-# image wrote, or one Docker would create root-owned at `up`, is handed over
-# once, through the image itself so no sudo is needed — the equivalent of
-# `sudo chown -R 65532:65532 minio_data`. Idempotent: an owner already 65532
-# skips it.
-MINIO_UID=65532
-if [[ ! -d minio_data ]]; then
-    run mkdir minio_data
-fi
-if $DRY_RUN || [[ "$(stat -c %u minio_data)" != "$MINIO_UID" ]]; then
-    minio_image="$(docker compose config --format json | jq -r '.services.minio.image')"
-    log "Hand minio_data to the MinIO image's user ($MINIO_UID:$MINIO_UID)"
-    run docker run --rm --user 0 --entrypoint chown -v "$CHECKOUT/minio_data:/data" "$minio_image" -R "$MINIO_UID:$MINIO_UID" /data
-fi
+prepare_minio_data
 
 log "Keep rollback tags for the images currently deployed ($OLD_SHA)"
 for image in "$IMAGE_APP" "$IMAGE_ENGINE"; do
