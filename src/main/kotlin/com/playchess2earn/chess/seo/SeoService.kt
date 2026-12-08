@@ -402,7 +402,19 @@ class SeoService(
         title = "${page.title} — $SITE_NAME",
         description = page.description,
         path = path,
+        jsonLd = page.video?.let(::videoJsonLd),
     )
+
+    /**
+     * A page's video as a schema.org VideoObject, so a search result can show
+     * it with its thumbnail and length.
+     */
+    private fun videoJsonLd(video: PageVideo): String =
+        """{"@context":"https://schema.org","@type":"VideoObject",""" +
+            """"name":${jsonString(video.name)},"description":${jsonString(video.description)},""" +
+            """"thumbnailUrl":${jsonString(video.thumbnailUrl)},"uploadDate":${jsonString(video.uploadDate)},""" +
+            """"duration":${jsonString(video.duration)},"embedUrl":${jsonString(video.embedUrl)},""" +
+            """"contentUrl":${jsonString(video.watchUrl)}}"""
 
     private fun blogPostHead(
         slug: String,
@@ -452,8 +464,14 @@ class SeoService(
         )
     }
 
-    private fun contentBody(page: ContentPage): String =
-        seoContent("<h1>${esc(page.title)}</h1><p>${esc(page.description)}</p>")
+    private fun contentBody(page: ContentPage): String {
+        val video =
+            page.video
+                ?.let { """<p>Watch: <a href="${esc(it.watchUrl)}">${esc(it.name)}</a></p>""" }
+                ?: ""
+
+        return seoContent("<h1>${esc(page.title)}</h1><p>${esc(page.description)}</p>$video")
+    }
 
     private fun genericMeta(path: String) =
         HeadMeta(
@@ -795,6 +813,18 @@ class SeoService(
     private data class ContentPage(
         val title: String,
         val description: String,
+        val video: PageVideo? = null,
+    )
+
+    /** A video a content page shows, as its VideoObject describes it. */
+    private data class PageVideo(
+        val name: String,
+        val description: String,
+        val thumbnailUrl: String,
+        val uploadDate: String,
+        val duration: String,
+        val embedUrl: String,
+        val watchUrl: String,
     )
 
     /** A blog post's head data, mirrored from the front's bundled posts. */
@@ -836,6 +866,24 @@ class SeoService(
                 "https://www.facebook.com/playinchess",
                 "https://x.com/playinchess_com",
                 "https://www.linkedin.com/company/playinchess/",
+            )
+
+        /**
+         * The explainer at the top of /fair-play (EG-887). Mirrors
+         * `FairPlayVideo` in the Flutter repo's
+         * `lib/src/features/user/domain/fair_play_video.dart`.
+         */
+        private val FAIR_PLAY_VIDEO =
+            PageVideo(
+                name = "How PlayInChess Works: Fair Play, Anti-Cheat & Payments",
+                description =
+                    "Chess for real stakes, where only the board decides. This video explains, honestly, " +
+                        "how your money is held, how we fight cheating, where that protection ends",
+                thumbnailUrl = "https://i.ytimg.com/vi/pwswQLXS2a8/maxresdefault.jpg",
+                uploadDate = "2026-11-24T16:57:06-08:00",
+                duration = "PT3M59S",
+                embedUrl = "https://www.youtube-nocookie.com/embed/pwswQLXS2a8",
+                watchUrl = "https://www.youtube.com/watch?v=pwswQLXS2a8",
             )
 
         /**
@@ -919,6 +967,7 @@ class SeoService(
                         "How $SITE_NAME keeps money games fair: anti-cheat analysis of rated " +
                             "games, collusion checks between accounts, human review of flagged " +
                             "games and the right to appeal.",
+                        video = FAIR_PLAY_VIDEO,
                     ),
                 "eligible-jurisdictions" to
                     ContentPage(
