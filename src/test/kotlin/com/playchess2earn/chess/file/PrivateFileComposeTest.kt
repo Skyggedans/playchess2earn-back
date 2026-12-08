@@ -89,6 +89,64 @@ class PrivateFileComposeTest {
     }
 
     @Test
+    fun `every compose up in the deploy, the rollback's included, comes after the data directory is handed over`() {
+        // EG-888: during EG-885's rollout MinIO crash-looped for ten minutes on
+        // a root-owned minio_data. A rollback recreated it without any chown.
+        val lines = deployCode()
+        val ups = lines.indices.filter { "run docker compose up" in lines[it] }
+        val handovers = lines.indices.filter { lines[it].trim() == "prepare_minio_data" }
+
+        assertThat(ups).hasSizeGreaterThanOrEqualTo(2)
+        ups.forEachIndexed { n, up ->
+            val previousUp = if (n == 0) -1 else ups[n - 1]
+
+            assertThat(handovers)
+                .describedAs("a handover between line ${previousUp + 1} and the compose up on line ${up + 1}")
+                .anyMatch { it in (previousUp + 1) until up }
+        }
+
+        val definition = lines.indexOfFirst { it.trim().startsWith("prepare_minio_data()") }
+        val body = lines.drop(definition).takeWhile { it.trim() != "}" }.joinToString("\n")
+
+        assertThat(definition).isGreaterThanOrEqualTo(0).isLessThan(handovers.min())
+        assertThat(body).contains("65532", "minio_data", "chown")
+    }
+
+    @Test
+    fun `a deploy whose pull changed the deploy script finishes as the new script, with the old sha kept`() {
+        // Bash keeps reading the file it started on; git replaces it under a
+        // new inode, so the pulled steps (the minio_data handover among them)
+        // would only run on the next deploy.
+        val lines = deployCode()
+        val pull = lines.indexOfFirst { "run git pull --ff-only" in it }
+        val reExec = lines.indexOfFirst { "exec \"\$CHECKOUT/scripts/deploy.sh\"" in it && "ORIGINAL_ARGS" in it }
+        val deployUp = lines.indexOfLast { "run docker compose up -d" in it }
+
+        assertThat(reExec).isGreaterThan(pull).isLessThan(deployUp)
+        assertThat(lines.subList(pull, reExec).joinToString("\n")).contains("scripts/deploy.sh")
+        assertThat(lines.joinToString("\n")).contains("PC2E_DEPLOY_OLD_SHA")
+    }
+
+    @Test
+    fun `the deploy script parses`() {
+        val process = ProcessBuilder("bash", "-n", "scripts/deploy.sh").redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+
+        assertThat(process.waitFor()).describedAs(output).isZero()
+    }
+
+    @Test
+    fun `the test site may write neither of the real site's file buckets`() {
+        val deploy = deployCode().joinToString("\n")
+
+        assertThat(deploy).contains("for bucket in S3_PUBLIC_BUCKET S3_PRIVATE_BUCKET; do")
+        assertThat(deploy).contains("playinchess-public-files|playinchess-private-files")
+        assertThat(deploy).doesNotContain("GCP_BUCKET_NAME")
+    }
+
+    private fun deployCode(): List<String> = File("scripts/deploy.sh").readLines().filterNot { it.trimStart().startsWith("#") }
+
+    @Test
     fun `the production-shaped e2e cluster keeps MinIO off`() {
         val cluster = services("docker-compose.e2e-cluster.yml")
 
